@@ -228,7 +228,7 @@ classify_state() {
     done <<EOF
 $(printf '%s\n' "$state_json" | jq -r '[.changed_files[]?, .files[]?.path?] | .[] | @base64')
 EOF
-    for path in "${paths[@]}"; do
+    for path in ${paths[@]+"${paths[@]}"}; do
       if path_allowed_for_stage "$stage" "$path"; then
         continue
       fi
