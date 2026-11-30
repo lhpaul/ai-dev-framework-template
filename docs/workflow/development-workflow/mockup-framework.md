@@ -484,7 +484,7 @@ A mockup opens in two ways, with no build step, no install and no network:
 - **`file://`**: double-click the app's `index.html`.
 - **HTTP**: serve the mockups folder and open the app's folder.
 
-<!-- workflow-shell-contract: bash -->
+<!-- workflow-shell-contract: bash-zsh -->
 ```bash
 cd design/mockups && python3 -m http.server 8765 --bind 127.0.0.1
 ```
