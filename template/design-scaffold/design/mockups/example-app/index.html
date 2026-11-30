@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Example app mockup</title>
+  <link rel="stylesheet" href="../shared/viewer.css">
+  <style>
+    /* Mirrors ../../tokens.json by name and value. Change both together. */
+    :root {
+      --color-background: #ffffff;
+      --color-surface: #f5f6f8;
+      --color-text: #1b1f24;
+      --color-primary: #2a5bd7;
+      --color-success: #1f8a5b;
+      --color-warning: #c77c02;
+      --color-danger: #c23b3b;
+      --font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      --font-size-body: 16px;
+      --font-size-heading: 24px;
+      --spacing-xs: 4px;
+      --spacing-sm: 8px;
+      --spacing-md: 16px;
+      --spacing-lg: 24px;
+    }
+
+    /* Product styles. Keep them scoped to .screen so they do not restyle the
+       reviewer shell. */
+    body { margin: 0; background: var(--color-background); }
+    .screen {
+      box-sizing: border-box;
+      min-height: 100vh;
+      padding: var(--spacing-lg) 64px;
+      font-family: var(--font-family);
+      font-size: var(--font-size-body);
+      color: var(--color-text);
+    }
+    .screen h1 { margin: 0 0 var(--spacing-md); font-size: var(--font-size-heading); }
+    .screen a { color: var(--color-primary); }
+    .screen .cards {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: var(--spacing-md);
+    }
+    .screen .card {
+      padding: var(--spacing-lg);
+      border-radius: var(--spacing-sm);
+      background: var(--color-surface);
+    }
+    .screen form { display: grid; gap: var(--spacing-sm); max-width: 360px; }
+    .screen input {
+      padding: var(--spacing-sm);
+      border: 1px solid #c9ced6;
+      border-radius: var(--spacing-xs);
+      font: inherit;
+    }
+    .screen button {
+      padding: var(--spacing-sm) var(--spacing-md);
+      border: 0;
+      border-radius: var(--spacing-xs);
+      background: var(--color-primary);
+      color: var(--color-background);
+      font: inherit;
+    }
+    .screen .error { display: none; color: var(--color-danger); }
+    .screen .filled-value { display: none; }
+
+    /* Local states: style them from the data-state attribute the viewer sets. */
+    #s-sign-in[data-state="invalid"] .error { display: block; }
+    #s-sign-in[data-state="invalid"] input { border-color: var(--color-danger); }
+    #s-sign-in[data-state="filled"] .filled-value { display: block; color: var(--color-success); }
+
+    @media (max-width: 600px) {
+      .screen { padding: var(--spacing-md) var(--spacing-md) 72px; }
+      .screen .cards { grid-template-columns: 1fr; }
+      .screen form { max-width: none; }
+    }
+  </style>
+</head>
+<body>
+  <!-- Placeholder content: replace it with the product's own screens. Put all
+       product content inside .screen elements. -->
+  <section class="screen" id="s-home">
+    <h1>Home</h1>
+    <div class="cards">
+      <div class="card">Placeholder card one</div>
+      <div class="card">Placeholder card two</div>
+      <div class="card">Placeholder card three</div>
+    </div>
+    <p><a href="#screen=sign-in">Go to sign in</a></p>
+  </section>
+
+  <section class="screen" id="s-sign-in" hidden>
+    <h1>Sign in</h1>
+    <form onsubmit="return false">
+      <label for="email">Email</label>
+      <input id="email" type="email" placeholder="name@example.test">
+      <p class="error">Enter a valid email address.</p>
+      <p class="filled-value">name@example.test</p>
+      <button type="button">Continue</button>
+    </form>
+    <p><a id="fill-example" href="#screen=sign-in&amp;state=filled">Fill in example data</a></p>
+  </section>
+
+  <section class="screen" id="s-account" hidden>
+    <h1>Account</h1>
+    <p><a href="#screen=account-details">View account details</a></p>
+  </section>
+
+  <section class="screen" id="s-account-details" hidden>
+    <h1>Account details</h1>
+    <p>Placeholder account details.</p>
+    <p><a id="edit-account" href="#screen=account-edit">Edit account</a></p>
+  </section>
+
+  <section class="screen" id="s-account-edit" hidden>
+    <h1>Edit account</h1>
+    <p>Placeholder edit form.</p>
+    <p><a href="#screen=account-details">Back to account details</a></p>
+  </section>
+
+  <div id="mockup-viewer"></div>
+  <script src="../shared/viewer.js"></script>
+  <script src="./mockup-manifest.js"></script>
+  <script>
+    MockupViewer.loadManifest()
+      .then((manifest) => MockupViewer.init(manifest, { appName: 'Example app' }))
+      .catch(() => MockupViewer.init(null, { appName: 'Example app' }));
+  </script>
+</body>
+</html>

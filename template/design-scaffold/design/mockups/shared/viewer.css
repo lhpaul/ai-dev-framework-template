@@ -1,0 +1,235 @@
+/*
+ * Mockup viewer styles (HTML Mockup Framework). Owned by the framework.
+ *
+ * Everything the reviewer shell paints uses the "mv-" class prefix and the
+ * "--mv-*" custom properties, and its selectors are scoped to #mockup-viewer
+ * so product styles of the page do not restyle it.
+ */
+
+/* Screen elements the viewer hides stay hidden whatever the page styles say. */
+.screen[hidden] { display: none !important; }
+
+/* Product area: what the viewer adds inside the product frame. */
+.mv-image-screen img { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+.mv-message {
+  box-sizing: border-box;
+  max-width: 480px;
+  margin: 48px auto;
+  padding: 16px 20px;
+  border: 1px dashed #7a828e;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #1b1f24;
+  font: 14px/1.5 system-ui, sans-serif;
+  text-align: center;
+}
+
+#mockup-viewer {
+  --mv-z: 1000000;
+  --mv-ink: #f2f3f5;
+  --mv-ink-muted: #aab1bc;
+  --mv-panel: #1f242c;
+  --mv-panel-raised: #2c333d;
+  --mv-line: #3d4653;
+  --mv-accent: #ffd166;
+  --mv-canvas: #d9dce1;
+  --mv-drawer-width: min(320px, 92vw);
+}
+
+#mockup-viewer [hidden] { display: none !important; }
+#mockup-viewer *, #mockup-viewer *::before, #mockup-viewer *::after { box-sizing: border-box; }
+
+/* Canvas and product frame */
+#mockup-viewer .mv-canvas {
+  position: fixed;
+  inset: 0;
+  z-index: var(--mv-z);
+  display: flex;
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+  background: var(--mv-canvas);
+}
+#mockup-viewer .mv-stage {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  margin: auto;
+}
+#mockup-viewer .mv-stage.mv-stage--full { width: 100%; height: 100%; }
+#mockup-viewer .mv-frame { display: flex; flex-direction: column; background: #ffffff; }
+#mockup-viewer .mv-stage--full .mv-frame { flex: 1 1 auto; min-height: 0; }
+#mockup-viewer iframe.mv-product {
+  display: block;
+  flex: 0 0 auto;
+  min-width: 0;
+  min-height: 0;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: #ffffff;
+}
+#mockup-viewer .mv-stage--full iframe.mv-product { flex: 1 1 auto; width: 100%; }
+
+/* Product frame decoration (kept in chrome-off mode) */
+#mockup-viewer .mv-browser-bar {
+  display: flex;
+  flex: 0 0 36px;
+  align-items: center;
+  width: 0;
+  min-width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  border-bottom: 1px solid #c3c8d0;
+  background: #eceef1;
+}
+#mockup-viewer .mv-browser-url {
+  overflow: hidden;
+  flex: 1 1 auto;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #3d4653;
+  font: 12px/18px system-ui, sans-serif;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#mockup-viewer .mv-device {
+  padding: 14px;
+  border-radius: 44px;
+  background: #101216;
+}
+#mockup-viewer .mv-device iframe.mv-product { border-radius: 30px; }
+#mockup-viewer .mv-canvas > .mv-message { align-self: center; margin: auto; }
+
+/* Reviewer shell controls */
+#mockup-viewer button.mv-button {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  font: 13px/1.4 system-ui, sans-serif;
+}
+#mockup-viewer button.mv-button:focus-visible { outline: 3px solid var(--mv-accent); outline-offset: 2px; }
+
+#mockup-viewer button.mv-edge {
+  position: fixed;
+  top: 50%;
+  z-index: calc(var(--mv-z) + 3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  margin-top: -20px;
+  border: 2px solid var(--mv-accent);
+  background: var(--mv-panel);
+  color: var(--mv-ink);
+  font-size: 18px;
+}
+#mockup-viewer button.mv-edge--left { left: 0; border-radius: 0 8px 8px 0; }
+#mockup-viewer button.mv-edge--right { right: 0; border-radius: 8px 0 0 8px; }
+
+#mockup-viewer .mv-viewports {
+  position: fixed;
+  bottom: 12px;
+  left: 50%;
+  z-index: calc(var(--mv-z) + 3);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  max-width: calc(100vw - 24px);
+  padding: 4px;
+  border: 2px solid var(--mv-accent);
+  border-radius: 999px;
+  background: var(--mv-panel);
+  transform: translateX(-50%);
+  width: max-content;
+}
+#mockup-viewer button.mv-viewport { padding: 4px 12px; border-radius: 999px; color: var(--mv-ink); }
+#mockup-viewer button.mv-viewport.active { background: var(--mv-accent); color: #1b1f24; }
+
+#mockup-viewer .mv-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--mv-z) + 2);
+  background: rgba(16, 18, 22, 0.45);
+}
+
+#mockup-viewer .mv-drawer {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  z-index: calc(var(--mv-z) + 4);
+  display: flex;
+  flex-direction: column;
+  width: var(--mv-drawer-width);
+  margin: 0;
+  background: var(--mv-panel);
+  color: var(--mv-ink);
+  font: 13px/1.4 system-ui, sans-serif;
+  text-align: left;
+  visibility: hidden;
+  transition: transform 0.15s ease, visibility 0s linear 0.15s;
+}
+#mockup-viewer .mv-drawer--left { left: 0; transform: translateX(-105%); }
+#mockup-viewer .mv-drawer--right { right: 0; transform: translateX(105%); }
+#mockup-viewer .mv-drawer.mv-open { transform: translateX(0); visibility: visible; transition: transform 0.15s ease; }
+
+#mockup-viewer .mv-drawer-header {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px;
+  border-bottom: 1px solid var(--mv-line);
+}
+#mockup-viewer .mv-drawer-header h2 { margin: 0; color: var(--mv-ink); font: 600 16px/1.3 system-ui, sans-serif; }
+#mockup-viewer .mv-link-format { margin: 6px 0 0; color: var(--mv-ink-muted); font: 12px/1.4 ui-monospace, monospace; }
+#mockup-viewer button.mv-close {
+  display: flex;
+  flex: 0 0 32px;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  color: var(--mv-ink);
+  font-size: 18px;
+}
+#mockup-viewer .mv-drawer-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 16px; }
+#mockup-viewer .mv-group-title {
+  margin: 12px 0 4px;
+  color: var(--mv-ink-muted);
+  font: 600 11px/1.4 system-ui, sans-serif;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+#mockup-viewer .mv-group:first-child .mv-group-title { margin-top: 0; }
+
+#mockup-viewer button.mv-item {
+  display: block;
+  width: 100%;
+  padding: 6px 10px;
+  border-left: 3px solid transparent;
+  border-radius: 4px;
+  color: var(--mv-ink);
+  overflow-wrap: anywhere;
+}
+#mockup-viewer button.mv-item:hover { background: var(--mv-panel-raised); }
+#mockup-viewer button.mv-item.parent-active { border-left-color: var(--mv-line); color: var(--mv-accent); }
+#mockup-viewer button.mv-item.active { border-left-color: var(--mv-accent); background: var(--mv-panel-raised); font-weight: 600; }
+#mockup-viewer button.mv-item.depth-1 { padding-left: 26px; }
+#mockup-viewer button.mv-item.depth-2 { padding-left: 42px; }
+#mockup-viewer button.mv-item.depth-3 { padding-left: 58px; }
+#mockup-viewer button.mv-item.depth-4 { padding-left: 74px; }
+#mockup-viewer button.mv-item.depth-5 { padding-left: 90px; }
+
+#mockup-viewer .mv-empty { margin: 0; color: var(--mv-ink-muted); }
+#mockup-viewer .mv-meta { margin: 16px 0 0; padding-top: 12px; border-top: 1px solid var(--mv-line); }
+#mockup-viewer .mv-row { display: flex; gap: 12px; margin: 0; padding: 3px 0; }
+#mockup-viewer .mv-row dt { flex: 0 0 72px; margin: 0; color: var(--mv-ink-muted); }
+#mockup-viewer .mv-row dd { flex: 1 1 auto; margin: 0; font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
