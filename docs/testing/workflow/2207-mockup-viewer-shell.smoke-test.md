@@ -193,7 +193,11 @@ Below, `EX` stands for the absolute path of the example page.
    `GITHUB_ACTIONS` unset.
 3. Run `scripts/development-workflow/mockup-manifest-verify.sh manifest
    template/design-scaffold/design/mockups/example-app/mockup-manifest.js`.
-4. Run `python3 -B scripts/development-workflow/check-sync-manifest-coverage.py`.
+4. Run `python3 -B scripts/development-workflow/check-sync-manifest-coverage.py
+   --role <role>` once per role (`single_repo`, `workflow_hub`,
+   `product_repo`), then
+   `bash scripts/development-workflow/tests/test-check-sync-manifest-coverage.sh`
+   and `git diff origin/develop...HEAD -- sync-manifest.yaml`.
 5. Create a disposable consumer from the sync manifest's own classification,
    not from a hand-picked list, once per role (`single_repo`,
    `workflow_hub`, `product_repo`): `git init` a fresh `mktemp -d` directory
@@ -219,10 +223,14 @@ Below, `EX` stands for the absolute path of the example page.
 - Step 2 prints `FAILED: Chrome not found` (exit 1) with `CI=true`, and a
   visible `SKIPPED: Chrome not found` (exit 0) without it.
 - The verify script reports Conforms.
-- The coverage check reports `RESULT=clean`.
-- For every role, the consumer tree holds only the selected files (the
-  plan's L6 table gives the expected set per role); it has no `design/`
-  folder, no `template/` folder and no scaffold file. In the `single_repo`
+- The coverage check reports `RESULT=clean` for every role and lists the five
+  scaffold paths of plan P15 as `EXEMPT` for `single_repo` and `workflow_hub`;
+  the coverage test passes; the manifest diff adds only those five exemption
+  entries.
+- For every role, the consumer tree holds only the files that action 5 copied
+  (the selector's output decides the set; the plan's L6 table gives each
+  path's category and scope); it has no `design/` folder, no `template/`
+  folder and no scaffold file. In the `single_repo`
   and `workflow_hub` consumers the copied suite prints
   `NOT APPLICABLE: no design scaffold in this repository` and exits 0; the
   `product_repo` consumer has no copy of the suite.

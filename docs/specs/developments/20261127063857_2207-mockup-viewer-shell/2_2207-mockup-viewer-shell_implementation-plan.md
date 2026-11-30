@@ -23,8 +23,9 @@ It runs once with no browser flag, to prove a real double-click open works, and
 once through a harness page with Chrome's test-only
 `--allow-file-access-from-files` flag, to drive clicks, keys and focus inside
 the frames. The framework reference gains a Viewer and shell section and loses
-its #2207 "forthcoming" line. The implementation PR carries the vault
-replacement text.
+its #2207 "forthcoming" line. It also adds five sync-coverage exemptions (P15),
+because the suite ships to consumers and the scaffold files it names do not.
+The implementation PR carries the vault replacement text.
 
 **Estimated complexity**: L
 
@@ -33,7 +34,8 @@ replacement text.
 tables, a small message protocol and focus handling. The test needs a browser
 driver built from `--dump-dom` and a harness page, plus CI-versus-local Chrome
 discovery. No workflow, reviewer configuration, checkpoint policy or
-`.ai-dev-workflow.yaml` change.
+`.ai-dev-workflow.yaml` change; the one configuration edit is P15's five
+exemption entries in `sync-manifest.yaml`.
 
 **Dependencies**: #2206 (merged in #2232; its verify script checks the example
 manifest, V6) and #2211 (merged in #2228; the scaffold, V3). The spec is merged
@@ -74,6 +76,7 @@ Each decision is stated here once; every other section refers to it by label.
   | `scripts/development-workflow/tests/fixtures/mockup-viewer/harness.html` | Harness page driving the cases |
   | `scripts/development-workflow/tests/fixtures/mockup-viewer/variants/` | Manifest variants for table rows the example cannot reach |
   | `changelog.d/2207.added.mockup-viewer-shell.md` | Release-note fragment |
+  | `sync-manifest.yaml` | Changed: five `sync_coverage_exemptions` entries only (P15) |
   | `docs/testing/workflow/2207-mockup-viewer-shell.smoke-test.md` | Smoke runbook (this plan stage) |
 
   The example uses the Monorepo apps / Knowledge repo layout the scaffold
@@ -289,9 +292,13 @@ Each decision is stated here once; every other section refers to it by label.
 
 - **P13 — CI selection.** The suite's header declares `# covers:` lines for
   the five scaffold files it exercises and for its fixtures, and
-  `# duration: 60`. The existing selector picks it on any PR that also
-  touches `scripts/development-workflow/**`; scaffold-only PRs rely on the
-  nightly run (AC20, #1997, V11). No workflow file changes.
+  `# duration: 60`. The test harness starts for a pull request only when its
+  diff matches the workflow's path filter (`scripts/development-workflow/**`
+  or the workflow file). The selector then runs this suite when a changed file
+  matches its `# covers:` lines, the suite itself or its fixtures, or when a
+  full-run trigger applies (V11). A pull request that changes only scaffold
+  files does not start the harness and relies on the nightly full run (AC20,
+  #1997). No workflow file changes.
 
 - **P14 — Vault hand-off (D7, AC24).** The implementation PR description
   carries replacement text for the vault sections *Viewer frame modes*,
@@ -302,6 +309,43 @@ Each decision is stated here once; every other section refers to it by label.
   rationale paragraphs (why the headers are fixed, why the label rule, why
   chrome-off) and dropping the markup and API tables that the template now
   owns.
+
+- **P15 — Sync-coverage exemptions (AC22, AC23).** The suite sits in an
+  always-synced tree (L6), so `check-sync-manifest-coverage.py` scans it, and
+  it names five scaffold files that no manifest category ships (in its
+  `# covers:` lines (P13), the P12 gate, T-files and T-verify). The harness and
+  variants are under `fixtures/`, which the checker does not scan. Without a manifest
+  edit, the checker reports `RESULT=gaps_found` for `single_repo` and
+  `workflow_hub`, so `test-check-sync-manifest-coverage.sh` would fail (V16).
+  The implementation PR adds one entry under `sync_coverage_exemptions` in
+  `sync-manifest.yaml` for each of these paths, and makes no other edit to
+  that file:
+
+  - `template/design-scaffold/design/mockups/example-app/exports/overview.svg`
+  - `template/design-scaffold/design/mockups/example-app/index.html`
+  - `template/design-scaffold/design/mockups/example-app/mockup-manifest.js`
+  - `template/design-scaffold/design/mockups/shared/viewer.css`
+  - `template/design-scaffold/design/mockups/shared/viewer.js`
+
+  Each entry's `reason` reads: `test-mockup-viewer.sh reads this opt-in
+  scaffold file only where the scaffold exists; sync never ships it (#2211 P1)
+  and the suite reports NOT APPLICABLE without the scaffold (#2207 P12)`. The
+  manifest's comment above the list speaks of paths a test names without
+  reading them, and warns against silencing a real dependency. This suite does
+  read these files wherever they exist. The use is accepted because the
+  manifest cannot make them a shipped dependency (D2, #2211 P1): sync never
+  creates or updates them in a consumer, and where they are absent the P12 gate
+  exits before any case runs. A repository that holds its own copy at these
+  paths, such as one created with GitHub's "Use this template", runs the suite
+  against that copy, which sync does not update; the exemptions neither cause
+  nor prevent that (Risks). A human maintainer approved this use on
+  2026-11-30, limited to these exemption entries; the comment and every other
+  configuration stay unchanged. Entries are exact paths (the checker matches
+  no globs here), so a scaffold path the suite starts to name later is
+  reported as a gap. If S5 reports an uncovered path outside this list, the
+  suite stops naming it or the implementation stops for a human decision; it
+  adds no sixth entry. No helper changes: the checker's report on the template
+  gains five `EXEMPT` lines from this new data.
 
 ### Acceptance criteria coverage
 
@@ -328,8 +372,8 @@ Each decision is stated here once; every other section refers to it by label.
 | AC19 | P11, P12 | T-outcomes |
 | AC20 | P13, L5 | PR CI run log (S3), smoke Step 1 |
 | AC21 | L5 | smoke Step 1 |
-| AC22 | — | S4 |
-| AC23 | L6 | S5, smoke Step 9 (disposable consumer) |
+| AC22 | P15 | S4, S5 |
+| AC23 | L6, P15 | S5, smoke Step 9 (disposable consumer) |
 | AC24 | P14 | PR description, smoke Step 9 |
 
 ---
@@ -351,11 +395,13 @@ merge, 2026-11-27).
 | V8 | A frame sized 393 px gives the product `innerWidth` 393 | same probe | `innerWidth` 393 |
 | V9 | Where Reproduction manifests carry `persona` and `forced` | Leasity `brokers-portal*/mockup-manifest.js` and `brokers-portal-next/index.html` (read only) | per state (`state.persona`, `state.forced`); `synced_at` top level (`property-managers-portal`) |
 | V10 | A harness can reach both nested frames under `file://` | probe harness, with and without `--allow-file-access-from-files` | without: `contentDocument` is `null`; with: host and product documents readable, synthetic `Escape` dispatched |
-| V11 | The CI trigger and selection model | `.github/workflows/workflow-tests.yml` header; `select-test-suites.sh` lines 11-30 | `pull_request` paths limited to `scripts/development-workflow/**` with nightly backstop (#1997); suites select by `# covers:` globs and their own fixtures |
+| V11 | The CI trigger and selection model | `.github/workflows/workflow-tests.yml` header; `select-test-suites.sh` lines 11-30 and 168-172 | `pull_request` paths limited to `scripts/development-workflow/**` and the workflow file, with nightly backstop (#1997); suites select by `# covers:` globs, their own file and their own fixtures; full-run triggers (selector lines 168-172) include `tests/fixtures/**` |
 | V12 | Suite count today | `ls scripts/development-workflow/tests \| grep -c '^test-'` | 168 |
 | V13 | A fragment navigation inside a frame adds a browser history entry; `history.replaceState` inside it does not | probe page framing itself under `file://` (frame clicks an `<a href="#…">`, then calls `replaceState`), parent reports `history.length`, `--headless=new --dump-dom --virtual-time-budget=5000` | `history.length` 2 before, 3 after the in-frame link click, still 3 after the in-frame `replaceState`; 4 after one parent `pushState` |
 | V14 | `python3 -m http.server` prints its port line only when unbuffered | start `python3 -m http.server --bind 127.0.0.1 0 > out` and read `out` after 3 s; repeat with `python3 -u` | without `-u`: empty; with `-u`: `Serving HTTP on 127.0.0.1 port <n> (…)` |
 | V15 | No existing script, test or workflow reads the removed `.gitkeep` files or the reference sections this plan edits | `git grep -n -e design-scaffold -e '\.gitkeep' -e mockup-framework b28c1192 -- scripts .github .claude .cursor .agents .codex` | 7 lines: a link to `mockup-framework.md#manifest` in `scripts/development-workflow/README.md` (an anchor this plan keeps), contract comments in `mockup-manifest-verify.py`, `mockup-manifest-verify.sh` and `workflow-lib.sh`, and `.gitkeep` only in the unrelated `changelog.d/` handling of `changelog-fragments.sh` and its test; no `design-scaffold` match |
+| V16 | A suite naming the five scaffold files fails sync coverage without exemptions and passes with them | run 2026-11-30 in a disposable repository made from `git archive b28c1192`: stand-in files at the five P15 paths, both `.gitkeep` files removed, a stub `tests/test-mockup-viewer.sh` holding five `# covers:` lines and the P12 gate, `git add -A`; `check-sync-manifest-coverage.py --role <role>` before and after appending the five entries; then `test-check-sync-manifest-coverage.sh`, the selector, and every suite that `select-test-suites.sh` picks for a `sync-manifest.yaml` change | before: `single_repo` and `workflow_hub` `UNCOVERED_COUNT=5`, `RESULT=gaps_found`; `product_repo` clean. After: all three `RESULT=clean`, with `EXEMPT_COUNT=11` (6 existing, 5 new) for the first two and 0 for `product_repo`; the coverage test reports 103 passed, 0 failed; the selector selects no `design-scaffold` path for any role; all 16 selected suites pass (macOS) |
+| V17 | Readers of the exemption list, the checker and the manifest file | `git grep -n -e sync_coverage_exemptions -e check-sync-manifest-coverage b28c1192 -- scripts .github .claude .cursor .agents .codex docs/workflow ':!scripts/development-workflow/tests/fixtures'`; `git grep -l 'sync-manifest\.yaml' b28c1192 -- scripts .github/workflows ':!scripts/development-workflow/tests/fixtures'` | the list is read only by `check-sync-manifest-coverage.py` (line 377); `workflow-config-resolver.py` line 153 only names the key for diagnostics. The checker is run by its test, by `test_config_error_diagnostics.py` (its own fixture manifests) and by the sync-template pre-flight (`.claude`, `.cursor` and `.codex` surfaces); `sync-template-merge.py` loads it and calls only `entry_matches`; two other test files copy it into fixtures. Other readers of the manifest file are the selector, `validate-workflow-hub-skeletons.py`, the workflow file's header comment, the scripts README and test files. `sync-manifest.yaml` itself is `always_sync` `shared` (line 206) |
 
 The probes in V7, V8, V10 and V13 were run on macOS with Google Chrome; the
 implementation re-runs them as suite cases, and the CI run is the evidence for
@@ -363,7 +409,8 @@ the Linux runner (S3).
 
 ### Factual claim evidence
 
-- Rule 3 (counts): V3 and V12 are live counts at `b28c1192`.
+- Rule 3 (counts): V3 and V12 are live counts at `b28c1192`; V16's counts
+  come from the run it records, against that revision's tree.
 - Rule 4 (existence claims): the verify script (V6), the selector's `# covers:`
   support (V11) and the sync entries (V5) were each read, not assumed. That
   the hosted Ubuntu image ships Google Chrome is not provable from this
@@ -372,11 +419,23 @@ the Linux runner (S3).
   implementation stops for a human decision rather than changing a workflow.
   P3's posted-message ordering is not probed in the log; T-race is its
   evidence.
-- Rule 5 (composed call site): not triggered. The plan changes, deletes or
-  replaces no unit that has consumers: the removed `.gitkeep` files and the
-  edited reference sections have none (V15), and the selector is unchanged.
-  The new suite is still checked through the selector and shard runner it
-  will actually run under (S3), not only by direct invocation.
+- Rule 5 (composed call site): applies to P15's manifest edit; the consumers
+  are enumerated in V17. The checker consults an exemption only after
+  `classify()` finds no entry for the path (exact `project_specific`, then
+  `always_sync` or `special_handling`, then `project_specific` globs), so an
+  entry cannot change a covered or project-owned result. Outcome at each
+  consumer (V16, V17): the checker run directly, by its test or by the
+  sync-template pre-flight reports the five paths `EXEMPT` for `single_repo`
+  and `workflow_hub`, and its `product_repo` result is unchanged because the
+  suite is not scanned there; `sync-template-merge.py` does not read the list;
+  the selector skips the section, so what sync selects is unchanged;
+  `validate-workflow-hub-skeletons.py` collects the new path lines, but extra
+  paths cannot fail its required-path check and its injection check needs a
+  `mode_scope`, which these entries lack; the diagnostics and fixture tests use
+  their own manifests or copy the unchanged script; the key diagnostics and
+  the README text are unaffected. The removed `.gitkeep` files and the edited
+  reference sections have no consumers (V15). The new suite is also checked
+  through the selector and shard runner it will actually run under (S3).
 
 ---
 
@@ -395,8 +454,13 @@ beyond that set.
 | Approved base | `develop`, at `b28c1192`, which holds the merged spec (#2233) | run-item policy binding (`base: develop`); `git rev-parse origin/develop` | 2026-11-27T19:23Z, `b28c1192` | #2207; #2242 to #2244 file lists | `Verified` |
 | Artifact owner | `single_repo`: this repository owns the plan and the code | `.ai-dev-workflow.yaml` has no `mode:` key (V2) | 2026-11-27T19:23Z, `b28c1192` | #2207; #2242 to #2244 do not change `.ai-dev-workflow.yaml` | `Verified` |
 | Dependencies #2206 and #2211 | the verify script and the five scaffold files are on the base | `git ls-tree origin/develop` for `scripts/development-workflow/mockup-manifest-verify.sh` and `template/design-scaffold/` (5 files; V3, V6) | 2026-11-27T19:23Z, `b28c1192` | #2207; #2242 to #2244 touch neither path | `Verified` |
-| Scaffold not synced | `sync-manifest.yaml` has no `design-scaffold` entry (#2211 P1) | `git show origin/develop:sync-manifest.yaml` (0 matches; V4) | 2026-11-27T19:23Z, `b28c1192` | #2207; #2242 to #2244 do not change `sync-manifest.yaml` | `Verified` |
+| Scaffold not synced | `sync-manifest.yaml` has no `design-scaffold` entry at the base (#2211 P1); P15 later adds exemption entries only, which ship nothing | `git show origin/develop:sync-manifest.yaml` (0 matches; V4) | 2026-11-27T19:23Z, `b28c1192` | #2207; #2242 to #2244 do not change `sync-manifest.yaml` | `Verified` |
 | CI runner and path filter | `workflow-tests.yml` runs on `ubuntu-latest`; its `pull_request` trigger is path-filtered (#1997), with the nightly full run as backstop (AC20) | `.github/workflows/workflow-tests.yml` lines 70, 78 to 80 and 120 | 2026-11-27T19:23Z, `b28c1192` | #2207; #2242 to #2244 do not change the workflow or `select-test-suites.sh` | `Verified` |
+
+The `sync-manifest.yaml` surface was re-checked at 2026-11-30T20:04Z, when
+P15 made the file part of this plan: it is unchanged between `b28c1192` and
+`origin/develop` `9a3866d8`, and the other open pull requests (#2243, #2244)
+do not change it.
 
 That the `ubuntu-latest` image ships Google Chrome is a Rule 4 claim, not an
 operational value this repository records. It is handled in Factual claim
@@ -574,19 +638,23 @@ template-owned markers.
 
 - `changelog.d/2207.added.mockup-viewer-shell.md` (Implementation Order
   step 9).
-- Sync manifest: no change. Classification of every new or changed path,
-  from V4 and V5:
+- Sync manifest: one edit, P15's five `sync_coverage_exemptions` entries. No
+  category, scope or `mode_scopes` entry is added or changed and no new file
+  is registered, so what sync selects does not change (V16). Classification of
+  every new or changed path, from V4, V5 and V17:
 
   | Path | Category and scope | Effect on a consumer |
   | --- | --- | --- |
-  | `template/design-scaffold/**` | not in the manifest (#2211 P1) | none; never copied (D2) |
+  | `template/design-scaffold/**` | in no category (#2211 P1); five paths named only as exemptions (P15) | none; never copied (D2) |
+  | `sync-manifest.yaml` | always_sync, `shared` | receives the file with five more exemption lines, which select nothing |
   | `docs/workflow/development-workflow/mockup-framework.md` | always_sync, `hub_only` | documentation only |
   | `scripts/development-workflow/tests/test-mockup-viewer.sh` and `fixtures/mockup-viewer/**` | always_sync, `hub_only` | Not applicable without the scaffold (P12); fixtures sit in the scripts tree, never at a design root |
   | `changelog.d/2207.added.mockup-viewer-shell.md` | project_specific | not written over consumer fragments |
   | `docs/testing/workflow/2207-mockup-viewer-shell.smoke-test.md` | not in the manifest | not synced |
 
 - No existing script, workflow, `.ai-dev-workflow.yaml`, reviewer
-  configuration or checkpoint policy changes (AC22).
+  configuration or checkpoint policy changes, and `sync-manifest.yaml`
+  changes only as P15 says (AC22).
 
 ---
 
@@ -701,6 +769,7 @@ browser open; it adds no parser or scanner, only DOM assertions.
 ```bash
 bash scripts/development-workflow/tests/test-mockup-viewer.sh
 bash scripts/development-workflow/tests/test-mockup-manifest-verify.sh
+bash scripts/development-workflow/tests/test-check-sync-manifest-coverage.sh
 shellcheck --severity=warning scripts/development-workflow/tests/test-mockup-viewer.sh
 ```
 
@@ -712,8 +781,10 @@ shellcheck --severity=warning scripts/development-workflow/tests/test-mockup-vie
   Because the PR adds files under `scripts/development-workflow/tests/fixtures/`,
   a full-run trigger in `select-test-suites.sh`, that run includes every suite.
 - S4: the selected suites and the full suite list pass locally (AC22).
-- S5: `python3 -B scripts/development-workflow/check-sync-manifest-coverage.py`
-  reports `RESULT=clean` (AC23).
+- S5: for each of `--role single_repo`, `workflow_hub` and `product_repo`,
+  `python3 -B scripts/development-workflow/check-sync-manifest-coverage.py`
+  reports `RESULT=clean`, with the five P15 paths listed as `EXEMPT` for the
+  first two; `test-check-sync-manifest-coverage.sh` passes (AC22, AC23).
 
 ---
 
@@ -745,10 +816,13 @@ None. The example mockup (L2) and the variants (L4) are the test data.
 | A message from another frame drives the shell | Low | Low | P3 source check; payload is ids only |
 | Product code breaks inside a frame (for example `window.top` use, or assigning `location.hash`) | Low | Medium | documented in the reference (L5): product code addresses its own window and navigates only through P7 |
 | Consumers run the synced suite and fail | Low | Medium | P12 Not applicable |
+| An exemption hides a file a synced run needs | Low | Medium | P15: exact paths only, so a newly named scaffold path is reported as a gap; without the scaffold, P12 exits before any case |
+| A repository created from the template keeps a scaffold copy that sync never updates, and a later synced suite fails against it | Low | Medium | the failing case is named in the output; such a repository takes the matching scaffold files from the template, or removes `template/design-scaffold/` so the suite is Not applicable (P12) |
 
 ### Reversal
 
-Every change is additive and inert until a project copies the scaffold.
+Every change is additive, and the viewer is inert until a project copies the
+scaffold. P15's entries select nothing and are removed with the suite.
 Reverting the implementation PR's squash commit restores the previous scaffold
 and reference. The vault text is applied by its owner (D7); after a revert the
 owner restores the vault sections from the vault's own history.
@@ -772,7 +846,10 @@ function onMessage(event) {
     if (data.seq !== state.seq) return;          // stale answer (P3)
     applyTarget(data.screen, data.state, { push: false });
   } else {
-    applyTarget(data.screen, data.state, { push: true }); // product-initiated (AC17)
+    // Product-initiated (AC17): no entry for the target already shown (P3).
+    const { screenId, stateId } = state.target;
+    const push = data.screen !== screenId || data.state !== stateId;
+    applyTarget(data.screen, data.state, { push });
   }
 }
 ```
@@ -795,7 +872,7 @@ function onMessage(event) {
 
 Commit after each numbered step that leaves the tree coherent.
 
-1. Re-run V3 to V6 and V11 and every Cross-Cutting Operational Assumption Check row on the implementation base; stop on a change or a `Stale or conflicting` row, and stop as a blocked dependency if #2206 or #2211 is no longer present (Dependencies).
+1. Re-run V3 to V6, V11 and V17 and every Cross-Cutting Operational Assumption Check row on the implementation base; stop on a change or a `Stale or conflicting` row, and stop as a blocked dependency if #2206 or #2211 is no longer present (Dependencies).
 2. All of L2: the manifest, `exports/overview.svg` and `index.html` (its
    `:root` token mirror, screens, `#mockup-viewer` element, script tags and
    boot script), plus an initial L1 `shared/viewer.css`. The page links
@@ -812,7 +889,10 @@ Commit after each numbered step that leaves the tree coherent.
    `getTargetFromUrl`); the harness's T-resolve group, which loads
    `viewer.js` directly (L4 Layer 2 exception), because the step 2 page's
    boot script cannot become ready until step 4; add T-verify as a suite
-   case (the manifest and page exist from step 2); run the suite.
+   case (the manifest and page exist from step 2); run the suite. In the same
+   commit as the suite, add P15's five entries to `sync-manifest.yaml`; `git
+   add` the new files first, since the checker reads tracked paths only, then
+   run S5.
 4. L1 host and product roles; all of P5's shell markup (both edge buttons,
    both `<aside>` drawers, `#mockup-nav`, `#state-panel`, the `#meta-*` rows,
    and the viewport switch when more than one viewport is declared), with
