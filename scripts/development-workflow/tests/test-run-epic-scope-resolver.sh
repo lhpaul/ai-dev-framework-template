@@ -178,6 +178,7 @@ JSON
       124) labels_json='[]' ;;
       125) labels_json='[{"name":"integration-branch:delegated-epic-orchestration"}]' ;;
       126) labels_json='[{"name":"integration-branch:delegated-epic-orchestration"}]' ;;
+      127) labels_json='[{"name":"integration-branch:delegated-epic-orchestration"}]' ;;
     esac
     jq -n \
       --argjson number "$issue_number" \
@@ -196,7 +197,7 @@ JSON
     fi
     labels_json='[]'
     case "$issue_number" in
-      101|102|103|104|107|109|110|111) labels_json='[{"name":"integration-branch:delegated-epic-orchestration"}]' ;;
+      101|102|103|104|107|109|110|111|127) labels_json='[{"name":"integration-branch:delegated-epic-orchestration"}]' ;;
       105) labels_json='[{"name":"integration-branch:alpha"}]' ;;
       106) labels_json='[{"name":"integration-branch:beta"}]' ;;
       113) labels_json='[{"name":"integration-branch:foo"}]' ;;
@@ -228,7 +229,7 @@ JSON
     case "$base" in
       develop-delegated-epic-orchestration)
         cat <<'JSON'
-[[{"number":2101,"title":"Merged plan PR","head":{"ref":"implementation-plan/101-one"},"base":{"ref":"develop-delegated-epic-orchestration"},"state":"closed","draft":false,"labels":[],"merged_at":"2026-06-12T11:00:00Z"},{"number":2102,"title":"Plan PR","head":{"ref":"implementation-plan/102-two"},"base":{"ref":"develop-delegated-epic-orchestration"},"state":"open","draft":false,"labels":[{"name":"ready-for-human-review"}],"merged_at":null},{"number":2103,"title":"Merged PR","head":{"ref":"feature/103-three"},"base":{"ref":"develop-delegated-epic-orchestration"},"state":"closed","draft":false,"labels":[],"merged_at":"2026-06-12T12:00:00Z"},{"number":2104,"title":"Closed unmerged PR","head":{"ref":"feature/104-four"},"base":{"ref":"develop-delegated-epic-orchestration"},"state":"closed","draft":false,"labels":[],"merged_at":null},{"number":2110,"title":"Unready PR","head":{"ref":"feature/110-ten"},"base":{"ref":"develop-delegated-epic-orchestration"},"state":"open","draft":false,"labels":[],"merged_at":null},{"number":2112,"title":"Merged unlabeled issue PR","head":{"ref":"feature/112-twelve"},"base":{"ref":"develop-delegated-epic-orchestration"},"state":"closed","draft":false,"labels":[],"merged_at":"2026-06-13T13:00:00Z"}]]
+[[{"number":2101,"title":"Merged plan PR","head":{"ref":"implementation-plan/101-one"},"base":{"ref":"develop-delegated-epic-orchestration"},"state":"closed","draft":false,"labels":[],"merged_at":"2026-06-12T11:00:00Z"},{"number":2102,"title":"Plan PR","head":{"ref":"implementation-plan/102-two"},"base":{"ref":"develop-delegated-epic-orchestration"},"state":"open","draft":false,"labels":[{"name":"ready-for-human-review"}],"merged_at":null},{"number":2103,"title":"Merged PR","head":{"ref":"feature/103-three"},"base":{"ref":"develop-delegated-epic-orchestration"},"state":"closed","draft":false,"labels":[],"merged_at":"2026-06-12T12:00:00Z"},{"number":2104,"title":"Closed unmerged PR","head":{"ref":"feature/104-four"},"base":{"ref":"develop-delegated-epic-orchestration"},"state":"closed","draft":false,"labels":[],"merged_at":null},{"number":2110,"title":"Unready PR","head":{"ref":"feature/110-ten"},"base":{"ref":"develop-delegated-epic-orchestration"},"state":"open","draft":false,"labels":[],"merged_at":null},{"number":2112,"title":"Merged unlabeled issue PR","head":{"ref":"feature/112-twelve"},"base":{"ref":"develop-delegated-epic-orchestration"},"state":"closed","draft":false,"labels":[],"merged_at":"2026-06-13T13:00:00Z"},{"number":2127,"title":"Merged feat alias PR","head":{"ref":"feat/127-alias"},"base":{"ref":"develop-delegated-epic-orchestration"},"state":"closed","draft":false,"labels":[],"merged_at":"2026-06-13T14:00:00Z"}]]
 JSON
         ;;
       develop-custom)
@@ -255,6 +256,9 @@ JSON
   search\ prs\ 11\ in:head\ --repo\ lhpaul/ai-dev-framework-template\ --head\ feature/\ --json\ number\ -q\ .[].number)
     printf '2114\n'
     ;;
+  search\ prs\ 128\ in:head\ --repo\ lhpaul/ai-dev-framework-template\ --head\ feat/\ --json\ number\ -q\ .[].number)
+    printf '2128\n'
+    ;;
   search\ prs\ *\ in:head\ --repo\ lhpaul/ai-dev-framework-template\ --head\ *\ --json\ number\ -q\ .[].number)
     ;;
   pr\ list\ --state\ all\ --search\ *\ in:head\ --json\ number,title,state,headRefName,baseRefName,isDraft,labels,mergedAt\ --limit\ 100)
@@ -279,10 +283,24 @@ JSON
 [{"number":2124,"title":"Team-prefixed unlabeled PR","state":"OPEN","headRefName":"feature/lh-124-prefixed","baseRefName":"develop","isDraft":false,"labels":[{"name":"ready-for-human-review"}],"mergedAt":null}]
 JSON
         ;;
+      128)
+        if [ "${MOCK_PR_LIST_SEARCH_EMPTY:-}" = "$search_issue" ]; then
+          printf '[]\n'
+          exit 0
+        fi
+        cat <<'JSON'
+[{"number":2128,"title":"Merged feat alias PR","state":"MERGED","headRefName":"feat/128-alias","baseRefName":"develop","isDraft":false,"labels":[],"mergedAt":"2026-06-14T10:00:00Z"}]
+JSON
+        ;;
       *)
         printf '[]\n'
         ;;
     esac
+    ;;
+  pr\ view\ 2128\ --json\ number,title,state,headRefName,baseRefName,isDraft,labels,mergedAt)
+    cat <<'JSON'
+{"number":2128,"title":"Merged feat alias PR","state":"MERGED","headRefName":"feat/128-alias","baseRefName":"develop","isDraft":false,"labels":[],"mergedAt":"2026-06-14T10:00:00Z"}
+JSON
     ;;
   pr\ view\ 2114\ --json\ number,title,state,headRefName,baseRefName,isDraft,labels,mergedAt)
     cat <<'JSON'
@@ -520,6 +538,24 @@ run_test "head_search_fallback_detects_team_prefixed_branch" "in_review" "$(prin
 run_test "head_search_fallback_preserves_team_prefixed_pr_number" "2124" "$(printf '%s\n' "$team_prefix_fallback_output" | jq -r '.items[0].pullRequests.open[0].number')"
 run_test "head_search_fallback_uses_broad_prefix_query" "yes" "$(
   awk 'index($0, "search prs 124 in:head --repo lhpaul/ai-dev-framework-template --head feature/") { found=1 } END { print found ? "yes" : "no" }' "$CALL_LOG"
+)"
+
+# #2223: feat/ is the feature/ alias (#1401). A merged feat/ child counts as a
+# merged implementation through the base scan, the primary head search and
+# the per-prefix fallback search.
+feat_base_scan_output="$(run_json --items 127)"
+run_test "feat_alias_base_scan_finds_merged_pr" "2127" "$(printf '%s\n' "$feat_base_scan_output" | jq -r '.items[0].pullRequests.merged[0].number')"
+run_test "feat_alias_base_scan_counts_merged_implementation" "already_merged" "$(printf '%s\n' "$feat_base_scan_output" | jq -r '.items[0].group')"
+
+feat_head_search_output="$(MOCK_PR_LIST_SEARCH=1 run_json --items 128)"
+run_test "feat_alias_head_search_finds_merged_pr" "feat/128-alias" "$(printf '%s\n' "$feat_head_search_output" | jq -r '.items[0].pullRequests.merged[0].headRefName')"
+run_test "feat_alias_head_search_counts_merged_implementation" "already_merged" "$(printf '%s\n' "$feat_head_search_output" | jq -r '.items[0].group')"
+
+: > "$CALL_LOG"
+feat_fallback_output="$(MOCK_PR_LIST_SEARCH=1 MOCK_PR_LIST_SEARCH_EMPTY=128 run_json --items 128)"
+run_test "feat_alias_fallback_counts_merged_implementation" "already_merged" "$(printf '%s\n' "$feat_fallback_output" | jq -r '.items[0].group')"
+run_test "feat_alias_fallback_probes_feat_prefix" "yes" "$(
+  awk 'index($0, "search prs 128 in:head --repo lhpaul/ai-dev-framework-template --head feat/ ") { found=1 } END { print found ? "yes" : "no" }' "$CALL_LOG"
 )"
 
 closed_output="$(run_json --items 109)"

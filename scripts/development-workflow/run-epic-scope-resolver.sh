@@ -378,6 +378,16 @@ fetch_prs_for_base() {
 # Kept as a jq fragment so head-search and base-scan filters stay aligned.
 HEAD_REF_TEAM_PREFIX_RE='(([A-Z][A-Z0-9]{1,7}|[a-z][a-z0-9])-)?'
 
+# Workflow branch kinds that may carry an item's PR. feat/ is the feature/
+# alias (#1401), mirroring workflow-lib.sh branch_prefix(); kept here as jq
+# fragments because the filters run inside jq and cannot call the shell
+# helper (#2223). HEAD_REF_IMPL_KIND_RE is the implementation subset that
+# counts as a merged implementation.
+HEAD_REF_IMPL_KIND_RE='(feature|feat|fix|refactor|hotfix)'
+HEAD_REF_KIND_RE='(spec|implementation-plan|feature|feat|fix|refactor|hotfix)'
+# Prefixes probed by the gh search fallback; same set as HEAD_REF_KIND_RE.
+HEAD_REF_KIND_PREFIXES='spec implementation-plan feature feat fix refactor hotfix'
+
 # Fallback when label-derived base scans miss PRs on integration branches
 # (develop-<slug>) that are not represented by integration-branch:* labels in scope.
 #
@@ -415,12 +425,12 @@ discover_prs_via_head_search_uncached() {
   if search_json="$(gh pr list --state all --search "${issue} in:head" \
       --json number,title,state,headRefName,baseRefName,isDraft,labels,mergedAt \
       --limit 100 2>/dev/null)"; then
-    if ! primary_result="$(jq --arg issue "$issue" --arg team_prefix_re "$HEAD_REF_TEAM_PREFIX_RE" '
+    if ! primary_result="$(jq --arg issue "$issue" --arg team_prefix_re "$HEAD_REF_TEAM_PREFIX_RE" --arg kind_re "$HEAD_REF_KIND_RE" '
       {
         open: [
           .[]
           | select(.state == "OPEN")
-          | select(.headRefName | test("^(spec|implementation-plan|feature|fix|refactor|hotfix)/" + $team_prefix_re + $issue + "(-|$)"))
+          | select(.headRefName | test("^" + $kind_re + "/" + $team_prefix_re + $issue + "(-|$)"))
           | {
               number,
               title,
@@ -434,7 +444,7 @@ discover_prs_via_head_search_uncached() {
         merged: [
           .[]
           | select(.mergedAt != null)
-          | select(.headRefName | test("^(spec|implementation-plan|feature|fix|refactor|hotfix)/" + $team_prefix_re + $issue + "(-|$)"))
+          | select(.headRefName | test("^" + $kind_re + "/" + $team_prefix_re + $issue + "(-|$)"))
           | {
               number,
               title,
@@ -457,7 +467,7 @@ discover_prs_via_head_search_uncached() {
     fi
   fi
 
-  for prefix in spec implementation-plan feature fix refactor hotfix; do
+  for prefix in $HEAD_REF_KIND_PREFIXES; do
     numbers=""
     if ! numbers="$(gh search prs "${issue} in:head" --repo "$repo" --head "${prefix}/" --json number -q '.[].number' 2>/dev/null)"; then
       numbers=""
@@ -581,9 +591,9 @@ linked_pr_json() {
     [ -n "$base" ] || continue
     cache_file="$(fetch_prs_for_base "$base")"
 
-    if ! open_prs="$(jq --arg issue "$issue" --arg team_prefix_re "$HEAD_REF_TEAM_PREFIX_RE" --argjson acc "$open_prs" '
+    if ! open_prs="$(jq --arg issue "$issue" --arg team_prefix_re "$HEAD_REF_TEAM_PREFIX_RE" --arg kind_re "$HEAD_REF_KIND_RE" --argjson acc "$open_prs" '
           $acc + [ .[][] | select(.state == "open")
-            | select(.head.ref | test("^(spec|implementation-plan|feature|fix|refactor|hotfix)/" + $team_prefix_re + $issue + "(-|$)"))
+            | select(.head.ref | test("^" + $kind_re + "/" + $team_prefix_re + $issue + "(-|$)"))
             | {
                 number,
                 title,
@@ -597,9 +607,9 @@ linked_pr_json() {
       error_exit "failed to parse open PRs targeting ${base} while resolving issue #${issue}."
     fi
 
-    if ! merged_prs="$(jq --arg issue "$issue" --arg team_prefix_re "$HEAD_REF_TEAM_PREFIX_RE" --argjson acc "$merged_prs" '
+    if ! merged_prs="$(jq --arg issue "$issue" --arg team_prefix_re "$HEAD_REF_TEAM_PREFIX_RE" --arg kind_re "$HEAD_REF_KIND_RE" --argjson acc "$merged_prs" '
           $acc + [ .[][] | select(.merged_at != null)
-            | select(.head.ref | test("^(spec|implementation-plan|feature|fix|refactor|hotfix)/" + $team_prefix_re + $issue + "(-|$)"))
+            | select(.head.ref | test("^" + $kind_re + "/" + $team_prefix_re + $issue + "(-|$)"))
             | {
                 number,
                 title,
@@ -745,7 +755,7 @@ enrich_item() {
     error_exit "failed to normalize PR state for issue #${issue}."
   fi
   dep_json="$(dependency_json "$body")"
-  if ! merged_impl_count="$(printf '%s\n' "$pr_json" | jq '[.merged[] | select(.headRefName | test("^(feature|fix|refactor|hotfix)/"))] | length')"; then
+  if ! merged_impl_count="$(printf '%s\n' "$pr_json" | jq --arg impl_kind_re "$HEAD_REF_IMPL_KIND_RE" '[.merged[] | select(.headRefName | test("^" + $impl_kind_re + "/"))] | length')"; then
     error_exit "failed to parse merged PR state for issue #${issue}."
   fi
   if ! open_review_count="$(printf '%s\n' "$pr_json" | jq '[.open[] | select(.labels | index("ready-for-human-review"))] | length')"; then
