@@ -18,6 +18,8 @@ Usage:
 
 Checks whether spec/* and implementation-plan/* PRs contain only the expected
 documentation-stage artifacts before ready-for-human-review is applied.
+A spec PR may also carry design assets under <dev-folder>/assets/ when the
+same PR changes that development folder's 1_*_specs.md document.
 EOF
 }
 
@@ -137,6 +139,46 @@ path_allowed_for_stage() {
   esac
 }
 
+path_has_unsafe_segment() {
+  case "/$1/" in
+    */./*|*/../*|*//*) return 0 ;;
+  esac
+  return 1
+}
+
+spec_document_folder() {
+  local path="$1"
+
+  if path_has_unsafe_segment "$path"; then
+    return 1
+  fi
+  if [[ "$path" =~ ^(docs/specs/developments/.+)/1_[^/]+_specs(\.doc)?\.md$ ]]; then
+    printf '%s\n' "${BASH_REMATCH[1]}"
+    return 0
+  fi
+  return 1
+}
+
+# Protocol 01 copies confirmed design assets into <dev-folder>/assets/ in the
+# spec PR. Allow them only when the same PR changes that folder's
+# 1_*_specs.md document (#1994).
+spec_design_asset_allowed() {
+  local path="$1"
+  local spec_folders="$2"
+  local folder
+
+  if path_has_unsafe_segment "$path"; then
+    return 1
+  fi
+  while IFS= read -r folder; do
+    [ -z "$folder" ] && continue
+    case "$path" in
+      "$folder"/assets/?*) return 0 ;;
+    esac
+  done <<< "$spec_folders"
+  return 1
+}
+
 base64_decode() {
   if base64 --help 2>&1 | grep -q -- '--decode'; then
     base64 --decode
@@ -174,16 +216,27 @@ classify_state() {
     result="mismatch"
     reason="no stage artifact changed"
   else
-    local encoded path
+    local encoded path folder spec_folders=""
+    local -a paths=()
     while IFS= read -r encoded; do
       [ -z "$encoded" ] && continue
       path="$(printf '%s' "$encoded" | base64_decode)"
-      if ! path_allowed_for_stage "$stage" "$path"; then
-        unexpected_json="$(printf '%s\n' "$unexpected_json" | jq --arg path "$path" '. + [$path]')"
+      paths+=("$path")
+      if [ "$stage" = "spec" ] && folder="$(spec_document_folder "$path")"; then
+        spec_folders="${spec_folders}${folder}"$'\n'
       fi
     done <<EOF
 $(printf '%s\n' "$state_json" | jq -r '[.changed_files[]?, .files[]?.path?] | .[] | @base64')
 EOF
+    for path in ${paths[@]+"${paths[@]}"}; do
+      if path_allowed_for_stage "$stage" "$path"; then
+        continue
+      fi
+      if [ "$stage" = "spec" ] && spec_design_asset_allowed "$path" "$spec_folders"; then
+        continue
+      fi
+      unexpected_json="$(printf '%s\n' "$unexpected_json" | jq --arg path "$path" '. + [$path]')"
+    done
     if [ "$(printf '%s\n' "$unexpected_json" | jq 'length')" -gt 0 ]; then
       aligned=false
       result="mismatch"
