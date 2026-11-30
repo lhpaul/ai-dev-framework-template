@@ -771,12 +771,14 @@ async function viewportCase() {
   const inner = (page) => [page.productWin.innerWidth, page.productWin.innerHeight];
   const pressed = (page) => page.all('.mv-viewport[aria-pressed="true"]').map((n) => n.dataset.viewport);
   const switcher = (page) => page.all('.mv-viewport').map((n) => [n.dataset.viewport, n.textContent]);
+  // Centred in the canvas's client box: a classic scrollbar takes room from it.
   const centred = (page, axis) => {
     const frame = page.productFrame.parentElement.parentElement.getBoundingClientRect();
-    const canvas = page.q('.mv-canvas').getBoundingClientRect();
+    const canvas = page.q('.mv-canvas');
+    const box = canvas.getBoundingClientRect();
     return axis === 'x'
-      ? Math.abs((frame.left + frame.right) / 2 - (canvas.left + canvas.right) / 2)
-      : Math.abs((frame.top + frame.bottom) / 2 - (canvas.top + canvas.bottom) / 2);
+      ? Math.abs((frame.left + frame.right) / 2 - (box.left + canvas.clientWidth / 2))
+      : Math.abs((frame.top + frame.bottom) / 2 - (box.top + canvas.clientHeight / 2));
   };
   const scrolls = (page) => {
     const canvas = page.q('.mv-canvas');
