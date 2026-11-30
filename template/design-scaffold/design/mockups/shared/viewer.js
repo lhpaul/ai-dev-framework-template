@@ -530,7 +530,8 @@
     const appName = options.appName || 'Mockup';
     const viewports = viewportsOf(manifest);
     const frameKind = frameOf(manifest);
-    // Written only by applyTarget, post and the drawer functions.
+    // Writers: target by applyTarget only, seq by post, openDrawer by the
+    // drawer functions and render, ready by markReady.
     const state = { target: null, seq: 0, openDrawer: null, ready: false };
     let shell = null;
     let timeoutMessage = null;
