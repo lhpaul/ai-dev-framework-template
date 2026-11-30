@@ -21,12 +21,28 @@ else
   readonly REVIEW_DOCTRINE_MAX_BYTES=12000
 fi
 
+# zsh does not set BASH_SOURCE, so record this file's directory while it is
+# being sourced; %x is the file zsh is reading (#1860). Without it every
+# config lookup misses .ai-dev-workflow.yaml when the library is sourced from
+# zsh, and tracker updates are skipped for lack of a project number.
+if [ -z "${BASH_SOURCE[0]:-}" ] && [ -n "${ZSH_VERSION:-}" ]; then
+  eval '_WORKFLOW_LIB_ZSH_SOURCE=${(%):-%x}'
+  # shellcheck disable=SC2154 # assigned by the zsh-only eval above
+  _WORKFLOW_LIB_DIR="$(CDPATH='' cd -- "$(dirname -- "$_WORKFLOW_LIB_ZSH_SOURCE")" && pwd)"
+  unset _WORKFLOW_LIB_ZSH_SOURCE
+fi
+
 workflow_script_dir() {
-  if [[ -z "${BASH_SOURCE[0]:-}" ]]; then
-    printf 'ERROR: BASH_SOURCE[0] is unset — source workflow-lib.sh from a Bash script or via:\n  bash -c "source scripts/development-workflow/workflow-lib.sh"\n' >&2
-    return 1
+  if [[ -n "${BASH_SOURCE[0]:-}" ]]; then
+    CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd
+    return
   fi
-  CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd
+  if [[ -n "${_WORKFLOW_LIB_DIR:-}" ]]; then
+    printf '%s\n' "$_WORKFLOW_LIB_DIR"
+    return 0
+  fi
+  printf 'ERROR: cannot locate workflow-lib.sh (BASH_SOURCE[0] is unset) — source it from Bash or zsh, or via:\n  bash -c "source scripts/development-workflow/workflow-lib.sh"\n' >&2
+  return 1
 }
 
 workflow_repo_root() {
@@ -3453,6 +3469,9 @@ _workflow_update_tracker_status_best_effort_impl() {
   project_number="${GITHUB_PROJECT_NUMBER:-$(workflow_issue_tracker_project_number)}"
   if [ -z "$project_number" ]; then
     echo "Warning: GITHUB_PROJECT_NUMBER not set and no project_number in .ai-dev-workflow.yaml; skipping tracker status update."
+    # Repeat on stderr so a caller that captures stdout still shows the skip
+    # (#1860), naming the file that was read.
+    echo "WARNING: tracker status for issue #${issue_number} not set to '${status_label}': no GitHub project number (GITHUB_PROJECT_NUMBER unset; issue_tracker.project_number not found in $(workflow_config_file 2>/dev/null || echo '<unresolved config path>'))." >&2
     return 0
   fi
 
@@ -3583,7 +3602,7 @@ print(item.get('status') or '', end='')
 # durable journal, inspected by the composed caller, owns completion evidence.
 workflow_merge_budget_helper() {
   local helper_dir
-  helper_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  helper_dir="$(workflow_script_dir)"
   python3 "$helper_dir/workflow-merge-budget.py" "$@"
 }
 
@@ -3624,7 +3643,7 @@ update_tracker_status_best_effort() {
     return $?
   fi
   local helper_dir
-  helper_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  helper_dir="$(workflow_script_dir)"
   workflow_merge_budget_helper run-step --session "$WORKFLOW_MERGE_BUDGET_SESSION" \
     --repo "$WORKFLOW_MERGE_BUDGET_REPO" --pr "$WORKFLOW_MERGE_BUDGET_PR" \
     --phase tracker --step "$step" --issue "$1" --status "$2" -- \
