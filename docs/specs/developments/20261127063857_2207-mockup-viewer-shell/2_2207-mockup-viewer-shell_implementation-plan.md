@@ -33,9 +33,7 @@ The implementation PR carries the vault replacement text.
 500 lines of browser JavaScript with two roles, the address and viewport
 tables, a small message protocol and focus handling. The test needs a browser
 driver built from `--dump-dom` and a harness page, plus CI-versus-local Chrome
-discovery. No workflow, reviewer configuration, checkpoint policy or
-`.ai-dev-workflow.yaml` change; the one configuration edit is P15's five
-exemption entries in `sync-manifest.yaml`.
+discovery. The workflow and configuration scope is stated in L6.
 
 **Dependencies**: #2206 (merged in #2232; its verify script checks the example
 manifest, V6) and #2211 (merged in #2228; the scaffold, V3). The spec is merged
@@ -327,10 +325,20 @@ Each decision is stated here once; every other section refers to it by label.
   - `template/design-scaffold/design/mockups/shared/viewer.css`
   - `template/design-scaffold/design/mockups/shared/viewer.js`
 
-  Each entry's `reason` reads: `test-mockup-viewer.sh reads this opt-in
-  scaffold file only where the scaffold exists; sync never ships it (#2211 P1)
-  and the suite reports NOT APPLICABLE without the scaffold (#2207 P12)`. The
-  manifest's comment above the list speaks of paths a test names without
+  Each entry's `reason` is the same text, written as a double-quoted value:
+
+  ```yaml
+  reason: "test-mockup-viewer.sh reads this opt-in scaffold file only where the scaffold exists; sync never ships it (#2211 P1) and the suite reports NOT APPLICABLE without the scaffold (#2207 P12)"
+  ```
+
+  The quotes are required. The checker reads the list through the selector's
+  `strip_inline_comment`, which treats a `#` outside quotes as the start of a
+  comment, even with no space before it. An unquoted value is stored only up
+  to `sync never ships it (`, and nothing reports it: the reason is still
+  nonblank, so the checker stays clean and its test passes (V18). S5 checks
+  that each reason is read complete.
+
+  The manifest's comment above the list speaks of paths a test names without
   reading them, and warns against silencing a real dependency. This suite does
   read these files wherever they exist. The use is accepted because the
   manifest cannot make them a shipped dependency (D2, #2211 P1): sync never
@@ -344,8 +352,10 @@ Each decision is stated here once; every other section refers to it by label.
   no globs here), so a scaffold path the suite starts to name later is
   reported as a gap. If S5 reports an uncovered path outside this list, the
   suite stops naming it or the implementation stops for a human decision; it
-  adds no sixth entry. No helper changes: the checker's report on the template
-  gains five `EXEMPT` lines from this new data.
+  adds no sixth entry. AC22's rule that no existing workflow helper changes
+  its output is read as no change to a helper's code or behaviour. The
+  checker's report on the template gains five `EXEMPT` lines and counts the new
+  suite because its input changed, not the helper.
 
 ### Acceptance criteria coverage
 
@@ -402,6 +412,7 @@ merge, 2026-11-27).
 | V15 | No existing script, test or workflow reads the removed `.gitkeep` files or the reference sections this plan edits | `git grep -n -e design-scaffold -e '\.gitkeep' -e mockup-framework b28c1192 -- scripts .github .claude .cursor .agents .codex` | 7 lines: a link to `mockup-framework.md#manifest` in `scripts/development-workflow/README.md` (an anchor this plan keeps), contract comments in `mockup-manifest-verify.py`, `mockup-manifest-verify.sh` and `workflow-lib.sh`, and `.gitkeep` only in the unrelated `changelog.d/` handling of `changelog-fragments.sh` and its test; no `design-scaffold` match |
 | V16 | A suite naming the five scaffold files fails sync coverage without exemptions and passes with them | run 2026-11-30 in a disposable repository made from `git archive b28c1192`: stand-in files at the five P15 paths, both `.gitkeep` files removed, a stub `tests/test-mockup-viewer.sh` holding five `# covers:` lines and the P12 gate, `git add -A`; `check-sync-manifest-coverage.py --role <role>` before and after appending the five entries; then `test-check-sync-manifest-coverage.sh`, the selector, and every suite that `select-test-suites.sh` picks for a `sync-manifest.yaml` change | before: `single_repo` and `workflow_hub` `UNCOVERED_COUNT=5`, `RESULT=gaps_found`; `product_repo` clean. After: all three `RESULT=clean`, with `EXEMPT_COUNT=11` (6 existing, 5 new) for the first two and 0 for `product_repo`; the coverage test reports 103 passed, 0 failed; the selector selects no `design-scaffold` path for any role; all 16 selected suites pass (macOS) |
 | V17 | Readers of the exemption list, the checker and the manifest file | `git grep -n -e sync_coverage_exemptions -e check-sync-manifest-coverage b28c1192 -- scripts .github .claude .cursor .agents .codex docs/workflow ':!scripts/development-workflow/tests/fixtures'`; `git grep -l 'sync-manifest\.yaml' b28c1192 -- scripts .github/workflows ':!scripts/development-workflow/tests/fixtures'` | the list is read only by `check-sync-manifest-coverage.py` (line 377); `workflow-config-resolver.py` line 153 only names the key for diagnostics. The checker is run by its test, by `test_config_error_diagnostics.py` (its own fixture manifests) and by the sync-template pre-flight (`.claude`, `.cursor` and `.codex` surfaces); `sync-template-merge.py` loads it and calls only `entry_matches`; two other test files copy it into fixtures. Other readers of the manifest file are the selector, `validate-workflow-hub-skeletons.py`, the workflow file's header comment, the scripts README and test files. `sync-manifest.yaml` itself is `always_sync` `shared` (line 206) |
+| V18 | The checker reads P15's reason complete only when it is double-quoted | run 2026-11-30 in a disposable repository made as in V16: P15's five entries appended with the reason text unquoted, then double-quoted; the checker for each role, `test-check-sync-manifest-coverage.sh` and the S5 reason command | unquoted: each reason ends at `sync never ships it (`, the checker is `RESULT=clean` for all three roles, the coverage test reports 103 passed and the S5 command prints `5 False`; double-quoted: all three roles `RESULT=clean`, 103 passed, and the command prints `5 True` |
 
 The probes in V7, V8, V10 and V13 were run on macOS with Google Chrome; the
 implementation re-runs them as suite cases, and the CI run is the evidence for
@@ -420,7 +431,8 @@ the Linux runner (S3).
   P3's posted-message ordering is not probed in the log; T-race is its
   evidence.
 - Rule 5 (composed call site): applies to P15's manifest edit; the consumers
-  are enumerated in V17. The checker consults an exemption only after
+  are enumerated in V17, and the value the checker reads from the `reason`
+  field is recorded in V18. The checker consults an exemption only after
   `classify()` finds no entry for the path (exact `project_specific`, then
   `always_sync` or `special_handling`, then `project_specific` globs), so an
   entry cannot change a covered or project-owned result. Outcome at each
@@ -784,7 +796,33 @@ shellcheck --severity=warning scripts/development-workflow/tests/test-mockup-vie
 - S5: for each of `--role single_repo`, `workflow_hub` and `product_repo`,
   `python3 -B scripts/development-workflow/check-sync-manifest-coverage.py`
   reports `RESULT=clean`, with the five P15 paths listed as `EXEMPT` for the
-  first two; `test-check-sync-manifest-coverage.sh` passes (AC22, AC23).
+  first two; `test-check-sync-manifest-coverage.sh` passes (AC22, AC23). The
+  checker does not print reasons, so this command, run from the repository
+  root, confirms that it reads all five complete (P15); it prints `5 True`:
+
+  ```bash
+  python3 -B - <<'PY'
+  import importlib.util, sys
+  from pathlib import Path
+
+  def load(name):
+      path = Path('scripts/development-workflow') / (name + '.py')
+      spec = importlib.util.spec_from_file_location(name.replace('-', '_'), path)
+      module = importlib.util.module_from_spec(spec)
+      sys.modules[spec.name] = module
+      spec.loader.exec_module(module)
+      return module
+
+  checker = load('check-sync-manifest-coverage')
+  selector = load('select-sync-manifest-entries')
+  entries = checker.parse_section_list(
+      Path('sync-manifest.yaml'), 'sync_coverage_exemptions',
+      selector.strip_inline_comment)
+  reasons = [e['reason'] for e in entries
+             if e['path'].startswith('template/design-scaffold/')]
+  print(len(reasons), all(r.endswith('(#2207 P12)') for r in reasons))
+  PY
+  ```
 
 ---
 
