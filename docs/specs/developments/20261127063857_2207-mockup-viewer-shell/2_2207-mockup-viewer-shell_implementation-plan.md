@@ -98,9 +98,9 @@ Each decision is stated here once; every other section refers to it by label.
     as a folder URL such as `/example-app/`) plus the canonical hash with
     `chrome=off` added, sizes it by the viewport table and draws the
     product frame decoration around it (P6). It never changes the frame's
-    `src` after creating it; every later change is a `show` message (P3),
-    because a fragment navigation inside a frame adds a browser history entry
-    (V13). It sets `data-mockup-screen`, `data-mockup-state`,
+    `src` after creating it; every later change is a `show` message (P3), so
+    no fragment navigation happens in the frame (P7, V13). It sets
+    `data-mockup-screen`, `data-mockup-state`,
     `data-mockup-viewport`, `data-mockup-chrome` and `data-mockup-hash` (the
     canonical hash it wrote) on `<body>` and the document title (UC2), so a
     plain `--dump-dom` can observe the result (P9).
@@ -127,12 +127,20 @@ Each decision is stated here once; every other section refers to it by label.
   same reason; the payload is only ids that are already in the address.
   The host sets `handler` to true only for a selection in the pages drawer
   (RADAR runs `navHandlers` on a navigation click only); a state or viewport
-  selection, a hand-edited address and back or forward send false.
+  selection, the first load, a hand-edited address and back or forward send
+  false.
+  The host posts the first load's `show` once, from the frame element's
+  `load` event, for the target it then holds. The boot script (P8) loads the
+  manifest without a `fetch`, so the product listens before that event. A
+  page that loads it by `fetch` may miss that `show`; its first `shown` still
+  brings the host in step, because it carries no `seq`.
   The host numbers each `show` with an increasing `seq`. A `shown` that
   echoes the latest `seq` answers the host and adds no history entry (the
   host already pushed one for the selection, BR16). The product echoes the
   `seq` of the `show` it is handling on the `shown` that answers it, including
-  a target a `navHandlers` entry shows before it returns. A `shown` with an
+  a target a `navHandlers` entry shows before it returns. When an entry
+  returns without showing a target, the product still answers: it posts a
+  `shown` with that `seq`, naming the target it is showing. A `shown` with an
   older `seq` is stale and ignored. A `shown` with no `seq` was started by the
   product itself (a link inside the product, AC17, through P7's
   product-initiated navigation) and adds one history entry, unless it names
@@ -362,6 +370,8 @@ the Linux runner (S3).
   repository; P11 prints the binary and version in CI, and S3 records it.
   If CI finds no Chrome, the suite fails by design (row 2) and the
   implementation stops for a human decision rather than changing a workflow.
+  P3's posted-message ordering is not probed in the log; T-race is its
+  evidence.
 - Rule 5 (composed call site): not triggered. The plan changes, deletes or
   replaces no unit that has consumers: the removed `.gitkeep` files and the
   edited reference sections have none (V15), and the selector is unchanged.
@@ -386,7 +396,7 @@ beyond that set.
 | Artifact owner | `single_repo`: this repository owns the plan and the code | `.ai-dev-workflow.yaml` has no `mode:` key (V2) | 2026-11-27T19:23Z, `b28c1192` | #2207; #2242 to #2244 do not change `.ai-dev-workflow.yaml` | `Verified` |
 | Dependencies #2206 and #2211 | the verify script and the five scaffold files are on the base | `git ls-tree origin/develop` for `scripts/development-workflow/mockup-manifest-verify.sh` and `template/design-scaffold/` (5 files; V3, V6) | 2026-11-27T19:23Z, `b28c1192` | #2207; #2242 to #2244 touch neither path | `Verified` |
 | Scaffold not synced | `sync-manifest.yaml` has no `design-scaffold` entry (#2211 P1) | `git show origin/develop:sync-manifest.yaml` (0 matches; V4) | 2026-11-27T19:23Z, `b28c1192` | #2207; #2242 to #2244 do not change `sync-manifest.yaml` | `Verified` |
-| CI runner and path filter | `workflow-tests.yml` runs on `ubuntu-latest`; its `pull_request` trigger is path-filtered (#1997), with the nightly full run as backstop (AC20) | `.github/workflows/workflow-tests.yml` lines 70 to 73 and 120 | 2026-11-27T19:23Z, `b28c1192` | #2207; #2242 to #2244 do not change the workflow or `select-test-suites.sh` | `Verified` |
+| CI runner and path filter | `workflow-tests.yml` runs on `ubuntu-latest`; its `pull_request` trigger is path-filtered (#1997), with the nightly full run as backstop (AC20) | `.github/workflows/workflow-tests.yml` lines 70, 78 to 80 and 120 | 2026-11-27T19:23Z, `b28c1192` | #2207; #2242 to #2244 do not change the workflow or `select-test-suites.sh` | `Verified` |
 
 That the `ubuntu-latest` image ships Google Chrome is a Rule 4 claim, not an
 operational value this repository records. It is handled in Factual claim
@@ -433,7 +443,8 @@ bounded poll under the suite's watchdog, L4).
 
 - `mockup-manifest.js`, data form: `$kind` `design-intent`, `$status`
   `complete`, `frame` `browser`, `default_screen` `home`, two viewports
-  (`desktop` 1440 × 900, `mobile` 393 × 852), and these screens:
+  (`desktop`, labelled `Desktop`, 1440 × 900; `mobile`, labelled `Mobile`,
+  393 × 852), and these screens:
   - `home` (no states, `url`),
   - `sign-in` (states `empty` initial, `filled`, `invalid`; `state_label`),
   - `account` with a nested navigation entry `account-details`,
@@ -591,8 +602,8 @@ Named cases (L4). Each maps to the ACs in the coverage table above.
 | T-http | no flag | same over HTTP (AC3) |
 | T-resolve | harness, pure | every address-table row and BR5 key rule: empty, repeated, unknown keys, legacy form, canonical order (AC5); and every viewport-table row, using in-harness manifest objects for rows the example cannot reach (AC15) |
 | T-address | harness | rows 1 to 8 end to end, with the address rewritten and no history entry added (AC5) |
-| T-race | harness | a product link and a host selection crossing in both orders end with the address, the panels and the product on the same target, and the selection's history entry is not duplicated; with a request for B in flight, a product navigation to C followed by a selection of C ends on C, and a back navigation to the target already shown ends on that target; in both, B's late reply is ignored as stale (P3, AC7) |
-| T-select | harness | screen and state selection close the drawer and push one history entry; selecting the screen, state or viewport already shown also closes the drawer and pushes exactly one entry (AC6, BR16) |
+| T-race | harness | a product link and a host selection crossing in both orders end with the address, the panels and the product on the same target; in each order `history.length` ends two above its value before the selection (one entry for the selection, one for the product link; the sequenced reply adds none), and when the product handles the link first both new entries name the selection's target; with a request for B in flight, a product navigation to C followed by a selection of C ends on C, and a back navigation to the target already shown ends on that target; in both, B's late reply is ignored as stale (P3, AC7) |
+| T-select | harness | screen and state selection close the drawer and push one history entry; selecting the screen or state already shown also closes the drawer and pushes exactly one entry (AC6, BR16) |
 | T-history | harness | hand-edited hash and back/forward update canvas and panels; a hand edit resolving to the target already shown is still rewritten to the canonical form (AC7, AC5) |
 | T-title | harness | title rule (AC8) |
 | T-drawers | harness | start closed, mutual exclusion, close by selection, button, scrim and `Escape` (host and forwarded), frame box unchanged (AC9) |
@@ -601,7 +612,7 @@ Named cases (L4). Each maps to the ACs in the coverage table above.
 | T-nav | harness | nesting, `nav_screen` anchor and parent marking on the example (L2), every citing entry and no highlight when uncited on the navigation variant (AC12) |
 | T-states, T-image | harness | no-states message; image with `alt` (AC13) |
 | T-no-manifest, T-missing-content | harness | BR4 and BR17 messages (AC14) |
-| T-viewport | harness | every viewport-table row: frame size, centring, canvas scroll when oversize, switch state; product `innerWidth` and `innerHeight` equal the size shown, for `browser` and `phone` too; a viewport selection keeps the screen and state and pushes one history entry; the edge buttons stay visible and inside the host window at every declared viewport and with a narrow host window (AC15, BR7) |
+| T-viewport | harness | every viewport-table row: frame size, centring, canvas scroll when oversize, switch state; product `innerWidth` and `innerHeight` equal the size shown, for `browser` and `phone` too; a viewport selection, including the viewport already shown, keeps the screen and state and pushes exactly one history entry (BR16); the edge buttons stay visible and inside the host window at every declared viewport and with a narrow host window (AC15, BR7) |
 | T-chrome-off | harness | no shell nodes painted, `Escape` inert, browser bar present, frame size same as with shell (AC16) |
 | T-chrome-off-nav | harness | product link at top-level `chrome=off` keeps `chrome=off` and adds one history entry (AC17) |
 | T-outcomes | child runs | rows 1, 2, 3 and a planted failure (AC19) |
@@ -633,38 +644,35 @@ case:
 ### Concurrent-event-source addendum
 
 The host has four event sources that share the current target: shell clicks
-and keys, `hashchange`/`popstate`, product `message`s, and the first-load
-timer. Browser JavaScript runs each handler to completion on one thread, so
-there are no data races; the hazards are ordering ones.
+and keys, `hashchange`/`popstate`, product `message`s, and the first load (the
+frame's `load` event, P3, and the first-load timer). Browser JavaScript runs
+each handler to completion on one thread, so there are no data races; the
+hazards are ordering ones.
 
 - **Shared mutable state guards**: one `state` object in the host (`target`,
   `seq`, `openDrawer`), written only by `applyTarget()`; every source goes
   through it.
-- **Re-entrancy / in-flight tracking**: a selection increments `seq` before
-  posting `show`; the answer is matched by `seq` (P3). A second selection
-  before the first answer supersedes it; the late answer is stale. A
-  product-initiated `shown` crossing an outstanding `show` follows P3's
-  arrival-order precedence and does not invalidate the `seq` (T-race).
+- **Re-entrancy / in-flight tracking**: P3's `seq` rules decide which replies
+  are stale and how a product-initiated `shown` crossing an outstanding `show`
+  resolves (T-race).
 - **Event deduplication**: `applyTarget()` takes the event's source, and the
   sources split in two.
   - **Host-originated events** (a shell selection, a `hashchange`, a
     `popstate`, the first load) always post a `show` with a new `seq`, even
     when they name the target already shown. So the latest host event always
-    supersedes any request still in flight, and a late reply to an older
-    request is stale (P3). The product answers every `show` with a `shown`
-    carrying its `seq`; when it already shows that target it changes nothing
-    and does not re-run `onShow`. History follows BR16: a shell selection
+    supersedes any request still in flight (P3). When the product already
+    shows the requested target it changes nothing, does not re-run `onShow`,
+    and still answers (P3). History follows BR16: a shell selection
     pushes exactly one entry, even for the target already shown; a
-    `hashchange` or `popstate` pushes none. When the resolved target equals
-    the one shown, the host repaints nothing beyond closing a drawer, and it
+    `hashchange`, a `popstate` and the first load push none. When the resolved
+    target equals the one shown, the host repaints nothing beyond closing a drawer, and it
     still rewrites the address to the canonical hash with `replaceState`
     when the address differs, so a hand-edited hash that resolves to the
     target already shown (for example `#home` while Home is shown) is
     corrected as BR5 and D10 require.
   - **Product messages** (a `shown` echo or a product-initiated `shown`)
-    never post a `show`. When one resolves to the target already shown, the
-    host pushes no history entry and repaints nothing, so an echoed `shown`
-    adds nothing.
+    never post a `show`. P3 says which of them adds a history entry; when one
+    resolves to the target already shown, the host repaints nothing.
 
   `history.pushState` and `replaceState` fire no `hashchange`, so the host's
   own rewrites do not loop.
@@ -672,9 +680,10 @@ there are no data races; the hazards are ordering ones.
   the first-load timer is cleared on the first `shown`. Nothing else is
   allocated.
 - **Race conditions at initialization**: the host registers its `message`
-  listener before it creates the frame, so the product's first `shown` cannot
-  be missed. The product posts nothing until its own `init` has shown a
-  target.
+  listener before it creates the frame, and the frame's `load` listener (P3)
+  before it inserts the frame, so neither the product's first `shown` nor the
+  `load` event can be missed. The product posts nothing until its own `init`
+  has shown a target.
 - **Race conditions at teardown**: none; unloading discards both documents.
 - **Error propagation across async boundaries**: a rejected `loadManifest`
   reaches `init(null, …)` and BR4's message; an exception in `onShow` is

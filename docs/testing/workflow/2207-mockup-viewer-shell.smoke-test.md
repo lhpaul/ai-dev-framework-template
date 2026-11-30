@@ -105,7 +105,7 @@ Below, `EX` stands for the absolute path of the example page.
 
 **Maps to**: AC6, AC9, AC11, AC13
 
-1. On Sign in, press the right edge button.
+1. Open the pages drawer, select Sign in, then press the right edge button.
 2. Select the `invalid` state.
 3. Open the inspector, then press the scrim.
 4. Navigate to Home and open the inspector.
