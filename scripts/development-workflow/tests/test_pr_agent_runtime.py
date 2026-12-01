@@ -701,6 +701,103 @@ class InlineProducerHTMLTests(unittest.TestCase):
         self.assertNotIn("helper()", masked)
 
 
+class CommentSplitBoundaryTests(unittest.TestCase):
+    """#2046: boundaries that let hidden markup classify as clean."""
+
+    CLEAN = "## PR Reviewer Guide\n\nNo major issues detected\n\n"
+    BLOCKER = "<h3>Recommended focus areas for review</h3><strong>Critical</strong><head>"
+    FENCE = "```html\n" + BLOCKER + "\n```\n"
+
+    def assert_refused(self, source):
+        self.assertEqual("escalate", classify(self.CLEAN + source))
+        for preserve in (True, False):
+            with self.assertRaises(ValueError):
+                runtime.mask_review_code(self.CLEAN + source, preserve_offsets=preserve)
+
+    def assert_accepted(self, source):
+        self.assertEqual("clean", classify(self.CLEAN + source))
+
+    def test_form_feed_in_html_boundary_stays_visible(self):
+        # Characterization: the originally recorded bodies, already refused by
+        # the inline-code limits before #2046.
+        for hidden in ("<head></div>", "<h3>Security concerns</h3>Undetermined</div>"):
+            for ticks in ("`", "``"):
+                with self.subTest(hidden=hidden, ticks=ticks):
+                    self.assert_refused("Unmatched " + ticks + " example.\n<div\f>" + hidden
+                                        + "\nLater " + ticks + " prose.\n")
+
+    def test_only_spaces_and_tabs_end_an_html_block(self):
+        for space in ("\f", "\v", "\x85", "\u2028", "\xa0", " \f\t"):
+            with self.subTest(space=repr(space)):
+                self.assert_refused("<div></div>\n" + space + "\n" + self.FENCE)
+        for blank in ("", "  \t", "\r"):
+            with self.subTest(blank=repr(blank)):
+                self.assert_accepted("<div></div>\n" + blank + "\n" + self.FENCE)
+
+    def test_fence_cannot_close_outside_its_indented_container(self):
+        for source in (
+            "- example\n  ```html\n  source\n\n" + self.BLOCKER + "\n```\n",
+            "1. example\n\n   ```html\n   source\n\n" + self.BLOCKER + "\n```\n",
+            "- a\n  - b\n\n   ```\nsource\n" + self.BLOCKER + "\n```\n",
+            "- example\n  ```\n  source\n" + self.BLOCKER + "\n  ```\n",
+            "- example\n   ```\n   source\n  ```\n",
+            "- x\n  ```\n  code\n    ```\n  " + self.BLOCKER + "\n  ```\n",
+            "1. x\n   ```\n   code\n\t```\n   " + self.BLOCKER + "\n   ```\n",
+            "- x\n  ~~~~\n  code\n      ~~~~~ \n  " + self.BLOCKER + "\n  ~~~~\n",
+        ):
+            with self.subTest(source=source):
+                self.assert_refused(source)
+
+    def test_fence_on_a_list_marker_line_is_refused(self):
+        for marker in ("-", "+", "*", "1.", "12)"):
+            with self.subTest(marker=marker):
+                self.assert_refused(marker + " ~~~\n   ~~~\n   " + self.BLOCKER + "\n   ~~~\n")
+
+    def test_lone_carriage_return_in_a_fence_is_refused(self):
+        for source in (
+            "- x\n  ```\n  code\r" + self.BLOCKER + "\n  ```\n",
+            "```\ncode\r```\r" + self.BLOCKER + "\n```\n",
+        ):
+            with self.subTest(source=source):
+                self.assert_refused(source)
+
+    def test_contained_and_top_level_fences_remain_code(self):
+        for source in (
+            "- example\n  ```html\n  " + self.BLOCKER + "\n\n    deeper\n  ```\n",
+            "- example\r\n  ```html\r\n  " + self.BLOCKER + "\r\n\r\n  ```\r\n",
+            "  ```html\n  " + self.BLOCKER + "\n   ```\n",
+            "```html\n" + self.BLOCKER + "\n  ```\n",
+            "```\n    ```\n" + self.BLOCKER + "\n```\n",
+        ):
+            with self.subTest(source=source):
+                self.assert_accepted(source)
+
+    def test_summary_without_producer_container_gets_no_fence_exception(self):
+        for opening in ("<summary>Notes</summary>\n",
+                        "<summary><strong>Notes</strong></summary>\n",
+                        "<summary></summary>\n",
+                        "<table></table>\n\n<summary>Notes</summary>\n",
+                        "<details></details>\n\n<summary>Notes</summary>\n",
+                        "<summary>Notes</summary>\n<table></table>\n",
+                        "<summary>Notes</summary>\n<details></details>\n",
+                        "<summary>Notes</summary>\n\f\n<tr></tr>\n",
+                        "<table></table>\n", "<details></details>\n", "<tr></tr>\n",
+                        "<td></td>\n", "<details><summary>N</summary></details>\n",
+                        "<div></div>\n<table></table>\n", "<table></table>\n\f\n"):
+            with self.subTest(opening=opening):
+                self.assert_refused(opening + self.FENCE)
+
+    def test_summary_inside_producer_container_keeps_fence_exception(self):
+        for source in (
+            "<details>\n<summary>Notes</summary>\n" + self.FENCE + "\n</details>\n",
+            "<table><tr><td>\n\n<details><summary>Notes\n</summary>\n" + self.FENCE
+            + "\n</details>\n\n</td></tr></table>\n",
+            "<summary>Notes</summary>\n\n" + self.FENCE,
+        ):
+            with self.subTest(source=source):
+                self.assert_accepted(source)
+
+
 class ResolvedHistoryTrailerTests(unittest.TestCase):
     """#2177: only the canonical final history block is ignored."""
 

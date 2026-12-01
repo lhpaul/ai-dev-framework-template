@@ -109,7 +109,7 @@ emit() {
 case "$*" in
   *"auth status"*) exit 0 ;;
   *"--json headRefOid,baseRefName,state,mergeStateStatus"*)
-    emit "{\"headRefOid\":\"${MOCK_CONTEXT_HEAD:-${MOCK_HEAD_SHA:-$head_default}}\",\"baseRefName\":\"${MOCK_BASE:-develop}\",\"state\":\"OPEN\",\"mergeStateStatus\":\"${MOCK_MERGE_STATE:-CLEAN}\"}" ; exit 0 ;;
+    emit "{\"headRefOid\":\"${MOCK_CONTEXT_HEAD:-${MOCK_HEAD_SHA:-$head_default}}\",\"baseRefName\":\"${MOCK_BASE:-develop}\",\"headRefName\":\"${MOCK_HEAD_REF-feature/synthetic}\",\"state\":\"OPEN\",\"mergeStateStatus\":\"${MOCK_MERGE_STATE:-CLEAN}\"}" ; exit 0 ;;
   *"--json headRefOid"*)
     head="${MOCK_HEAD_SHA:-$head_default}"
     if [ "${MOCK_CHANGE_HEAD:-0}" = 1 ]; then
@@ -398,6 +398,66 @@ done
 # Even unreadable head contents cannot drop a target-event expectation.
 _out="$(run_ci MOCK_ROLLUP="$_subset_rollup" MOCK_PREV_CHECKS="$_target_prior" MOCK_CURRENT_RUNS="$_runs_one" MOCK_PR_COMMITS="$_commits_two" MOCK_CONTENTS_FAIL=1)"
 run_test "target_without_head_definition_still_expected_1964" "MISSING_CHECKS=.github/workflows/target.yml" "$(grep ^MISSING_CHECKS= <<<"$_out" || true)"
+
+# 8. Issue #2259: a backport/hotfix branch cut from main has an earlier PR
+# commit (a main merge commit) carrying a push-only production deploy run.
+# That run belongs to main, not to the PR, and must not be expected on the
+# backport head. All repository, branch and workflow content is synthetic.
+_deploy_prod=$'name: Deploy Web to Prod\non:\n  push:\n    branches:\n      - main\n    paths:\n      - "src/**"\n  workflow_dispatch:\njobs:\n  deploy:\n    steps:\n      - run: |\n          echo "on: [pull_request]"\n'
+_backport_ref="backport/hotfix/400-synthetic"
+_backport_rollup='{"statusCheckRollup":[{"__typename":"CheckRun","name":"Build validation","workflowName":"PR Validation","status":"COMPLETED","conclusion":"SUCCESS"}]}'
+_backport_current='{"workflow_runs":[{"name":"PR Validation","event":"pull_request","path":".github/workflows/pr-validation.yml"}]}'
+_backport_prior='{"workflow_runs":[{"name":"Deploy Web to Prod","event":"push","head_branch":"main","path":".github/workflows/deploy-prod.yml"}]}'
+run_backport() {
+  run_ci MOCK_BASE=develop MOCK_HEAD_REF="$_backport_ref" MOCK_ROLLUP="$_backport_rollup" \
+    MOCK_CURRENT_RUNS="$_backport_current" MOCK_PR_COMMITS="$_commits_two" "$@"
+}
+_out="$(run_backport MOCK_PREV_CHECKS="$_backport_prior" MOCK_WORKFLOW="$_deploy_prod")"
+run_test "backport_main_push_deploy_green_2259" "RESULT=green" "$(grep ^RESULT= <<<"$_out" || true)"
+run_test "backport_main_push_deploy_exit_2259" "---STATUS=0" "$(grep ^---STATUS= <<<"$_out" || true)"
+run_test "backport_main_push_deploy_evidence_2259" "CI_EVIDENCE=present" "$(grep ^CI_EVIDENCE= <<<"$_out" || true)"
+# Push filters that provably exclude the PR branch also drop the expectation.
+for _workflow in \
+  $'on:\n  push:\n    tags: ["v*"]\n' \
+  $'on:\n  push:\n    branches-ignore: [backport/hotfix/400-synthetic]\n' \
+  $'on:\n  push:\n    branches: [main, develop]\n  schedule:\n    - cron: "0 0 * * *"\n'; do
+  _out="$(run_backport MOCK_PREV_CHECKS="$_backport_prior" MOCK_WORKFLOW="$_workflow")"
+  run_test "backport_excluded_push_trigger_green_2259" "RESULT=green" "$(grep ^RESULT= <<<"$_out" || true)"
+done
+# Planted violations: each definition would run on the backport head (a push
+# to the PR branch or an applicable pull_request), so its absence still blocks.
+for _workflow in \
+  $'on:\n  push:\n' \
+  'on: [push, workflow_dispatch]' \
+  $'on:\n  push:\n    branches: [main, backport/hotfix/400-synthetic]\n' \
+  $'on:\n  push:\n    branches: [main, "backport/**"]\n' \
+  $'on:\n  push:\n    branches-ignore: [main]\n' \
+  $'on:\n  push:\n    branches: [main]\n  pull_request:\n    branches: [develop]\n' \
+  $'on:\n  push:\n    branches: [main]\n  workflow_run:\n    workflows: [PR Validation]\n'; do
+  _out="$(run_backport MOCK_PREV_CHECKS="$_backport_prior" MOCK_WORKFLOW="$_workflow")"
+  run_test "backport_applicable_push_workflow_red_2259" "REASON=expected_checks_missing" "$(grep ^REASON= <<<"$_out" || true)"
+  run_test "backport_applicable_push_workflow_named_2259" "MISSING_CHECKS=.github/workflows/deploy-prod.yml" "$(grep ^MISSING_CHECKS= <<<"$_out" || true)"
+done
+# A push run on the PR branch itself, or one without a branch, stays expected
+# whatever the head definition says.
+for _prior in \
+  '{"workflow_runs":[{"name":"Deploy Web to Prod","event":"push","head_branch":"backport/hotfix/400-synthetic","path":".github/workflows/deploy-prod.yml"}]}' \
+  '{"workflow_runs":[{"name":"Deploy Web to Prod","event":"push","path":".github/workflows/deploy-prod.yml"}]}'; do
+  _out="$(run_backport MOCK_PREV_CHECKS="$_prior" MOCK_WORKFLOW="$_deploy_prod" MOCK_CONTENTS_FAIL=1)"
+  run_test "pr_branch_push_run_stays_expected_2259" "MISSING_CHECKS=.github/workflows/deploy-prod.yml" "$(grep ^MISSING_CHECKS= <<<"$_out" || true)"
+done
+# A pull_request workflow that stops running on the backport head still blocks.
+_out="$(run_backport MOCK_PREV_CHECKS='{"workflow_runs":[{"name":"PR Validation","event":"pull_request","path":".github/workflows/pr-validation.yml"},{"name":"E2E","event":"pull_request","path":".github/workflows/e2e.yml"}]}')"
+run_test "backport_missing_pull_request_workflow_red_2259" "MISSING_CHECKS=.github/workflows/e2e.yml" "$(grep ^MISSING_CHECKS= <<<"$_out" || true)"
+# Unreadable or malformed definitions of a foreign push run fail closed.
+for _failure in MOCK_CONTENTS_FAIL=1 \
+  MOCK_WORKFLOW=$'on:\n  push:\n    branches: main\n' \
+  MOCK_WORKFLOW=$'on:\n  push:\n    branches: [main]\n    branches-ignore: [develop]\n' \
+  MOCK_WORKFLOW=$'on:\n  push: invalid\n' \
+  MOCK_HEAD_REF=; do
+  _out="$(run_backport MOCK_PREV_CHECKS="$_backport_prior" MOCK_WORKFLOW="$_deploy_prod" "$_failure")"
+  run_test "foreign_push_unreadable_definition_red_2259_${_failure%%=*}" "REASON=ci_evidence_lookup_failed" "$(grep ^REASON= <<<"$_out" || true)"
+done
 
 _pending_rollup='{"statusCheckRollup":[{"__typename":"CheckRun","name":"ShellCheck","status":"IN_PROGRESS","conclusion":null}]}'
 _out="$(run_ci MOCK_ROLLUP="$_pending_rollup" MOCK_WORKFLOW="$_closed_workflow")"

@@ -246,6 +246,18 @@ def check_glob001(path: str, lines: List[str]) -> List[str]:
     return findings
 
 
+def _content_column(line: str, list_match: "re.Match[str]") -> int:
+    """Column where a list item's text starts (CommonMark list-item rule).
+
+    _LIST_ITEM_RE consumes the marker plus one space. One to four spaces after
+    the marker all belong to the marker's width; five or more mean the text is
+    an indented code block, so the content column is the marker plus one.
+    """
+    end = list_match.end()
+    extra = len(line[end:]) - len(line[end:].lstrip(" "))
+    return end + extra if extra <= 3 else end
+
+
 def check_count001(path: str, lines: List[str]) -> List[str]:
     """Check for within-document count disagreements (COUNT001)."""
     findings: List[str] = []
@@ -296,9 +308,15 @@ def check_count001(path: str, lines: List[str]) -> List[str]:
         #   treated as continuation content and are skipped without stopping.
         # - Blank lines between list items do not stop the count.
         # - A heading or unindented non-list line after the list has started stops it.
+        # - After a blank line, a prose line indented less than the list item's
+        #   content column is a new paragraph, not item continuation (CommonMark),
+        #   so it ends the list (#1812). Indented prose between two checklists no
+        #   longer merges them into one count.
         actual_count = 0
         found_list = False
         base_indent: Optional[int] = None
+        content_col: Optional[int] = None
+        after_blank = False
         for j in range(i + 1, min(len(lines), i + 1 + COUNT001_WINDOW)):
             if j in code_block_lines:
                 continue
@@ -315,19 +333,24 @@ def check_count001(path: str, lines: List[str]) -> List[str]:
                 if indent == base_indent:
                     actual_count += 1
                     found_list = True
+                    content_col = _content_column(jline, list_match)
                 # else: nested bullet — skip without stopping
+                after_blank = False
             elif not found_list and jline.strip():
                 # Non-blank, non-list line before any list item found — stop;
                 # the list (if any) is not immediately following the count phrase.
                 break
             elif found_list and jline.strip() == "":
                 # Blank line after list items — could be list continuation, keep going
-                pass
+                after_blank = True
             elif found_list and jline.strip() and not list_match:
                 # Non-blank, non-list line after the list has started.
                 # Indented lines are continuation content; unindented lines end the list.
+                indent = len(jline) - len(jline.lstrip(" \t"))
+                if after_blank and content_col is not None and indent < content_col:
+                    break  # blank-line-separated prose outside the item: new block
                 if jline[0] in (" ", "\t"):
-                    pass  # list-item continuation line — keep going
+                    after_blank = False  # list-item continuation line — keep going
                 else:
                     break
 
