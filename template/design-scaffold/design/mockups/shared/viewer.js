@@ -535,8 +535,9 @@
     const viewports = viewportsOf(manifest);
     const frameKind = frameOf(manifest);
     // Writers: target by applyTarget only, seq by post, openDrawer by the
-    // drawer functions and render, ready by markReady.
-    const state = { target: null, seq: 0, openDrawer: null, ready: false };
+    // drawer functions and render, ready by markReady, heard by onShown, early
+    // by select and followAddress.
+    const state = { target: null, seq: 0, openDrawer: null, ready: false, heard: false, early: null };
     let shell = null;
     let timeoutMessage = null;
 
@@ -744,17 +745,23 @@
       }, '*');
     }
 
+    /** Send a reviewer's request, remembering one the product may not have heard. */
+    function ask(handler) {
+      if (!state.heard) state.early = { handler };
+      post(handler);
+    }
+
     /** A selection in the shell: one history entry, even for the target shown. */
     function select(screenId, stateId, viewportId, fromPages) {
       if (fromPages) closeDrawer();
       applyTarget(makeTarget(screenId, stateId, viewportId, state.target.chromeOff), 'push');
-      post(fromPages);
+      ask(fromPages);
     }
 
     /* A hand-edited address, back or forward: correct it, push nothing. */
     function followAddress() {
       applyTarget(getTargetFromUrl(manifest, domMap, global.location.hash), 'replace');
-      post(false);
+      ask(false);
     }
 
     function markReady() {
@@ -775,6 +782,15 @@
       const answered = data.seq !== undefined;
       // A reply to an older request is stale: the latest reply is still to come.
       if (answered && data.seq !== state.seq) return;
+      const first = !state.heard;
+      state.heard = true;
+      // The first report names the target the product was loaded with. If the
+      // reviewer has asked for another since, the product may have missed it:
+      // keep the target held and ask again, now that the product listens.
+      if (first && !answered && state.early) {
+        post(state.early.handler);
+        return;
+      }
       const { viewportId, chromeOff, screenId, stateId } = state.target;
       const target = makeTarget(data.screen, data.state, viewportId, chromeOff);
       const moved = target.screenId !== screenId || target.stateId !== stateId;
@@ -807,7 +823,11 @@
     // The src never changes again: every later change is a show message.
     frame.setAttribute('src', page + buildHash(initial.screenId, initial.stateId, initial.viewportId, true));
     applyTarget(initial, 'replace');
-    frame.addEventListener('load', () => post(false), { once: true });
+    // Not after asking again: that request stands, and this one would undo what
+    // a navigation handler shows for it.
+    frame.addEventListener('load', () => {
+      if (!(state.heard && state.early)) post(false);
+    }, { once: true });
     const timer = global.setTimeout(() => {
       body.setAttribute('data-mockup-error', 'frame-timeout');
       stage.hidden = true;

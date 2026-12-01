@@ -495,6 +495,38 @@ async function historyCase() {
   expect('restored shell panels', page.all('.nav-btn.active').map((n) => n.dataset.navScreen), ['home']);
 }
 
+/** What a reviewer asks for before the product's first report is kept. */
+async function earlyCase() {
+  const log = (page) => page.product.body.getAttribute('data-log') || '';
+  const rows = [
+    ['pages selection', (page) => page.nav('redirect'), ['target', ''], '#screen=target', 1,
+      'show:one:a;handler:redirect;show:target:;'],
+    ['state selection', (page) => page.stateButton('b'), ['one', 'b'], '#screen=one&state=b', 1,
+      'show:one:a;show:one:b;'],
+    ['hand edit', (page) => { page.win.location.hash = '#screen=idle'; }, ['idle', ''], '#screen=idle', 1,
+      'show:one:a;show:idle:;'],
+    ['nothing asked', () => {}, ['one', 'a'], '#screen=one&state=a', 0, 'show:one:a;'],
+  ];
+  for (const [label, act, [screen, state], hash, entries, wanted] of rows) {
+    const page = await open(variant('late'), { wait: false });
+    await waitFor(`${label}: product waiting to start`, () => page.productWin.document.readyState === 'complete'
+      && typeof page.productWin.bootProduct === 'function' && page.q('#open-nav-drawer'));
+    await settle();
+    expect(`${label}: not ready yet`, page.attr('ready'), null);
+    const start = page.length;
+    act(page);
+    await settle();
+    page.productWin.bootProduct();
+    await waitFor(`${label}: ready`, () => page.attr('ready') === '1');
+    await settle(150);
+    expect(`${label}: host`, [page.attr('screen'), page.attr('state'), page.hash], [screen, state, hash]);
+    expect(`${label}: product`, [page.productState('screen'), page.productState('state')], [screen, state]);
+    expect(`${label}: entries`, page.length - start, entries);
+    expect(`${label}: product log`, log(page), wanted);
+    closeAll();
+  }
+}
+
 async function drawersCase() {
   const page = await open(EXAMPLE, { hash: '#screen=sign-in' });
   const box = () => [rect(page.productFrame), page.q('.mv-canvas').scrollLeft, page.q('.mv-canvas').scrollTop];
@@ -960,6 +992,7 @@ const GROUPS = {
   select: [['select', selectCase]],
   race: [['race', raceCase]],
   history: [['history', historyCase]],
+  early: [['early', earlyCase]],
   drawers: [['drawers', drawersCase]],
   a11y: [['a11y', a11yCase], ['canvas-focus', canvasFocusCase]],
   inspector: [['headers', headersCase], ['rows', rowsCase]],

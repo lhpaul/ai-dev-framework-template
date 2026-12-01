@@ -381,6 +381,7 @@ harness_group title title
 harness_group select select
 harness_group race race
 harness_group history history
+harness_group early early
 harness_group drawers drawers
 harness_group a11y a11y canvas-focus
 harness_group inspector headers rows

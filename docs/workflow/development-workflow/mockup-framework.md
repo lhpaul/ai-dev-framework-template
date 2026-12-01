@@ -606,10 +606,11 @@ to 8 then decide the state and exactly one matches.
   overlays fixed to the window; opening or closing one never resizes, moves or
   reflows the product. The product is never placed inside a drawer. The shell's
   controls use a neutral style of their own and sit above the product.
-- Both drawers start closed, and opening one closes the other. A drawer closes
-  when a screen or state is selected in it, by its close button, by the scrim
-  and by `Escape`. The edge controls stay reachable at every viewport and in
-  narrow windows; a drawer is at most `min(320px, 92vw)` wide.
+- Both drawers start closed, and opening one closes the other. A scrim covers
+  the product while either drawer is open. A drawer closes when a screen or state
+  is selected in it, by its close button, by the scrim and by `Escape`. The edge
+  controls stay reachable at every viewport and in narrow windows; a drawer is at
+  most `min(320px, 92vw)` wide.
 - Accessibility: the edge controls are buttons named `Open pages` and
   `Open inspector` that say whether their drawer is open. The drawers are
   labelled `Pages` and `Inspector` and are hidden from assistive technology
@@ -727,7 +728,7 @@ These `<body>` attributes are read-only signals for tests and capture tools:
 
 | Attribute | Set on | Meaning |
 | --- | --- | --- |
-| `data-mockup-ready="1"` | Host and product | The product has shown a target (the host sets it after the product's first report). |
+| `data-mockup-ready="1"` | Host and product | The product has shown a target (the host sets it after the first product report it applies). |
 | `data-mockup-error` | Host: `no-manifest`, `frame-timeout`. Product: `no-manifest`, `on-show`. | Something failed: no manifest, no answer from the product frame within 10 seconds, or `onShow` threw. |
 | `data-mockup-screen`, `data-mockup-state`, `data-mockup-hash` | Host and product | The target shown and its hash. |
 | `data-mockup-viewport`, `data-mockup-chrome` | Host | The viewport shown (empty for Full window) and `on` or `off`. |
@@ -743,6 +744,9 @@ accepts a message only from the other window.
 | Host to product | `mockup-viewer:show` | `seq`, `screen`, `state`, `handler` | The product shows the target, or runs the page's handler. |
 | Product to host | `mockup-viewer:shown` | `seq` (when answering), `screen`, `state` | The host updates the address, drawers and title. A reply to an older `seq` is ignored. |
 | Product to host | `mockup-viewer:key` | `key` (`Escape`) | The host closes the open drawer. |
+
+A selection or address edit made before the product's first report is kept: the
+host does not apply that report, and sends the target it holds again.
 
 ### Automated test coverage
 
