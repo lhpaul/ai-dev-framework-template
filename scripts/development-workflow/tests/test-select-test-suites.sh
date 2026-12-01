@@ -400,6 +400,10 @@ REPO_ROOT="$SOURCE_REPO_ROOT"
 S="scripts/development-workflow"
 T="$S/tests"
 unset SELECT_TEST_SUITES_REPO_ROOT
+# CI exports the repository's per-suite caps to every suite. The packing checks
+# below assert against the selector's own defaults, so a repository override of
+# the cap must not change what they test (#2143).
+unset SUITE_TIMEOUT_SECONDS SUITE_TIMEOUT_KILL_AFTER_SECONDS
 # Area 11: shard packing (#1722)
 # ---------------------------------------------------------------------------
 echo ""
@@ -408,8 +412,12 @@ echo "=== Area 11: shard packing ==="
 all_suites="$(bash "$SELECTOR" --all)"
 all_count="$(printf '%s\n' "$all_suites" | grep -c .)"
 
-shards="$(bash "$SELECTOR" --all --shards 8)"
-run_test "shards_emits_requested_count" "8" "$(printf '%s\n' "$shards" | grep -c .)"
+# Shard count for the checks that pack every real suite. A 900 s cap allows at
+# most 22 suites per shard, which 8 shards no longer leave room for (#2143).
+FULL_SHARDS=12
+
+shards="$(bash "$SELECTOR" --all --shards "$FULL_SHARDS")"
+run_test "shards_emits_requested_count" "$FULL_SHARDS" "$(printf '%s\n' "$shards" | grep -c .)"
 
 # Nothing may be dropped and nothing duplicated: the suites across all shards
 # must be exactly the unsharded selection. A packing bug that loses a suite is
@@ -426,19 +434,19 @@ run_test "shards_are_all_non_empty" "0" \
   "$(printf '%s\n' "$shards" | grep -c '	$' || true)"
 
 # Ids are 1-based and name the total, so a job name identifies the shard.
-run_test "shards_first_id" "1/8" "$(printf '%s\n' "$shards" | head -1 | cut -f1)"
-run_test "shards_last_id" "8/8" "$(printf '%s\n' "$shards" | tail -1 | cut -f1)"
+run_test "shards_first_id" "1/$FULL_SHARDS" "$(printf '%s\n' "$shards" | head -1 | cut -f1)"
+run_test "shards_last_id" "$FULL_SHARDS/$FULL_SHARDS" "$(printf '%s\n' "$shards" | tail -1 | cut -f1)"
 
 # Deterministic: the packing is an input to a matrix, so the same selection
 # must always produce the same shards or a re-run reshuffles the jobs.
 run_test "shards_are_deterministic" "same" \
-  "$(if [ "$shards" = "$(bash "$SELECTOR" --all --shards 8)" ]; then echo same; else echo differs; fi)"
+  "$(if [ "$shards" = "$(bash "$SELECTOR" --all --shards "$FULL_SHARDS")" ]; then echo same; else echo differs; fi)"
 
 # Longest-processing-time-first: the slowest declared suite must be placed
 # first, and every later suite must go to the least-loaded shard available at
 # that moment. This tests the packing rule itself instead of depending on
 # today's full-suite inventory having uneven shard sizes.
-expected_shards="$(printf '%s\n' "$all_suites" | REPO_ROOT="$REPO_ROOT" SELECTOR="$SELECTOR" python3 -c 'import os, re, sys
+expected_shards="$(printf '%s\n' "$all_suites" | REPO_ROOT="$REPO_ROOT" SELECTOR="$SELECTOR" FULL_SHARDS="$FULL_SHARDS" python3 -c 'import os, re, sys
 repo = os.environ["REPO_ROOT"]
 with open(os.environ["SELECTOR"], encoding="utf-8") as selector:
     selector_source = selector.read()
@@ -463,13 +471,14 @@ def suite_duration(suite):
 
 suites = [line.strip() for line in sys.stdin if line.strip()]
 ranked = [(-suite_duration(suite), suite) for suite in suites]
-bins = [{"load": 0, "suites": []} for _ in range(8)]
+total = int(os.environ["FULL_SHARDS"])
+bins = [{"load": 0, "suites": []} for _ in range(total)]
 for negative_duration, suite in sorted(ranked):
     index = min(range(len(bins)), key=lambda i: (bins[i]["load"], i))
     bins[index]["load"] += -negative_duration
     bins[index]["suites"].append(suite)
 for index, shard in enumerate(bins, 1):
-    print("%s/8\t%s" % (index, " ".join(shard["suites"])))')"
+    print("%s/%s\t%s" % (index, total, " ".join(shard["suites"])))')"
 longest_suite="$(printf '%s\n' "$all_suites" | REPO_ROOT="$REPO_ROOT" SELECTOR="$SELECTOR" python3 -c 'import os, re, sys
 repo = os.environ["REPO_ROOT"]
 with open(os.environ["SELECTOR"], encoding="utf-8") as selector:
@@ -511,8 +520,8 @@ run_test "shards_empty_selection_json" "[]" \
 
 # JSON is fed straight to fromJSON() in the workflow, where a malformed value
 # fails the whole run rather than one job.
-shards_json="$(bash "$SELECTOR" --all --shards 8 --format json)"
-run_test "shards_json_parses" "8" \
+shards_json="$(bash "$SELECTOR" --all --shards "$FULL_SHARDS" --format json)"
+run_test "shards_json_parses" "$FULL_SHARDS" \
   "$(printf '%s' "$shards_json" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')"
 run_test "shards_json_keys" "id suites timeout_minutes" \
   "$(printf '%s' "$shards_json" | python3 -c 'import json,sys; print(" ".join(sorted(json.load(sys.stdin)[0])))')"
@@ -558,6 +567,40 @@ run_test "shards_rejects_layout_over_timeout_cap" \
 run_test "shards_rejects_layout_over_timeout_cap_message" \
   "$(printf '%s\n' "$oversized_expectations" | cut -d' ' -f2)" \
   "$(grep -q 'exceeding GitHub Actions 360m job timeout cap' <<< "$shards_too_large_out" && echo yes || echo no)"
+
+# The workflow's own layout (its shard count and default per-suite cap) must fit
+# the GitHub job limit for every suite, or the nightly full run cannot start.
+# Read both from the workflow, so a repository that customized them is checked
+# against its own values (#2143).
+workflow_layout="$(WORKFLOW_FILE="$WORKFLOW_FILE" python3 -c 'import os, re
+with open(os.environ["WORKFLOW_FILE"], encoding="utf-8") as handle:
+    source = handle.read()
+shards = re.search(r"^  SHARD_COUNT: \x27([0-9]+)\x27$", source, re.M)
+cap = re.search(r"^  SUITE_TIMEOUT_SECONDS: (?:\x27|\$\{\{ vars\.[A-Z0-9_]+ \|\| \x27)([0-9]+)\x27(?: \}\})?$", source, re.M)
+print(shards.group(1) if shards else "missing", cap.group(1) if cap else "missing")')"
+workflow_shards="${workflow_layout% *}"
+workflow_cap="${workflow_layout#* }"
+set +e
+SUITE_TIMEOUT_SECONDS="$workflow_cap" bash "$SELECTOR" --all --shards "$workflow_shards" \
+  --format json >/dev/null 2>&1
+workflow_layout_ec=$?
+set -e
+run_test "workflow_layout_fits_job_timeout_cap" "0" "$workflow_layout_ec"
+
+# The values this template ships (#2143). A consumer may keep its own.
+is_template="$(bash -c 'source "$1" && workflow_template_is_template "$2"' _ \
+  "$REPO_ROOT/$S/workflow-lib.sh" "$REPO_ROOT/.ai-dev-workflow.yaml")"
+if [ "$is_template" = true ]; then
+  selector_cap="$(sed -n 's/^SHARD_SUITE_TIMEOUT_SECONDS="${SUITE_TIMEOUT_SECONDS:-\([0-9]*\)}"$/\1/p' "$SELECTOR")"
+  run_test "template_suite_timeout_default_is_900" "900" "$workflow_cap"
+  run_test "template_selector_default_matches_workflow" "$workflow_cap" "$selector_cap"
+  run_test "template_suite_timeout_is_overridable_by_repo_variable" "yes" \
+    "$(grep -qF "SUITE_TIMEOUT_SECONDS: \${{ vars.WORKFLOW_TESTS_SUITE_TIMEOUT_SECONDS || '900' }}" "$WORKFLOW_FILE" && echo yes || echo no)"
+  run_test "template_max_parallel_matches_shard_count" "$workflow_shards" \
+    "$(sed -n 's/^      max-parallel: \([0-9]*\)$/\1/p' "$WORKFLOW_FILE")"
+else
+  echo "SKIP: template per-suite timeout defaults — not the template repository"
+fi
 
 # A padded-but-positive shard count must still WORK, not just avoid the octal
 # error — the fix normalises rather than rejects, so '08' means 8.

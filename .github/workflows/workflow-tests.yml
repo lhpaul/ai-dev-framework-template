@@ -53,6 +53,16 @@ name: workflow test harnesses
 # workflow_dispatch is unchanged. Opt in: Settings → Secrets and variables →
 # Actions → Variables → WORKFLOW_TESTS_NIGHTLY_ENABLED = true.
 #
+# Per-suite timeout (#2143): each suite may run for 900 s before it is stopped.
+# A repository whose runners are slower sets the repository variable
+# WORKFLOW_TESTS_SUITE_TIMEOUT_SECONDS (a positive integer, in seconds) instead
+# of editing this file: Settings → Secrets and variables → Actions → Variables.
+# An unset or empty variable keeps the default; any other non-integer value
+# fails the select job. A larger value also lowers how many suites one shard can
+# hold under GitHub's 360-minute job limit, and the select job fails with an
+# explicit error when the layout no longer fits (with the template's own suite
+# set at the time of #2143, 1200 fits).
+#
 # Sharding (#1722) narrows this tradeoff but does not remove it. The matrix
 # runs one job per SHARD, not one per suite. GitHub bills every job rounded up
 # to a whole minute, so a job per suite pays the checkout/interpreter overhead
@@ -94,19 +104,22 @@ concurrency:
 env:
   # How many parallel jobs a full selection is packed into. The bill is roughly
   # (total work + one rounding penalty per shard), so raising this buys wall
-  # clock and costs minutes; lowering it does the reverse. 8 sits at the point
-  # where the slowest real suite is typically its own shard; past that, more
-  # shards cost minutes without shortening the critical path.
-  SHARD_COUNT: '8'
+  # clock and costs minutes; lowering it does the reverse. It also bounds the
+  # suites per shard, because every suite in a shard adds a full per-suite cap
+  # to that shard's job timeout, and GitHub stops a job at 360 minutes. At a
+  # 900 s cap a shard holds at most 22 suites, so 8 shards no longer left room
+  # for the suite set to grow (#2143). Keep 'max-parallel' below in step.
+  SHARD_COUNT: '12'
   # Per-suite wall-clock cap inside a shard. A hang must cost only its own
   # suite: the job-level timeout-minutes is a backstop for the shard as a
   # whole, sized from the number of suites in that shard. On its own it would
   # let a hung harness suppress later suites — coverage the per-suite matrix
   # never lost — but it still needs to be large enough for several suites in one
   # shard to hit their own per-suite caps without starving the rest.
-  # 600s gives headroom for a genuinely slow suite and a tight bound on a stuck
-  # one.
-  SUITE_TIMEOUT_SECONDS: '600'
+  # 900s gives headroom for a genuinely slow suite on a slower runner and still
+  # bounds a stuck one. The template's slowest suites run for several minutes,
+  # and the former 600s cap failed them with no failing assertion (#2143).
+  SUITE_TIMEOUT_SECONDS: ${{ vars.WORKFLOW_TESTS_SUITE_TIMEOUT_SECONDS || '900' }}
   SUITE_TIMEOUT_KILL_AFTER_SECONDS: '30'
 
 jobs:
@@ -219,7 +232,7 @@ jobs:
       # the same treatment by the run step below, which deliberately does not
       # 'set -e'.
       fail-fast: false
-      max-parallel: 8
+      max-parallel: 12
       matrix:
         shard: ${{ fromJSON(needs.select.outputs.shards) }}
     steps:
