@@ -320,7 +320,8 @@ run_test "restore_message_branch_restored" \
 # commit, still detached, after cleanup fast-forwards the base branch.
 detached_branch="feature/noissue-detached-restore"
 detached_repo="$(make_repo detached-restore "$detached_branch" yes)"
-detached_sha="$("$REAL_GIT" -C "$detached_repo" rev-parse HEAD)"
+# Detach at the merged branch tip, not develop, so the SHA check is meaningful.
+detached_sha="$("$REAL_GIT" -C "$detached_repo" rev-parse "$detached_branch")"
 "$REAL_GIT" -C "$detached_repo" checkout -q --detach "$detached_sha"
 detached_output="$(
   GH_MERGED_HEAD="$detached_branch" \
