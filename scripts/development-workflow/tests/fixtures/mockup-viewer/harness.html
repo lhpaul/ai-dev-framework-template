@@ -583,6 +583,28 @@ async function a11yCase() {
     && page.win.getComputedStyle(node).display === 'none'), screens.length);
 }
 
+/** Headless dumps send no real key presses, so this checks the focus stop itself. */
+async function canvasFocusCase() {
+  let page = await open(EXAMPLE, { hash: '#screen=home&viewport=desktop', width: 393, height: 852 });
+  const canvas = page.q('.mv-canvas');
+  expect('canvas name', ['role', 'aria-label', 'tabindex'].map((name) => canvas.getAttribute(name)),
+    ['region', 'Example app canvas', '0']);
+  expect('canvas overflows', [canvas.scrollWidth > canvas.clientWidth, canvas.scrollHeight > canvas.clientHeight],
+    [true, true]);
+  canvas.focus();
+  expect('canvas takes focus', page.doc.activeElement === canvas, true);
+  ok('canvas comes before the product in tab order',
+    canvas.contains(page.productFrame) && canvas.tabIndex === 0, canvas.tabIndex);
+  page.click('.mv-viewport[data-viewport="mobile"]');
+  await settle(120);
+  expect('same canvas after a selection', page.q('.mv-canvas') === canvas, true);
+  closeAll();
+  page = await open(EXAMPLE, { hash: '#screen=home&viewport=desktop&chrome=off', width: 393, height: 852 });
+  const bare = page.q('.mv-canvas');
+  bare.focus();
+  expect('chrome off keeps the focus stop', [bare.tabIndex, page.doc.activeElement === bare], [0, true]);
+}
+
 async function headersCase() {
   const page = await open(EXAMPLE, { hash: '#screen=sign-in' });
   const headings = (id) => page.all(`#${id} .mv-drawer-header h2`).map((node) => node.textContent);
@@ -939,7 +961,7 @@ const GROUPS = {
   race: [['race', raceCase]],
   history: [['history', historyCase]],
   drawers: [['drawers', drawersCase]],
-  a11y: [['a11y', a11yCase]],
+  a11y: [['a11y', a11yCase], ['canvas-focus', canvasFocusCase]],
   inspector: [['headers', headersCase], ['rows', rowsCase]],
   nav: [['nav', navCase]],
   screens: [['states', statesCase], ['image', imageCase]],

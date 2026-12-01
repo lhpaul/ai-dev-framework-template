@@ -518,7 +518,12 @@
     const viewer = { manifest, domMap, role: 'host', show: () => {} };
     hideScreens(doc, domMap);
 
-    const canvas = element(doc, 'div', { class: 'mv-canvas' });
+    const appName = options.appName || 'Mockup';
+    // A focus stop with a name, so the keyboard can scroll a product that is
+    // larger than the window.
+    const canvas = element(doc, 'div', {
+      class: 'mv-canvas', role: 'region', 'aria-label': `${appName} canvas`, tabindex: '0',
+    });
     root.replaceChildren(canvas);
 
     if (screensOf(manifest).length === 0) {
@@ -527,7 +532,6 @@
       return viewer;
     }
 
-    const appName = options.appName || 'Mockup';
     const viewports = viewportsOf(manifest);
     const frameKind = frameOf(manifest);
     // Writers: target by applyTarget only, seq by post, openDrawer by the

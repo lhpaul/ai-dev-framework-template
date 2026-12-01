@@ -50,6 +50,8 @@
   padding: 0;
   background: var(--mv-canvas);
 }
+/* Dark ring: the accent colour does not stand out against the grey canvas. */
+#mockup-viewer .mv-canvas:focus-visible { outline: 3px solid var(--mv-panel); outline-offset: -3px; }
 #mockup-viewer .mv-stage {
   display: flex;
   flex: 0 0 auto;

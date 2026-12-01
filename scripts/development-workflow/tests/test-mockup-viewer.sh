@@ -382,7 +382,7 @@ harness_group select select
 harness_group race race
 harness_group history history
 harness_group drawers drawers
-harness_group a11y a11y
+harness_group a11y a11y canvas-focus
 harness_group inspector headers rows
 harness_group nav nav
 harness_group screens states image

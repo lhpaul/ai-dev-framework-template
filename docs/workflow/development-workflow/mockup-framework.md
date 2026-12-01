@@ -687,7 +687,9 @@ one of rows 1 to 7 matches.
 which shows its device frame at the first declared viewport's size, or at
 393 × 852 when none is declared. **That viewport** means the product is rendered
 at exactly that width and height, centred and never scaled; when it is larger
-than the window, the canvas scrolls.
+than the window, the canvas scrolls. The canvas is a keyboard focus stop, a
+region named `<appName> canvas` that comes before the product in tab order, so
+the arrow keys scroll it.
 
 ### Navigation and history
 
