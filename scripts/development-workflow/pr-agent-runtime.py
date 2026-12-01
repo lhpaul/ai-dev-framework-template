@@ -210,12 +210,21 @@ def mask_review_code(source, preserve_offsets=True):
         if index == 0 or source[index - 1] == "\n":
             line_end = source.find("\n", index)
             line_end = len(source) if line_end < 0 else line_end
-            if not source[index:line_end].strip():
+            # GFM ends a block only at a line of spaces and tabs. A form feed or
+            # other whitespace leaves the HTML block open (#2046).
+            if not source[index:line_end].strip(" \t\r"):
                 html_block = None
+            if re.match(r"[ \t]*(?:[-+*]|[0-9]{1,9}[.)])[ \t]+~~~", source[index:line_end]):
+                raise ValueError("unsupported fence on a list marker line")
             fence = opener.match(source, index)
             if fence:
                 producer_tags = {"table", "tbody", "thead", "tfoot", "tr", "td", "th", "details"}
+                # The producer fences code inside its table or details. An HTML
+                # block with neither open carries no such exception, whichever
+                # tag started its last line (#2046).
                 if (any(tag not in producer_tags for tag in html_depth)
+                        or (html_block is not None
+                            and not {"table", "details"} & set(html_depth))
                         or (html_block not in producer_tags | {None, "summary"}
                             and not (html_depth and html_block == "strong"))):
                     raise ValueError("ambiguous fence in raw HTML")
@@ -231,6 +240,19 @@ def mask_review_code(source, preserve_offsets=True):
                 ).search(source, fence.end())
                 if closing is None:
                     raise ValueError("unclosed source fence")
+                # GFM also ends a line at a lone CR, which the closer search
+                # above does not see (#2046).
+                if re.search(r"\r(?!\n)", source[index:closing.end()]):
+                    raise ValueError("lone carriage return in source fence")
+                # An indented fence may belong to a list item, which a dedented
+                # line ends together with the fence; what follows is live. In a
+                # list, a closer may also sit more than three spaces in (#2046).
+                if indent and (
+                        any(line.strip(" \t\r") and not line.startswith(indent)
+                            for line in source[fence.end():closing.end()].split("\n"))
+                        or re.search(r"^[ \t]*" + re.escape(marker[0]) + r"{" + str(len(marker))
+                                     + r",}[ \t]*\r?$", source[fence.end():closing.start()], re.M)):
+                    raise ValueError("source fence leaves its indented container")
                 parts.append(masked(index, closing.end()))
                 index = closing.end()
                 continue
