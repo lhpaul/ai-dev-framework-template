@@ -10,11 +10,9 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
-GIT_COMMON_DIR="$(cd "$SCRIPT_DIR" && git rev-parse --git-common-dir)"
-case "$GIT_COMMON_DIR" in
-  /*) REPO_ROOT="$(cd "$GIT_COMMON_DIR/.." && pwd -P)" ;;
-  *) REPO_ROOT="$(cd "$SCRIPT_DIR/$GIT_COMMON_DIR/.." && pwd -P)" ;;
-esac
+# Resolve from this file, not the git common dir: in a linked worktree the
+# latter names the main checkout and would test the wrong router copy (#1455).
+REPO_ROOT="$(CDPATH='' cd -- "$SCRIPT_DIR/../../.." && pwd -P)"
 ROUTER="$REPO_ROOT/scripts/development-workflow/run-work-router.sh"
 
 TMP_ROOT="$(mktemp -d)"
@@ -703,6 +701,73 @@ if json_start is not None:
 else:
     print("no_json_block")
 ' 2>/dev/null)"
+
+# --- Linear identifiers (#1455) ---------------------------------------------
+
+LINEAR_CONFIG="$FAKE_REPO_DIR/linear.yaml"
+GITHUB_CONFIG="$FAKE_REPO_DIR/github.yaml"
+printf 'schema_version: 2\nissue_tracker:\n  provider: linear\n' > "$LINEAR_CONFIG"
+printf 'schema_version: 2\nissue_tracker:\n  provider: github_projects\n' > "$GITHUB_CONFIG"
+
+# linear_run <config> <router args...>
+linear_run() {
+  local config="$1"
+  shift
+  AI_DEV_WORKFLOW_CONFIG_FILE="$config" router_output "$@"
+}
+kv() { { grep "^$1=" <<< "$2" || true; } | cut -d= -f2-; }
+json_field() {
+  sed -n '/^{/,$p' <<< "$2" | jq -c ".$1"
+}
+
+: > "$CALL_LOG"
+out="$(linear_run "$LINEAR_CONFIG" LEA-233 --json)"
+run_test "linear_single_mode" "redirect_item" "$(kv MODE "$out")"
+run_test "linear_single_scope" "LEA-233" "$(kv RESOLVED_SCOPE "$out")"
+run_test "linear_single_redirect" "/run-item LEA-233" "$(kv REDIRECT_COMMAND "$out")"
+run_test "linear_single_deferred" "yes" "$(kv TRACKER_READ_DEFERRED "$out")"
+run_test "linear_single_json_deferred" "true" "$(json_field trackerReadDeferred "$out")"
+run_test "linear_single_makes_no_tracker_probe" "0" \
+  "$(grep -c '^gh \(issue\|pr\) view' "$CALL_LOG" || true)"
+
+for list in "LEA-233 LEA-234" "LEA-233,LEA-234"; do
+  # shellcheck disable=SC2086  # deliberate: one case passes two arguments
+  out="$(linear_run "$LINEAR_CONFIG" $list --json)"
+  run_test "linear_list_mode[$list]" "ambiguous" "$(kv MODE "$out")"
+  run_test "linear_list_has_no_redirect[$list]" "null" "$(json_field redirectCommand "$out")"
+  run_test_contains "linear_list_names_tokens[$list]" "LEA-233, LEA-234 cannot be advanced via /run-items" \
+    "$(kv STOP_REASON "$out")"
+  run_test_contains "linear_list_names_next_step[$list]" "individually with /run-item" \
+    "$(kv STOP_REASON "$out")"
+  run_test "linear_list_json_deferred[$list]" "false" "$(json_field trackerReadDeferred "$out")"
+  run_test "linear_list_no_deferred_line[$list]" "" "$(kv TRACKER_READ_DEFERRED "$out")"
+done
+
+for list in "978 LEA-233" "LEA-233 978"; do
+  # shellcheck disable=SC2086  # deliberate: two arguments
+  out="$(linear_run "$LINEAR_CONFIG" $list --json)"
+  run_test "linear_mixed_mode[$list]" "ambiguous" "$(kv MODE "$out")"
+  run_test_contains "linear_mixed_names_only_linear[$list]" "Linear identifier(s) LEA-233 cannot" \
+    "$(kv STOP_REASON "$out")"
+done
+
+out="$(linear_run "$LINEAR_CONFIG" LEA-233 999999 --json)"
+run_test "linear_list_with_unresolvable_stays_ambiguous" "ambiguous" "$(kv MODE "$out")"
+run_test_contains "linear_list_with_unresolvable_names_it" "999999" "$(kv STOP_REASON "$out")"
+
+out="$(linear_run "$LINEAR_CONFIG" 978 --json)"
+run_test "linear_provider_numeric_item_unchanged" "redirect_item" "$(kv MODE "$out")"
+run_test "linear_provider_numeric_item_not_deferred" "false" "$(json_field trackerReadDeferred "$out")"
+
+for args in "LEA-233" "978 LEA-233"; do
+  # shellcheck disable=SC2086  # deliberate: one case passes two arguments
+  out="$(linear_run "$GITHUB_CONFIG" $args --json)"
+  run_test "linear_lookalike_mode[$args]" "ambiguous" "$(kv MODE "$out")"
+  run_test_contains "linear_lookalike_reason[$args]" \
+    "'LEA-233' looks like a Linear identifier, but issue_tracker.provider is 'github_projects'" \
+    "$(kv STOP_REASON "$out")"
+  run_test "linear_lookalike_json_deferred[$args]" "false" "$(json_field trackerReadDeferred "$out")"
+done
 
 # --- Read-only contract: no mutating calls made ----------------------------
 

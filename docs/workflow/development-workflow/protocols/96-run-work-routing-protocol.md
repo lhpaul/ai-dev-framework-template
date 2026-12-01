@@ -79,8 +79,11 @@ encodes the same rows. Every row maps to at least one automated test in
 | No target token supplied (including empty string `""` and whitespace-only input) | `no_target_scan` | UC1, BR3, AC1 |
 | Exactly one target token that resolves to exactly one issue, workflow branch, open PR, or development folder, and that target is **not** epic-like | `redirect_item` | UC5, BR4, AC5 |
 | Exactly one target token that resolves to exactly one issue which **is** epic-like (has child items / native sub-issues) | `redirect_epic` | UC5, BR4, AC6 |
+| Exactly one target token matching the Linear identifier pattern (`^[A-Za-z]+-[0-9]+$`) when `issue_tracker.provider` is `linear`. The router does not read Linear, so it does not check whether the item is epic-like; the record marks the tracker read as deferred to `/run-item` | `redirect_item` | #1455 |
+| Two or more targets that all resolve, at least one of them a Linear identifier under the `linear` provider. `/run-items` accepts only numeric issue numbers in a list, so `STOP_REASON` names each Linear identifier and says to run it individually with `/run-item` | `ambiguous` | #1455 |
+| A token matching the Linear identifier pattern when the provider is not `linear` (`STOP_REASON` names the token and the configured provider) | `ambiguous` | #1455 |
 | Exactly one target token that is explicitly marked as an epic (e.g., `--epic <n>` flag) | `redirect_epic` | UC5, BR6, AC6 |
-| Two or more explicit target tokens (after duplicate collapse) that each resolve to a concrete target | `redirect_items` | UC3, BR5, AC3 |
+| Two or more explicit target tokens (after duplicate collapse) that each resolve to a concrete target, none of them a Linear identifier | `redirect_items` | UC3, BR5, AC3 |
 | Any input that cannot be deterministically resolved: unresolvable lookalike token, mixed list with at least one unresolvable token, or a single token matching two different concrete artifacts (conflicting signal) | `ambiguous` | BR2, BR10, AC11 |
 | A `gh` probe used to resolve a token failed with a rate limit, auth failure, network error, or GitHub outage — the probe itself errored rather than confirming the target does not exist (single token, or the first such failure encountered in a multi-token list) | `tracker_unavailable` | #1503 |
 | A `gh` probe used to resolve a token failed with a local repository-configuration error (gh has no default remote repository configured for this checkout) — a local environment problem, not evidence the target does not exist and not a transient outage | `tracker_unavailable` (with `STOP_REASON` recommending `gh repo set-default`, not a retry) | #1503 |
@@ -100,6 +103,10 @@ encodes the same rows. Every row maps to at least one automated test in
 | Comma-separated list of two or more targets (`42,43`) | `redirect_items` |
 | List with duplicate tokens (`42 42 43` → scope `{42, 43}`) | `redirect_items` with deduplication |
 | Unresolvable lookalike (e.g., `999999` with no matching artifact) | `ambiguous` |
+| Single Linear identifier (`LEA-233`) with provider `linear` | `redirect_item` with `TRACKER_READ_DEFERRED=yes` |
+| Space- or comma-separated Linear identifiers (`LEA-233 LEA-234`) with provider `linear` | `ambiguous` |
+| Mixed numeric and Linear list (`978 LEA-233`) with provider `linear` | `ambiguous` |
+| Linear-shaped token (`LEA-233`) with a non-`linear` provider, alone or in a list | `ambiguous` with the provider-specific reason |
 | Mixed list with one unresolvable token (`42 not-a-target`) | `ambiguous` |
 | Single token matching two different artifacts (branch + issue collision) | `ambiguous` |
 | `gh pr view`/`gh issue view` probe fails with a rate-limit error while resolving a token | `tracker_unavailable` |
@@ -159,6 +166,7 @@ REDIRECT_COMMAND=<recommended /run-items, /run-item, or /run-epic command when m
 GUARDRAILS_MODE=<mode value from .ai-dev-workflow.yaml or "manual" (default)>
 GUARDRAILS_BACKLOG_START=<true|false (default: false)>
 GUARDRAILS_SECTION=<present|absent>
+TRACKER_READ_DEFERRED=<yes, emitted only for a redirect_item whose target is a Linear identifier>
 ```
 
 **JSON output** (emitted when `--json` flag is supplied, as a single JSON object
@@ -174,6 +182,7 @@ after the `key=value` lines):
   "outOfScope": ["<item1>", "..."],
   "stopReason": "<reason or null>",
   "redirectCommand": "<recommended command or null>",
+  "trackerReadDeferred": <true|false>,
   "guardrails": {
     "section": "present|absent",
     "mode": "<mode value>",
