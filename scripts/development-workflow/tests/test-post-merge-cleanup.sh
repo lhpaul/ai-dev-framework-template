@@ -316,6 +316,29 @@ run_test "restore_message_branch_restored" \
   "ops/current" \
   "$("$REAL_GIT" -C "$restore_msg_repo" symbolic-ref --quiet --short HEAD)"
 
+# #1448: a clone that started on a detached HEAD is put back on that exact
+# commit, still detached, after cleanup fast-forwards the base branch.
+detached_branch="feature/noissue-detached-restore"
+detached_repo="$(make_repo detached-restore "$detached_branch" yes)"
+detached_sha="$("$REAL_GIT" -C "$detached_repo" rev-parse HEAD)"
+"$REAL_GIT" -C "$detached_repo" checkout -q --detach "$detached_sha"
+detached_output="$(
+  GH_MERGED_HEAD="$detached_branch" \
+  GH_MERGED_PR=178 \
+  WORKFLOW_TARGET_GITHUB_REPO=example/repo \
+  PATH="$stub_bin:$PATH" \
+  "$HELPER" --repo-root "$detached_repo" --base develop --pr 178 "$detached_branch"
+)"
+run_contains "restore_detached_reports_original_sha" \
+  "exit cleanup will restore '${detached_sha}'" \
+  "$detached_output"
+run_test "restore_detached_head_sha_restored" \
+  "$detached_sha" \
+  "$("$REAL_GIT" -C "$detached_repo" rev-parse HEAD)"
+run_test "restore_detached_head_still_detached" \
+  "" \
+  "$("$REAL_GIT" -C "$detached_repo" symbolic-ref --quiet --short HEAD || true)"
+
 worktree_branch="feature/123-worktree-cleanup"
 worktree_repo="$(make_repo worktree-cleanup "$worktree_branch" yes)"
 mkdir -p "$worktree_repo/scripts/development-workflow"
