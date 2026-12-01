@@ -568,38 +568,30 @@ run_test "shards_rejects_layout_over_timeout_cap_message" \
   "$(printf '%s\n' "$oversized_expectations" | cut -d' ' -f2)" \
   "$(grep -q 'exceeding GitHub Actions 360m job timeout cap' <<< "$shards_too_large_out" && echo yes || echo no)"
 
-# The workflow's own layout (its shard count and default per-suite cap) must fit
-# the GitHub job limit for every suite, or the nightly full run cannot start.
-# Read both from the workflow, so a repository that customized them is checked
-# against its own values (#2143).
-workflow_layout="$(WORKFLOW_FILE="$WORKFLOW_FILE" python3 -c 'import os, re
-with open(os.environ["WORKFLOW_FILE"], encoding="utf-8") as handle:
-    source = handle.read()
-shards = re.search(r"^  SHARD_COUNT: \x27([0-9]+)\x27$", source, re.M)
-cap = re.search(r"^  SUITE_TIMEOUT_SECONDS: (?:\x27|\$\{\{ vars\.[A-Z0-9_]+ \|\| \x27)([0-9]+)\x27(?: \}\})?$", source, re.M)
-print(shards.group(1) if shards else "missing", cap.group(1) if cap else "missing")')"
-workflow_shards="${workflow_layout% *}"
-workflow_cap="${workflow_layout#* }"
-set +e
-SUITE_TIMEOUT_SECONDS="$workflow_cap" bash "$SELECTOR" --all --shards "$workflow_shards" \
-  --format json >/dev/null 2>&1
-workflow_layout_ec=$?
-set -e
-run_test "workflow_layout_fits_job_timeout_cap" "0" "$workflow_layout_ec"
-
-# The values this template ships (#2143). A consumer may keep its own.
+# The values this template ships (#2143). Template only: workflow-tests.yml is
+# merged by hand into a consumer, so a synced suite must not fail on a
+# consumer's own shard count, per-suite cap or YAML spelling.
 is_template="$(bash -c 'source "$1" && workflow_template_is_template "$2"' _ \
   "$REPO_ROOT/$S/workflow-lib.sh" "$REPO_ROOT/.ai-dev-workflow.yaml")"
 if [ "$is_template" = true ]; then
+  workflow_shards="$(sed -n "s/^  SHARD_COUNT: '\([0-9]*\)'$/\1/p" "$WORKFLOW_FILE")"
+  workflow_cap="$(sed -n "s/^  SUITE_TIMEOUT_SECONDS: \${{ vars\.WORKFLOW_TESTS_SUITE_TIMEOUT_SECONDS || '\([0-9]*\)' }}$/\1/p" "$WORKFLOW_FILE")"
   selector_cap="$(sed -n 's/^SHARD_SUITE_TIMEOUT_SECONDS="${SUITE_TIMEOUT_SECONDS:-\([0-9]*\)}"$/\1/p' "$SELECTOR")"
+  # An empty cap here also means the repository-variable override is gone.
   run_test "template_suite_timeout_default_is_900" "900" "$workflow_cap"
   run_test "template_selector_default_matches_workflow" "$workflow_cap" "$selector_cap"
-  run_test "template_suite_timeout_is_overridable_by_repo_variable" "yes" \
-    "$(grep -qF "SUITE_TIMEOUT_SECONDS: \${{ vars.WORKFLOW_TESTS_SUITE_TIMEOUT_SECONDS || '900' }}" "$WORKFLOW_FILE" && echo yes || echo no)"
+  # Every suite must pack under the GitHub job limit at the shipped values, or
+  # the nightly full run cannot start.
+  set +e
+  SUITE_TIMEOUT_SECONDS="$workflow_cap" bash "$SELECTOR" --all --shards "$workflow_shards" \
+    --format json >/dev/null 2>&1
+  workflow_layout_ec=$?
+  set -e
+  run_test "template_workflow_layout_fits_job_timeout_cap" "0" "$workflow_layout_ec"
   run_test "template_max_parallel_matches_shard_count" "$workflow_shards" \
     "$(sed -n 's/^      max-parallel: \([0-9]*\)$/\1/p' "$WORKFLOW_FILE")"
 else
-  echo "SKIP: template per-suite timeout defaults — not the template repository"
+  echo "SKIP: template per-suite timeout and shard layout — not the template repository"
 fi
 
 # A padded-but-positive shard count must still WORK, not just avoid the octal
