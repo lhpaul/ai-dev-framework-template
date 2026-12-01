@@ -57,11 +57,12 @@ name: workflow test harnesses
 # A repository whose runners are slower sets the repository variable
 # WORKFLOW_TESTS_SUITE_TIMEOUT_SECONDS (a positive integer, in seconds) instead
 # of editing this file: Settings → Secrets and variables → Actions → Variables.
-# An unset or empty variable keeps the default; any other non-integer value
-# fails the select job. A larger value also lowers how many suites one shard can
+# An unset or empty variable keeps the default; any other value that is not a
+# positive integer fails the select job. A larger value also lowers how many suites one shard can
 # hold under GitHub's 360-minute job limit, and the select job fails with an
 # explicit error when the layout no longer fits (with the template's own suite
-# set at the time of #2143, 1200 fits).
+# set at the time of #2143, 1200 fits). Then lower the variable, or raise both
+# SHARD_COUNT and 'max-parallel'.
 #
 # Sharding (#1722) narrows this tradeoff but does not remove it. The matrix
 # runs one job per SHARD, not one per suite. GitHub bills every job rounded up

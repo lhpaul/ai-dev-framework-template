@@ -45,7 +45,7 @@
 #
 #   select-test-suites.sh --changed-files <path>   # '-' reads stdin
 #   select-test-suites.sh --all
-#   select-test-suites.sh --all --shards 8
+#   select-test-suites.sh --all --shards 12
 #   select-test-suites.sh --report-gaps
 #   select-test-suites.sh --print-map
 #
