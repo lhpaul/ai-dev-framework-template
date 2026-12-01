@@ -24,7 +24,8 @@ proposal step.
    `./scripts/development-workflow/run-work-router.sh <target> [<target>...] [--json]`.
    Continue only when the router returns `MODE=redirect_items` (or JSON
    `mode: "redirect_items"`). Stop with redirect guidance for `no_target_scan`,
-   `redirect_item`, `redirect_epic`, or `ambiguous`.
+   `redirect_item`, `redirect_epic`, or `ambiguous`. A list containing a Linear
+   identifier is `ambiguous`: run each one with `$run-item`.
 3. Run the read-only bounded prelude:
    `./scripts/development-workflow/run-bounded-prelude.sh --original-command "<invocation>" --items "<comma-separated-list>" [policy flags] --json`.
    Use a single comma-separated `--items` value such as `"978,979"`.

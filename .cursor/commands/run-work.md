@@ -1,5 +1,5 @@
 ---
-description: "Read-only portfolio scan. No-target scan proposes batches; two or more targets redirect to /run-items; single targets redirect to /run-item; epics redirect to /run-epic. No mutation in any mode. Usage: /run-work [<target> ...]"
+description: "Read-only portfolio scan. No-target scan proposes batches; two or more targets redirect to /run-items (a list containing a Linear identifier is ambiguous); single targets redirect to /run-item; epics redirect to /run-epic. No mutation in any mode. Usage: /run-work [<target> ...]"
 ---
 
 # Cursor Command: Run Work
@@ -10,10 +10,10 @@ command. It does not advance items directly in any invocation mode.
 | Invocation | Routing mode | Action |
 | ---------- | ------------ | ------ |
 | No target | `no_target_scan` | Protocol 90 scan + propose a batch (no dispatch) |
-| Two or more targets | `redirect_items` | **Stop** — re-invoke `/run-items <targets>` |
+| Two or more targets, none a Linear identifier | `redirect_items` | **Stop** — re-invoke `/run-items <targets>` |
 | One non-epic target | `redirect_item` | **Stop** — re-invoke `/run-item <target>` |
-| Epic-like / `--epic` | `redirect_epic` | **Stop** — re-invoke `/run-epic --epic <n>` |
-| Ambiguous target | `ambiguous` | **Stop** — report `stopReason`; do not mutate |
+| Epic-like / `--epic` (a single Linear identifier is not checked and gets `redirect_item`) | `redirect_epic` | **Stop** — re-invoke `/run-epic --epic <n>` |
+| Ambiguous target, or a list containing a Linear identifier (run each one with `/run-item`) | `ambiguous` | **Stop** — report `stopReason`; do not mutate |
 
 Run the router first (read-only):
 
