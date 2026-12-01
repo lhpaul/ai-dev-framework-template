@@ -12,7 +12,7 @@ command. It does not advance items directly in any invocation mode.
 | No target | `no_target_scan` | Protocol 90 scan + propose a batch (no dispatch) |
 | Two or more targets, none a Linear identifier | `redirect_items` | **Stop** — re-invoke `/run-items <targets>` |
 | One non-epic target | `redirect_item` | **Stop** — re-invoke `/run-item <target>` |
-| Epic-like / `--epic` | `redirect_epic` | **Stop** — re-invoke `/run-epic --epic <n>` |
+| Epic-like / `--epic` (a single Linear identifier is not checked and gets `redirect_item`) | `redirect_epic` | **Stop** — re-invoke `/run-epic --epic <n>` |
 | Ambiguous target, or a list containing a Linear identifier (run each one with `/run-item`) | `ambiguous` | **Stop** — report `stopReason`; do not mutate |
 
 Run the router first (read-only):

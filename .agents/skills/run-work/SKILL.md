@@ -15,7 +15,7 @@ command. It performs no mutation in any routing mode.
 | `no_target_scan` | Protocol 90 scan + propose (no dispatch); operator uses `$run-items` to execute |
 | `redirect_items` | Stop; tell the user to run `$run-items` with the resolved targets (never emitted for a list containing a Linear identifier) |
 | `redirect_item` | Stop; tell the user to run `$run-item` with the resolved target |
-| `redirect_epic` | Stop; tell the user to run `$run-epic --epic <n>` |
+| `redirect_epic` | Stop; tell the user to run `$run-epic --epic <n>` (a single Linear identifier is not checked for being epic-like and gets `redirect_item`) |
 | `ambiguous` | Stop; report `stopReason`. A list containing a Linear identifier lands here; each one runs with `$run-item` |
 
 1. Read `AGENTS.md` for repository-wide rules.
