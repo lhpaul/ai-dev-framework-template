@@ -22,7 +22,8 @@ operations, no item-orchestrator dispatch.
 A human or delegating agent invokes it with **no target** (portfolio scan) to
 receive a batch proposal. All invocations with targets produce redirect guidance:
 single targets redirect to `/run-item` or `/run-epic`; two or more targets
-redirect to `/run-items`. The human then executes the recommended command.
+redirect to `/run-items`, except that a list containing a Linear identifier is
+`ambiguous`. The human then executes the recommended command.
 
 This protocol defines:
 
@@ -40,17 +41,17 @@ This protocol defines:
 | Code value        | Display label      | Description                                                                                                                                            |
 | ----------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `no_target_scan`  | No-target scan     | No target supplied; `/run-work` scans the portfolio and proposes a batch recommendation — **no dispatch, no mutation**. Execute with `/run-items`.      |
-| `redirect_items`  | Redirect (items)   | Two or more explicit targets; `/run-work` performs **no mutation** and emits redirect to `/run-items` with the resolved target list.                    |
-| `redirect_item`   | Redirect (item)    | Single non-epic target resolved; `/run-work` performs **no mutation** and emits redirect to `/run-item`.                                               |
+| `redirect_items`  | Redirect (items)   | Two or more explicit targets, none a Linear identifier; `/run-work` performs **no mutation** and emits redirect to `/run-items` with the resolved target list. |
+| `redirect_item`   | Redirect (item)    | Single non-epic target, or single Linear identifier (not checked for being epic-like); `/run-work` performs **no mutation** and emits redirect to `/run-item`. |
 | `redirect_epic`   | Redirect (epic)    | Epic-like or `--epic` target; `/run-work` performs **no mutation** and emits redirect to `/run-epic`.                                                   |
-| `ambiguous`       | Ambiguous          | Cannot resolve deterministically; records stop reason and performs no mutation.                                                                         |
+| `ambiguous`       | Ambiguous          | Cannot resolve deterministically, or cannot redirect the resolved targets (an epic-like or Linear identifier in a list); records stop reason and performs no mutation. |
 | `tracker_unavailable` | Tracker unavailable | A `gh` probe used to resolve a target failed (rate limit, auth, network, GitHub outage, or a local repository-configuration error) rather than confirming the target does not exist; records a cause-specific stop reason and performs no mutation. Distinct from `ambiguous`, which means the input itself could not be resolved, not that the resolution attempt errored. |
 
 **Valid transitions**:
 
 - No-target invocations resolve to `no_target_scan` (scan and propose only — no dispatch).
-- Two or more explicit targets resolve to `redirect_items` (no execution under `/run-work`).
-- Single non-epic targets resolve to `redirect_item` (not Protocol 91 under `/run-work`).
+- Two or more explicit targets resolve to `redirect_items` (no execution under `/run-work`), unless the list contains an epic-like issue or a Linear identifier → `ambiguous`.
+- Single non-epic targets, and single Linear identifiers under the `linear` provider, resolve to `redirect_item` (not Protocol 91 under `/run-work`).
 - Single epic-like targets and `--epic` resolve to `redirect_epic` (not Protocol 95 under `/run-work`).
 - Any unresolved input → `ambiguous`.
 - Any input whose resolution could not be determined because the underlying

@@ -56,10 +56,14 @@ Usage:
 
 Classifies a /run-work invocation into one routing mode:
   no_target_scan   No target supplied; portfolio scan and batch proposal only (no dispatch).
-  redirect_items   Two or more explicit targets; redirect to /run-items (no mutation).
-  redirect_item    Single non-epic target; redirect to /run-item (no mutation).
+  redirect_items   Two or more explicit targets, none a Linear identifier;
+                   redirect to /run-items (no mutation).
+  redirect_item    Single non-epic target, or single Linear identifier (not
+                   checked for being epic-like); redirect to /run-item (no mutation).
   redirect_epic    Epic-like target; redirect to /run-epic (no mutation).
-  ambiguous        Cannot deterministically resolve; no mutation allowed.
+  ambiguous        Cannot deterministically resolve, or cannot redirect a list
+                   holding an epic-like issue or a Linear identifier; no mutation
+                   allowed.
   tracker_unavailable
                    A gh probe failed (rate limit, auth, network, or GitHub
                    outage) rather than confirming the target does not exist;
@@ -830,6 +834,8 @@ else
       resolve_token "$t"
       set -e
       num="${t#\#}"
+      # Linear lists stop above; the integer guard keeps any non-numeric issue
+      # identifier out of the gh epic probe.
       if [ "$RESOLVED_KIND" = "issue" ] && is_positive_int "$num"; then
         set +e
         is_epic_issue "$num"

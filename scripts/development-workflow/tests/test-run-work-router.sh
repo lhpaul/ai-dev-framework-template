@@ -728,7 +728,7 @@ run_test "linear_single_redirect" "/run-item LEA-233" "$(kv REDIRECT_COMMAND "$o
 run_test "linear_single_deferred" "yes" "$(kv TRACKER_READ_DEFERRED "$out")"
 run_test "linear_single_json_deferred" "true" "$(json_field trackerReadDeferred "$out")"
 run_test "linear_single_makes_no_tracker_probe" "0" \
-  "$(grep -c '^gh \(issue\|pr\) view' "$CALL_LOG" || true)"
+  "$(grep -c '^gh \(issue\|pr\) view' "$CALL_LOG" || true)" # workflow-shell-guard: allow SH001 - grep -c exits 1 on a zero count
 
 for list in "LEA-233 LEA-234" "LEA-233,LEA-234"; do
   # shellcheck disable=SC2086  # deliberate: one case passes two arguments
@@ -768,6 +768,13 @@ for args in "LEA-233" "978 LEA-233"; do
     "$(kv STOP_REASON "$out")"
   run_test "linear_lookalike_json_deferred[$args]" "false" "$(json_field trackerReadDeferred "$out")"
 done
+
+UNCONFIGURED_CONFIG="$FAKE_REPO_DIR/unconfigured.yaml"
+printf 'schema_version: 2\n' > "$UNCONFIGURED_CONFIG"
+out="$(linear_run "$UNCONFIGURED_CONFIG" LEA-233)"
+run_test "linear_unconfigured_provider_mode" "ambiguous" "$(kv MODE "$out")"
+run_test_contains "linear_unconfigured_provider_reason" "provider is 'not configured'" \
+  "$(kv STOP_REASON "$out")"
 
 # --- Read-only contract: no mutating calls made ----------------------------
 
