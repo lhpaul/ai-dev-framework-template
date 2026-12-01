@@ -718,6 +718,8 @@ class CommentSplitBoundaryTests(unittest.TestCase):
         self.assertEqual("clean", classify(self.CLEAN + source))
 
     def test_form_feed_in_html_boundary_stays_visible(self):
+        # Characterization: the originally recorded bodies, already refused by
+        # the inline-code limits before #2046.
         for hidden in ("<head></div>", "<h3>Security concerns</h3>Undetermined</div>"):
             for ticks in ("`", "``"):
                 with self.subTest(hidden=hidden, ticks=ticks):
@@ -739,6 +741,22 @@ class CommentSplitBoundaryTests(unittest.TestCase):
             "- a\n  - b\n\n   ```\nsource\n" + self.BLOCKER + "\n```\n",
             "- example\n  ```\n  source\n" + self.BLOCKER + "\n  ```\n",
             "- example\n   ```\n   source\n  ```\n",
+            "- x\n  ```\n  code\n    ```\n  " + self.BLOCKER + "\n  ```\n",
+            "1. x\n   ```\n   code\n\t```\n   " + self.BLOCKER + "\n   ```\n",
+            "- x\n  ~~~~\n  code\n      ~~~~~ \n  " + self.BLOCKER + "\n  ~~~~\n",
+        ):
+            with self.subTest(source=source):
+                self.assert_refused(source)
+
+    def test_fence_on_a_list_marker_line_is_refused(self):
+        for marker in ("-", "+", "*", "1.", "12)"):
+            with self.subTest(marker=marker):
+                self.assert_refused(marker + " ~~~\n   ~~~\n   " + self.BLOCKER + "\n   ~~~\n")
+
+    def test_lone_carriage_return_in_a_fence_is_refused(self):
+        for source in (
+            "- x\n  ```\n  code\r" + self.BLOCKER + "\n  ```\n",
+            "```\ncode\r```\r" + self.BLOCKER + "\n```\n",
         ):
             with self.subTest(source=source):
                 self.assert_refused(source)
@@ -749,6 +767,7 @@ class CommentSplitBoundaryTests(unittest.TestCase):
             "- example\r\n  ```html\r\n  " + self.BLOCKER + "\r\n\r\n  ```\r\n",
             "  ```html\n  " + self.BLOCKER + "\n   ```\n",
             "```html\n" + self.BLOCKER + "\n  ```\n",
+            "```\n    ```\n" + self.BLOCKER + "\n```\n",
         ):
             with self.subTest(source=source):
                 self.assert_accepted(source)
@@ -758,7 +777,13 @@ class CommentSplitBoundaryTests(unittest.TestCase):
                         "<summary><strong>Notes</strong></summary>\n",
                         "<summary></summary>\n",
                         "<table></table>\n\n<summary>Notes</summary>\n",
-                        "<details></details>\n\n<summary>Notes</summary>\n"):
+                        "<details></details>\n\n<summary>Notes</summary>\n",
+                        "<summary>Notes</summary>\n<table></table>\n",
+                        "<summary>Notes</summary>\n<details></details>\n",
+                        "<summary>Notes</summary>\n\f\n<tr></tr>\n",
+                        "<table></table>\n", "<details></details>\n", "<tr></tr>\n",
+                        "<td></td>\n", "<details><summary>N</summary></details>\n",
+                        "<div></div>\n<table></table>\n", "<table></table>\n\f\n"):
             with self.subTest(opening=opening):
                 self.assert_refused(opening + self.FENCE)
 
