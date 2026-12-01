@@ -1,6 +1,6 @@
 ---
 name: run-work
-description: "Read-only portfolio scan. No-target scan proposes batches with no dispatch. Two or more targets redirect to $run-items. Single targets redirect to $run-item or $run-epic. No mutation in any mode."
+description: "Read-only portfolio scan. No-target scan proposes batches with no dispatch. Two or more targets redirect to $run-items; a list containing a Linear identifier is ambiguous. Single targets redirect to $run-item or $run-epic. No mutation in any mode."
 ---
 
 # Run Work
@@ -13,10 +13,10 @@ command. It performs no mutation in any routing mode.
 | Routing mode | Action |
 | ------------ | ------ |
 | `no_target_scan` | Protocol 90 scan + propose (no dispatch); operator uses `$run-items` to execute |
-| `redirect_items` | Stop; tell the user to run `$run-items` with the resolved targets |
+| `redirect_items` | Stop; tell the user to run `$run-items` with the resolved targets (never emitted for a list containing a Linear identifier) |
 | `redirect_item` | Stop; tell the user to run `$run-item` with the resolved target |
 | `redirect_epic` | Stop; tell the user to run `$run-epic --epic <n>` |
-| `ambiguous` | Stop; report `stopReason` |
+| `ambiguous` | Stop; report `stopReason`. A list containing a Linear identifier lands here; each one runs with `$run-item` |
 
 1. Read `AGENTS.md` for repository-wide rules.
 2. Run `./scripts/development-workflow/run-work-router.sh [<target>...] [--json]`.

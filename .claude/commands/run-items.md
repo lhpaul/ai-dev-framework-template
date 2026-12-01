@@ -21,8 +21,8 @@ integration branch.
 | No target | `no_target_scan` | **Stop** — use `/run-work` for scan-only discovery |
 | One non-epic target | `redirect_item` | **Stop** — use `/run-item <target>` |
 | One epic target / `--epic` | `redirect_epic` | **Stop** — use `/run-epic --epic <n>` |
-| Two or more non-epic targets | `redirect_items` | Continue to bounded prelude, then Protocol 90 `explicit_list` |
-| Ambiguous target | `ambiguous` | **Stop** — report `stopReason`; do not mutate |
+| Two or more non-epic targets, none a Linear identifier | `redirect_items` | Continue to bounded prelude, then Protocol 90 `explicit_list` |
+| Ambiguous target, or a list containing a Linear identifier (run each one with `/run-item`) | `ambiguous` | **Stop** — report `stopReason`; do not mutate |
 
 ## Bounded prelude and Protocol 90
 

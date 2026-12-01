@@ -45,7 +45,7 @@ This protocol defines:
 | `redirect_item`   | Redirect (item)    | Single non-epic target, or single Linear identifier (not checked for being epic-like); `/run-work` performs **no mutation** and emits redirect to `/run-item`. |
 | `redirect_epic`   | Redirect (epic)    | Epic-like or `--epic` target; `/run-work` performs **no mutation** and emits redirect to `/run-epic`.                                                   |
 | `ambiguous`       | Ambiguous          | Cannot resolve deterministically, or cannot redirect the resolved targets (an epic-like or Linear identifier in a list); records stop reason and performs no mutation. |
-| `tracker_unavailable` | Tracker unavailable | A `gh` probe used to resolve a target failed (rate limit, auth, network, GitHub outage, or a local repository-configuration error) rather than confirming the target does not exist; records a cause-specific stop reason and performs no mutation. Distinct from `ambiguous`, which means the input itself could not be resolved, not that the resolution attempt errored. |
+| `tracker_unavailable` | Tracker unavailable | A `gh` probe used to resolve a target failed (rate limit, auth, network, GitHub outage, or a local repository-configuration error) rather than confirming the target does not exist; records a cause-specific stop reason and performs no mutation. Distinct from `ambiguous`, which means the input itself could not be resolved or redirected, not that the resolution attempt errored. |
 
 **Valid transitions**:
 
