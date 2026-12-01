@@ -1930,6 +1930,10 @@ class ReleaseScope(unittest.TestCase):
             budget.call([sys.executable,'-c','import sys;print("not json",file=sys.stderr);sys.exit(2)'])
         self.assertEqual(str(plain.exception),'external evidence unavailable (exit 2)')
         self.assertNotIn('reason',plain.exception.evidence)
+        with self.assertRaises(budget.Stop) as reasonless:
+            budget.call([sys.executable,'-c','import sys;print(\'{"outcome": "Deferred"}\',file=sys.stderr);sys.exit(2)'])
+        self.assertEqual(str(reasonless.exception),'external evidence unavailable (exit 2)')
+        self.assertNotIn('reason',reasonless.exception.evidence)
 
     def test_release_scope_uses_reviewed_commit_with_dirty_changelog(self):
         projection=self.scope()
