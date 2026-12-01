@@ -334,6 +334,31 @@ def workflow_triggers(raw):
         raise ValueError("missing workflow triggers")
     return document["on"]
 
+def push_trigger_applies(options, head_ref):
+    # True unless the push filters provably exclude a push to head_ref.
+    # Glob or negated patterns stay applicable rather than risk a false green.
+    if options is None or options == "":
+        return True
+    if not isinstance(options, dict):
+        raise ValueError("invalid push trigger")
+    filters = {key: options.get(key) for key in ("branches", "branches-ignore", "tags", "tags-ignore")}
+    for values in filters.values():
+        if values is not None and (not isinstance(values, list) or not values or
+                not all(isinstance(x, str) and x for x in values)):
+            raise ValueError("invalid push filters")
+    branches, ignored = filters["branches"], filters["branches-ignore"]
+    if branches is not None and ignored is not None:
+        raise ValueError("conflicting push branch filters")
+    if branches is None and ignored is None:
+        # Tag-only filters never match a branch push.
+        return filters["tags"] is None and filters["tags-ignore"] is None
+    literal = lambda values: all(re.fullmatch(r"[A-Za-z0-9_./-]+", x) for x in values)
+    if branches is not None and literal(branches) and head_ref not in branches:
+        return False
+    if ignored is not None and literal(ignored) and head_ref in ignored:
+        return False
+    return True
+
 context = json.loads(context_text)
 current = set(current_text.splitlines())
 pages = json.load(sys.stdin)
@@ -352,8 +377,19 @@ for page in pages:
         if name in current:
             names.add(name)
             continue
-        # Target/other events retain expectations without trusting head filters.
-        if run.get("event") != "pull_request":
+        event = run.get("event")
+        if event == "push":
+            # #2259: a push run on the PR branch itself stays expected. A push
+            # run on another branch (a backport whose earlier commits are
+            # main merge commits carrying a production deploy) is evaluated
+            # below against the PR head definition, which is the one GitHub
+            # uses for pushes to the PR branch.
+            branch = run.get("head_branch")
+            if not isinstance(branch, str) or not branch or branch == context["headRefName"]:
+                names.add(name)
+                continue
+        elif event != "pull_request":
+            # Target/other events retain expectations without trusting head filters.
             names.add(name)
             continue
         path = name
@@ -373,8 +409,15 @@ for page in pages:
         if not isinstance(triggers, dict) or not triggers:
             raise ValueError("invalid workflow triggers")
         applicable = False
-        for event, options in triggers.items():
-            if event != "pull_request":
+        for trigger, options in triggers.items():
+            if event == "push" and trigger in ("workflow_dispatch", "schedule", "repository_dispatch"):
+                # Manual and scheduled runs never start from a PR head push.
+                continue
+            if event == "push" and trigger == "push":
+                if push_trigger_applies(options, context["headRefName"]):
+                    applicable = True
+                continue
+            if trigger != "pull_request":
                 # Other event families may produce pre-merge checks (push,
                 # workflow_run, dispatch, etc.); do not guess them away.
                 applicable = True
@@ -422,9 +465,9 @@ print("\n".join(sorted(names)))
 # and the expectation is unknown.
 previous_head_check_names() {
   local repo="$1" pr_number="$2" current_sha="$3" current_names="$4" shas="" sha="" workflow_names="" context=""
-  context="$(gh pr view "$pr_number" --repo "$repo" --json headRefOid,baseRefName,state,mergeStateStatus 2>/dev/null)" || return 1
+  context="$(gh pr view "$pr_number" --repo "$repo" --json headRefOid,baseRefName,state,mergeStateStatus,headRefName 2>/dev/null)" || return 1
   printf '%s\n' "$context" | jq -e --arg head "$current_sha" \
-    '.headRefOid == $head and .state == "OPEN" and (.baseRefName | type == "string" and length > 0) and (.mergeStateStatus | type == "string" and length > 0) and (.mergeStateStatus | IN("DIRTY", "UNKNOWN") | not)' >/dev/null || return 1
+    '.headRefOid == $head and .state == "OPEN" and (.baseRefName | type == "string" and length > 0) and (.headRefName | type == "string" and length > 0) and (.mergeStateStatus | type == "string" and length > 0) and (.mergeStateStatus | IN("DIRTY", "UNKNOWN") | not)' >/dev/null || return 1
   # GitHub returns oldest-first. Reverse so we try newest earlier SHA first.
   # --slurp: with --paginate alone, jq runs per page and cannot reverse the
   # full commit list.
