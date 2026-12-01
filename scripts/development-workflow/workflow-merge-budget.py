@@ -68,11 +68,30 @@ def decode(text):
         raise Stop("unreadable JSON evidence") from exc
 
 
+def inner_reason(stderr):
+    """Return a nested helper's own Stop reason from its last stderr JSON line, if any."""
+    for line in reversed((stderr or "").strip().splitlines()):
+        try:
+            value = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(value, dict) and isinstance(value.get("reason"), str) and value["reason"].strip():
+            return " ".join(value["reason"].split())[:300]
+        return None
+    return None
+
+
 def call(argv, cwd=None, env=None):
     result = subprocess.run(argv, cwd=cwd, env=env, text=True, capture_output=True)
     if result.returncode:
         # Error wording is diagnostic, never an input to state classification.
-        raise Stop("external evidence unavailable (exit %s)" % result.returncode, {"exitCode": result.returncode, "stderrPresent": bool(result.stderr), "source": Path(argv[0]).name})
+        message = "external evidence unavailable (exit %s)" % result.returncode
+        evidence = {"exitCode": result.returncode, "stderrPresent": bool(result.stderr), "source": Path(argv[0]).name}
+        reason = inner_reason(result.stderr)
+        if reason:
+            message += ": " + reason
+            evidence["reason"] = reason
+        raise Stop(message, evidence)
     return result.stdout.strip()
 
 
@@ -249,7 +268,7 @@ RELEASE_ITEMS_QUERY = """query ReleaseBudgetItems($projectId: ID!, $after: Strin
     ... on ProjectV2 {
       items(first: 100, after: $after, archivedStates: [ARCHIVED, NOT_ARCHIVED]) {
         nodes {
-          content { __typename ... on Issue { number repository { nameWithOwner } } }
+          content { __typename ... on Issue { number state stateReason repository { nameWithOwner } } }
           status: fieldValueByName(name: "Status") {
             ... on ProjectV2ItemFieldSingleSelectValue { name }
           }
@@ -339,8 +358,8 @@ def release_ancestor(checkout, commit, head):
     return result.returncode == 0
 
 
-def release_omitted(checkout, head, issue_repo, release_repo, project_id, merged_status, known):
-    candidates, read_cost = set(), 0
+def release_omitted(checkout, head, issue_repo, release_repo, project_id, merged_status, known, excluded=None):
+    candidates, not_planned, read_cost = set(), set(), 0
     for nodes in release_pages(RELEASE_ITEMS_QUERY, {"projectId": project_id}, lambda data: data["node"]["items"], 500):
         read_cost += 1
         for node in nodes:
@@ -362,6 +381,10 @@ def release_omitted(checkout, head, issue_repo, release_repo, project_id, merged
                 raise Stop("release candidate repository unavailable")
             if repo(owning_repo.get("nameWithOwner")) == issue_repo and number not in known:
                 candidates.add(number)
+                # #1952: an issue closed as not planned can be left in Merged
+                # (for example on a board without a Cancelled option).
+                if content.get("state") == "CLOSED" and content.get("stateReason") == "NOT_PLANNED":
+                    not_planned.add(number)
     owner, name = issue_repo.split("/")
     included = []
     for number in sorted(candidates, key=int):
@@ -396,6 +419,11 @@ def release_omitted(checkout, head, issue_repo, release_repo, project_id, merged
                 commits.add(commit)
         if not commits:
             if unrelated:
+                continue
+            if number in not_planned:
+                # No merge to ship and closed as not planned: out of scope, reported.
+                if excluded is not None:
+                    excluded.append(number)
                 continue
             raise Stop("Merged candidate has no independently known closing/reference merge: " + number)
         membership = {release_ancestor(checkout, commit, head) for commit in commits}
@@ -510,10 +538,12 @@ def project_release(args):
         if not valid:
             raise Stop("invalid release scope issue")
     read_cost = 0
+    excluded_not_planned = []
     if args.provider == "github_projects":
         if not args.project_id:
             raise Stop("owning release project unavailable")
-        omitted, read_cost = release_omitted(checkout, head, issue_repo, repo(args.repo), args.project_id, args.merged_status, set(ids))
+        omitted, read_cost = release_omitted(checkout, head, issue_repo, repo(args.repo), args.project_id, args.merged_status, set(ids),
+                                             excluded_not_planned)
         ids += omitted
     if not ids:
         raise Stop("finalized release issue scope unavailable")
@@ -535,6 +565,7 @@ def project_release(args):
             "markerRepo": issue_repo, "markerProvider": args.provider,
             "projectId": args.project_id if args.provider == "github_projects" else None,
             "mergedStatus": args.merged_status,
+            "excludedNotPlanned": excluded_not_planned,
             "changelogDigest": release_changelog_digest(checkout, head, args.provider)}
     if args.evidence:
         evidence = decode(Path(args.evidence).read_text())
