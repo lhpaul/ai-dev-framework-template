@@ -246,6 +246,18 @@ def check_glob001(path: str, lines: List[str]) -> List[str]:
     return findings
 
 
+def _content_column(line: str, list_match: "re.Match[str]") -> int:
+    """Column where a list item's text starts (CommonMark list-item rule).
+
+    _LIST_ITEM_RE consumes the marker plus one space. One to four spaces after
+    the marker all belong to the marker's width; five or more mean the text is
+    an indented code block, so the content column is the marker plus one.
+    """
+    end = list_match.end()
+    extra = len(line[end:]) - len(line[end:].lstrip(" "))
+    return end + extra if extra <= 3 else end
+
+
 def check_count001(path: str, lines: List[str]) -> List[str]:
     """Check for within-document count disagreements (COUNT001)."""
     findings: List[str] = []
@@ -321,7 +333,7 @@ def check_count001(path: str, lines: List[str]) -> List[str]:
                 if indent == base_indent:
                     actual_count += 1
                     found_list = True
-                    content_col = list_match.end()
+                    content_col = _content_column(jline, list_match)
                 # else: nested bullet — skip without stopping
                 after_blank = False
             elif not found_list and jline.strip():

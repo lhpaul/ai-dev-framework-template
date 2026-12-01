@@ -98,6 +98,31 @@ expect_lint "lazy_indented_continuation_kept" 0 "" \
  onto an indented line.
 - Rule two."
 
+# 5b. Extra spaces after the marker widen the content column: prose indented
+#     less than the item text still ends the list.
+expect_lint "extra_space_marker_prose_ends_list" 0 "" \
+"The review runs three checks:
+
+-   First check.
+-   Second check.
+-   Third check.
+
+  Before the PR is opened, verify:
+
+-   Unrelated item one.
+-   Unrelated item two."
+
+# 5c. A paragraph indented for a nested sub-item stays inside the list.
+expect_lint "nested_item_paragraph_is_continuation" 0 "" \
+"There are two rules:
+
+- Rule one.
+  - Sub-point.
+
+    Detail for the sub-point.
+
+- Rule two."
+
 # 6. A real disagreement is still reported, prose boundary or not.
 expect_lint "real_disagreement_still_reported" 1 "stated 'three checks' but found 2 items" \
 "The review runs three checks:
