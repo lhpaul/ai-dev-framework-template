@@ -210,12 +210,18 @@ def mask_review_code(source, preserve_offsets=True):
         if index == 0 or source[index - 1] == "\n":
             line_end = source.find("\n", index)
             line_end = len(source) if line_end < 0 else line_end
-            if not source[index:line_end].strip():
+            # GFM ends a block only at a line of spaces and tabs. A form feed or
+            # other whitespace leaves the HTML block open (#2046).
+            if not source[index:line_end].strip(" \t\r"):
                 html_block = None
             fence = opener.match(source, index)
             if fence:
                 producer_tags = {"table", "tbody", "thead", "tfoot", "tr", "td", "th", "details"}
+                # The producer's summary sits in its table or details; a bare
+                # summary block has no container to carry the exception (#2046).
                 if (any(tag not in producer_tags for tag in html_depth)
+                        or (html_block == "summary"
+                            and not {"table", "details"} & set(html_depth))
                         or (html_block not in producer_tags | {None, "summary"}
                             and not (html_depth and html_block == "strong"))):
                     raise ValueError("ambiguous fence in raw HTML")
@@ -231,6 +237,11 @@ def mask_review_code(source, preserve_offsets=True):
                 ).search(source, fence.end())
                 if closing is None:
                     raise ValueError("unclosed source fence")
+                # An indented fence may belong to a list item, which a dedented
+                # line ends together with the fence; what follows is live (#2046).
+                if any(line.strip(" \t\r") and not line.startswith(indent)
+                       for line in source[fence.end():closing.end()].split("\n")):
+                    raise ValueError("source fence leaves its indented container")
                 parts.append(masked(index, closing.end()))
                 index = closing.end()
                 continue
