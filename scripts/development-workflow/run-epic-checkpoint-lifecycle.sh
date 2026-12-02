@@ -83,7 +83,7 @@ checkpoint_jq_filter='
   def stage_from_branch($branch):
     if ($branch | test("^spec/")) then "spec"
     elif ($branch | test("^implementation-plan/")) then "plan"
-    elif ($branch | test("^(feature|fix|refactor|hotfix|backport/hotfix)/")) then "implementation"
+    elif ($branch | test("^(feature|feat|fix|refactor|hotfix|backport/hotfix)/")) then "implementation"
     else "implementation" end;
   def checkpoint_key($cp): "\($cp.item_number):\($cp.stage):\($cp.domain)";
   def checkpoint_applies($cp; $item; $prStage):

@@ -75,7 +75,7 @@ if args[:2] == ['pr', 'list']:
 elif args[:2] == ['search', 'prs']:
     assert args[2] == '321 in:head'
     assert args[args.index('--repo') + 1] == 'synthetic/repo'
-    assert args[args.index('--head') + 1] in [p + '/' for p in ['spec','implementation-plan','feature','fix','refactor','hotfix']]
+    assert args[args.index('--head') + 1] in [p + '/' for p in ['spec','implementation-plan','feature','feat','fix','refactor','hotfix']]
     if args[args.index('--head') + 1] == 'fix/' and os.environ['HAS_PR'] == '1':
         print('7\\n8')
 elif args[:2] == ['pr', 'view']:
@@ -93,7 +93,7 @@ else:
                 cache.mkdir()
                 self.env['HAS_PR'] = has_pr
                 (self.path / 'calls').write_text('')
-                result = self.shell('tmp_dir="$1"\nrepo=synthetic/repo\nHEAD_REF_TEAM_PREFIX_RE=""\n' + code + '''
+                result = self.shell('tmp_dir="$1"\nrepo=synthetic/repo\nHEAD_REF_TEAM_PREFIX_RE=""\nHEAD_REF_KIND_RE="(spec|implementation-plan|feature|feat|fix|refactor|hotfix)"\nHEAD_REF_KIND_PREFIXES="spec implementation-plan feature feat fix refactor hotfix"\n' + code + '''
 first="$(discover_prs_via_head_search 321)"
 second="$(discover_prs_via_head_search 321)"
 [ "$first" = "$second" ]
@@ -104,7 +104,7 @@ printf '%s' "$second"
                 data = json.loads(result.stdout)
                 self.assertEqual([p['number'] for p in data['open']], [7] if has_pr == '1' else [])
                 calls = [json.loads(line) for line in (self.path / 'calls').read_text().splitlines()]
-                self.assertEqual(sum(c[:2] == ['search', 'prs'] for c in calls), 6)
+                self.assertEqual(sum(c[:2] == ['search', 'prs'] for c in calls), 7)
                 self.assertEqual(sum(c[:2] == ['pr', 'list'] for c in calls), 1)
 
     def fixture(self, stall=''):

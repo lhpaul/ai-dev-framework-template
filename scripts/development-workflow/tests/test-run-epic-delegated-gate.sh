@@ -628,6 +628,14 @@ run_test "requires_human_review_label" "blocked" "$(decision_for "$missing_human
 missing_regression_fixture="$(write_fixture no-regression '.pr.labels = ["ready-for-human-review"]')"
 run_test "feature_pr_requires_regression_label" "blocked" "$(decision_for "$missing_regression_fixture")"
 
+# feat/ is the feature/ alias (#1401, #2223): it must not slip past the
+# ready-for-regression requirement.
+feat_no_regression_fixture="$(write_fixture feat-no-regression '.pr.headRefName = "feat/918-delegated-review-merge-loop" | .pr.labels = ["ready-for-human-review"]')"
+run_test "feat_pr_requires_regression_label" "blocked" "$(decision_for "$feat_no_regression_fixture")"
+run_test "feat_pr_missing_regression_reason" "true" "$(reason_match_for "$feat_no_regression_fixture" "missing ready-for-regression")"
+feat_with_regression_fixture="$(write_fixture feat-with-regression '.pr.headRefName = "feat/918-delegated-review-merge-loop"')"
+run_test "feat_pr_with_regression_label_allowed" "merge_allowed" "$(decision_for "$feat_with_regression_fixture")"
+
 spec_without_regression_fixture="$(write_fixture spec-no-regression '.pr.headRefName = "spec/918-delegated-review-merge-loop" | .pr.labels = ["ready-for-human-review"]')"
 run_test "spec_pr_skips_regression_label" "merge_allowed" "$(decision_for "$spec_without_regression_fixture")"
 
