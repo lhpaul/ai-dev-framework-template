@@ -1743,6 +1743,64 @@ for strict_value in "" "true"; do
 done
 
 echo ""
+echo "=== zsh sourcing resolves the config file (#1860) ==="
+
+# zsh does not set BASH_SOURCE. Before #1860 workflow_script_dir failed there,
+# .ai-dev-workflow.yaml was never found, and update_tracker_status_best_effort
+# skipped for lack of a project number. The fixture links the real scripts
+# under a temporary repository root whose config names project 77, so a
+# value can only come from that file.
+ZSH_FIXTURE_ROOT="$(mktemp -d)"
+mkdir -p "$ZSH_FIXTURE_ROOT/scripts"
+ln -s "$REPO_ROOT/scripts/development-workflow" "$ZSH_FIXTURE_ROOT/scripts/development-workflow"
+cat > "$ZSH_FIXTURE_ROOT/.ai-dev-workflow.yaml" <<'YAML'
+issue_tracker:
+  provider: github_projects
+  project_number: 77
+YAML
+ZSH_FIXTURE_LIB="$ZSH_FIXTURE_ROOT/scripts/development-workflow/workflow-lib.sh"
+
+# The -c scripts are single-quoted on purpose: "$1" expands in the child shell.
+# shellcheck disable=SC2016
+bash_fixture_number="$(cd / && env -u GITHUB_PROJECT_NUMBER bash -c 'source "$1"; workflow_issue_tracker_project_number' _ "$ZSH_FIXTURE_LIB" 2>/dev/null || true)"
+run_test "fixture_project_number_bash" "77" "$bash_fixture_number"
+
+# shellcheck disable=SC2016
+if command -v zsh >/dev/null 2>&1; then
+  zsh_fixture_dir="$(cd / && env -u GITHUB_PROJECT_NUMBER zsh -c 'source "$1"; workflow_script_dir' _ "$ZSH_FIXTURE_LIB" 2>&1 || true)"
+  run_test "zsh_source_resolves_script_dir" "$ZSH_FIXTURE_ROOT/scripts/development-workflow" "$zsh_fixture_dir"
+  zsh_fixture_number="$(cd / && env -u GITHUB_PROJECT_NUMBER zsh -c 'source "$1"; workflow_issue_tracker_project_number' _ "$ZSH_FIXTURE_LIB" 2>&1 || true)"
+  run_test "zsh_source_reads_project_number" "77" "$zsh_fixture_number"
+
+  reset_log
+  zsh_update_output="$(cd / && env -u GITHUB_PROJECT_NUMBER zsh -c 'source "$1"; update_tracker_status_best_effort 824 "In Development"' _ "$ZSH_FIXTURE_LIB" 2>&1 || true)"
+  case "$zsh_update_output" in
+    *"GITHUB_PROJECT_NUMBER not set"*) zsh_update_result="skipped-no-project-number" ;;
+    *"Updating tracker status for issue #824 to 'In Development'"*) zsh_update_result="updated" ;;
+    *) zsh_update_result="$zsh_update_output" ;;
+  esac
+  run_test "zsh_update_uses_config_project_number" "updated" "$zsh_update_result"
+  run_test "zsh_update_mutates_project_item" "1" "$(count_log_matches 'updateProjectV2ItemFieldValue')"
+else
+  echo "SKIP: zsh not installed; zsh sourcing cases not run (#1860)"
+fi
+rm -rf "$ZSH_FIXTURE_ROOT"
+
+reset_log
+old_project_number="${GITHUB_PROJECT_NUMBER:-}"
+unset GITHUB_PROJECT_NUMBER
+MOCK_TRACKER_PROJECT_NUMBER=""
+skip_stderr="$(update_tracker_status_best_effort 824 "In Development" 2>&1 >/dev/null)"
+export GITHUB_PROJECT_NUMBER="$old_project_number"
+unset MOCK_TRACKER_PROJECT_NUMBER
+case "$skip_stderr" in
+  *"WARNING: tracker status for issue #824 not set to 'In Development': no GitHub project number"*".ai-dev-workflow.yaml"*) skip_stderr_result="warned" ;;
+  *) skip_stderr_result="$skip_stderr" ;;
+esac
+run_test "missing_project_number_warns_on_stderr" "warned" "$skip_stderr_result"
+run_test "missing_project_number_no_mutation" "0" "$(count_log_matches 'updateProjectV2ItemFieldValue')"
+
+echo ""
 echo "Test summary: ${PASS_COUNT} passed, ${FAIL_COUNT} failed"
 if [ "$FAIL_COUNT" -ne 0 ]; then
   exit 1

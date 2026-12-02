@@ -1894,6 +1894,47 @@ class ReleaseScope(unittest.TestCase):
         result=self.scope('- Changed #12\n',success=False)
         self.assertIn('cursor unavailable or repeated',result.stderr)
 
+    def test_release_scope_not_planned_merged_item_excluded_and_reported(self):
+        # #1952: a Merged item closed NOT_PLANNED with no merge is reported, not a stop.
+        self.candidate(13,self.head);self.data['releaseClosers']['13']=[]
+        self.data['releaseProjectItems'][-1]['content'].update(state='CLOSED',stateReason='NOT_PLANNED')
+        projection=self.scope()
+        self.assertEqual([i['id'] for i in projection['issues']],['12'])
+        self.assertEqual(projection['excludedNotPlanned'],['13'])
+        self.assertEqual(self.scope('- Nothing omitted #12.\n')['excludedNotPlanned'],['13'])
+
+    def test_release_scope_not_planned_with_shipped_merge_still_included(self):
+        self.candidate(13,self.head)
+        self.data['releaseProjectItems'][-1]['content'].update(state='CLOSED',stateReason='NOT_PLANNED')
+        projection=self.scope()
+        self.assertEqual([i['id'] for i in projection['issues']],['12','13'])
+        self.assertEqual(projection['excludedNotPlanned'],[])
+
+    def test_release_scope_other_mergeless_candidates_still_refuse(self):
+        self.candidate(13,self.head);self.data['releaseClosers']['13']=[]
+        for state,reason in (('CLOSED','COMPLETED'),('CLOSED',None),('OPEN',None),(None,None)):
+            with self.subTest(state=state,reason=reason):
+                self.data['releaseProjectItems'][-1]['content'].update(state=state,stateReason=reason)
+                result=self.scope('- Refused %s %s #12.\n'%(state,reason),success=False)
+                self.assertIn('no independently known closing/reference merge: 13',result.stderr)
+
+    def test_call_surfaces_nested_helper_reason(self):
+        failing=[sys.executable,'-c','import json,sys;print("noise",file=sys.stderr);'
+                 'print(json.dumps({"outcome":"Deferred","reason":"Merged candidate has no merge: 13"}),file=sys.stderr);sys.exit(2)']
+        with self.assertRaises(budget.Stop) as raised:
+            budget.call(failing)
+        self.assertEqual(str(raised.exception),
+                         'external evidence unavailable (exit 2): Merged candidate has no merge: 13')
+        self.assertEqual(raised.exception.evidence['reason'],'Merged candidate has no merge: 13')
+        with self.assertRaises(budget.Stop) as plain:
+            budget.call([sys.executable,'-c','import sys;print("not json",file=sys.stderr);sys.exit(2)'])
+        self.assertEqual(str(plain.exception),'external evidence unavailable (exit 2)')
+        self.assertNotIn('reason',plain.exception.evidence)
+        with self.assertRaises(budget.Stop) as reasonless:
+            budget.call([sys.executable,'-c','import sys;print(\'{"outcome": "Deferred"}\',file=sys.stderr);sys.exit(2)'])
+        self.assertEqual(str(reasonless.exception),'external evidence unavailable (exit 2)')
+        self.assertNotIn('reason',reasonless.exception.evidence)
+
     def test_release_scope_uses_reviewed_commit_with_dirty_changelog(self):
         projection=self.scope()
         (self.repo/'CHANGELOG.md').write_text('## [1.2.3]\n#99\n')
