@@ -4,6 +4,7 @@
 # verdict gate, prompts, and checkout safety (T-C1 to T-C23).
 # duration: 20
 # covers: scripts/development-workflow/local-claude-review-command.sh
+# covers: scripts/development-workflow/tests/lib/hermetic-review-origin.sh
 #
 # A stand-in `claude` binary (selected through LOCAL_CLAUDE_REVIEWER_BIN)
 # records its argv, working directory, environment, and the prepared files,
@@ -17,6 +18,8 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR" && git rev-parse --show-toplevel)"
 PRESET="$REPO_ROOT/scripts/development-workflow/local-claude-review-command.sh"
 CODEX_PRESET="$REPO_ROOT/scripts/development-workflow/local-codex-review-command.sh"
+# shellcheck source=lib/hermetic-review-origin.sh
+. "$SCRIPT_DIR/lib/hermetic-review-origin.sh"
 
 TMP_ROOT="$(mktemp -d)"
 TMP_ROOT="$(CDPATH='' cd -- "$TMP_ROOT" && pwd -P)"
@@ -128,10 +131,12 @@ new_fixture() {
   git -C "$dir" config user.email fixture@example.test
   git -C "$dir" config user.name "Fixture"
   printf '# Review contract\n' > "$dir/REVIEW.md"
-  git -C "$dir" add REVIEW.md
+  hermetic_doctrine_write "$dir"
+  git -C "$dir" add REVIEW.md docs
   git -C "$dir" commit -qm base
   git -C "$dir" update-ref refs/remotes/origin/develop HEAD
   git -C "$dir" remote add origin git@github.com:owner/repo.git
+  hermetic_origin_prepare "$dir" "$TMP_ROOT"
   printf 'change\n' > "$dir/change.txt"
   git -C "$dir" add change.txt
   git -C "$dir" commit -qm change
