@@ -12,7 +12,7 @@
 <!--
   Drives the shipped viewer for test-mockup-viewer.sh. Needs Chrome's test-only
   allow-file-access-from-files flag to reach the documents inside the frames.
-  Query: case=<group>, plant=title (breaks one check on purpose).
+  Query: case=<group>, plant=title (opens a product whose invalid-state title is wrong, so one check fails on purpose).
 -->
 <pre id="results"></pre>
 <script src="../../../../../template/design-scaffold/design/mockups/shared/viewer.js"></script>
@@ -309,8 +309,10 @@ async function addressCase() {
 
 async function titleCase() {
   const planted = query.get('plant') === 'title';
-  const page = await open(EXAMPLE, { hash: '#screen=sign-in&state=invalid' });
-  expect('state title', page.doc.title, planted ? 'planted wrong title' : 'Sign in: validation error');
+  // The planted run loads a product whose manifest titles the invalid state
+  // differently; the assertion below is the same in both runs.
+  const page = await open(planted ? variant('wrong-title') : EXAMPLE, { hash: '#screen=sign-in&state=invalid' });
+  expect('state title', page.doc.title, 'Sign in: validation error');
   page.stateButton('empty');
   await page.shows('sign-in', 'empty');
   expect('screen title', page.doc.title, 'Sign in');
