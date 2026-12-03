@@ -163,9 +163,16 @@ def normalize_review_render_data(output_data):
 
 def mask_review_code(source, preserve_offsets=True):
     """Exclude supported single-line code and closed fences; reject ambiguity."""
+    # GFM ends a line at a lone CR as well, and this scanner only follows LF.
+    # Any such line end could hide a fence opener or a line-leading tag (#2257).
+    if re.search(r"\r(?!\n)", source):
+        raise ValueError("lone carriage return in review source")
     parts = []
     index = 0
     html_depth = []
+    # Parallel to html_depth: whether the tag opened a line, so only a real
+    # block-level table or details can grant the fence exception (#2257).
+    html_lead = []
     html_block = None
     producer_table_closed = False
     resolved_history = False
@@ -174,6 +181,13 @@ def mask_review_code(source, preserve_offsets=True):
                    "details", "summary", "strong", "a", "b", "em", "span"}
     opener = re.compile(r"[ \t]*(`{3,}|~{3,})[^\r\n]*(?:\r?\n|$)")
     html = re.compile(r"<\s*/?\s*[A-Za-z]|<!|<\?")
+
+    block_start = re.compile(r"(?:[ \t]*(?:[-+*]|[0-9]{1,9}[.)])[ \t]+)*[ \t]*")
+
+    def starts_block(prefix):
+        # An HTML block opens after a list marker too; the scanner does not
+        # follow list containers, so it treats the marker as indentation (#2257).
+        return block_start.fullmatch(prefix) is not None
 
     def masked(start, end):
         content = source[start:end]
@@ -224,7 +238,8 @@ def mask_review_code(source, preserve_offsets=True):
                 # tag started its last line (#2046).
                 if (any(tag not in producer_tags for tag in html_depth)
                         or (html_block is not None
-                            and not {"table", "details"} & set(html_depth))
+                            and not {"table", "details"}
+                            & {tag for tag, lead in zip(html_depth, html_lead) if lead})
                         or (html_block not in producer_tags | {None, "summary"}
                             and not (html_depth and html_block == "strong"))):
                     raise ValueError("ambiguous fence in raw HTML")
@@ -331,18 +346,20 @@ def mask_review_code(source, preserve_offsets=True):
                         # tags, mask every byte of its body, and let the
                         # line-leading closing tag end it normally.
                         body_start = index + history.end()
-                        if not source[line_start:index].strip():
+                        if starts_block(source[line_start:index]):
                             html_block = tag_name
                         html_depth.append(tag_name)
+                        html_lead.append(not source[line_start:index].strip())
                         parts.append(source[index:body_start])
                         parts.append(masked(body_start, history_end))
                         index = history_end
                         continue
-                if not source[line_start:index].strip():
+                if starts_block(source[line_start:index]):
                     html_block = tag_name
                 if closing:
                     if html_depth and html_depth[-1] == tag_name:
                         html_depth.pop()
+                        html_lead.pop()
                         if not html_depth:
                             if tag_name == "table":
                                 producer_table_closed = True
@@ -350,6 +367,7 @@ def mask_review_code(source, preserve_offsets=True):
                                 resolved_history = False
                 elif tag_name not in VOID_TAGS:
                     html_depth.append(tag_name)
+                    html_lead.append(not source[line_start:index].strip())
             parts.append(tag)
             index = end
             continue
