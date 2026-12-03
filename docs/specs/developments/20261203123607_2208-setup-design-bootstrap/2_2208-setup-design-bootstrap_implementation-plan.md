@@ -54,7 +54,7 @@ Each decision is stated here once; every other section refers to it by label.
   | `docs/workflow/setup/protocol.md` | Overview line; new Step 8.5 (questions); Step 9, Step 11 and Step 12 additions; new Step 10.6 (write) |
   | `docs/workflow/development-workflow/mockup-framework.md` | New section "Choosing the home and kind" (P2); setup pointer in "Starting from the scaffold"; Forthcoming list without #2208 (AC16) |
   | `docs/testing/workflow/2208-setup-design-bootstrap.smoke-test.md` | Smoke runbook (this plan stage) |
-  | `changelog.d/2208.added.setup-design-bootstrap.md` | Release-note fragment (Implementation Order step 9) |
+  | `changelog.d/2208.added.setup-design-bootstrap.md` | Release-note fragment (Implementation Order step 8) |
 
   No other file changes. The setup wrappers (`.claude/agents/project-setup.md`,
   `.cursor/agents/project-setup.md`, `.cursor/commands/setup-project.md`,
@@ -419,6 +419,17 @@ pointing to the setup protocol, P2 and P11 (AC19). The vault is not edited.
 | A half-written tree after a failed copy | Low | Med | P9 staging, verification and rollback. |
 | Step 10.5's own `is_template` check still treats an inherited value as the template | Existing | Low | Out of scope for #2208 and unchanged; P3 applies only to the design step. Noted in the implementation PR as an observation. |
 
+**Reversal.** The published change is documentation only (P1): the setup
+protocol, the framework reference and a changelog fragment, with no script,
+configuration or data migration. Reverting the implementation PR restores the
+previous protocol and reference completely. A project that already ran the
+new step keeps its design tree and `design` block; both are valid under the
+#2211 contract without this item, and the team can remove them by deleting
+the design root and the block, which the opt-in check then reports as Not
+opted in. Nothing outside this repository needs reversing, except the vault
+replacement text (AC19), which the template owner applies by hand and can
+restore from the vault's history.
+
 ---
 
 ## Code Samples
@@ -462,16 +473,16 @@ fi
 6. Update Step 11 and Step 12 (P11 table) and the Overview line.
 7. Update "Starting from the scaffold" and the Forthcoming list in
    `mockup-framework.md`.
-8. Run the lints: `npx markdownlint-cli2` on the changed docs, the
-   changelog fragment and the runbook; the heuristic lint on the runbook and
-   fragment; `python3 scripts/lint/workflow-shell-snippet-lint.py --base-ref
-   origin/develop`. Confirm each reports no finding.
-9. Add `changelog.d/2208.added.setup-design-bootstrap.md` with this body:
+8. Add `changelog.d/2208.added.setup-design-bootstrap.md` with this body:
 
    ```markdown
    - **Project setup offers an optional design step** (#2208): setup now asks whether a new project has a user interface and, if the team wants HTML mockups, where they live (knowledge or product repository) and what kind they are (design intent or reproduction), with the consequences stated at the moment of choice. When the design tree lives in the repository being set up, setup copies the template's design scaffold in the chosen layout and writes the `design` opt-in block; any other answer leaves the project exactly as before. The home and kind questions live once in the framework reference, for adoption to reuse.
    ```
 
+9. Run the lints: `npx markdownlint-cli2` on the changed docs, the
+   changelog fragment and the runbook; the heuristic lint on the runbook and
+   fragment; `python3 scripts/lint/workflow-shell-snippet-lint.py --base-ref
+   origin/develop`. Confirm each reports no finding.
 10. Run the smoke runbook in disposable projects under Bash and zsh, record
     each step's result, and run the regression suites listed in Testing
     Strategy.
