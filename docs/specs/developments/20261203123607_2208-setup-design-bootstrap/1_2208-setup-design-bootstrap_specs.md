@@ -78,7 +78,8 @@ scaffold is present in the project.
 3. Setup asks for the home, Knowledge repository or Product repository, and
    states each option's consequences (see UX Rules).
 4. Setup asks whether the design tree will live in this repository. The
-   person answers yes.
+   person answers yes. Setup states the default design root `design/` and
+   lets the person keep it or name another (see Considerations).
 5. Setup asks for the kind, Design intent or Reproduction, and states each
    option's lifetime and source-of-truth consequences.
 6. Setup confirms the repository type (Monorepo apps, Single app or
@@ -445,6 +446,13 @@ plan stage re-runs the check.
   cannot be parsed asks no design question, leaves that file and the
   repository's design files unchanged, and shows Not set up (configuration
   unreadable) with the instruction to repair the configuration first.
+- [ ] AC21: A run with home in this repository in which the person names a
+  valid design root other than `design/` creates the design tree there and
+  writes the `design` block with that root, and the opt-in check reports
+  Opted in with that design root. A named root that is absolute or leaves the
+  repository, or any other answer outside the offered options, is asked again;
+  a run in which the person then gives no valid answer writes nothing and
+  shows Declined.
 
 ### Questions, consequences and checklist
 
@@ -504,8 +512,8 @@ plan stage re-runs the check.
 | O2 | AC3, Use Case 2, resolution row 4 |
 | O3 | AC7, AC13, BR8, D2, D3, UX Rules |
 | O4 | AC6, AC14, BR9, UX Rules |
-| O5 | AC4, AC5, AC9, BR4, BR10, BR11 |
-| O6 | AC4, AC10, AC11, BR3, BR4, BR5 |
+| O5 | AC4, AC5, AC9, AC21, BR4, BR10, BR11 |
+| O6 | AC4, AC10, AC11, AC21, BR3, BR4, BR5 |
 | O7 | AC15, BR13 |
 | O8 | AC3, AC7, AC8, AC9, AC20, BR2, BR6, D7 |
 | O9 | AC12, BR7, D4 |
