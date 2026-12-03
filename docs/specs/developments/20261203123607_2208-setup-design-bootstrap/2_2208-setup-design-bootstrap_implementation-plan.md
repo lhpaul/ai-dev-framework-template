@@ -157,8 +157,10 @@ Each decision is stated here once; every other section refers to it by label.
   block (P7), and runs the opt-in check and the tree check. If any command in
   this sequence fails, or the checks do not report Opted in and Conforms,
   setup removes the design root it created in this run (row 3 proved nothing
-  was there before), restores the configuration file from the copy taken just
-  before the append (or deletes it when setup created it in this step), and
+  was there before), restores the configuration file only when it changed, by moving the copy
+  taken just before the append back into place rather than writing over the
+  file (or deletes it when setup created it in this step), removes any empty
+  parent folder it created for a named root, and
   reports Not set up (scaffold unavailable) with the failing command, so the
   repository is never left with a block and no tree (BR4) or a tree with no
   block. The spec's outcome set has no separate write-failure outcome; this
