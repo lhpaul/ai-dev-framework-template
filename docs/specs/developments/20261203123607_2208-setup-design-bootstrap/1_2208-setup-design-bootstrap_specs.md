@@ -109,6 +109,13 @@ files.
 - The scaffold's example mockup is kept as the working starting point the
   team replaces with the product's screens; setup authors no product screens.
 - The design root is the default `design/` unless the person names another.
+  A named root follows the #2211 rules for the design root (a path relative
+  to the repository root that stays inside it); any other answer is asked
+  again (BR15).
+- Setup records the app names in the Project sections. It keeps the
+  scaffold's example mockup as the only mockup folder and creates no product
+  screens; the plan decides whether setup also creates an empty folder for
+  each named app. Either way the mockup tree check reports Conforms.
 
 ### Use Case 2: Set up a project with no UI, or decline the step
 
@@ -162,7 +169,8 @@ setup pull request description.
 
 **Actor**: The person running project setup.
 **Preconditions**: Before the design step, the project already has a `design`
-block (valid or not) or a folder at the default design root.
+block (valid or not), or a file or folder at the design root (the default
+`design/`, or the root the person named).
 
 **Steps**:
 
@@ -222,7 +230,10 @@ the setup summary and the pull request description.
 - BR5 (existing configuration preserved): Writing the `design` block keeps
   every other value of the workflow configuration unchanged. When setup
   creates the workflow configuration file in the same run, the block is added
-  to the file setup generates.
+  to the file setup generates. When the outcome is Set up and setup would
+  otherwise create no workflow configuration file (no integrations chosen and
+  no file present), setup creates the file to hold the `design` block, and the
+  approval summary lists it.
 - BR6 (never overwrite): Setup never creates, replaces or deletes files in an
   existing design tree, and never changes an existing `design` block (Use
   Case 4).
@@ -251,7 +262,10 @@ the setup summary and the pull request description.
   Checklist items that name a specific external repository are replaced by
   the template's own scaffold and contract.
 - BR14 (template stays out): Setup never opts the template repository itself
-  in (#2211 BR14).
+  in (#2211 BR14). A project created from the template is not the template
+  repository, even while it still carries configuration values it inherited
+  from the template before setup replaces them, so the design step is offered
+  there.
 - BR15 (invalid or unclear answers): An answer that is not one of the offered
   options is asked again. If the person stops answering or gives no valid
   answer, the outcome is Declined.
@@ -263,8 +277,8 @@ Every run of the design step ends in exactly one outcome.
 
 | # | Situation | Outcome |
 | --- | --- | --- |
-| 1 | Setup runs in the template repository itself | Not offered |
-| 2 | The project already has a `design` block (valid or invalid) or a folder at the default design root | Already present |
+| 1 | Setup runs in the template repository itself (not a project created from it, BR14) | Not offered |
+| 2 | The project already has a `design` block (valid or invalid), or a file or folder at the design root (the default `design/` at the first evaluation; the default or the named root at the second) | Already present |
 | 3 | The person answers that the project has no UI, or is not sure | Skipped (no UI) |
 | 4 | The person declines the step, gives no valid answer (BR15), or drops the design step at the approval gate | Declined |
 | 5 | The chosen home is another repository | Recorded for another repository |
@@ -395,15 +409,21 @@ plan stage re-runs the check.
 - [ ] AC8: A run in a project that already has a `design` block, or already
   has a `design/` folder, asks no design question, leaves the block and every
   file of the tree unchanged, and shows Already present with a pointer to
-  #2214.
+  #2214. A run in which the person names a design root where a file or folder
+  already exists writes nothing and shows Already present.
 - [ ] AC9: A run whose home is this repository in a project without the
-  scaffold, or with only part of it, leaves no design tree and no `design` block and shows Not set up
-  (scaffold unavailable) with where to get the scaffold.
+  scaffold, or with only part of it, leaves no design tree and no `design`
+  block and shows Not set up (scaffold unavailable) with where to get the
+  scaffold.
 - [ ] AC10: When setup writes the `design` block into an existing workflow
   configuration, every other value of that configuration is unchanged; when
-  setup creates the configuration in the same run, the block is in it.
+  setup creates the configuration in the same run, the block is in it; when
+  the outcome is Set up and no configuration file existed or was otherwise
+  going to be created, setup creates one holding the block.
 - [ ] AC11: The step states that it never runs in the template repository
-  itself, and the template's own opt-in check still reports Not opted in.
+  itself, and the template's own opt-in check still reports Not opted in. A
+  disposable project created from the template, still carrying the template's
+  inherited configuration values, is offered the step.
 
 ### Questions, consequences and checklist
 
