@@ -13,9 +13,10 @@ decision (#2208)
 
 - [ ] A checkout of this repository on the implementation branch, with
   `python3`, `bash` and `zsh` available.
-- [ ] A scratch directory from `mktemp -d` for each disposable project. Never
-  run setup steps against this repository's real `.ai-dev-workflow.yaml` or
-  any `.ai-dev-workflow.local.*` file.
+- [ ] A scratch directory from `mktemp -d` for each disposable project. In
+  this repository, run only the read-only start snippet and opt-in check of
+  Step 1; never run any other setup step against this repository's real
+  `.ai-dev-workflow.yaml` or any `.ai-dev-workflow.local.*` file.
 - [ ] For Step 13: read access to the vault standard
   `40 - Conocimiento/Estándares/HTML Mockup Framework.md`.
 
@@ -59,10 +60,9 @@ development folder), so this runbook has no design-fidelity step.
 
 1. In this repository's checkout, run the Step 8.5 start snippet.
 2. Run the opt-in check here.
-3. In a scratch `git init` directory holding only a copy of this
-   repository's `.ai-dev-workflow.yaml`, add the origin
-   `https://github.com/LHPaul/AI-Dev-Framework-Template.git` and run the
-   start snippet.
+3. In a disposable project, re-point the origin with `git remote set-url
+   origin https://github.com/LHPaul/AI-Dev-Framework-Template.git` and run
+   the start snippet.
 
 **Expected result**: `DESIGN_STEP_START=not_offered` in 1 and 3 (the
 template's own repository in another letter case is still the template); the
@@ -198,8 +198,9 @@ reference's "Starting from the scaffold" section and scaffold link; no
 
 1. Disposable project with `.ai-dev-workflow.yaml` deleted and no integrations
    chosen; answer as in Step 4.
-2. Disposable project where Step 7 integrations make setup generate a new
-   configuration; answer as in Step 4.
+2. Disposable project with `.ai-dev-workflow.yaml` deleted; choose an
+   integration in Step 7 so setup generates the file in this run; answer as
+   in Step 4.
 
 **Expected result**: 1 creates `.ai-dev-workflow.yaml` holding
 `schema_version: 2` and the block, and Step 9 listed it; 2 has the block in
@@ -244,7 +245,7 @@ changes nothing.
 5. Read the implementation PR description.
 
 **Expected result**: 1 ends with no `design/` and an unchanged configuration,
-reporting the failing command. 2: every vault item appears once with its
+showing Not set up (scaffold unavailable) with the failing command (plan P9). 2: every vault item appears once with its
 class (done by setup, left for the team, Reproduction only, or replaced by a
 template reference). 3: setup is linked; #2208 is no longer forthcoming. 4:
 only the files in plan P1 changed; the suites pass. 5: replacement text for

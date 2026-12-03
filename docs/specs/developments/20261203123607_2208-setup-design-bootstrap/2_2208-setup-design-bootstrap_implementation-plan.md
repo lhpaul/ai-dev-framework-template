@@ -122,9 +122,9 @@ Each decision is stated here once; every other section refers to it by label.
   `mockups/example-app/` unchanged. Single app moves `index.html`,
   `mockup-manifest.js` and `exports/` from `mockups/example-app/` into
   `mockups/`, removes the empty `example-app/` folder, and rewrites the page's
-  two `../shared/` links to `shared/` and its token comment
-  `../../tokens.json` to `../tokens.json`, as the mockups README Framework
-  section already instructs (V4). Setup creates no empty per-app folder,
+  two `../shared/` links to `shared/` (as the mockups README Framework
+  section already instructs) and its token comment `../../tokens.json` to
+  `../tokens.json` (V4 lists all three). Setup creates no empty per-app folder,
   because git does not track an empty folder and the folder would vanish from
   the setup pull request. App names go only in the Project sections. Both
   layouts were built in a disposable repository at plan time and reported
@@ -185,7 +185,7 @@ Each decision is stated here once; every other section refers to it by label.
   | 4 | Add `mockups/<app>/` with viewer, `mockup-manifest.js`, `assets/` | Done by setup | Example mockup copied in the chosen layout; renaming it and adding the product's assets is left for the team |
   | 5 | Add `mockups/shared/viewer.js` and the full-bleed shell | Done by setup | `shared/viewer.js`, `shared/viewer.css` and the shell in the example page copied |
   | 6 | For responsive web, copy the shell from `RADAR/seia/design/mockups/web` | Replaced by template reference | The scaffold's example page and the reference's Viewer and shell section |
-  | 7 | Verify drawers overlay the product and close by selection, button, scrim and `Escape` | Replaced by template reference | Covered for the scaffold by the template's viewer test suite (V14); check again after changing the shell |
+  | 7 | Verify drawers overlay the product and close by selection, button, scrim and `Escape` | Done by setup | The copied shell's drawers are covered by the template's viewer test suite (V14); checking again after changing the shell is left for the team |
   | 8 | Keep real screens only in `navigation`; variants in `screens[].states` | Left for the team | The verify script checks that navigation entries name existing screens (V14); whether a variant was modelled as a screen is the team's judgement |
   | 9 | Give every screen with states exactly one `initial: true` | Left for the team | The verify script checks it (V14) |
   | 10 | For responsive web, declare review viewports and inspect changed critical states at each | Left for the team | — |
@@ -364,7 +364,7 @@ automated suites as a regression check.
 10. Configuration: existing file with other values (diff shows only added
     lines), file created by setup in the same run, no file (AC10).
 11. Unparseable configuration (AC20).
-12. Named root `ui/design/`, then an absolute root and a `../x` root asked
+12. Named root `ui/design`, then an absolute root and a `../x` root asked
     again, then no valid answer (AC21).
 13. A forced failure after the copy (for example a read-only configuration
     file): rollback leaves no tree and no block (P9).
