@@ -56,10 +56,14 @@ Usage:
 
 Classifies a /run-work invocation into one routing mode:
   no_target_scan   No target supplied; portfolio scan and batch proposal only (no dispatch).
-  redirect_items   Two or more explicit targets; redirect to /run-items (no mutation).
-  redirect_item    Single non-epic target; redirect to /run-item (no mutation).
+  redirect_items   Two or more explicit targets, none a Linear identifier;
+                   redirect to /run-items (no mutation).
+  redirect_item    Single non-epic target, or single Linear identifier (not
+                   checked for being epic-like); redirect to /run-item (no mutation).
   redirect_epic    Epic-like target; redirect to /run-epic (no mutation).
-  ambiguous        Cannot deterministically resolve; no mutation allowed.
+  ambiguous        Cannot deterministically resolve, or cannot redirect a list
+                   holding an epic-like issue or a Linear identifier; no mutation
+                   allowed.
   tracker_unavailable
                    A gh probe failed (rate limit, auth, network, or GitHub
                    outage) rather than confirming the target does not exist;
@@ -130,6 +134,25 @@ is_positive_int() {
     0) return 1 ;;
     *) return 0 ;;
   esac
+}
+
+# ---------------------------------------------------------------------------
+# Helpers: Linear identifiers (same detection as run-item-scope-resolver.sh)
+# ---------------------------------------------------------------------------
+
+is_linear_identifier() {
+  [[ "$1" =~ ^[A-Za-z]+-[0-9]+$ ]]
+}
+
+tracker_provider() {
+  local config_file raw_provider
+  config_file="$(workflow_effective_config_file 2>/dev/null)" || config_file=""
+  if [ -n "$config_file" ]; then
+    raw_provider="$(workflow_config_provider issue_tracker "$config_file")"
+  else
+    raw_provider="$(workflow_issue_tracker_provider_raw)"
+  fi
+  workflow_normalize_issue_tracker_provider "$raw_provider"
 }
 
 # ---------------------------------------------------------------------------
@@ -279,6 +302,9 @@ RESOLVE_FAIL_REASON=""
 # Values: "" (default — genuine not-found / other unresolvable) |
 #         "tracker_unavailable"
 RESOLVE_FAIL_KIND=""
+# Set to 1 by resolve_token when the token is a Linear identifier: the router
+# does not read Linear, so the redirected command performs the tracker read.
+RESOLVED_LINEAR=0
 
 # ---------------------------------------------------------------------------
 # Helper: run a gh probe capturing stdout, stderr, and exit code separately.
@@ -493,6 +519,7 @@ resolve_token() {
   RESOLVED_KIND="none"
   RESOLVE_FAIL_REASON=""
   RESOLVE_FAIL_KIND=""
+  RESOLVED_LINEAR=0
 
   # Normalize: strip leading ./ so ./docs/specs/developments/... matches correctly
   token="${token#./}"
@@ -503,6 +530,19 @@ resolve_token() {
   if [ -n "$REPO_ROOT" ] && [ -d "$REPO_ROOT/$token" ] && [[ "$token" == docs/specs/developments/* ]]; then
     RESOLVED_KIND="dev_folder"
     return 0
+  fi
+
+  # --- Linear identifier (e.g. ENG-42) ---
+  if is_linear_identifier "$token"; then
+    local provider
+    provider="$(tracker_provider)"
+    if [ "$provider" = "linear" ]; then
+      RESOLVED_KIND="issue"
+      RESOLVED_LINEAR=1
+      return 0
+    fi
+    RESOLVE_FAIL_REASON="Token '$token' looks like a Linear identifier, but issue_tracker.provider is '${provider:-not configured}', not linear"
+    return 1
   fi
 
   # --- PR token: #NNN or bare NNN when gh confirms it's a PR ---
@@ -631,6 +671,7 @@ OUT_OF_SCOPE="(none)"
 STOP_REASON=""
 RAW_TARGET="(none)"
 REDIRECT_COMMAND=""
+TRACKER_READ_DEFERRED=0
 
 build_redirect_command_item() {
   local scope="$1"
@@ -703,12 +744,18 @@ elif [ "${#deduped_tokens[@]}" -eq 1 ]; then
       STOP_REASON="Token '$token' could not be resolved to a known issue, branch, PR, or development folder"
     fi
   elif [ "$RESOLVED_KIND" = "issue" ]; then
-    # Check if it's an epic-like issue
+    # Check if it's an epic-like issue. A Linear identifier is routed as an
+    # item without a tracker read.
     issue_num="${token#\#}"
-    set +e
-    is_epic_issue "$issue_num"
-    epic_check=$?
-    set -e
+    epic_check=1
+    if is_positive_int "$issue_num"; then
+      set +e
+      is_epic_issue "$issue_num"
+      epic_check=$?
+      set -e
+    else
+      TRACKER_READ_DEFERRED="$RESOLVED_LINEAR"
+    fi
 
     if [ "$epic_check" -eq 0 ]; then
       MODE="$MODE_REDIRECT_EPIC"
@@ -734,6 +781,7 @@ else
   # Resolve each token; any unresolvable → ambiguous
   all_resolved=1
   resolved_list=()
+  linear_list=""
   first_unresolvable=""
   first_unresolvable_fail_kind=""
 
@@ -750,6 +798,9 @@ else
       break
     fi
     resolved_list+=("$t")
+    if [ "$RESOLVED_LINEAR" -eq 1 ]; then
+      linear_list="${linear_list:+$linear_list, }$t"
+    fi
   done
 
   if [ "$all_resolved" -eq 0 ]; then
@@ -768,6 +819,12 @@ else
     else
       STOP_REASON="Token '$first_unresolvable' in the list could not be resolved to a known issue, branch, PR, or development folder"
     fi
+  elif [ -n "$linear_list" ]; then
+    # /run-items resolves its list through run-epic-scope-resolver.sh --items,
+    # which accepts only numeric issue numbers.
+    MODE="$MODE_AMBIGUOUS"
+    MODE_LABEL="$LABEL_AMBIGUOUS"
+    STOP_REASON="Linear identifier(s) $linear_list cannot be advanced via /run-items, which accepts only numeric issue numbers in a list; run each one individually with /run-item <identifier>"
   else
     # Epic-like issues are not portfolio explicit-list targets; redirect or stop.
     epic_in_list=0
@@ -776,8 +833,10 @@ else
       set +e
       resolve_token "$t"
       set -e
-      if [ "$RESOLVED_KIND" = "issue" ]; then
-        num="${t#\#}"
+      num="${t#\#}"
+      # Linear lists stop above; the integer guard keeps any non-numeric issue
+      # identifier out of the gh epic probe.
+      if [ "$RESOLVED_KIND" = "issue" ] && is_positive_int "$num"; then
         set +e
         is_epic_issue "$num"
         epic_check=$?
@@ -826,6 +885,9 @@ if [ -n "$STOP_REASON" ]; then
 fi
 if [ -n "${REDIRECT_COMMAND:-}" ]; then
   echo "REDIRECT_COMMAND=$REDIRECT_COMMAND"
+fi
+if [ "$TRACKER_READ_DEFERRED" -eq 1 ]; then
+  echo "TRACKER_READ_DEFERRED=yes"
 fi
 echo "GUARDRAILS_SECTION=$GUARDRAILS_SECTION"
 echo "GUARDRAILS_MODE=$GUARDRAILS_MODE"
@@ -879,11 +941,13 @@ print(json.dumps(tokens))
     "$GUARDRAILS_SECTION" \
     "$GUARDRAILS_MODE" \
     "$backlog_bool" \
+    "$TRACKER_READ_DEFERRED" \
     <<'PYJSON'
 import json, sys
 args = sys.argv[1:]
 mode, mode_label, raw_target_json_str, scope_json_str, stop_reason_json_str, \
-    redirect_json_str, guardrails_section, guardrails_mode, backlog_bool_str = args
+    redirect_json_str, guardrails_section, guardrails_mode, backlog_bool_str, \
+    tracker_read_deferred_str = args
 
 record = {
     "mode": mode,
@@ -894,6 +958,7 @@ record = {
     "outOfScope": [],
     "stopReason": json.loads(stop_reason_json_str),
     "redirectCommand": json.loads(redirect_json_str),
+    "trackerReadDeferred": tracker_read_deferred_str == "1",
     "guardrails": {
         "section": guardrails_section,
         "mode": guardrails_mode,

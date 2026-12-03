@@ -502,9 +502,11 @@ gate):
   stripped only for the existence test); or a branch that starts with a
   workflow prefix (`feature/`, `fix/`, `refactor/`, `hotfix/`, `spec/`,
   `implementation-plan/`, `plan/`) and exists locally or on `origin`.
-  Anything else, including a **tracker identifier such as `ENG-123`**, stops
-  at `MODE=ambiguous` before the declaration gate, so the serialization is
-  not defined for it.
+  Anything else stops at `MODE=ambiguous` before the declaration gate. A
+  **tracker identifier such as `ENG-123`** never reaches that gate either: in a
+  list it stops at `MODE=ambiguous`, and alone it is not an explicit list (under
+  the `linear` provider it redirects to `/run-item`). The serialization is
+  therefore not defined for it.
 - Each `<ti>` is the token **exactly as it appears in the router's normalized
   list — verbatim**, with no rewriting: a `#` is never added or removed, case
   is preserved, a `/` in a branch name is kept, and a leading `./` on a
