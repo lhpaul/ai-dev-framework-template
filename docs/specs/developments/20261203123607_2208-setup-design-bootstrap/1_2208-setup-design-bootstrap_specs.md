@@ -174,10 +174,12 @@ block (valid or not), or a file or folder at the design root (the default
 
 **Steps**:
 
-1. Setup detects the existing record or tree before asking any design
-   question.
-2. Setup asks no design question and changes nothing in the tree or the
-   block.
+1. Setup detects an existing `design` block, or a file or folder at the
+   default `design/`, before asking any design question. A file or folder at
+   a design root the person named is detected at the evaluation immediately
+   before writing (Design step outcome resolution, row 2).
+2. From that point setup asks no further design question and changes nothing
+   in the tree or the block.
 3. The approval summary shows the outcome Already present and points to
    adoption in an existing repository (#2214) for comparing the tree with the
    framework.
@@ -265,7 +267,9 @@ the setup summary and the pull request description.
   in (#2211 BR14). A project created from the template is not the template
   repository, even while it still carries configuration values it inherited
   from the template before setup replaces them, so the design step is offered
-  there.
+  there. An inherited `template.is_template: true` value alone therefore does
+  not identify the template repository; the plan decides how setup tells the
+  two apart.
 - BR15 (invalid or unclear answers): An answer that is not one of the offered
   options is asked again. If the person stops answering or gives no valid
   answer, the outcome is Declined.
