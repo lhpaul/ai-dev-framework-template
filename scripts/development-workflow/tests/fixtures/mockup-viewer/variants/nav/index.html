@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Viewer variant: nav</title>
+  <!-- Two entries cite one screen, and one screen no entry cites. -->
+  <link rel="stylesheet" href="../../../../../../../template/design-scaffold/design/mockups/shared/viewer.css">
+</head>
+<body>
+  <section class="screen" id="s-first">s-first</section>
+  <section class="screen" id="s-second">s-second</section>
+  <section class="screen" id="s-middle">s-middle</section>
+  <section class="screen" id="s-shared">s-shared</section>
+  <section class="screen" id="s-uncited">s-uncited</section>
+  <section class="screen" id="s-dangling">s-dangling</section>
+  <div id="mockup-viewer"></div>
+  <script src="../../../../../../../template/design-scaffold/design/mockups/shared/viewer.js"></script>
+  <script src="./mockup-manifest.js"></script>
+  <script>
+    MockupViewer.loadManifest()
+      .then((manifest) => MockupViewer.init(manifest, { appName: 'Variant' }))
+      .catch(() => MockupViewer.init(null, { appName: 'Variant' }));
+  </script>
+</body>
+</html>

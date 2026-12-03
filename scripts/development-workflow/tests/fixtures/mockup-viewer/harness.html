@@ -1,0 +1,1015 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Mockup viewer harness</title>
+  <style>
+    body { margin: 0; }
+    iframe { display: block; border: 0; }
+  </style>
+</head>
+<body>
+<!--
+  Drives the shipped viewer for test-mockup-viewer.sh. Needs Chrome's test-only
+  allow-file-access-from-files flag to reach the documents inside the frames.
+  Query: case=<group>, plant=title (opens a product whose invalid-state title is wrong, so one check fails on purpose).
+-->
+<pre id="results"></pre>
+<script src="../../../../../template/design-scaffold/design/mockups/shared/viewer.js"></script>
+<script src="../../../../../template/design-scaffold/design/mockups/example-app/mockup-manifest.js"></script>
+<script>
+'use strict';
+
+const MOCKUPS = '../../../../../template/design-scaffold/design/mockups/';
+const EXAMPLE = `${MOCKUPS}example-app/index.html`;
+const variant = (name) => `variants/${name}/index.html`;
+const query = new URLSearchParams(location.search);
+const results = document.getElementById('results');
+const failures = [];
+const frames = [];
+
+function expect(label, actual, wanted) {
+  const a = JSON.stringify(actual);
+  const w = JSON.stringify(wanted);
+  if (a !== w) failures.push(`${label}: saw ${a}, expected ${w}`);
+}
+
+function ok(label, condition, seen) {
+  if (!condition) failures.push(seen === undefined ? label : `${label}: saw ${JSON.stringify(seen)}`);
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function waitFor(label, predicate, timeout = 2000) {
+  for (let waited = 0; waited <= timeout; waited += 10) {
+    let value = false;
+    try { value = predicate(); } catch (error) { value = false; }
+    if (value) return value;
+    await sleep(10);
+  }
+  throw new Error(`timed out waiting for ${label}`);
+}
+
+/** Time for queued messages and history traversals to finish. */
+const settle = (ms = 60) => sleep(ms);
+
+/** Headless dumps paint no frames, so CSS transitions are finished by hand. */
+const finishTransitions = (page) => page.doc.getAnimations().forEach((animation) => animation.finish());
+
+class Page {
+  constructor(frame) { this.frame = frame; }
+  get win() { return this.frame.contentWindow; }
+  get doc() { return this.frame.contentDocument; }
+  q(selector) { return this.doc.querySelector(selector); }
+  all(selector) { return Array.from(this.doc.querySelectorAll(selector)); }
+  attr(name) { return this.doc.body.getAttribute(`data-mockup-${name}`); }
+  get hash() { return this.win.location.hash; }
+  get length() { return this.win.history.length; }
+  get productFrame() { return this.q('iframe[name="mockup-viewer-product"]'); }
+  get product() { return this.productFrame.contentDocument; }
+  get productWin() { return this.productFrame.contentWindow; }
+  visible() {
+    return Array.from(this.product.querySelectorAll('.screen'))
+      .filter((node) => !node.hidden)
+      .map((node) => node.id || node.className);
+  }
+  productState(name) { return this.product.body.getAttribute(`data-mockup-${name}`); }
+  click(selector) {
+    const node = this.q(selector);
+    if (!node) throw new Error(`no element ${selector} in the host`);
+    node.click();
+  }
+  productClick(selector) {
+    const node = this.product.querySelector(selector);
+    if (!node) throw new Error(`no element ${selector} in the product`);
+    node.click();
+  }
+  nav(screen) { this.click(`.nav-btn[data-nav-screen="${screen}"]`); }
+  stateButton(state) { this.click(`#state-list button[data-state="${state}"]`); }
+  /** Wait until the host and the product both name the screen and state. */
+  async shows(screen, state = '') {
+    await waitFor(`screen ${screen} state ${state || '(none)'}`, () => this.attr('screen') === screen
+      && this.attr('state') === state
+      && this.productState('screen') === screen
+      && this.productState('state') === state);
+    await settle();
+  }
+  async hostShows(screen, state = '') {
+    await waitFor(`host screen ${screen}`, () => this.attr('screen') === screen && this.attr('state') === state);
+    await this.shows(screen, state);
+  }
+}
+
+async function open(path, { hash = '', width = 1280, height = 800, wait = true } = {}) {
+  const frame = document.createElement('iframe');
+  frame.style.width = `${width}px`;
+  frame.style.height = `${height}px`;
+  frame.src = path + hash;
+  frames.push(frame);
+  document.body.appendChild(frame);
+  const page = new Page(frame);
+  await waitFor(`${path}${hash} to load`, () => page.doc && page.win.location.pathname.endsWith('index.html')
+    && (!wait || page.attr('ready') === '1' || page.attr('error')), 12000);
+  await settle();
+  return page;
+}
+
+function closeAll() {
+  for (const frame of frames.splice(0)) frame.remove();
+}
+
+async function run(name, body) {
+  failures.length = 0;
+  try {
+    await body();
+  } catch (error) {
+    failures.push(String((error && error.message) || error));
+  }
+  const line = failures.length ? `FAIL ${name}: ${failures.slice(0, 4).join('; ')}` : `PASS ${name}`;
+  results.textContent += `${line.replace(/\s*\n\s*/g, ' ')}\n`;
+  closeAll();
+}
+
+const openDrawers = (page) => ['nav-drawer', 'meta-drawer'].filter((id) => {
+  const drawer = page.doc.getElementById(id);
+  return drawer && drawer.classList.contains('mv-open');
+});
+
+const rect = (node) => {
+  const box = node.getBoundingClientRect();
+  return [box.left, box.top, box.width, box.height].map((value) => Math.round(value * 10) / 10);
+};
+
+const rows = (page) => page.all('#meta-panel .mv-row')
+  .map((row) => [row.querySelector('dt').textContent, row.querySelector('dd').textContent]);
+
+function key(doc, name) {
+  const view = doc.defaultView;
+  doc.dispatchEvent(new view.KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }));
+}
+
+/** Run a script as the document itself, so a message has that window as source. */
+function runIn(doc, source) {
+  const script = doc.createElement('script');
+  script.textContent = source;
+  doc.body.appendChild(script);
+  script.remove();
+}
+
+/* ── T-resolve: the pure function, every address and viewport row ───────── */
+
+function resolveCase() {
+  const manifest = window.__MOCKUP_MANIFEST__;
+  const map = MockupViewer.buildDomMap(manifest);
+  const resolve = (m, hash) => MockupViewer.getTargetFromUrl(m, MockupViewer.buildDomMap(m), hash);
+  const table = [
+    ['', '#screen=home'],
+    ['#', '#screen=home'],
+    ['#&&', '#screen=home'],
+    ['#screen=sign-in&state=filled', '#screen=sign-in&state=filled'],
+    ['#screen=sign-in', '#screen=sign-in&state=empty'],
+    ['#screen=sign-in&state=', '#screen=sign-in&state=empty'],
+    ['#screen=sign-in&state=bogus', '#screen=sign-in&state=empty'],
+    ['#screen=account&state=empty', '#screen=account'],
+    ['#screen=nowhere&state=filled', '#screen=home'],
+    ['#screen=&state=filled', '#screen=home'],
+    ['#sign-in', '#screen=sign-in&state=empty'],
+    ['#nowhere', '#screen=home'],
+    ['#sign-in=', '#screen=home'],
+    ['#state=filled', '#screen=home'],
+    ['#screen=sign%2Din', '#screen=sign-in&state=empty'],
+    ['#screen=sign+in', '#screen=home'],
+    ['#screen=Sign-in', '#screen=home'],
+    ['#screen=constructor', '#screen=home'],
+    ['#chrome=OFF', '#screen=home'],
+    ['#chrome=on&screen=home', '#screen=home'],
+    ['#screen=sign-in&chrome=off', '#screen=sign-in&state=empty&chrome=off'],
+    ['#foo=1&screen=sign-in', '#screen=sign-in&state=empty'],
+    ['#screen=sign-in&screen=home', '#screen=sign-in&state=empty'],
+    ['#screen=&screen=sign-in', '#screen=home'],
+    ['#screen=sign-in&state=filled&state=invalid', '#screen=sign-in&state=filled'],
+    ['#state=filled&chrome=off&viewport=mobile&screen=sign-in',
+      '#screen=sign-in&state=filled&viewport=mobile&chrome=off'],
+  ];
+  for (const [hash, canonical] of table) {
+    const target = MockupViewer.getTargetFromUrl(manifest, map, hash);
+    expect(`address "${hash}"`, target.canonicalHash, canonical);
+    expect(`corrected for "${hash}"`, target.corrected, hash !== canonical);
+  }
+  const full = MockupViewer.getTargetFromUrl(manifest, map, '#screen=sign-in&state=invalid&viewport=mobile');
+  expect('target fields', [full.screenId, full.stateId, full.viewportId, full.chromeOff],
+    ['sign-in', 'invalid', 'mobile', false]);
+
+  const screens = [
+    { screen_id: 'first', states: [{ state_id: 'a' }, { state_id: 'b' }] },
+    { screen_id: 'second', dom_id: 'custom' },
+  ];
+  const base = { default_screen: 'missing', screens };
+  expect('default naming no screen, no initial state', resolve(base, '').canonicalHash, '#screen=first&state=a');
+  expect('dom map', MockupViewer.buildDomMap(base), { first: 's-first', second: 'custom' });
+  expect('manifest without screens', resolve({ screens: [] }, '#screen=x').screenId, null);
+
+  const one = [{ id: 'tablet', width: 800, height: 600 }];
+  const two = [{ id: 'small', width: 500, height: 400 }, { id: 'large', width: 900, height: 600 }];
+  const viewportRows = [
+    ['row 1 intent', 'design-intent', undefined, 'tablet', null],
+    ['row 1 repro', 'reproduction', undefined, '', null],
+    ['row 2 none', 'design-intent', one, '', null],
+    ['row 2 named', 'design-intent', one, 'tablet', 'tablet'],
+    ['row 3', 'reproduction', one, '', 'tablet'],
+    ['row 4', 'design-intent', two, '', null],
+    ['row 5', 'design-intent', two, 'large', 'large'],
+    ['row 6', 'reproduction', two, '', 'small'],
+    ['row 7', 'reproduction', two, 'large', 'large'],
+    ['row 8 intent', 'design-intent', two, 'zzz', null],
+    ['row 8 repro many', 'reproduction', two, 'zzz', 'small'],
+    ['row 8 repro one', 'reproduction', one, 'zzz', 'tablet'],
+    ['row 8 intent one', 'design-intent', one, 'zzz', null],
+    ['missing kind is design intent', undefined, two, '', null],
+    ['unknown kind is design intent', 'other', two, '', null],
+  ];
+  for (const [label, kind, viewports, asked, wanted] of viewportRows) {
+    const m = { $kind: kind, viewports, screens: [{ screen_id: 'first' }] };
+    const target = resolve(m, asked ? `#viewport=${asked}` : '');
+    expect(label, target.viewportId, wanted);
+    expect(`${label} hash`, target.canonicalHash,
+      wanted ? `#screen=first&viewport=${wanted}` : '#screen=first');
+  }
+}
+
+/* ── Public operations that need no frame ───────────────────────────────── */
+
+async function operationsCase() {
+  expect('operations', Object.keys(MockupViewer).sort(), ['buildDomMap', 'buildNav', 'getTargetFromUrl',
+    'init', 'loadManifest', 'updateMeta', 'updatePanels']);
+  const shipped = window.__MOCKUP_MANIFEST__;
+  ok('loadManifest reads the script global', (await MockupViewer.loadManifest()) === shipped);
+  const embedded = document.createElement('script');
+  embedded.type = 'application/json';
+  embedded.id = 'mockup-manifest';
+  embedded.textContent = '{"screens": [{"screen_id": "embedded"}]}';
+  try {
+    window.__MOCKUP_MANIFEST__ = undefined;
+    document.body.appendChild(embedded);
+    expect('loadManifest reads the embedded block', (await MockupViewer.loadManifest()).screens[0].screen_id,
+      'embedded');
+    embedded.remove();
+    let rejected = '';
+    await MockupViewer.loadManifest().catch((error) => { rejected = error.message; });
+    ok('loadManifest rejects without a manifest', rejected.includes('no manifest found'), rejected);
+  } finally {
+    embedded.remove();
+    window.__MOCKUP_MANIFEST__ = shipped;
+  }
+
+  const root = document.createElement('div');
+  const calls = [];
+  const manifest = { navigation: [{ label: 'Group', items: [
+    { screen_id: 'handled' }, { screen_id: 'constructor' }, { screen_id: 'plain', label: 'Plain one' }] }] };
+  MockupViewer.buildNav(manifest, root, (id) => calls.push(`navigate:${id}`),
+    { handled: () => calls.push('handler') });
+  for (const entry of root.querySelectorAll('button')) entry.click();
+  expect('buildNav runs the page handler, else navigates', calls,
+    ['handler', 'navigate:constructor', 'navigate:plain']);
+  expect('buildNav labels', Array.from(root.querySelectorAll('button'), (n) => n.textContent),
+    ['handled', 'constructor', 'Plain one']);
+  // Without a target element the operations do nothing.
+  MockupViewer.buildNav(manifest, null, () => {});
+  MockupViewer.updatePanels(shipped, 'home', null);
+  MockupViewer.updateMeta(shipped, 'home', null);
+}
+
+/* ── End-to-end cases ───────────────────────────────────────────────────── */
+
+async function addressCase() {
+  const table = [
+    ['', '#screen=home', 'home', ''],
+    ['#screen=sign-in&state=invalid', '#screen=sign-in&state=invalid', 'sign-in', 'invalid'],
+    ['#screen=nowhere&state=x', '#screen=home', 'home', ''],
+    ['#sign-in', '#screen=sign-in&state=empty', 'sign-in', 'empty'],
+    ['#nowhere', '#screen=home', 'home', ''],
+    ['#screen=home&state=filled', '#screen=home', 'home', ''],
+    ['#screen=sign-in&state=filled', '#screen=sign-in&state=filled', 'sign-in', 'filled'],
+    ['#screen=sign-in&state=bogus', '#screen=sign-in&state=empty', 'sign-in', 'empty'],
+    ['#foo=1&screen=sign-in&screen=home&state=', '#screen=sign-in&state=empty', 'sign-in', 'empty'],
+  ];
+  for (const [hash, canonical, screen, state] of table) {
+    const before = history.length;
+    const page = await open(EXAMPLE, { hash });
+    await page.shows(screen, state);
+    expect(`address for "${hash}"`, page.hash, canonical);
+    expect(`recorded hash for "${hash}"`, page.attr('hash'), canonical);
+    expect(`product screen for "${hash}"`, page.visible(), [`s-${screen}`]);
+    expect(`product state for "${hash}"`, page.product.getElementById(`s-${screen}`).getAttribute('data-state'),
+      state || null);
+    expect(`history entries added by "${hash}"`, page.length - before, 0);
+    closeAll();
+  }
+}
+
+async function titleCase() {
+  const planted = query.get('plant') === 'title';
+  // The planted run loads a product whose manifest titles the invalid state
+  // differently; the assertion below is the same in both runs.
+  const page = await open(planted ? variant('wrong-title') : EXAMPLE, { hash: '#screen=sign-in&state=invalid' });
+  expect('state title', page.doc.title, 'Sign in: validation error');
+  page.stateButton('empty');
+  await page.shows('sign-in', 'empty');
+  expect('screen title', page.doc.title, 'Sign in');
+  page.win.location.hash = '#screen=account-edit';
+  await page.hostShows('account-edit');
+  expect('screen id', page.doc.title, 'account-edit');
+}
+
+async function selectCase() {
+  const page = await open(EXAMPLE, { hash: '#screen=home' });
+  const start = page.length;
+  const steps = [
+    ['screen', () => { page.click('#open-nav-drawer'); page.nav('sign-in'); }, 'sign-in', 'empty'],
+    ['state', () => { page.click('#open-meta-drawer'); page.stateButton('invalid'); }, 'sign-in', 'invalid'],
+    ['state shown', () => { page.click('#open-meta-drawer'); page.stateButton('invalid'); }, 'sign-in', 'invalid'],
+    ['screen resets state', () => { page.click('#open-nav-drawer'); page.nav('sign-in'); }, 'sign-in', 'empty'],
+    ['screen shown', () => { page.click('#open-nav-drawer'); page.nav('sign-in'); }, 'sign-in', 'empty'],
+  ];
+  let added = 0;
+  for (const [label, act, screen, state] of steps) {
+    act();
+    added += 1;
+    await page.shows(screen, state);
+    expect(`${label}: drawers`, openDrawers(page), []);
+    expect(`${label}: scrim hidden`, page.q('#drawer-scrim').hidden, true);
+    expect(`${label}: history entries`, page.length - start, added);
+    expect(`${label}: address`, page.hash, `#screen=${screen}&state=${state}`);
+    expect(`${label}: product`, page.visible(), [`s-${screen}`]);
+  }
+  closeAll();
+
+  // Navigation handlers: a pages selection runs them; nothing else does.
+  const custom = await open(variant('handlers'));
+  const log = () => custom.product.body.getAttribute('data-log') || '';
+  expect('onShow on load', log(), 'show:one:a;');
+  custom.nav('redirect');
+  await custom.shows('target');
+  expect('handler that shows another target', custom.hash, '#screen=target');
+  expect('handler log', log(), 'show:one:a;handler:redirect;show:target:;');
+  const afterRedirect = custom.length;
+  custom.nav('idle');
+  await waitFor('idle handler', () => log().includes('handler:idle;'));
+  await custom.shows('target');
+  expect('handler that shows nothing: address follows the product', custom.hash, '#screen=target');
+  expect('handler that shows nothing: entries', custom.length - afterRedirect, 1);
+  custom.win.location.hash = '#screen=redirect';
+  await custom.hostShows('redirect');
+  expect('hand edit runs no handler', log().split('handler:redirect;').length - 1, 1);
+  custom.nav('one');
+  await custom.shows('one', 'a');
+  const shows = log().split('show:one:a;').length;
+  custom.nav('one');
+  await settle(120);
+  expect('onShow not re-run for the target shown', log().split('show:one:a;').length, shows);
+  const handled = log().split('handler:one;').length - 1;
+  expect('each pages selection runs the handler', handled, 2);
+  custom.stateButton('b');
+  await custom.shows('one', 'b');
+  expect('a state selection runs no handler', log().split('handler:one;').length - 1, handled);
+  custom.nav('boom');
+  await custom.shows('boom');
+  expect('onShow error attribute', custom.productState('error'), 'on-show');
+  expect('screen still switched after onShow error', custom.visible(), ['s-boom']);
+}
+
+async function raceCase() {
+  // The product handles the selection first.
+  let page = await open(EXAMPLE, { hash: '#screen=home' });
+  let start = page.length;
+  page.nav('sign-in');
+  await waitFor('product shows sign-in', () => page.productState('screen') === 'sign-in');
+  page.productClick('#fill-example');
+  await page.shows('sign-in', 'filled');
+  expect('selection first: entries', page.length - start, 2);
+  expect('selection first: panels', page.q('#state-list .active').getAttribute('data-state'), 'filled');
+  closeAll();
+
+  // Request for B in flight, product navigates to C, then C is selected.
+  page = await open(EXAMPLE, { hash: '#screen=account' });
+  start = page.length;
+  page.nav('home');
+  page.productClick('a[href="#screen=account-details"]');
+  page.nav('account-details');
+  const seen = [];
+  new page.win.MutationObserver(() => seen.push(page.attr('screen')))
+    .observe(page.doc.body, { attributes: true, attributeFilter: ['data-mockup-screen'] });
+  await settle(150);
+  await page.shows('account-details');
+  expect('stale reply after a newer selection', seen.filter((id) => id !== 'account-details'), []);
+  expect('in flight then selection: entries', page.length - start, 2);
+  closeAll();
+
+  // Request for B in flight, then back to the target already shown.
+  page = await open(EXAMPLE, { hash: '#screen=home' });
+  page.nav('sign-in');
+  // Dispatched synchronously so the product has not yet handled the request.
+  page.win.history.replaceState(null, '', '#screen=home');
+  page.win.dispatchEvent(new page.win.PopStateEvent('popstate'));
+  const after = [];
+  new page.win.MutationObserver(() => after.push(page.attr('screen')))
+    .observe(page.doc.body, { attributes: true, attributeFilter: ['data-mockup-screen'] });
+  await settle(150);
+  await page.shows('home');
+  expect('stale reply after back', after.filter((id) => id !== 'home'), []);
+
+  // Messages that must not move the shell.
+  const entries = page.length;
+  window.frames[0].postMessage({ type: 'mockup-viewer:shown', screen: 'account', state: null }, '*');
+  page.productWin.postMessage({ type: 'mockup-viewer:show', seq: 999, screen: 'account', state: null }, '*');
+  runIn(page.product, [
+    "parent.postMessage({ type: 'mockup-viewer:shown', seq: 0, screen: 'account', state: null }, '*');",
+    "parent.postMessage({ type: 'mockup-viewer:shown', seq: 'x', screen: 'account', state: null }, '*');",
+    "parent.postMessage({ type: 'mockup-viewer:shown', screen: 'nowhere', state: null }, '*');",
+    "parent.postMessage({ type: 'mockup-viewer:shown' }, '*');",
+    "parent.postMessage('mockup-viewer:shown', '*');",
+    "parent.postMessage(null, '*');",
+  ].join('\n'));
+  await settle(150);
+  expect('foreign, stale and malformed messages', [page.attr('screen'), page.productState('screen'),
+    page.length - entries], ['home', 'home', 0]);
+  runIn(page.product, "parent.postMessage({ type: 'mockup-viewer:shown', screen: 'home', state: null }, '*');");
+  await settle(120);
+  expect('product report of the target shown adds no entry', page.length - entries, 0);
+  closeAll();
+
+  // Last, because it goes back: a later push would prune the forward entries
+  // and hide new ones from history.length.
+  // A product link is handled before the pending host selection.
+  page = await open(EXAMPLE, { hash: '#screen=account-details' });
+  start = page.length;
+  page.nav('home');
+  page.productClick('#edit-account');
+  await page.shows('home');
+  await settle(120);
+  await page.shows('home');
+  expect('link first: entries', page.length - start, 2);
+  expect('link first: address', page.hash, '#screen=home');
+  page.win.history.back();
+  await settle(120);
+  expect('link first: the entry before names the selection too', page.hash, '#screen=home');
+  page.win.history.back();
+  await page.hostShows('account-details');
+}
+
+async function historyCase() {
+  const page = await open(EXAMPLE, { hash: '#screen=home' });
+  page.nav('sign-in');
+  await page.shows('sign-in', 'empty');
+  const start = page.length;
+  page.win.location.hash = '#screen=account-edit';
+  await page.hostShows('account-edit');
+  expect('hand edit: entries are the browser\'s own', page.length - start, 1);
+  expect('hand edit: highlight', page.all('.nav-btn.active').map((n) => n.dataset.navScreen), ['account-details']);
+  expect('hand edit: state list', page.q('#state-empty').hidden, false);
+  expect('hand edit: rows', page.q('#meta-screen').textContent, 'account-edit');
+  page.win.history.back();
+  await page.hostShows('sign-in', 'empty');
+  expect('back: address', page.hash, '#screen=sign-in&state=empty');
+  expect('back: highlight', page.all('.nav-btn.active').map((n) => n.dataset.navScreen), ['sign-in']);
+  expect('back: states', page.all('#state-list .active').map((n) => n.dataset.state), ['empty']);
+  expect('back: rows', page.q('#meta-screen').textContent, 'sign-in');
+  page.win.history.back();
+  await page.hostShows('home');
+  page.win.history.forward();
+  await page.hostShows('sign-in', 'empty');
+  expect('after back and forward: entries', page.length - start, 1);
+
+  page.win.location.hash = '#screen=home';
+  await page.hostShows('home');
+  const before = page.length;
+  page.win.location.hash = '#home';
+  await waitFor('canonical rewrite', () => page.hash === '#screen=home');
+  await settle();
+  expect('non-canonical edit of the target shown', [page.hash, page.length - before], ['#screen=home', 1]);
+
+  page.win.location.hash = '#screen=home&chrome=off';
+  await waitFor('chrome off', () => page.attr('chrome') === 'off');
+  expect('hand edit hides the shell', page.q('.mv-shell'), null);
+  page.win.location.hash = '#screen=home';
+  await waitFor('chrome on', () => page.attr('chrome') === 'on');
+  ok('hand edit restores the shell', Boolean(page.q('#open-nav-drawer')));
+  expect('restored shell panels', page.all('.nav-btn.active').map((n) => n.dataset.navScreen), ['home']);
+}
+
+/** What a reviewer asks for before the product's first report is kept. */
+async function earlyCase() {
+  const log = (page) => page.product.body.getAttribute('data-log') || '';
+  const rows = [
+    ['pages selection', (page) => page.nav('redirect'), ['target', ''], '#screen=target', 1,
+      'show:one:a;handler:redirect;show:target:;'],
+    ['state selection', (page) => page.stateButton('b'), ['one', 'b'], '#screen=one&state=b', 1,
+      'show:one:a;show:one:b;'],
+    ['hand edit', (page) => { page.win.location.hash = '#screen=idle'; }, ['idle', ''], '#screen=idle', 1,
+      'show:one:a;show:idle:;'],
+    ['nothing asked', () => {}, ['one', 'a'], '#screen=one&state=a', 0, 'show:one:a;'],
+  ];
+  for (const [label, act, [screen, state], hash, entries, wanted] of rows) {
+    const page = await open(variant('late'), { wait: false });
+    await waitFor(`${label}: product waiting to start`, () => page.productWin.document.readyState === 'complete'
+      && typeof page.productWin.bootProduct === 'function' && page.q('#open-nav-drawer'));
+    await settle();
+    expect(`${label}: not ready yet`, page.attr('ready'), null);
+    const start = page.length;
+    act(page);
+    await settle();
+    page.productWin.bootProduct();
+    await waitFor(`${label}: ready`, () => page.attr('ready') === '1');
+    await settle(150);
+    expect(`${label}: host`, [page.attr('screen'), page.attr('state'), page.hash], [screen, state, hash]);
+    expect(`${label}: product`, [page.productState('screen'), page.productState('state')], [screen, state]);
+    expect(`${label}: entries`, page.length - start, entries);
+    expect(`${label}: product log`, log(page), wanted);
+    closeAll();
+  }
+}
+
+async function drawersCase() {
+  const page = await open(EXAMPLE, { hash: '#screen=sign-in' });
+  const box = () => [rect(page.productFrame), page.q('.mv-canvas').scrollLeft, page.q('.mv-canvas').scrollTop];
+  const original = box();
+  const visibility = (id) => page.win.getComputedStyle(page.q(`#${id}`)).visibility;
+  expect('start closed', openDrawers(page), []);
+  expect('start invisible', [visibility('nav-drawer'), visibility('meta-drawer')], ['hidden', 'hidden']);
+  expect('scrim hidden', page.q('#drawer-scrim').hidden, true);
+
+  page.click('#open-nav-drawer');
+  finishTransitions(page);
+  expect('left open', openDrawers(page), ['nav-drawer']);
+  expect('left placement', rect(page.q('#nav-drawer')), [0, 0, 320, 800]);
+  expect('product box with drawer', box(), original);
+  expect('scrim over the product', page.doc.elementFromPoint(640, 400).id, 'drawer-scrim');
+  page.click('#open-meta-drawer');
+  finishTransitions(page);
+  expect('opening the other closes the first', openDrawers(page), ['meta-drawer']);
+  expect('right placement', rect(page.q('#meta-drawer')), [960, 0, 320, 800]);
+  expect('product box with other drawer', box(), original);
+  page.click('#close-meta-drawer');
+  expect('close button', openDrawers(page), []);
+  expect('scrim hidden after close', page.q('#drawer-scrim').hidden, true);
+
+  page.click('#open-nav-drawer');
+  page.click('#drawer-scrim');
+  expect('scrim closes', openDrawers(page), []);
+  page.click('#open-nav-drawer');
+  page.click('#close-nav-drawer');
+  expect('left close button', openDrawers(page), []);
+  page.click('#open-nav-drawer');
+  key(page.doc, 'Escape');
+  expect('Escape in the shell', openDrawers(page), []);
+  page.click('#open-meta-drawer');
+  key(page.product, 'Enter');
+  await settle(100);
+  expect('other keys keep it open', openDrawers(page), ['meta-drawer']);
+  key(page.product, 'Escape');
+  await waitFor('forwarded Escape', () => openDrawers(page).length === 0);
+  page.click('#open-nav-drawer');
+  page.nav('home');
+  expect('selection closes pages', openDrawers(page), []);
+  await page.shows('home');
+  expect('product box after selections', box(), original);
+  closeAll();
+
+  const narrow = await open(EXAMPLE, { width: 320, height: 600 });
+  narrow.click('#open-nav-drawer');
+  finishTransitions(narrow);
+  const drawer = rect(narrow.q('#nav-drawer'));
+  ok('drawer fits a narrow window', drawer[0] === 0 && drawer[2] > 200 && drawer[2] <= 320 * 0.92 + 0.1, drawer);
+}
+
+async function a11yCase() {
+  const page = await open(EXAMPLE, { hash: '#screen=sign-in' });
+  const read = (id, names) => names.map((name) => page.q(`#${id}`).getAttribute(name));
+  const edges = [
+    ['open-nav-drawer', 'Open pages', 'nav-drawer', 'Pages', 'close-nav-drawer'],
+    ['open-meta-drawer', 'Open inspector', 'meta-drawer', 'Inspector', 'close-meta-drawer'],
+  ];
+  for (const [edge, name, drawer, label, close] of edges) {
+    expect(`${edge} attributes`, read(edge, ['aria-label', 'aria-controls', 'aria-expanded']), [name, drawer, 'false']);
+    expect(`${drawer} closed`, read(drawer, ['aria-label', 'aria-hidden', 'inert']), [label, 'true', '']);
+    page.q(`#${edge}`).focus();
+    page.click(`#${edge}`);
+    expect(`${edge} expanded`, read(edge, ['aria-expanded']), ['true']);
+    expect(`${drawer} open`, read(drawer, ['aria-hidden', 'inert']), ['false', null]);
+    expect(`${drawer} focus`, page.doc.activeElement.id, close);
+    page.click(`#${close}`);
+    expect(`${edge} focus returns`, page.doc.activeElement.id, edge);
+    expect(`${drawer} hidden again`, read(drawer, ['aria-hidden', 'inert']), ['true', '']);
+  }
+  page.click('#open-nav-drawer');
+  page.nav('home');
+  expect('focus returns after a selection', page.doc.activeElement.id, 'open-nav-drawer');
+  await page.shows('home');
+  page.click('#open-meta-drawer');
+  key(page.doc, 'Escape');
+  expect('focus returns after Escape', page.doc.activeElement.id, 'open-meta-drawer');
+  const controls = page.all('#mockup-viewer [id^="open-"], #mockup-viewer [id^="close-"], '
+    + '#mockup-viewer .mv-item, #mockup-viewer .mv-viewport');
+  ok('every control is a keyboard button', controls.length > 6
+    && controls.every((node) => node.tagName === 'BUTTON' && node.tabIndex === 0), controls.length);
+  const screens = page.all('.screen');
+  ok('host screens are hidden', screens.length === 5 && screens.every((node) => node.hidden
+    && page.win.getComputedStyle(node).display === 'none'), screens.length);
+}
+
+/** Headless dumps send no real key presses, so this checks the focus stop itself. */
+async function canvasFocusCase() {
+  let page = await open(EXAMPLE, { hash: '#screen=home&viewport=desktop', width: 393, height: 852 });
+  const canvas = page.q('.mv-canvas');
+  expect('canvas name', ['role', 'aria-label', 'tabindex'].map((name) => canvas.getAttribute(name)),
+    ['region', 'Example app canvas', '0']);
+  expect('canvas overflows', [canvas.scrollWidth > canvas.clientWidth, canvas.scrollHeight > canvas.clientHeight],
+    [true, true]);
+  canvas.focus();
+  expect('canvas takes focus', page.doc.activeElement === canvas, true);
+  ok('canvas comes before the product in tab order',
+    canvas.contains(page.productFrame) && canvas.tabIndex === 0, canvas.tabIndex);
+  page.click('.mv-viewport[data-viewport="mobile"]');
+  await settle(120);
+  expect('same canvas after a selection', page.q('.mv-canvas') === canvas, true);
+  closeAll();
+  page = await open(EXAMPLE, { hash: '#screen=home&viewport=desktop&chrome=off', width: 393, height: 852 });
+  const bare = page.q('.mv-canvas');
+  bare.focus();
+  expect('chrome off keeps the focus stop', [bare.tabIndex, page.doc.activeElement === bare], [0, true]);
+}
+
+async function headersCase() {
+  const page = await open(EXAMPLE, { hash: '#screen=sign-in' });
+  const headings = (id) => page.all(`#${id} .mv-drawer-header h2`).map((node) => node.textContent);
+  expect('pages heading', headings('nav-drawer'), ['Example app']);
+  expect('link format', page.all('#nav-drawer .mv-drawer-header p').map((n) => n.textContent),
+    ['#screen=…&state=…']);
+  expect('inspector heading', headings('meta-drawer'), ['Inspector']);
+  expect('inspector has no subtitle', page.all('#meta-drawer .mv-drawer-header p').length, 0);
+  expect('close buttons', page.all('.mv-drawer-header button').map((n) => n.getAttribute('aria-label')),
+    ['Close pages', 'Close inspector']);
+}
+
+async function rowsCase() {
+  let page = await open(EXAMPLE, { hash: '#screen=sign-in' });
+  expect('screen with states', rows(page), [
+    ['screen', 'sign-in'], ['state', 'empty'], ['route', '/sign-in'],
+    ['url', 'https://example.test/sign-in'], ['kind', 'html'], ['updated', '2026-11-30'],
+  ]);
+  expect('row ids', page.all('#meta-panel dd').map((n) => n.id),
+    ['meta-screen', 'meta-state', 'meta-route', 'meta-url', 'meta-kind', 'meta-updated']);
+  expect('browser bar url', page.q('.mv-browser-url').textContent, 'https://example.test/sign-in');
+  page.nav('home');
+  await page.shows('home');
+  expect('screen without states', rows(page).slice(0, 2), [['screen', 'home'], ['state', '—']]);
+  expect('browser bar follows', page.q('.mv-browser-url').textContent, 'https://example.test/');
+  page.nav('overview-image');
+  await page.shows('overview-image');
+  expect('image rows', rows(page), [
+    ['screen', 'overview-image'], ['state', '—'], ['route', '—'], ['url', '—'],
+    ['kind', 'image'], ['updated', '2026-11-30'],
+  ]);
+  closeAll();
+
+  page = await open(variant('plain'));
+  expect('no url row, no sync date, no reproduction rows', rows(page), [
+    ['screen', 'one'], ['state', 'a'], ['route', '—'], ['kind', 'html'], ['updated', '—'],
+  ]);
+  closeAll();
+
+  page = await open(variant('repro-many'));
+  expect('reproduction rows', rows(page), [
+    ['screen', 'one'], ['state', 'plain'], ['route', '/one'], ['kind', 'html'],
+    ['persona', 'Owner'], ['forced', 'true'], ['updated', '2026-11-27T10:00:00Z'],
+  ]);
+  page.stateButton('other');
+  await page.shows('one', 'other');
+  expect('rows without persona or forced', rows(page).map((row) => row[0]),
+    ['screen', 'state', 'route', 'kind', 'updated']);
+}
+
+async function navCase() {
+  let page = await open(EXAMPLE);
+  const entries = () => page.all('#mockup-nav .nav-btn').map((node) => [
+    node.dataset.navScreen, node.textContent, node.classList.contains('depth-1') ? 1 : 0,
+    node.dataset.navParent || '',
+  ]);
+  const marked = (name) => page.all(`#mockup-nav .nav-btn.${name}`).map((node) => node.dataset.navScreen);
+  expect('groups', page.all('#mockup-nav .mv-group-title').map((n) => n.textContent), ['Main', 'Account']);
+  expect('entries', entries(), [
+    ['home', 'home', 0, ''],
+    ['sign-in', 'sign-in', 0, ''],
+    ['overview-image', 'Overview (exported image)', 0, ''],
+    ['account', 'account', 0, ''],
+    ['account-details', 'account-details', 1, 'account'],
+  ]);
+  const nested = page.q('.nav-btn[data-nav-screen="account-details"]');
+  const parent = page.q('.nav-btn[data-nav-screen="account"]');
+  ok('nested entry is indented', parseFloat(page.win.getComputedStyle(nested).paddingLeft)
+    > parseFloat(page.win.getComputedStyle(parent).paddingLeft));
+  for (const [screen, active, parents] of [
+    ['account-details', ['account-details'], ['account']],
+    ['account-edit', ['account-details'], ['account']],
+    ['account', ['account'], []],
+    ['home', ['home'], []],
+  ]) {
+    page.win.location.hash = `#screen=${screen}`;
+    await page.hostShows(screen);
+    expect(`${screen}: highlighted`, marked('active'), active);
+    expect(`${screen}: parents`, marked('parent-active'), parents);
+  }
+  closeAll();
+
+  page = await open(variant('nav'), { hash: '#screen=shared' });
+  expect('every citing entry', marked('active'), ['shared', 'shared']);
+  expect('parents of every citing entry', marked('parent-active'), ['first', 'second', 'middle']);
+  expect('deep entry', page.all('.nav-btn.depth-2').map((n) => n.dataset.navScreen), ['shared']);
+  expect('labels', page.all('#mockup-nav .nav-btn').slice(0, 3).map((n) => n.textContent),
+    ['First group parent', 'shared', 'second']);
+  page.win.location.hash = '#screen=uncited';
+  await page.hostShows('uncited');
+  expect('uncited screen', [marked('active'), marked('parent-active')], [[], []]);
+  page.win.location.hash = '#screen=dangling';
+  await page.hostShows('dangling');
+  expect('anchor naming no screen highlights the screen itself', marked('active'), ['dangling']);
+}
+
+async function statesCase() {
+  let page = await open(EXAMPLE, { hash: '#screen=home' });
+  expect('no-states message', [page.q('#state-empty').hidden, page.q('#state-empty').textContent],
+    [false, 'This screen has no local states.']);
+  expect('no state buttons', page.all('#state-list button').length, 0);
+  expect('no group title', page.q('#state-group-title').hidden, true);
+  page.nav('sign-in');
+  await page.shows('sign-in', 'empty');
+  const list = () => page.all('#state-list button').map((node) => [
+    node.dataset.state, node.textContent, node.classList.contains('active'), node.getAttribute('aria-current'),
+  ]);
+  expect('states in order', list(), [
+    ['empty', 'empty', true, 'true'], ['filled', 'filled', false, null],
+    ['invalid', 'Validation error', false, null],
+  ]);
+  expect('group title', [page.q('#state-group-title').hidden, page.q('#state-group-title').textContent],
+    [false, 'Sign-in form']);
+  expect('empty message hidden', page.q('#state-empty').hidden, true);
+  page.stateButton('invalid');
+  await page.shows('sign-in', 'invalid');
+  const error = page.product.querySelector('#s-sign-in .error');
+  expect('state styles the product', page.productWin.getComputedStyle(error).display, 'block');
+  closeAll();
+
+  page = await open(variant('plain'));
+  expect('single state list', page.all('#state-list button').map((n) => n.textContent), ['a', 'b']);
+  expect('group title falls back to the screen title', page.q('#state-group-title').textContent, 'First screen');
+  page.nav('three');
+  await page.shows('three', 'only');
+  expect('one state is listed', page.all('#state-list button').length, 1);
+  expect('group title falls back to the id', page.q('#state-group-title').textContent, 'three');
+}
+
+async function imageCase() {
+  const page = await open(EXAMPLE, { hash: '#screen=overview-image' });
+  await page.shows('overview-image');
+  const image = page.product.querySelector('.mv-image-screen img');
+  ok('image element', Boolean(image));
+  await waitFor('image to load', () => image.complete && image.naturalWidth > 0);
+  expect('image source', image.getAttribute('src'), 'exports/overview.svg');
+  expect('image text', image.getAttribute('alt'), 'Overview');
+  expect('only the image is shown', page.visible(), ['screen mv-image-screen']);
+  page.nav('home');
+  await page.shows('home');
+  expect('image removed', page.product.querySelector('.mv-image-screen'), null);
+}
+
+async function noManifestCase() {
+  for (const name of ['no-manifest', 'no-screens']) {
+    for (const hash of ['', '#chrome=off']) {
+      const page = await open(variant(name), { hash });
+      expect(`${name} error`, page.attr('error'), 'no-manifest');
+      expect(`${name} message`, page.all('.mv-canvas .mv-message').map((n) => n.textContent),
+        ['No mockup manifest with screens was found, so there is nothing to show.']);
+      expect(`${name} frame`, page.productFrame, null);
+      ok(`${name} message is visible`, rect(page.q('.mv-message'))[2] > 100);
+      closeAll();
+    }
+  }
+}
+
+async function missingCase() {
+  const page = await open(variant('missing'), { hash: '#screen=ghost' });
+  await page.shows('ghost');
+  const messages = () => Array.from(page.product.querySelectorAll('.mv-message')).map((n) => n.textContent);
+  expect('missing element message', messages(), ['The page has no element for screen “ghost”.']);
+  expect('no screen shown', page.visible(), []);
+  page.nav('custom');
+  await page.shows('custom');
+  expect('dom_id element', page.visible(), ['custom-element']);
+  expect('message removed', messages(), []);
+  page.nav('picture');
+  await page.shows('picture');
+  expect('image text falls back to the id', page.product.querySelector('img').getAttribute('alt'), 'picture');
+  page.nav('no-export');
+  await page.shows('no-export');
+  expect('image without export', messages(), ['Screen “no-export” has no exported image.']);
+}
+
+async function timeoutCase() {
+  const page = await open(variant('silent'));
+  expect('timeout error', page.attr('error'), 'frame-timeout');
+  expect('timeout message', page.all('.mv-canvas .mv-message').map((n) => n.textContent),
+    ['The product frame did not respond, so the screen cannot be shown.']);
+  expect('not ready', page.attr('ready'), null);
+}
+
+async function viewportCase() {
+  const size = (page) => rect(page.productFrame).slice(2);
+  const inner = (page) => [page.productWin.innerWidth, page.productWin.innerHeight];
+  const pressed = (page) => page.all('.mv-viewport[aria-pressed="true"]').map((n) => n.dataset.viewport);
+  const switcher = (page) => page.all('.mv-viewport').map((n) => [n.dataset.viewport, n.textContent]);
+  // Centred in the canvas's client box: a classic scrollbar takes room from it.
+  const centred = (page, axis) => {
+    const frame = page.productFrame.parentElement.parentElement.getBoundingClientRect();
+    const canvas = page.q('.mv-canvas');
+    const box = canvas.getBoundingClientRect();
+    return axis === 'x'
+      ? Math.abs((frame.left + frame.right) / 2 - (box.left + canvas.clientWidth / 2))
+      : Math.abs((frame.top + frame.bottom) / 2 - (box.top + canvas.clientHeight / 2));
+  };
+  const scrolls = (page) => {
+    const canvas = page.q('.mv-canvas');
+    return [canvas.scrollWidth > canvas.clientWidth, canvas.scrollHeight > canvas.clientHeight];
+  };
+  const controlsInside = (page, label) => {
+    const width = page.win.innerWidth;
+    const height = page.win.innerHeight;
+    for (const node of page.all('.mv-edge, .mv-viewports')) {
+      const box = node.getBoundingClientRect();
+      ok(`${label}: ${node.id} inside the window`, box.width > 0 && box.left >= 0 && box.top >= 0
+        && box.right <= width + 0.5 && box.bottom <= height + 0.5, rect(node));
+      const top = page.doc.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      ok(`${label}: ${node.id} is on top`, node === top || node.contains(top));
+    }
+  };
+
+  // Row 4: several, Design intent, none given: full window, below the bar.
+  let page = await open(EXAMPLE, { hash: '#screen=sign-in&state=filled' });
+  expect('row 4 switch', switcher(page), [['desktop', 'Desktop'], ['mobile', 'Mobile']]);
+  expect('row 4 active', pressed(page), []);
+  expect('row 4 size', size(page), [1280, 764]);
+  expect('row 4 product window', inner(page), [1280, 764]);
+  expect('row 4 scroll', scrolls(page), [false, false]);
+  controlsInside(page, 'full window');
+
+  // A selection keeps the screen and state and pushes exactly one entry.
+  const start = page.length;
+  page.click('.mv-viewport[data-viewport="mobile"]');
+  await settle(120);
+  await page.shows('sign-in', 'filled');
+  expect('selection address', page.hash, '#screen=sign-in&state=filled&viewport=mobile');
+  expect('selection entries', page.length - start, 1);
+  expect('selection size', size(page), [393, 852]);
+  expect('selection product window', inner(page), [393, 852]);
+  expect('selection active', pressed(page), ['mobile']);
+  page.click('.mv-viewport[data-viewport="mobile"]');
+  await settle(120);
+  expect('selecting the viewport shown', [page.hash, page.length - start],
+    ['#screen=sign-in&state=filled&viewport=mobile', 2]);
+  controlsInside(page, 'mobile');
+  closeAll();
+
+  // Row 5: named viewport, centred; larger than a short window scrolls.
+  page = await open(EXAMPLE, { hash: '#screen=home&viewport=mobile' });
+  expect('row 5 size', size(page), [393, 852]);
+  expect('row 5 active', pressed(page), ['mobile']);
+  ok('row 5 centred', centred(page, 'x') <= 1, centred(page, 'x'));
+  expect('row 5 scroll', scrolls(page), [false, true]);
+  const cards = () => page.productWin.getComputedStyle(page.product.querySelector('.cards'))
+    .gridTemplateColumns.split(' ').length;
+  expect('mobile layout', cards(), 1);
+  page.click('.mv-viewport[data-viewport="desktop"]');
+  await settle(120);
+  expect('desktop size', size(page), [1440, 900]);
+  expect('desktop product window', inner(page), [1440, 900]);
+  expect('desktop layout', cards(), 3);
+  expect('oversize scrolls', scrolls(page), [true, true]);
+  const canvas = page.q('.mv-canvas');
+  canvas.scrollTo(0, 0);
+  ok('oversize: left and top reachable', rect(page.productFrame)[0] >= 0 && rect(page.productFrame)[1] >= 0,
+    rect(page.productFrame));
+  canvas.scrollTo(canvas.scrollWidth, canvas.scrollHeight);
+  const end = page.productFrame.getBoundingClientRect();
+  ok('oversize: right and bottom reachable', end.right <= 1280.5 && end.bottom <= 800.5, rect(page.productFrame));
+  controlsInside(page, 'desktop oversize');
+  closeAll();
+
+  page = await open(EXAMPLE, { hash: '#viewport=mobile', width: 1000, height: 1000 });
+  ok('centred when it fits', centred(page, 'x') <= 1 && centred(page, 'y') <= 1,
+    [centred(page, 'x'), centred(page, 'y')]);
+  expect('fits without scroll', scrolls(page), [false, false]);
+  closeAll();
+
+  page = await open(EXAMPLE, { width: 320, height: 480 });
+  controlsInside(page, 'narrow window');
+  closeAll();
+
+  // Row 8: an undeclared viewport is dropped.
+  page = await open(EXAMPLE, { hash: '#screen=home&viewport=zzz' });
+  expect('row 8', [page.hash, size(page), pressed(page)], ['#screen=home', [1280, 764], []]);
+  closeAll();
+
+  const variants = [
+    ['row 1', 'plain', '#viewport=tablet', [1280, 800], 0, [], '#screen=one&state=a'],
+    ['row 2 none', 'one-intent', '', [1280, 800], 0, [], '#screen=one'],
+    ['row 2 named', 'one-intent', '#viewport=tablet', [800, 600], 0, [], '#screen=one&viewport=tablet'],
+    ['row 3', 'one-repro', '', [800, 600], 0, [], '#screen=one&state=plain&viewport=tablet'],
+    ['row 6', 'repro-many', '', [500, 400], 2, ['small'], '#screen=one&state=plain&viewport=small'],
+    ['row 7', 'repro-many', '#viewport=large', [900, 600], 2, ['large'], '#screen=one&state=plain&viewport=large'],
+    ['row 8 repro', 'repro-many', '#viewport=zzz', [500, 400], 2, ['small'], '#screen=one&state=plain&viewport=small'],
+    ['phone, none declared', 'phone', '', [393, 852], 0, [], '#screen=one'],
+    ['phone, full window', 'phone-viewports', '', [360, 640], 2, [], '#screen=one'],
+    ['phone, named', 'phone-viewports', '#viewport=big', [430, 932], 2, ['big'], '#screen=one&viewport=big'],
+  ];
+  for (const [label, name, hash, wanted, buttons, active, canonical] of variants) {
+    page = await open(variant(name), { hash });
+    expect(`${label} size`, size(page), wanted);
+    expect(`${label} product window`, inner(page), wanted);
+    expect(`${label} switch`, [switcher(page).length, pressed(page)], [buttons, active]);
+    expect(`${label} address`, page.hash, canonical);
+    if (wanted[0] < 1280) ok(`${label} centred`, centred(page, 'x') <= 1, centred(page, 'x'));
+    if (name.startsWith('phone')) {
+      ok(`${label} device frame`, Boolean(page.q('.mv-device')) && rect(page.q('.mv-device'))[2] > wanted[0]);
+    } else {
+      expect(`${label} no device frame`, page.q('.mv-device'), null);
+    }
+    if (buttons) controlsInside(page, label);
+    closeAll();
+  }
+}
+
+async function chromeOffCase() {
+  const hash = '#screen=sign-in&state=empty&viewport=mobile';
+  let page = await open(EXAMPLE, { hash });
+  const framed = rect(page.productFrame).slice(2);
+  closeAll();
+  page = await open(EXAMPLE, { hash: `${hash}&chrome=off` });
+  expect('chrome attribute', [page.attr('chrome'), page.hash], ['off', `${hash}&chrome=off`]);
+  const shellNodes = '.mv-shell, .mv-edge, .mv-viewports, .mv-viewport, .mv-drawer, .mv-scrim, '
+    + '#open-nav-drawer, #open-meta-drawer, #nav-drawer, #meta-drawer, #drawer-scrim';
+  expect('no shell nodes', page.all(shellNodes).length, 0);
+  expect('no shell nodes in the product', page.product.querySelectorAll(shellNodes).length, 0);
+  key(page.doc, 'Escape');
+  key(page.product, 'Escape');
+  await settle(120);
+  expect('Escape opens nothing', page.all(shellNodes).length, 0);
+  expect('browser bar kept', [Boolean(page.q('.mv-browser-bar')), page.q('.mv-browser-url').textContent],
+    [true, 'https://example.test/sign-in']);
+  ok('browser bar visible', rect(page.q('.mv-browser-bar'))[3] === 36, rect(page.q('.mv-browser-bar')));
+  expect('frame size as with the shell', rect(page.productFrame).slice(2), framed);
+  closeAll();
+  page = await open(variant('phone'), { hash: '#chrome=off' });
+  expect('device frame kept', [Boolean(page.q('.mv-device')), page.all('.mv-shell').length], [true, 0]);
+}
+
+async function chromeOffNavCase() {
+  const page = await open(EXAMPLE, { hash: '#screen=sign-in&chrome=off' });
+  const start = page.length;
+  page.productClick('#fill-example');
+  await page.shows('sign-in', 'filled');
+  expect('address keeps chrome off', page.hash, '#screen=sign-in&state=filled&chrome=off');
+  expect('one history entry', page.length - start, 1);
+  expect('shell stays hidden', page.all('.mv-shell, .mv-edge, .mv-drawer').length, 0);
+  expect('product shows the state',
+    page.product.getElementById('s-sign-in').getAttribute('data-state'), 'filled');
+  page.win.history.back();
+  await page.hostShows('sign-in', 'empty');
+  expect('back keeps chrome off', [page.hash, page.attr('chrome'), page.all('.mv-shell').length],
+    ['#screen=sign-in&state=empty&chrome=off', 'off', 0]);
+}
+
+const GROUPS = {
+  resolve: [['resolve', resolveCase], ['operations', operationsCase]],
+  address: [['address', addressCase]],
+  title: [['title', titleCase]],
+  select: [['select', selectCase]],
+  race: [['race', raceCase]],
+  history: [['history', historyCase]],
+  early: [['early', earlyCase]],
+  drawers: [['drawers', drawersCase]],
+  a11y: [['a11y', a11yCase], ['canvas-focus', canvasFocusCase]],
+  inspector: [['headers', headersCase], ['rows', rowsCase]],
+  nav: [['nav', navCase]],
+  screens: [['states', statesCase], ['image', imageCase]],
+  messages: [['no-manifest', noManifestCase], ['missing-content', missingCase]],
+  timeout: [['frame-timeout', timeoutCase]],
+  viewport: [['viewport', viewportCase]],
+  'chrome-off': [['chrome-off', chromeOffCase]],
+  'chrome-off-nav': [['chrome-off-nav', chromeOffNavCase]],
+};
+
+(async () => {
+  for (const [name, body] of GROUPS[query.get('case')] || []) await run(name, body);
+})();
+</script>
+</body>
+</html>
