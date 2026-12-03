@@ -189,6 +189,10 @@ def mask_review_code(source, preserve_offsets=True):
         # follow list containers, so it treats the marker as indentation (#2257).
         return block_start.fullmatch(prefix) is not None
 
+    def opens_line(prefix):
+        # Four columns of indentation make indented code, not a block opener.
+        return re.fullmatch(r" {0,3}", prefix) is not None
+
     def masked(start, end):
         content = source[start:end]
         if preserve_offsets:
@@ -349,7 +353,7 @@ def mask_review_code(source, preserve_offsets=True):
                         if starts_block(source[line_start:index]):
                             html_block = tag_name
                         html_depth.append(tag_name)
-                        html_lead.append(not source[line_start:index].strip())
+                        html_lead.append(opens_line(source[line_start:index]))
                         parts.append(source[index:body_start])
                         parts.append(masked(body_start, history_end))
                         index = history_end
@@ -367,7 +371,7 @@ def mask_review_code(source, preserve_offsets=True):
                                 resolved_history = False
                 elif tag_name not in VOID_TAGS:
                     html_depth.append(tag_name)
-                    html_lead.append(not source[line_start:index].strip())
+                    html_lead.append(opens_line(source[line_start:index]))
             parts.append(tag)
             index = end
             continue

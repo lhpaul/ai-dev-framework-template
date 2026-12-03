@@ -842,6 +842,16 @@ class CommentSplitBoundaryTests(unittest.TestCase):
             with self.subTest(source=source):
                 self.assert_refused(source)
 
+    def test_indented_code_does_not_open_a_block_for_the_fence_exception(self):
+        for indent in ("    ", "\t", "     ", " \t"):
+            with self.subTest(indent=repr(indent)):
+                self.assert_refused(indent + "<details>\n<summary>Notes</summary>\n"
+                                    + self.FENCE + "</details>\n")
+        for indent in ("", " ", "   "):
+            with self.subTest(indent=repr(indent)):
+                self.assert_accepted(indent + "<details>\n<summary>Notes</summary>\n"
+                                     + self.FENCE + "\n</details>\n")
+
     def test_line_leading_details_keeps_the_fence_exception(self):
         self.assert_accepted(
             "<details>\n<summary>Notes</summary>\n" + self.FENCE + "\n</details>\n")
