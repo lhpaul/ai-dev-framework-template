@@ -145,10 +145,19 @@ Each decision is stated here once; every other section refers to it by label.
 
 - **P8 — A named design root (AC21, BR15).** The answer is accepted when it
   is non-empty, is not absolute, has no `..` segment, has no control
-  character, and nothing exists at that path (otherwise row 3 applies at
-  once). Anything else is asked again, and no valid answer after the person
-  stops answering ends as Declined (BR15). The opt-in check after the write is
-  the final judge of the stored root.
+  character, no existing component of the path is a symlink, the resolved
+  destination (`os.path.realpath` of the repository root joined with the
+  answer) lies strictly inside the resolved repository root, and nothing
+  exists at that path (otherwise row 3 applies at once). The symlink and
+  resolved-path tests stop an answer such as `ui/design`, where `ui` is a
+  symlink pointing outside the repository, from passing the text tests and
+  making P9 write outside the repository (V15). Anything else is asked again,
+  and no valid answer after the person stops answering ends as Declined
+  (BR15). Evaluation point 3 (P9) runs the same tests again immediately before
+  the copy, because a symlink can appear between the answer and the write; a
+  failure there is row 3's test failing in the safe direction, so nothing is
+  written and the root is asked again at the approval gate (P10). The opt-in
+  check after the write is the final judge of the stored root.
 
 - **P9 — Write order and rollback (Step 10.6, the partial-copy note).**
   Evaluation point 3 runs first. Setup then copies the scaffold into a staging
@@ -224,6 +233,7 @@ worktree, on 2026-12-03.
 | V12 | Anchor consumers of the reference | `git grep -n 'mockup-framework.md#' -- ':!docs/specs'` | One: `scripts/development-workflow/README.md` links `#manifest`, which this plan does not touch |
 | V13 | The Code Samples snippet under Bash and zsh | Run with `bash` and `zsh` in this worktree and in disposable repositories: per-app opted in, invalid YAML, no file, and a copy of this repository's `.ai-dev-workflow.yaml` with origin `example-org/new-product`, then no origin, then origin `https://github.com/LHPaul/AI-Dev-Framework-Template.git` | Same output in both shells: `not_offered`, `already_present`, `config_unreadable`, `awaiting_answers`, `awaiting_answers`, `awaiting_answers`, `not_offered` |
 | V14 | Checks behind P11 items 7 to 9 | `grep -n "expect('product box with drawer'\|expect('close button'\|expect('scrim closes'\|expect('Escape in the shell'\|expect('selection closes pages'" scripts/development-workflow/tests/fixtures/mockup-viewer/harness.html` (the page `test-mockup-viewer.sh` runs); `grep -n 'known_rule = \|exactly one state of the screen with initial true' scripts/development-workflow/mockup-manifest-verify.py` | Harness lines 545, 553, 558, 564, 573 (overlay without resizing, close button, scrim, `Escape`, selection); verify script lines 441 and 601: it rejects a navigation `screen_id` not in `screens` and a screen whose states lack exactly one `initial: true`; it has no check that a variant was modelled as a screen |
+| V15 | Root containment with a symlinked parent | Disposable repository with `ui -> ../outside` (a symlink out of the repository) and a real `real/` folder; P8's tests in `python3 -I` on the answers `ui/design`, `real/design`, `design`, `../x`, `/tmp/d` and empty | `ui/design` rejected (symlink component); `real/design` and `design` accepted; `../x`, `/tmp/d` and empty rejected |
 
 ---
 
@@ -367,7 +377,8 @@ automated suites as a regression check.
     lines), file created by setup in the same run, no file (AC10).
 11. Unparseable configuration (AC20).
 12. Named root `ui/design`, then an absolute root and a `../x` root asked
-    again, then no valid answer (AC21).
+    again, then no valid answer, then a root under a symlink that points
+    outside the repository asked again (AC21, P8).
 13. A forced failure after the copy (for example a read-only configuration
     file): rollback leaves no tree and no block (P9).
 

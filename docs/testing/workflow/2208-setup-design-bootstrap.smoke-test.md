@@ -224,11 +224,14 @@ to repair the configuration; the file and the design files are unchanged.
 1. Disposable project: answer as in Step 4 but name the root `ui/design`.
 2. Fresh project: name `/tmp/design`, then `../design`, then `ui/design`.
 3. Fresh project: name `/tmp/design` and stop answering.
+4. Fresh project with `ln -s "$(mktemp -d)" ui` (a symlink pointing outside
+   the project): name `ui/design`, then `app/design`.
 
 **Expected result**: 1 creates `ui/design/` and a block with
 `root: "ui/design"`; opt-in check reports Opted in with that root; tree check
 Conforms. 2 asks again twice, then proceeds as in 1. 3 shows Declined and
-changes nothing.
+changes nothing. 4 asks again for `ui/design` and writes nothing through the
+symlink (the target folder stays empty), then proceeds with `app/design`.
 
 ### Step 13: Rollback, checklist mapping and records
 
