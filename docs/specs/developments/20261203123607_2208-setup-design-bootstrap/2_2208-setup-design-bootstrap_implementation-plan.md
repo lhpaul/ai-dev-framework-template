@@ -145,19 +145,23 @@ Each decision is stated here once; every other section refers to it by label.
 
 - **P8 — A named design root (AC21, BR15).** The answer is accepted when it
   is non-empty, is not absolute, has no `..` segment, has no control
-  character, no existing component of the path is a symlink, the resolved
+  character, nothing exists at that path (`-e` or `-L`, as in P4; otherwise
+  row 3 applies at once, so a symlink at the path itself is Already present),
+  no existing component before the last is a symlink, and the resolved
   destination (`os.path.realpath` of the repository root joined with the
-  answer) lies strictly inside the resolved repository root, and nothing
-  exists at that path (otherwise row 3 applies at once). The symlink and
+  answer) lies strictly inside the resolved repository root. The symlink and
   resolved-path tests stop an answer such as `ui/design`, where `ui` is a
   symlink pointing outside the repository, from passing the text tests and
   making P9 write outside the repository (V15). Anything else is asked again,
   and no valid answer after the person stops answering ends as Declined
   (BR15). Evaluation point 3 (P9) runs the same tests again immediately before
-  the copy, because a symlink can appear between the answer and the write; a
-  failure there is row 3's test failing in the safe direction, so nothing is
-  written and the root is asked again at the approval gate (P10). The opt-in
-  check after the write is the final judge of the stored root.
+  the copy, because a symlink can appear between the answer and the write.
+  There, something at the path is row 3 (Already present, spec evaluation
+  point 3); a symlink component or a destination outside the repository is
+  handled as a P9 write failure before any write: nothing is written and the
+  outcome is Not set up (scaffold unavailable) naming the failed test. No
+  question is asked again after approval. The opt-in check after the write is
+  the final judge of the stored root.
 
 - **P9 — Write order and rollback (Step 10.6, the partial-copy note).**
   Evaluation point 3 runs first. Setup then copies the scaffold into a staging
