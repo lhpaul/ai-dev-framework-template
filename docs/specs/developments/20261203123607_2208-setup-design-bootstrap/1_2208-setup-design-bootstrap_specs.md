@@ -443,8 +443,9 @@ plan stage re-runs the check.
   disposable project created from the template, still carrying the template's
   inherited configuration values, is offered the step.
 - [ ] AC20: A run in a project whose workflow configuration file exists but
-  cannot be parsed asks no design question, leaves that file and the
-  repository's design files unchanged, and shows Not set up (configuration
+  cannot be parsed asks no design question, adds no `design` block to that
+  file (the file ends as setup without the design step leaves it, BR2), leaves
+  the repository's design files unchanged, and shows Not set up (configuration
   unreadable) with the instruction to repair the configuration first.
 - [ ] AC21: A run with home in this repository in which the person names a
   valid design root other than `design/` creates the design tree there and
