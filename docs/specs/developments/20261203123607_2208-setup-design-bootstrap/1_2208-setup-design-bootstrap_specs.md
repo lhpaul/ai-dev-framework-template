@@ -47,9 +47,16 @@ Product constraints for this spec, not reopened here:
 - **D5 — Reproduction stops at the decision and its doctrine (#2208, #1470).**
   Setup lets the team choose Reproduction and states what it implies, but
   provides no reproduction tooling.
-- **D6 — Relationships.** #2214 and #2209 are orthogonal to this item. The
-  human confirmed on 2026-12-03 that #2208 has no dependency on #2210, #2212,
-  #2213, #2215 or #2216; #2215 is downstream of this item.
+- **D6 — Relationships.** #2208 does not depend on #2214 or #2209; #2214
+  reuses the question copy this item writes (D4). The human confirmed on
+  2026-12-03 that #2208 has no dependency on #2210, #2212, #2213, #2215 or
+  #2216; #2215 is downstream of this item.
+- **D7 — Unreadable configuration fails closed (derived from #2211 D5, open
+  to override at spec review).** When the project's workflow configuration
+  exists but cannot be read, setup cannot know whether a `design` block is
+  there or keep the file's other values (BR5). #2211 never treats an
+  unreadable configuration as opted in or as not opted in, so the design step
+  writes nothing and names the problem.
 
 ---
 
@@ -111,7 +118,9 @@ files.
 - The design root is the default `design/` unless the person names another.
   A named root follows the #2211 rules for the design root (a path relative
   to the repository root that stays inside it); any other answer is asked
-  again (BR15).
+  again (BR15). Setup checks a named root as soon as it is named: if a file
+  or folder already exists there, the outcome is Already present at once,
+  before the approval summary lists any file.
 - Setup records the app names in the Project sections. It keeps the
   scaffold's example mockup as the only mockup folder and creates no product
   screens; the plan decides whether setup also creates an empty folder for
@@ -176,8 +185,9 @@ block (valid or not), or a file or folder at the design root (the default
 
 1. Setup detects an existing `design` block, or a file or folder at the
    default `design/`, before asking any design question. A file or folder at
-   a design root the person named is detected at the evaluation immediately
-   before writing (Design step outcome resolution, row 2).
+   a design root the person names is detected as soon as it is named, and
+   again at the evaluation immediately before writing (Design step outcome
+   resolution, row 3).
 2. From that point setup asks no further design question and changes nothing
    in the tree or the block.
 3. The approval summary shows the outcome Already present and points to
@@ -217,8 +227,8 @@ the setup summary and the pull request description.
   before the approval gate. It writes nothing before the person approves the
   setup summary.
 - BR2 (absent or declined means unchanged): For the outcomes Skipped (no UI),
-  Declined, Recorded for another repository, Already present and Not set up
-  (scaffold unavailable), the files setup produces are the same as setup
+  Declined, Recorded for another repository, Already present, Not set up
+  (configuration unreadable) and Not set up (scaffold unavailable), the files setup produces are the same as setup
   produces today apart from the design outcome lines in the setup summary and
   the setup pull request description.
 - BR3 (one opt-in record): Setup opts the project in only by writing the
@@ -282,18 +292,20 @@ Every run of the design step ends in exactly one outcome.
 | # | Situation | Outcome |
 | --- | --- | --- |
 | 1 | Setup runs in the template repository itself (not a project created from it, BR14) | Not offered |
-| 2 | The project already has a `design` block (valid or invalid), or a file or folder at the design root (the default `design/` at the first evaluation; the default or the named root at the second) | Already present |
-| 3 | The person answers that the project has no UI, or is not sure | Skipped (no UI) |
-| 4 | The person declines the step, gives no valid answer (BR15), or drops the design step at the approval gate | Declined |
-| 5 | The chosen home is another repository | Recorded for another repository |
-| 6 | The home is this repository and the scaffold is absent or incomplete | Not set up (scaffold unavailable) |
-| 7 | None of rows 1 to 6 apply | Set up |
+| 2 | The project's workflow configuration file exists but cannot be read or parsed (D7) | Not set up (configuration unreadable) |
+| 3 | The project already has a `design` block (valid or invalid), or a file or folder at the design root (the default `design/`, and also the named root once the person names one) | Already present |
+| 4 | The person answers that the project has no UI, or is not sure | Skipped (no UI) |
+| 5 | The person declines the step, gives no valid answer (BR15), or drops the design step at the approval gate | Declined |
+| 6 | The chosen home is another repository | Recorded for another repository |
+| 7 | The home is this repository and the scaffold is absent or incomplete | Not set up (scaffold unavailable) |
+| 8 | None of rows 1 to 7 apply | Set up |
 
 Only Set up changes the repository's design files or workflow configuration.
 The table is evaluated when the step starts and again immediately before
-setup writes files after approval. If row 2 or row 6 matches at that second
-evaluation (a design record or tree appeared, or the scaffold is gone), that
-row's outcome applies and nothing is written.
+setup writes files after approval. If row 2, row 3 or row 7 matches at that
+second evaluation (the configuration became unreadable, a design record or
+tree appeared, or the scaffold is gone), that row's outcome applies and
+nothing is written.
 
 ---
 
@@ -328,6 +340,7 @@ request description; not stored anywhere else):
 | Code value | Display label | Description |
 | --- | --- | --- |
 | `not_offered` | Not offered | Setup is running in the template repository; the step does not run. |
+| `config_unreadable` | Not set up (configuration unreadable) | The workflow configuration exists but cannot be read; nothing changed; the summary says the configuration must be repaired before opting in. |
 | `already_present` | Already present | A design block or design tree exists; nothing changed; adoption (#2214) compares it. |
 | `skipped_no_ui` | Skipped (no UI) | The project has no UI, or the person is not sure. |
 | `declined` | Declined | The person declined the step or dropped it at the approval gate. |
@@ -428,6 +441,10 @@ plan stage re-runs the check.
   itself, and the template's own opt-in check still reports Not opted in. A
   disposable project created from the template, still carrying the template's
   inherited configuration values, is offered the step.
+- [ ] AC20: A run in a project whose workflow configuration file exists but
+  cannot be parsed asks no design question, leaves that file and the
+  repository's design files unchanged, and shows Not set up (configuration
+  unreadable) with the instruction to repair the configuration first.
 
 ### Questions, consequences and checklist
 
@@ -484,13 +501,13 @@ plan stage re-runs the check.
 | Objective | Covered by |
 | --- | --- |
 | O1 | AC1, AC2, BR1 |
-| O2 | AC3, Use Case 2, resolution row 3 |
+| O2 | AC3, Use Case 2, resolution row 4 |
 | O3 | AC7, AC13, BR8, D2, D3, UX Rules |
 | O4 | AC6, AC14, BR9, UX Rules |
 | O5 | AC4, AC5, AC9, BR4, BR10, BR11 |
 | O6 | AC4, AC10, AC11, BR3, BR4, BR5 |
 | O7 | AC15, BR13 |
-| O8 | AC3, AC7, AC8, AC9, BR2, BR6 |
+| O8 | AC3, AC7, AC8, AC9, AC20, BR2, BR6, D7 |
 | O9 | AC12, BR7, D4 |
 | O10 | AC6, BR12, D5, Out of Scope |
 
