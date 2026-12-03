@@ -72,8 +72,8 @@ Each decision is stated here once; every other section refers to it by label.
   consequence. The section is written without setup-only wording (no step
   numbers, no outcome names), so #2214 can link to the same anchor. Reasons
   for this home rather than a new file: the reference is already the
-  framework's canonical contract, both setup and adoption already link to it,
-  and it is under the always-synced `docs/workflow/` tree (V6), so no sync
+  framework's canonical contract that setup (after this item) and adoption
+  (#2214) both point teams to, and it is under the always-synced `docs/workflow/` tree (V6), so no sync
   manifest entry is needed (AC18).
 
 - **P3 — Telling the template repository apart (BR14, row 1, AC11).** Row 1
@@ -82,12 +82,15 @@ Each decision is stated here once; every other section refers to it by label.
   and the GitHub repository of the `origin` remote, read with
   `workflow_github_repo_from_git_url`, is `lhpaul/ai-dev-framework-template`,
   the template's own repository that the reference already names in its
-  scaffold link (V8). A project created from the template keeps the
+  scaffold link (V8). The comparison ignores letter case, because GitHub
+  owner and repository names are case-insensitive and a remote typed in
+  another case still names the template. A project created from the template keeps the
   inherited `is_template: true` but has its own remote, so it is offered the
   step; a checkout or worktree of the template itself is not. A project with
   no `origin` remote is not the template repository. The check needs no
   answer, as rows 1 to 3 require. A fork of the template under another owner
-  is offered the step; Risks covers it.
+  is offered the step, and a plain clone whose `origin` still points at the
+  template is not; Risks covers both.
 
 - **P4 — Detecting rows 2 and 3 (evaluation points 1 to 3).** Both come from
   one call of `workflow_design_opt_in "$PWD"`:
@@ -182,9 +185,9 @@ Each decision is stated here once; every other section refers to it by label.
   | 4 | Add `mockups/<app>/` with viewer, `mockup-manifest.js`, `assets/` | Done by setup | Example mockup copied in the chosen layout; renaming it and adding the product's assets is left for the team |
   | 5 | Add `mockups/shared/viewer.js` and the full-bleed shell | Done by setup | `shared/viewer.js`, `shared/viewer.css` and the shell in the example page copied |
   | 6 | For responsive web, copy the shell from `RADAR/seia/design/mockups/web` | Replaced by template reference | The scaffold's example page and the reference's Viewer and shell section |
-  | 7 | Verify drawers overlay the product and close by selection, button, scrim and `Escape` | Replaced by template reference | Covered for the scaffold by the template's viewer test suite; check again after changing the shell |
-  | 8 | Keep real screens only in `navigation`; variants in `screens[].states` | Left for the team | The mockup manifest verify script checks it |
-  | 9 | Give every screen with states exactly one `initial: true` | Left for the team | The verify script checks it |
+  | 7 | Verify drawers overlay the product and close by selection, button, scrim and `Escape` | Replaced by template reference | Covered for the scaffold by the template's viewer test suite (V14); check again after changing the shell |
+  | 8 | Keep real screens only in `navigation`; variants in `screens[].states` | Left for the team | The verify script checks that navigation entries name existing screens (V14); whether a variant was modelled as a screen is the team's judgement |
+  | 9 | Give every screen with states exactly one `initial: true` | Left for the team | The verify script checks it (V14) |
   | 10 | For responsive web, declare review viewports and inspect changed critical states at each | Left for the team | — |
   | 11 | Capture product screenshots with both drawers closed | Left for the team | Use the viewer's chrome-off mode |
   | 12 | Document `file://` open and optional HTTP serve | Done by setup | The mockups README Framework section documents both |
@@ -206,7 +209,7 @@ worktree, on 2026-12-03.
 | # | Check | Command / query | Result |
 | --- | --- | --- | --- |
 | V1 | Spec merged on the base | `git merge-base --is-ancestor 9ce0cab1 origin/develop`; `gh pr view 2273 --json state,mergeCommit` | Exit 0; PR #2273 `MERGED`, merge commit `9ce0cab1` |
-| V2 | Setup protocol has no design step today | `grep -n -i 'design\|mockup' docs/workflow/setup/protocol.md` | Two hits, both in the Step 6 technology table (lines 185 and 187); no design step, question or outcome |
+| V2 | Setup protocol has no design step today | `grep -n -i 'design\|mockup' docs/workflow/setup/protocol.md` | One hit, line 187 (the Step 6 API-style row, "design conventions"); no design step, question or outcome |
 | V3 | Scaffold tracked files | `git ls-files template/design-scaffold` | 8 files: `design/README.md`, `design/tokens.json`, `design/mockups/README.md`, `design/mockups/shared/viewer.js`, `design/mockups/shared/viewer.css`, `design/mockups/example-app/index.html`, `design/mockups/example-app/mockup-manifest.js`, `design/mockups/example-app/exports/overview.svg` (all under `template/design-scaffold/`) |
 | V4 | Example page links | `grep -n 'href=\|src=\|\.\./' template/design-scaffold/design/mockups/example-app/index.html` | `../shared/viewer.css` (line 7), comment `../../tokens.json` (line 9), `../shared/viewer.js` (line 123), `./mockup-manifest.js` (line 124) |
 | V5 | Layouts conform | Disposable `git init` repositories: scaffold copied as-is (per-app), re-laid as Single app per P6, and copied to `ui/design/` with `root: ui/design/`; then `workflow_design_opt_in` and `mockup-manifest-verify.sh tree` | All three: `DESIGN_OPT_IN=opted_in`, `TREE_RESULT=conforms`, `MANIFEST_COUNT=1`; Single app manifest at `design/mockups/mockup-manifest.js` |
@@ -217,7 +220,8 @@ worktree, on 2026-12-03.
 | V10 | Opt-in output for rows 2 and 3 | `workflow_design_opt_in` on disposable repositories with invalid YAML, with `design: {home: both}`, and with no file | `invalid` + `DESIGN_PROBLEM=configuration: ...`; `invalid` + `design.home` and `design.kind` problems; `not_opted_in` |
 | V11 | Helpers exist | `grep -n '^workflow_template_is_template()\|^workflow_github_repo_from_git_url()\|^workflow_design_opt_in()' scripts/development-workflow/workflow-lib.sh` | All three defined |
 | V12 | Anchor consumers of the reference | `git grep -n 'mockup-framework.md#' -- ':!docs/specs'` | One: `scripts/development-workflow/README.md` links `#manifest`, which this plan does not touch |
-| V13 | The Code Samples snippet under Bash and zsh | Run with `bash` and `zsh` in this worktree and in disposable repositories: per-app opted in, invalid YAML, no file, and a copy of this repository's `.ai-dev-workflow.yaml` with origin `example-org/new-product` and then no origin | Same output in both shells: `not_offered`, `already_present`, `config_unreadable`, `awaiting_answers`, `awaiting_answers`, `awaiting_answers` |
+| V13 | The Code Samples snippet under Bash and zsh | Run with `bash` and `zsh` in this worktree and in disposable repositories: per-app opted in, invalid YAML, no file, and a copy of this repository's `.ai-dev-workflow.yaml` with origin `example-org/new-product`, then no origin, then origin `https://github.com/LHPaul/AI-Dev-Framework-Template.git` | Same output in both shells: `not_offered`, `already_present`, `config_unreadable`, `awaiting_answers`, `awaiting_answers`, `awaiting_answers`, `not_offered` |
+| V14 | Checks behind P11 items 7 to 9 | `grep -n "expect('product box with drawer'\|expect('close button'\|expect('scrim closes'\|expect('Escape in the shell'\|expect('selection closes pages'" scripts/development-workflow/tests/fixtures/mockup-viewer/harness.html` (the page `test-mockup-viewer.sh` runs); `grep -n 'known_rule = \|exactly one state of the screen with initial true' scripts/development-workflow/mockup-manifest-verify.py` | Harness lines 545, 553, 558, 564, 573 (overlay without resizing, close button, scrim, `Escape`, selection); verify script lines 441 and 601: it rejects a navigation `screen_id` not in `screens` and a screen whose states lack exactly one `initial: true`; it has no check that a variant was modelled as a screen |
 
 ---
 
@@ -260,7 +264,8 @@ worktree, on 2026-12-03.
 - [ ] **Step 8.5: Design Mockups (Optional)** (AC1, AC2, BR1, BR15), placed
   after Step 8 and before Step 9:
   - Opening text: the step is optional, answering no leaves the project
-    unchanged, and it writes nothing before the approval gate.
+    unchanged, it writes nothing before the approval gate, and it never runs
+    in the template repository itself (row 1, P3; AC11).
   - The outcome table: the spec's eight rows in order, with display labels
     (Statuses table) and the sentence that only Set up changes design files or
     workflow configuration. The three evaluation points, worded as in the
@@ -281,7 +286,10 @@ worktree, on 2026-12-03.
     kind and type questions (Use Case 3).
   - **Answers complete** (evaluation point 2): rows 3 to 7 in order with the
     scaffold list (P5); otherwise Set up pending approval.
-  - What each non-Set-up outcome reports: Already present points to #2214;
+  - What each non-Set-up outcome reports: Not offered says the step does not
+    run in the template repository itself, and that a new project whose
+    `origin` still points at the template re-points `origin` to its own
+    repository and runs the start snippet again; Already present points to #2214;
     Recorded for another repository gives the home, the named repository and
     the instruction (project setup for a new repository, adoption #2214 for
     an existing one); Not set up (scaffold unavailable) points to the
@@ -403,6 +411,7 @@ pointing to the setup protocol, P2 and P11 (AC19). The vault is not edited.
 | Risk | Likelihood | Impact | Mitigation |
 | --- | --- | --- | --- |
 | A fork of the template under another owner is offered the step (P3) | Low | Low | The person answers no or declines; nothing is written. A fork's maintainer does not normally run project setup. |
+| A project made by a plain `git clone` of the template, whose `origin` still points at the template, gets Not offered (P3) | Low | Low | Step 11 already pushes and opens the setup PR on `origin`, so such a run must re-point `origin` at the project's own repository anyway; the Not offered report (Layer-by-Layer, Step 8.5) says so. |
 | The P5 file list goes stale when the scaffold changes | Med | Low | P5 says the list is the scaffold's tracked list; the tree check in Step 10.6 still fails a missing page or manifest and triggers rollback. |
 | An agent edits the configuration instead of appending, changing other values | Low | Med | P7 fixes append-only writing, and the AC10 smoke step diffs the file. |
 | A half-written tree after a failed copy | Low | Med | P9 staging, verification and rollback. |
@@ -418,6 +427,7 @@ set -euo pipefail
 source scripts/development-workflow/workflow-lib.sh
 is_template="$(workflow_template_is_template .ai-dev-workflow.yaml)"
 origin_repo="$(workflow_github_repo_from_git_url "$(git remote get-url origin 2>/dev/null || true)" || true)"
+origin_repo="$(printf '%s' "$origin_repo" | tr '[:upper:]' '[:lower:]')"
 if [ "$is_template" = true ] && [ "$origin_repo" = "lhpaul/ai-dev-framework-template" ]; then
   echo "DESIGN_STEP_START=not_offered"; exit 0
 fi

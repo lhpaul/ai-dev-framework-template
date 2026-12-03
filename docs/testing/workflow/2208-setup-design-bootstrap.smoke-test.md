@@ -25,9 +25,11 @@ repository's tracked files (`git archive HEAD | tar -x -C <dir>`), then
 git@github.com:example-org/new-product.git`. It keeps the inherited
 `.ai-dev-workflow.yaml`, as a project created from the template does.
 
-Run every shell snippet of the design step (Step 8.5 start snippet, Step 10.6
-pre-write and verification snippets) once with `bash` and once with `zsh` in
-at least Steps 2, 4 and 11, and confirm the output is the same.
+Run every shell snippet of the design step that a step reaches (Step 8.5
+start snippet, Step 10.6 pre-write and verification snippets) once with
+`bash` and once with `zsh` in at least Steps 2, 4 and 11, and confirm the
+output is the same. Step 4 reaches all three snippets; Steps 2 and 11 reach
+only the start snippet.
 
 No application is started. No design assets exist for this item (no
 `## Design assets` section in #2208 and no `assets/` folder in the
@@ -57,10 +59,17 @@ development folder), so this runbook has no design-fidelity step.
 
 1. In this repository's checkout, run the Step 8.5 start snippet.
 2. Run the opt-in check here.
+3. In a scratch `git init` directory holding only a copy of this
+   repository's `.ai-dev-workflow.yaml`, add the origin
+   `https://github.com/LHPaul/AI-Dev-Framework-Template.git` and run the
+   start snippet.
 
-**Expected result**: `DESIGN_STEP_START=not_offered`; the opt-in check reports
-`DESIGN_OPT_IN=not_opted_in`. The step text says it never runs in the
-template repository itself.
+**Expected result**: `DESIGN_STEP_START=not_offered` in 1 and 3 (the
+template's own repository in another letter case is still the template); the
+opt-in check reports `DESIGN_OPT_IN=not_opted_in`. The step text says it
+never runs in the template repository itself, and the Not offered report
+tells a new project whose `origin` still points at the template to re-point
+it.
 
 ### Step 2: A project created from the template is offered the step
 
