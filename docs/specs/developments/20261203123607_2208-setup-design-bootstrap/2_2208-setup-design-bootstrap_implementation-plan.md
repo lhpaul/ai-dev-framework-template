@@ -1,0 +1,467 @@
+# Project setup: design bootstrap with home and kind decision — Implementation Plan
+
+**Spec**: [1_2208-setup-design-bootstrap_specs.md](1_2208-setup-design-bootstrap_specs.md)
+**Smoke test runbook**: [2208-setup-design-bootstrap.smoke-test.md](../../../testing/workflow/2208-setup-design-bootstrap.smoke-test.md)
+
+---
+
+## Summary
+
+**Approach**: Add an optional design step to the project setup protocol
+(`docs/workflow/setup/protocol.md`) as a question step before the approval
+gate and a write step after file generation. The step resolves its outcome
+from the spec's resolution table at the spec's three evaluation points. The
+two checks that need no answer (rows 2 and 3) reuse the existing opt-in check
+`workflow_design_opt_in`. Only the Set up outcome writes anything: it copies
+the scaffold through a staging folder, keeps one repository-type layout,
+fills the Project sections, appends the `design` block and verifies the
+result with the opt-in check and the mockup tree check. The home and kind
+questions are written once, in a new section of the framework reference,
+where adoption (#2214) can link to them too. No script, workflow, reviewer
+configuration, checkpoint policy or the template's own configuration changes.
+
+**Estimated complexity**: M
+
+**Rationale**: two documents change (about 250 new lines of protocol text and
+one new reference section), plus a release-note fragment. The work is careful
+wording of an eight-row outcome table, three shell snippets with a Bash/zsh
+contract, and a disposable-project walkthrough of every outcome. No code path
+changes.
+
+**Dependencies**: #2211 and #2207, merged before the spec (spec Dependencies
+section). The spec is merged on `develop` as `9ce0cab1` (V1). Implementation
+Order step 1 re-checks on the implementation base that the scaffold, the
+opt-in check and the tree check still exist; if any is missing, the
+implementation stops and reports a blocked dependency.
+
+**Template-Fit Check (Protocol 02 Step 0)**: re-run at plan time and passed.
+The step is a stack-agnostic setup question set over the template's own
+opt-in contract and scaffold; a project without UI is unaffected.
+
+**Repository mode**: `mode` is absent from `.ai-dev-workflow.yaml`, so the mode
+is `single_repo` and this repository owns the plan.
+
+---
+
+## Plan decisions
+
+Each decision is stated here once; every other section refers to it by label.
+
+- **P1 — Files.**
+
+  | Path | Change |
+  | --- | --- |
+  | `docs/workflow/setup/protocol.md` | Overview line; new Step 8.5 (questions); Step 9, Step 11 and Step 12 additions; new Step 10.6 (write) |
+  | `docs/workflow/development-workflow/mockup-framework.md` | New section "Choosing the home and kind" (P2); setup pointer in "Starting from the scaffold"; Forthcoming list without #2208 (AC16) |
+  | `docs/testing/workflow/2208-setup-design-bootstrap.smoke-test.md` | Smoke runbook (this plan stage) |
+  | `changelog.d/2208.added.setup-design-bootstrap.md` | Release-note fragment (Implementation Order step 9) |
+
+  No other file changes. The setup wrappers (`.claude/agents/project-setup.md`,
+  `.cursor/agents/project-setup.md`, `.cursor/commands/setup-project.md`,
+  `.codex/skills/workflow-project-setup/SKILL.md`) only point to the protocol
+  and restate no step (V7), so they stay unchanged.
+
+- **P2 — The single copy of the questions (D4, BR7, AC12 to AC14).** A new
+  section `## Choosing the home and kind` in `mockup-framework.md`, placed
+  directly before `## Opting in`, holds the home question and the kind
+  question with their option labels and consequences, worded as UX Rules
+  requires. The existing Home and Kind tables keep the code values and
+  one-line meanings; the new section links to them for the values instead of
+  repeating the code values. The setup protocol links to the section's anchor
+  `#choosing-the-home-and-kind` and does not restate any option or
+  consequence. The section is written without setup-only wording (no step
+  numbers, no outcome names), so #2214 can link to the same anchor. Reasons
+  for this home rather than a new file: the reference is already the
+  framework's canonical contract, both setup and adoption already link to it,
+  and it is under the always-synced `docs/workflow/` tree (V6), so no sync
+  manifest entry is needed (AC18).
+
+- **P3 — Telling the template repository apart (BR14, row 1, AC11).** Row 1
+  matches only when both hold: the versioned configuration declares
+  `template.is_template: true` (read with `workflow_template_is_template`),
+  and the GitHub repository of the `origin` remote, read with
+  `workflow_github_repo_from_git_url`, is `lhpaul/ai-dev-framework-template`,
+  the template's own repository that the reference already names in its
+  scaffold link (V8). A project created from the template keeps the
+  inherited `is_template: true` but has its own remote, so it is offered the
+  step; a checkout or worktree of the template itself is not. A project with
+  no `origin` remote is not the template repository. The check needs no
+  answer, as rows 1 to 3 require. A fork of the template under another owner
+  is offered the step; Risks covers it.
+
+- **P4 — Detecting rows 2 and 3 (evaluation points 1 to 3).** Both come from
+  one call of `workflow_design_opt_in "$PWD"`:
+
+  | Opt-in check output | Row |
+  | --- | --- |
+  | `DESIGN_OPT_IN=invalid` with a `DESIGN_PROBLEM=configuration:` line | 2, Not set up (configuration unreadable) |
+  | `DESIGN_OPT_IN=invalid` with only `design`, `design.home`, `design.kind` or `design.root` problems | 3, Already present (invalid block) |
+  | `DESIGN_OPT_IN=opted_in` | 3, Already present (valid block) |
+  | `DESIGN_OPT_IN=not_opted_in` | Neither; then the design root path is tested |
+
+  The design root path matches row 3 when anything exists there (`-e` or
+  `-L`, so a broken symlink counts). The default `design/` is tested at every
+  evaluation point; a named root is tested as soon as it is named and again at
+  points 2 and 3. The check fails closed by contract when it cannot run (a
+  `configuration` problem, so row 2), which keeps D7.
+
+- **P5 — Scaffold completeness (row 7).** The scaffold is complete when every
+  file tracked under `template/design-scaffold/design/` in the template is
+  present in the project. The protocol lists the eight files by path (V3) and
+  says the list is the scaffold's tracked file list, to be updated with the
+  scaffold. Any missing file, or a non-regular file in its place, makes the
+  outcome Not set up (scaffold unavailable). The write step re-checks the
+  list (evaluation point 3), and the tree check after the write catches a
+  file that is present but broken.
+
+- **P6 — Layout and apps (BR10, Use Case 1 considerations, AC4, AC5).**
+  Monorepo apps and Knowledge repo keep the scaffold's
+  `mockups/example-app/` unchanged. Single app moves `index.html`,
+  `mockup-manifest.js` and `exports/` from `mockups/example-app/` into
+  `mockups/`, removes the empty `example-app/` folder, and rewrites the page's
+  two `../shared/` links to `shared/` and its token comment
+  `../../tokens.json` to `../tokens.json`, as the mockups README Framework
+  section already instructs (V4). Setup creates no empty per-app folder,
+  because git does not track an empty folder and the folder would vanish from
+  the setup pull request. App names go only in the Project sections. Both
+  layouts were built in a disposable repository at plan time and reported
+  Opted in and Conforms (V5).
+
+- **P7 — Writing the `design` block (BR3, BR5, AC10, AC21).** Row 3 has
+  already ruled out any `design` key, so setup appends the block at the end
+  of `.ai-dev-workflow.yaml` as a new top-level key, after ensuring the file
+  ends with a newline, with one comment line naming the setup step. Appending
+  keeps every other byte of the file unchanged, so the comparison in AC10 is a
+  plain diff that shows only added lines. `root` is written only for a named
+  root other than `design/` (a named `design` or `design/` counts as the
+  default), as a double-quoted JSON string produced by `python3 -c 'import
+  json,sys; print(json.dumps(sys.argv[1]))'`, so any accepted path stays
+  valid YAML. When no configuration file exists at evaluation point 3, setup
+  creates one holding `schema_version: 2` and the block, and Step 9 lists it
+  (BR5).
+
+- **P8 — A named design root (AC21, BR15).** The answer is accepted when it
+  is non-empty, is not absolute, has no `..` segment, has no control
+  character, and nothing exists at that path (otherwise row 3 applies at
+  once). Anything else is asked again, and no valid answer after the person
+  stops answering ends as Declined (BR15). The opt-in check after the write is
+  the final judge of the stored root.
+
+- **P9 — Write order and rollback (Step 10.6, the partial-copy note).**
+  Evaluation point 3 runs first. Setup then copies the scaffold into a staging
+  folder from `mktemp -d`, applies the layout (P6) and fills the Project
+  sections there, copies the staged tree to the design root, appends the
+  block (P7), and runs the opt-in check and the tree check. If any command in
+  this sequence fails, or the checks do not report Opted in and Conforms,
+  setup removes the design root it created in this run (row 3 proved nothing
+  was there before), restores the configuration file from the copy taken just
+  before the append (or deletes it when setup created it in this step), and
+  reports Not set up (scaffold unavailable) with the failing command, so the
+  repository is never left with a block and no tree (BR4) or a tree with no
+  block. The spec's outcome set has no separate write-failure outcome; this
+  one is used because its meaning (nothing changed, the tree could not be
+  started from the scaffold) is what the person sees, and the failing command
+  names the cause. The staging folder is removed in every case.
+
+- **P10 — Correcting an answer at the approval gate.** Step 9 lets the person
+  correct a design answer. A correction re-runs evaluation point 2 on the full
+  answer set before the summary is shown again, so a corrected home, root or
+  kind cannot skip a row.
+
+- **P11 — Bootstrap checklist (BR13, AC15).** Step 12 carries the vault
+  standard's Bootstrap checklist as a table in the setup protocol, shown when
+  the outcome is Set up. The mapping, item by item, is fixed here and the
+  implementer copies it (**Binding enumeration**, because AC15 requires every
+  item to be carried with its class):
+
+  | # | Vault checklist item | Class | Setup protocol wording |
+  | --- | --- | --- | --- |
+  | 1 | Choose home | Done by setup | Home recorded in the `design` block |
+  | 2 | Add `design/tokens.json` | Done by setup | Copied; replacing the example values is left for the team |
+  | 3 | Add `design/README.md` with Framework and Project sections | Done by setup | Copied, Project section filled |
+  | 4 | Add `mockups/<app>/` with viewer, `mockup-manifest.js`, `assets/` | Done by setup | Example mockup copied in the chosen layout; renaming it and adding the product's assets is left for the team |
+  | 5 | Add `mockups/shared/viewer.js` and the full-bleed shell | Done by setup | `shared/viewer.js`, `shared/viewer.css` and the shell in the example page copied |
+  | 6 | For responsive web, copy the shell from `RADAR/seia/design/mockups/web` | Replaced by template reference | The scaffold's example page and the reference's Viewer and shell section |
+  | 7 | Verify drawers overlay the product and close by selection, button, scrim and `Escape` | Replaced by template reference | Covered for the scaffold by the template's viewer test suite; check again after changing the shell |
+  | 8 | Keep real screens only in `navigation`; variants in `screens[].states` | Left for the team | The mockup manifest verify script checks it |
+  | 9 | Give every screen with states exactly one `initial: true` | Left for the team | The verify script checks it |
+  | 10 | For responsive web, declare review viewports and inspect changed critical states at each | Left for the team | — |
+  | 11 | Capture product screenshots with both drawers closed | Left for the team | Use the viewer's chrome-off mode |
+  | 12 | Document `file://` open and optional HTTP serve | Done by setup | The mockups README Framework section documents both |
+  | 13 | Add `ds-*` design-system screens | Left for the team | — |
+  | 14 | Link specs to `#screen=` when UX changes | Left for the team | — |
+  | 15 | Decide the kind | Done by setup | Kind recorded in the `design` block |
+  | 16 to 24 | The nine reproduction items (capture twice, pin environment, pin data, scaffold from DOM, both gates, distinguishable references, file app defects, record unreachable states, CI audit) | Shown only for Reproduction, left for the team | Listed verbatim after the line "Setup provides no reproduction tooling" |
+
+  Items 1 to 15 are the standard's general list and items 16 to 24 its
+  reproduction list (V9).
+
+---
+
+## Verification Log
+
+All commands run at `9ce0cab1` (`origin/develop`, spec merged) in the item
+worktree, on 2026-12-03.
+
+| # | Check | Command / query | Result |
+| --- | --- | --- | --- |
+| V1 | Spec merged on the base | `git merge-base --is-ancestor 9ce0cab1 origin/develop`; `gh pr view 2273 --json state,mergeCommit` | Exit 0; PR #2273 `MERGED`, merge commit `9ce0cab1` |
+| V2 | Setup protocol has no design step today | `grep -n -i 'design\|mockup' docs/workflow/setup/protocol.md` | Two hits, both in the Step 6 technology table (lines 185 and 187); no design step, question or outcome |
+| V3 | Scaffold tracked files | `git ls-files template/design-scaffold` | 8 files: `design/README.md`, `design/tokens.json`, `design/mockups/README.md`, `design/mockups/shared/viewer.js`, `design/mockups/shared/viewer.css`, `design/mockups/example-app/index.html`, `design/mockups/example-app/mockup-manifest.js`, `design/mockups/example-app/exports/overview.svg` (all under `template/design-scaffold/`) |
+| V4 | Example page links | `grep -n 'href=\|src=\|\.\./' template/design-scaffold/design/mockups/example-app/index.html` | `../shared/viewer.css` (line 7), comment `../../tokens.json` (line 9), `../shared/viewer.js` (line 123), `./mockup-manifest.js` (line 124) |
+| V5 | Layouts conform | Disposable `git init` repositories: scaffold copied as-is (per-app), re-laid as Single app per P6, and copied to `ui/design/` with `root: ui/design/`; then `workflow_design_opt_in` and `mockup-manifest-verify.sh tree` | All three: `DESIGN_OPT_IN=opted_in`, `TREE_RESULT=conforms`, `MANIFEST_COUNT=1`; Single app manifest at `design/mockups/mockup-manifest.js` |
+| V6 | Sync treatment | `grep -n -A3 'path: docs/workflow/$' sync-manifest.yaml` | `docs/workflow/` glob `**/*` is always synced; the two changed docs and no new path need a manifest entry |
+| V7 | Setup wrappers restate no step | `git grep -l 'setup/protocol.md' -- .claude .cursor .codex .agents`, then read each hit | Four wrappers (P1); each only points to the protocol |
+| V8 | Template identity | `git remote get-url origin`; `grep -n 'tree/develop/template/design-scaffold' docs/workflow/development-workflow/mockup-framework.md`; `grep -n -A10 '^template:' .ai-dev-workflow.yaml` | Origin GitHub repo `lhpaul/ai-dev-framework-template`; the reference links `https://github.com/lhpaul/ai-dev-framework-template/tree/develop/template/design-scaffold/design`; `is_template: true`, `repository: ""` |
+| V9 | Vault checklist items | `sed -n '/^## Bootstrap checklist/,/^---/p' "<vault>/40 - Conocimiento/Estándares/HTML Mockup Framework.md"` | 15 general items and 9 reproduction items (P11) |
+| V10 | Opt-in output for rows 2 and 3 | `workflow_design_opt_in` on disposable repositories with invalid YAML, with `design: {home: both}`, and with no file | `invalid` + `DESIGN_PROBLEM=configuration: ...`; `invalid` + `design.home` and `design.kind` problems; `not_opted_in` |
+| V11 | Helpers exist | `grep -n '^workflow_template_is_template()\|^workflow_github_repo_from_git_url()\|^workflow_design_opt_in()' scripts/development-workflow/workflow-lib.sh` | All three defined |
+| V12 | Anchor consumers of the reference | `git grep -n 'mockup-framework.md#' -- ':!docs/specs'` | One: `scripts/development-workflow/README.md` links `#manifest`, which this plan does not touch |
+| V13 | The Code Samples snippet under Bash and zsh | Run with `bash` and `zsh` in this worktree and in disposable repositories: per-app opted in, invalid YAML, no file, and a copy of this repository's `.ai-dev-workflow.yaml` with origin `example-org/new-product` and then no origin | Same output in both shells: `not_offered`, `already_present`, `config_unreadable`, `awaiting_answers`, `awaiting_answers`, `awaiting_answers` |
+
+---
+
+## Factual claim evidence
+
+**Rule 6 — scoped obligations**:
+
+- "Row 3 is tested again at points 2 and 3" (P4) governs the named design
+  root only; the default root is tested at all three points. Discharged by
+  the Step 8.5 start snippet (point 1), the answers check in Step 8.5
+  (point 2) and the Step 10.6 pre-write snippet (point 3).
+- "Rollback when a write command fails or the checks do not report Opted in
+  and Conforms" (P9) governs only Step 10.6 runs that reached the copy; it is
+  discharged by the Step 10.6 verification snippet.
+- "The scaffold file list is updated with the scaffold" (P5) governs every
+  later change to `template/design-scaffold/`; it is discharged by the review
+  of that change, and by the Step 10.6 tree check catching a missing manifest
+  or page meanwhile.
+
+---
+
+## Cross-Cutting Operational Assumption Check
+
+### Applicable
+
+| Assumption surface | Recorded value | Authoritative source | Verified at | Bounded cross-check scope | Result |
+| --- | --- | --- | --- | --- | --- |
+| Approved base | `develop` | `/run-item 2208 ... --base develop` policy and V1 | 2026-12-03, `9ce0cab1` | This item's spec and plan PRs | `Verified` |
+| Template repository identity (P3) | `lhpaul/ai-dev-framework-template` | `origin` remote and the reference's scaffold link (V8) | 2026-12-03, `9ce0cab1` | The two documents in P1 | `Verified` |
+| Scaffold file list (P5) | The eight paths in V3 | `git ls-files template/design-scaffold` | 2026-12-03, `9ce0cab1` | Open PRs touching `template/design-scaffold/`: none (`gh pr list --state open --search 'design-scaffold'`) | `Verified` |
+
+---
+
+## Layer-by-Layer Changes
+
+### Documentation: setup protocol (`docs/workflow/setup/protocol.md`)
+
+- [ ] **Overview**: one sentence that setup includes an optional design step
+  (Step 8.5) and that a project without UI is unaffected.
+- [ ] **Step 8.5: Design Mockups (Optional)** (AC1, AC2, BR1, BR15), placed
+  after Step 8 and before Step 9:
+  - Opening text: the step is optional, answering no leaves the project
+    unchanged, and it writes nothing before the approval gate.
+  - The outcome table: the spec's eight rows in order, with display labels
+    (Statuses table) and the sentence that only Set up changes design files or
+    workflow configuration. The three evaluation points, worded as in the
+    spec.
+  - **Start snippet** (`<!-- workflow-shell-contract: bash-zsh -->`,
+    evaluation point 1): sources `workflow-lib.sh`, applies P3, then P4 with
+    the default root, and prints one line, `DESIGN_STEP_START=` with
+    `not_offered`, `config_unreadable`, `already_present` or
+    `awaiting_answers`.
+  - The questions in this order, each with BR15 handling: has UI (yes / no /
+    not sure); set up design mockups now (yes / no); home (link to P2); does
+    the design tree live in this repository (yes / no, plus an optional home
+    repository name when no); design root (keep `design/` or name one, P8,
+    with the immediate row 3 test); kind (link to P2); repository type
+    confirmed from Step 3 answers (Monorepo apps, Single app, Knowledge repo;
+    Knowledge repository home fixes Knowledge repo, BR10) and app names when
+    the layout has per-app folders. The no-home-here branch skips the root,
+    kind and type questions (Use Case 3).
+  - **Answers complete** (evaluation point 2): rows 3 to 7 in order with the
+    scaffold list (P5); otherwise Set up pending approval.
+  - What each non-Set-up outcome reports: Already present points to #2214;
+    Recorded for another repository gives the home, the named repository and
+    the instruction (project setup for a new repository, adoption #2214 for
+    an existing one); Not set up (scaffold unavailable) points to the
+    reference's "Starting from the scaffold" section and the scaffold link;
+    Not set up (configuration unreadable) says to repair the configuration
+    first.
+- [ ] **Step 9**: summary gains a `**Design**:` line (outcome label, and when
+  they apply home, kind, repository type, apps); the file list gains the
+  design tree and block for Set up, and `.ai-dev-workflow.yaml` "if
+  integrations were selected, or to hold the design block". Correction
+  handling per P10; dropping the step makes it Declined.
+- [ ] **Step 10.6: Set Up the Design Tree (Set up only)** (AC4 to AC6, AC10,
+  AC21, BR4 to BR6, BR11), after Step 10.5 and before Step 11: skip unless
+  the outcome is Set up pending approval; **pre-write snippet** (evaluation
+  point 3: rows 2, 3, 7); the write sequence P9 with P6, P7 and the Project
+  sections fill (product name, repository type, home, kind, apps; tokens note
+  kept as a team item; mockups README Project section lists the example
+  mockup as the starting point to replace); **verification snippet** (opt-in
+  check reports Opted in with the chosen root, home and kind; tree check
+  reports Conforms; otherwise rollback per P9).
+- [ ] **Step 11**: the PR body template gains the design outcome line and,
+  when they apply, home, kind, repository type, created files, the named home
+  repository and the instruction (AC7, AC17).
+- [ ] **Step 12**: a `### Design bootstrap checklist` subsection with the P11
+  table, shown when the outcome is Set up; reproduction rows only for
+  Reproduction, after "Setup provides no reproduction tooling" (BR12, AC6,
+  AC15).
+
+Executable shell: three new snippets, all `bash-zsh`. Evidence required: the
+diff-aware linter
+`python3 scripts/lint/workflow-shell-snippet-lint.py --base-ref origin/develop`
+passes, and each snippet is run under both `bash` and `zsh` in the smoke
+runbook's disposable projects with the same output.
+
+### Documentation: framework reference (`mockup-framework.md`)
+
+- [ ] New `## Choosing the home and kind` section per P2 (AC12 to AC14).
+- [ ] "Starting from the scaffold": one sentence that project setup's design
+  step performs these steps for a new project, linking the setup protocol.
+- [ ] Forthcoming: remove the "Setup bootstrap — #2208" line; keep #2214
+  (AC16).
+
+### Not changed
+
+Scripts, tests, CI workflows, reviewer configuration, checkpoint policy,
+`.ai-dev-workflow.yaml`, `sync-manifest.yaml`, the scaffold and the setup
+wrappers (AC18, P1).
+
+---
+
+## Testing Strategy
+
+**Test types**: documentation lint, shell-snippet lint with Bash/zsh runs,
+manual walkthrough in disposable projects (smoke runbook), and the existing
+automated suites as a regression check.
+
+**Key scenarios** (each a smoke runbook step):
+
+1. Template repository: start snippet reports `not_offered`; the template's
+   opt-in check still reports Not opted in (AC11).
+2. Disposable project created from the template with the inherited
+   configuration: `awaiting_answers` (AC11).
+3. No UI, and UI then decline: no file differs from a run without the step
+   (AC3).
+4. Home here, Design intent, Monorepo apps with two app names (AC4).
+5. Single app (AC5).
+6. Reproduction (AC6).
+7. Home in another repository (AC7).
+8. Existing `design` block (valid, then invalid), existing `design/`, and a
+   named root that exists (AC8).
+9. Scaffold absent, and one scaffold file removed (AC9).
+10. Configuration: existing file with other values (diff shows only added
+    lines), file created by setup in the same run, no file (AC10).
+11. Unparseable configuration (AC20).
+12. Named root `ui/design/`, then an absolute root and a `../x` root asked
+    again, then no valid answer (AC21).
+13. A forced failure after the copy (for example a read-only configuration
+    file): rollback leaves no tree and no block (P9).
+
+**Coverage intent**: one walkthrough per outcome row and per acceptance
+criterion, plus the rollback path. The cases are indicative; an implementer
+may merge cases that exercise the same row and criterion. No automated test
+is added: the deliverable is protocol prose that an agent follows, and the
+two helpers it relies on already have suites (`test-workflow-design-opt-in.sh`,
+the mockup manifest verify suite). Gate B self-check: the scaffolding is one
+runbook for a prose deliverable, with no custom parser or matcher, so it is
+proportionate.
+
+**Regression suites** (AC18): `test-workflow-design-opt-in.sh`,
+`test-mockup-viewer.sh` and `test-check-sync-manifest-coverage.sh` run
+locally; the CI workflow test harness runs on the PR.
+
+**Smoke test runbook**: `docs/testing/workflow/2208-setup-design-bootstrap.smoke-test.md`
+
+---
+
+## Seed Data
+
+None. Every scenario builds its own disposable repository with `mktemp -d`;
+the runbook's Test Data section lists the inputs.
+
+---
+
+## Documentation Updates
+
+The two documents in P1 are the deliverable. No other project doc changes:
+`AGENTS.md` and `README.md` describe setup only by pointing to the protocol
+(V7 covers the wrappers), and `docs/project/` holds the template's own
+placeholders.
+
+The implementation PR description also carries the vault replacement text
+for the standard's "Bootstrap checklist" and "Where mockups live" sections,
+pointing to the setup protocol, P2 and P11 (AC19). The vault is not edited.
+
+---
+
+## Risks & Mitigations
+
+| Risk | Likelihood | Impact | Mitigation |
+| --- | --- | --- | --- |
+| A fork of the template under another owner is offered the step (P3) | Low | Low | The person answers no or declines; nothing is written. A fork's maintainer does not normally run project setup. |
+| The P5 file list goes stale when the scaffold changes | Med | Low | P5 says the list is the scaffold's tracked list; the tree check in Step 10.6 still fails a missing page or manifest and triggers rollback. |
+| An agent edits the configuration instead of appending, changing other values | Low | Med | P7 fixes append-only writing, and the AC10 smoke step diffs the file. |
+| A half-written tree after a failed copy | Low | Med | P9 staging, verification and rollback. |
+| Step 10.5's own `is_template` check still treats an inherited value as the template | Existing | Low | Out of scope for #2208 and unchanged; P3 applies only to the design step. Noted in the implementation PR as an observation. |
+
+---
+
+## Code Samples
+
+```bash
+# Illustrative — adapt during implementation (Step 8.5 start snippet, P3 + P4).
+set -euo pipefail
+source scripts/development-workflow/workflow-lib.sh
+is_template="$(workflow_template_is_template .ai-dev-workflow.yaml)"
+origin_repo="$(workflow_github_repo_from_git_url "$(git remote get-url origin 2>/dev/null || true)" || true)"
+if [ "$is_template" = true ] && [ "$origin_repo" = "lhpaul/ai-dev-framework-template" ]; then
+  echo "DESIGN_STEP_START=not_offered"; exit 0
+fi
+opt_in="$(workflow_design_opt_in "$PWD")"
+if printf '%s\n' "$opt_in" | grep -q '^DESIGN_PROBLEM=configuration:'; then
+  echo "DESIGN_STEP_START=config_unreadable"
+elif printf '%s\n' "$opt_in" | grep -Eq '^DESIGN_OPT_IN=(opted_in|invalid)$' \
+  || [ -e design ] || [ -L design ]; then
+  echo "DESIGN_STEP_START=already_present"
+else
+  echo "DESIGN_STEP_START=awaiting_answers"
+fi
+```
+
+---
+
+## Implementation Order
+
+1. Create `feature/2208-setup-design-bootstrap` from `develop`. Confirm the
+   dependencies on the base: the eight scaffold files (V3), the three helpers
+   (V11) and `scripts/development-workflow/mockup-manifest-verify.sh`. If one
+   is missing, stop and report a blocked dependency.
+2. Write the `## Choosing the home and kind` section (P2) in
+   `mockup-framework.md`.
+3. Write Step 8.5 in the setup protocol, with the start snippet, questions
+   and answers check, linking to the step 2 anchor.
+4. Update Step 9 (summary, file list, P10).
+5. Write Step 10.6 (pre-write snippet, P9 sequence with P6 and P7,
+   verification snippet).
+6. Update Step 11 and Step 12 (P11 table) and the Overview line.
+7. Update "Starting from the scaffold" and the Forthcoming list in
+   `mockup-framework.md`.
+8. Run the lints: `npx markdownlint-cli2` on the changed docs, the
+   changelog fragment and the runbook; the heuristic lint on the runbook and
+   fragment; `python3 scripts/lint/workflow-shell-snippet-lint.py --base-ref
+   origin/develop`. Confirm each reports no finding.
+9. Add `changelog.d/2208.added.setup-design-bootstrap.md` with this body:
+
+   ```markdown
+   - **Project setup offers an optional design step** (#2208): setup now asks whether a new project has a user interface and, if the team wants HTML mockups, where they live (knowledge or product repository) and what kind they are (design intent or reproduction), with the consequences stated at the moment of choice. When the design tree lives in the repository being set up, setup copies the template's design scaffold in the chosen layout and writes the `design` opt-in block; any other answer leaves the project exactly as before. The home and kind questions live once in the framework reference, for adoption to reuse.
+   ```
+
+10. Run the smoke runbook in disposable projects under Bash and zsh, record
+    each step's result, and run the regression suites listed in Testing
+    Strategy.
+11. Write the implementation PR description with the vault replacement text
+    (AC19) and the Step 10.5 observation (Risks).
