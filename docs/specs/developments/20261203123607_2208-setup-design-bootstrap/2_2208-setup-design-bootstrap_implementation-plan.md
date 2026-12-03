@@ -106,7 +106,10 @@ Each decision is stated here once; every other section refers to it by label.
   `-L`, so a broken symlink counts). The default `design/` is tested at every
   evaluation point; a named root is tested as soon as it is named and again at
   points 2 and 3. The check fails closed by contract when it cannot run (a
-  `configuration` problem, so row 2), which keeps D7.
+  `configuration` problem, so row 2), which keeps D7. A configuration that
+  contains a YAML document marker (`---` or `...`) is also row 2, because the
+  check's strict reader rejects document markers (V16); P7's append therefore
+  never runs on such a file.
 
 - **P5 — Scaffold completeness (row 7).** The scaffold is complete when every
   file tracked under `template/design-scaffold/design/` in the template is
@@ -238,6 +241,7 @@ worktree, on 2026-12-03.
 | V13 | The Code Samples snippet under Bash and zsh | Run with `bash` and `zsh` in this worktree and in disposable repositories: per-app opted in, invalid YAML, no file, and a copy of this repository's `.ai-dev-workflow.yaml` with origin `example-org/new-product`, then no origin, then origin `https://github.com/LHPaul/AI-Dev-Framework-Template.git` | Same output in both shells: `not_offered`, `already_present`, `config_unreadable`, `awaiting_answers`, `awaiting_answers`, `awaiting_answers`, `not_offered` |
 | V14 | Checks behind P11 items 7 to 9 | `grep -n "expect('product box with drawer'\|expect('close button'\|expect('scrim closes'\|expect('Escape in the shell'\|expect('selection closes pages'" scripts/development-workflow/tests/fixtures/mockup-viewer/harness.html` (the page `test-mockup-viewer.sh` runs); `grep -n 'known_rule = \|exactly one state of the screen with initial true' scripts/development-workflow/mockup-manifest-verify.py` | Harness lines 545, 553, 558, 564, 573 (overlay without resizing, close button, scrim, `Escape`, selection); verify script lines 441 and 601: it rejects a navigation `screen_id` not in `screens` and a screen whose states lack exactly one `initial: true`; it has no check that a variant was modelled as a screen |
 | V15 | Root containment with a symlinked parent | Disposable repository with `ui -> ../outside` (a symlink out of the repository) and a real `real/` folder; P8's tests in `python3 -I` on the answers `ui/design`, `real/design`, `design`, `../x`, `/tmp/d` and empty | `ui/design` rejected (symlink component); `real/design` and `design` accepted; `../x`, `/tmp/d` and empty rejected |
+| V16 | Document markers in the configuration | `workflow_design_opt_in` on disposable repositories whose `.ai-dev-workflow.yaml` is `schema_version: 2` followed by `...`, and one starting with `---` | Both: `DESIGN_OPT_IN=invalid` with a `DESIGN_PROBLEM=configuration:` line (row 2) |
 
 ---
 

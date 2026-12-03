@@ -212,8 +212,10 @@ the generated file. Both: Opted in, Conforms.
 
 1. Disposable project whose `.ai-dev-workflow.yaml` has `review: [unclosed`
    appended; run the step.
+2. Disposable project whose `.ai-dev-workflow.yaml` ends with a `...` line;
+   then one that starts with a `---` line; run the step in each.
 
-**Expected result**: start snippet reports `config_unreadable`; no design
+**Expected result**: in every case the start snippet reports `config_unreadable`; no design
 question; outcome Not set up (configuration unreadable) with the instruction
 to repair the configuration; the file and the design files are unchanged.
 
