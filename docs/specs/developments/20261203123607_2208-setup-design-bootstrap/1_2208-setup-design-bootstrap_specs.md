@@ -288,7 +288,24 @@ the setup summary and the pull request description.
 ### Design step outcome resolution
 
 The rows are evaluated in order, and the first match decides the outcome.
-Every run of the design step ends in exactly one outcome.
+Every run of the design step ends in exactly one outcome. Rows 1 to 3 need no
+answer; rows 4 to 7 depend on the person's answers; row 8 needs all of them
+and the approval of the setup summary. The table is applied at three points:
+
+1. **When the step starts**, only rows 1 to 3 are evaluated. If one matches,
+   that is the outcome and no design question is asked. Otherwise the step
+   is awaiting answers and has no outcome yet; row 8 is never decided here.
+2. **When the answers are complete** (each question either answered with a
+   valid option or ended by BR15), rows 3 to 7 are evaluated, row 3 again
+   because the person may have named a design root (a named root is also
+   checked as soon as it is named, Use Case 1). If one matches, that is
+   the outcome. Otherwise the approval summary shows the outcome Set up as
+   pending approval; dropping the design step at the approval gate makes it
+   Declined (row 5).
+3. **Immediately before setup writes files after approval**, rows 2, 3 and 7
+   are evaluated again. If one matches (the configuration became unreadable,
+   a design record or tree appeared, or the scaffold is gone), that row's
+   outcome applies and nothing is written. Otherwise the outcome is Set up.
 
 | # | Situation | Outcome |
 | --- | --- | --- |
@@ -302,11 +319,6 @@ Every run of the design step ends in exactly one outcome.
 | 8 | None of rows 1 to 7 apply | Set up |
 
 Only Set up changes the repository's design files or workflow configuration.
-The table is evaluated when the step starts and again immediately before
-setup writes files after approval. If row 2, row 3 or row 7 matches at that
-second evaluation (the configuration became unreadable, a design record or
-tree appeared, or the scaffold is gone), that row's outcome applies and
-nothing is written.
 
 ---
 
