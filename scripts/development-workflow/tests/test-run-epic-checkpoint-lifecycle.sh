@@ -182,6 +182,7 @@ echo "=== Run epic checkpoint lifecycle ==="
 run_fails_contains "requires_known_subcommand" "unknown or missing subcommand" "$HELPER"
 run_test "stage_from_spec_branch" "spec" "$("$HELPER" stage-from-branch --branch spec/human-checkpoints)"
 run_test "stage_from_plan_branch" "plan" "$("$HELPER" stage-from-branch --branch implementation-plan/human-checkpoints)"
+run_test "stage_from_feat_branch" "implementation" "$("$HELPER" stage-from-branch --branch feat/human-checkpoints)"
 
 blocking_output="$("$HELPER" evaluate-blocking --item 1022 --branch implementation-plan/human-checkpoints --checkpoints-file "$checkpoints_file")"
 run_test "evaluate_blocking_plan_stage" "1" "$(printf '%s\n' "$blocking_output" | jq 'length')"

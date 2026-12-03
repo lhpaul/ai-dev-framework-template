@@ -804,7 +804,7 @@ decision_json="$(printf '%s\n' "$state_json" | jq "$STATUS_CHECK_ROLLUP_DEDUPE_J
         $conclusion == "success" or $conclusion == "skipped" or $conclusion == "neutral"))
     end;
   def implementation_branch:
-    (.pr.headRefName // "") | test("^(feature|fix|refactor|hotfix|backport/hotfix)/");
+    (.pr.headRefName // "") | test("^(feature|feat|fix|refactor|hotfix|backport/hotfix)/");
   def graduation_pr:
     ((.pr.headRefName // "") | test("^develop-[^/]+$")) and
     ((.pr.baseRefName // "") == "develop");
@@ -818,7 +818,7 @@ decision_json="$(printf '%s\n' "$state_json" | jq "$STATUS_CHECK_ROLLUP_DEDUPE_J
   def stage_from_branch($branch):
     if ($branch | test("^spec/")) then "spec"
     elif ($branch | test("^implementation-plan/")) then "plan"
-    elif ($branch | test("^(feature|fix|refactor|hotfix|backport/hotfix)/")) then "implementation"
+    elif ($branch | test("^(feature|feat|fix|refactor|hotfix|backport/hotfix)/")) then "implementation"
     else "implementation" end;
   def checkpoint_list:
     if ((.checkpoint_policy.effective // null) | type) == "array" then .checkpoint_policy.effective
