@@ -134,11 +134,32 @@ Each decision is stated here once; every other section refers to it by label.
   Opted in and Conforms (V5).
 
 - **P7 — Writing the `design` block (BR3, BR5, AC10, AC21).** Row 3 has
-  already ruled out any `design` key, so setup appends the block at the end
-  of `.ai-dev-workflow.yaml` as a new top-level key, after ensuring the file
-  ends with a newline, with one comment line naming the setup step. Appending
-  keeps every other byte of the file unchanged, so the comparison in AC10 is a
-  plain diff that shows only added lines. `root` is written only for a named
+  already ruled out any `design` key. Setup never edits the file in place:
+  it writes the result to a temporary copy first, runs the opt-in check on
+  that copy, and replaces the file only when the copy reports Opted in with
+  the chosen values. If anything in this sequence fails, the original file is
+  left intact and the failure is a P9 write failure.
+  - **Append (first attempt).** The copy is the file with the block appended
+    at the end as a new top-level key, after ensuring the file ends with a
+    newline, with one comment line naming the setup step. This keeps every
+    other byte unchanged, so the comparison in AC10 is a plain diff that
+    shows only added lines.
+  - **Block-style rewrite (when the appended copy does not report Opted
+    in).** A configuration can be readable yet not accept an appended
+    top-level key: a one-line flow mapping such as `{schema_version: 2}`
+    (V17). Setup then builds a second copy in block style from the values
+    read: the flow-mapping line is replaced by one `key: value` line per
+    top-level entry, each value reusing its source text unchanged (so a
+    quoted `"2"` stays quoted and a plain `2` stays plain, which the
+    framework reader cannot tell apart once read), every other line of the
+    file is kept, and the block is appended. Setup reads the original and the
+    copy with the framework's strict reader (the one the opt-in check uses)
+    and accepts the copy only when every top-level value except `design` is
+    equal, and the opt-in check on the copy reports Opted in. The AC10
+    comparison is then that value comparison, and the PR description says
+    the configuration was rewritten in block style.
+
+  `root` is written only for a named
   root other than `design/` (a named `design` or `design/` counts as the
   default), as a double-quoted JSON string produced by `python3 -c 'import
   json,sys; print(json.dumps(sys.argv[1]))'`, so any accepted path stays
@@ -242,6 +263,7 @@ worktree, on 2026-12-03.
 | V14 | Checks behind P11 items 7 to 9 | `grep -n "expect('product box with drawer'\|expect('close button'\|expect('scrim closes'\|expect('Escape in the shell'\|expect('selection closes pages'" scripts/development-workflow/tests/fixtures/mockup-viewer/harness.html` (the page `test-mockup-viewer.sh` runs); `grep -n 'known_rule = \|exactly one state of the screen with initial true' scripts/development-workflow/mockup-manifest-verify.py` | Harness lines 545, 553, 558, 564, 573 (overlay without resizing, close button, scrim, `Escape`, selection); verify script lines 441 and 601: it rejects a navigation `screen_id` not in `screens` and a screen whose states lack exactly one `initial: true`; it has no check that a variant was modelled as a screen |
 | V15 | Root containment with a symlinked parent | Disposable repository with `ui -> ../outside` (a symlink out of the repository) and a real `real/` folder; P8's tests in `python3 -I` on the answers `ui/design`, `real/design`, `design`, `../x`, `/tmp/d` and empty | `ui/design` rejected (symlink component); `real/design` and `design` accepted; `../x`, `/tmp/d` and empty rejected |
 | V16 | Document markers in the configuration | `workflow_design_opt_in` on disposable repositories whose `.ai-dev-workflow.yaml` is `schema_version: 2` followed by `...`, and one starting with `---` | Both: `DESIGN_OPT_IN=invalid` with a `DESIGN_PROBLEM=configuration:` line (row 2) |
+| V17 | One-line flow-mapping configuration | Disposable repositories: `{schema_version: 2}` with the block appended; then an illustrative rewrite prototype (top-level entries split, value text reused, strict reader comparison) on `{schema_version: 2}` and on `{schema_version: 2, review: {on_draft: {github: [pr-agent, "a,b"]}}, s: 'x: y', n: "2", f: true}` with a comment line kept, then `workflow_design_opt_in` | Original: `not_opted_in` (readable); appended: `invalid` with a `configuration:` problem (invalid YAML, line 2). Rewrite: values equal for every top-level key, comment line and value quoting kept, block appended; opt-in check `opted_in` for both files |
 
 ---
 

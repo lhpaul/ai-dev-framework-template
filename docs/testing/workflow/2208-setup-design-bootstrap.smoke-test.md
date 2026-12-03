@@ -201,10 +201,18 @@ reference's "Starting from the scaffold" section and scaffold link; no
 2. Disposable project with `.ai-dev-workflow.yaml` deleted; choose an
    integration in Step 7 so setup generates the file in this run; answer as
    in Step 4.
+3. Disposable project whose `.ai-dev-workflow.yaml` is a comment line
+   followed by the one-line flow mapping
+   `{schema_version: 2, review: {on_draft: {github: [pr-agent]}}, n: "2"}`;
+   answer as in Step 4. Before Step 10.6, keep a copy of the file.
 
 **Expected result**: 1 creates `.ai-dev-workflow.yaml` holding
 `schema_version: 2` and the block, and Step 9 listed it; 2 has the block in
-the generated file. Both: Opted in, Conforms.
+the generated file. Both: Opted in, Conforms. 3 rewrites the file in block
+style: the comment line is kept, each top-level entry is on its own line with
+its original value text (`n: "2"` still quoted), the block is appended, the
+opt-in check reports Opted in, the tree check Conforms, and the PR
+description says the configuration was rewritten in block style.
 
 ### Step 11: Unparseable configuration
 
