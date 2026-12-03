@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="600" viewBox="0 0 960 600">
+  <title>Example exported screen</title>
+  <rect width="960" height="600" fill="#f5f6f8"/>
+  <rect x="48" y="48" width="864" height="96" rx="8" fill="#ffffff"/>
+  <text x="80" y="106" font-family="system-ui, sans-serif" font-size="28" fill="#1b1f24">Overview (placeholder export)</text>
+  <rect x="48" y="176" width="272" height="160" rx="8" fill="#2a5bd7"/>
+  <rect x="344" y="176" width="272" height="160" rx="8" fill="#1f8a5b"/>
+  <rect x="640" y="176" width="272" height="160" rx="8" fill="#c77c02"/>
+  <rect x="48" y="368" width="864" height="184" rx="8" fill="#ffffff"/>
+  <text x="80" y="468" font-family="system-ui, sans-serif" font-size="18" fill="#1b1f24">Replace this file with an image exported from the design tool.</text>
+</svg>

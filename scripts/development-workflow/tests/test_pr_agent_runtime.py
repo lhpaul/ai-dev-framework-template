@@ -798,6 +798,65 @@ class CommentSplitBoundaryTests(unittest.TestCase):
                 self.assert_accepted(source)
 
 
+    # #2257: three gaps left by #2046 that still classified as clean.
+
+    def test_html_block_opened_on_a_list_marker_line_is_refused(self):
+        for source in (
+            "- <summary>Notes</summary>\n  " + self.FENCE.replace("\n", "\n  ").rstrip(" "),
+            "- <div></div>\n  " + self.FENCE.replace("\n", "\n  ").rstrip(" "),
+            "1. <summary>Notes</summary>\n   ~~~\n   " + self.BLOCKER + "\n   ~~~\n",
+            "- - <div></div>\n    ```html\n    " + self.BLOCKER + "\n    ```\n",
+            "* <summary>Notes</summary>\n\f\n  " + self.FENCE.replace("\n", "\n  ").rstrip(" "),
+        ):
+            with self.subTest(source=source):
+                self.assert_refused(source)
+
+    def test_list_item_without_an_html_block_keeps_its_fence_as_code(self):
+        for source in (
+            "- plain item\n  " + self.FENCE.replace("\n", "\n  ").rstrip(" "),
+            "- <summary>Notes</summary>\n\n  " + self.FENCE.replace("\n", "\n  ").rstrip(" "),
+            "1. item with `code`\n   ```html\n   " + self.BLOCKER + "\n   ```\n",
+        ):
+            with self.subTest(source=source):
+                self.assert_accepted(source)
+
+    def test_lone_carriage_return_outside_a_fence_is_refused(self):
+        for source in (
+            "x\r~~~\ncode\n~~~\n" + self.BLOCKER + "\n~~~\n",
+            "- x\r  ~~~\n  code\n  ~~~\n  " + self.BLOCKER + "\n  ~~~\n",
+            "x\r<summary>N</summary>\n" + self.FENCE,
+            "plain text\rmore text\n",
+        ):
+            with self.subTest(source=source):
+                self.assert_refused(source)
+
+    def test_crlf_line_endings_stay_accepted(self):
+        self.assert_accepted("plain text\r\n```html\r\n" + self.BLOCKER + "\r\n```\r\n")
+
+    def test_fence_exception_needs_a_line_leading_table_or_details(self):
+        for source in (
+            "x <details>\n\n<summary>N</summary>\n" + self.FENCE + "</details>\n",
+            "x <table>\n\n<summary>N</summary>\n" + self.FENCE + "</table>\n",
+            "- <details>\n\n  <summary>N</summary>\n" + self.FENCE + "</details>\n",
+        ):
+            with self.subTest(source=source):
+                self.assert_refused(source)
+
+    def test_indented_code_does_not_open_a_block_for_the_fence_exception(self):
+        for indent in ("    ", "\t", "     ", " \t"):
+            with self.subTest(indent=repr(indent)):
+                self.assert_refused(indent + "<details>\n<summary>Notes</summary>\n"
+                                    + self.FENCE + "</details>\n")
+        for indent in ("", " ", "   "):
+            with self.subTest(indent=repr(indent)):
+                self.assert_accepted(indent + "<details>\n<summary>Notes</summary>\n"
+                                     + self.FENCE + "\n</details>\n")
+
+    def test_line_leading_details_keeps_the_fence_exception(self):
+        self.assert_accepted(
+            "<details>\n<summary>Notes</summary>\n" + self.FENCE + "\n</details>\n")
+
+
 class ResolvedHistoryTrailerTests(unittest.TestCase):
     """#2177: only the canonical final history block is ignored."""
 

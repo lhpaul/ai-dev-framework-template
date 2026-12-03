@@ -10,9 +10,10 @@ disagreement, how a project opts in, and what a mockup manifest contains.
 
 This page is the canonical contract for the layout, repository types, tokens,
 README sections, source-of-truth hierarchy and the `design` opt-in block
-(#2211), and for the mockup manifest and its verify script (#2206). The vault standard `HTML Mockup Framework.md` keeps the rationale and
-history behind these rules and points here; when the two differ, this page
-wins. Later changes to the contract are made here first.
+(#2211), for the mockup manifest and its verify script (#2206), and for the
+viewer and shell (#2207). The vault standard `HTML Mockup Framework.md` keeps
+the rationale and history behind these rules and points here; when the two
+differ, this page wins. Later changes to the contract are made here first.
 
 The framework is opt-in. A repository that does not declare the `design` block
 is not affected by anything on this page.
@@ -245,6 +246,9 @@ To start a design tree by hand:
 5. Add the `design` block to `.ai-dev-workflow.yaml` with the home and kind,
    and the design root if it is not the default `design/`.
 
+The scaffold includes the viewer, the shell and a working example mockup
+(`mockups/example-app/`) to rename; see Viewer and shell.
+
 Copying the scaffold does not by itself opt the project in; only step 5 does.
 
 ## Manifest
@@ -465,11 +469,298 @@ manifest that does not conform never yields an inventory.
 Worked examples, valid and invalid, are the
 [verify script's fixtures](../../../scripts/development-workflow/tests/fixtures/mockup-manifest-verify/).
 
+## Viewer and shell
+
+A mockup page built on the shell shows the product full-bleed, with a pages
+drawer on the left and an inspector drawer on the right, both rendered from the
+manifest (#2207). The viewer is `mockups/shared/viewer.js` and its styles are
+`mockups/shared/viewer.css`. The scaffold's `mockups/example-app/` is a working
+example.
+
+### Opening a mockup
+
+A mockup opens in two ways, with no build step, no install and no network:
+
+- **`file://`**: double-click the app's `index.html`.
+- **HTTP**: serve the mockups folder and open the app's folder.
+
+<!-- workflow-shell-contract: bash-zsh -->
+```bash
+cd design/mockups && python3 -m http.server 8765 --bind 127.0.0.1
+```
+
+Then open `http://127.0.0.1:8765/<app>/#screen=<screen_id>&state=<state_id>`.
+
+The manifest is loaded as a classic script, so no data request is needed under
+`file://`. Share the whole mockups folder (the shared viewer folder, the app
+folders and their assets) together.
+
+### The viewer and the page
+
+The viewer renders the pages drawer, the state list, the inspector rows, the
+viewport switch and the chrome-off mode from the manifest. The page owns its
+product: its screens, their styles and any product behaviour. The viewer never
+edits product content and does not check the manifest; the verify script does.
+
+A page provides:
+
+- one element with class `screen` per HTML screen, with the id `s-<screen_id>`
+  or the manifest's `dom_id`;
+- one empty `<div id="mockup-viewer"></div>`;
+- at the end of `<body>`, the viewer script, the manifest script and a boot
+  script:
+
+```html
+<div id="mockup-viewer"></div>
+<script src="../shared/viewer.js"></script>
+<script src="./mockup-manifest.js"></script>
+<script>
+  MockupViewer.loadManifest()
+    .then((manifest) => MockupViewer.init(manifest, { appName: 'Example app' }))
+    .catch(() => MockupViewer.init(null, { appName: 'Example app' }));
+</script>
+```
+
+One page plays two roles, decided once at load from the window name. Opened
+directly, it is the **host**: it reads the address, hides its own screen
+elements, paints the reviewer shell and shows the product in a frame. Loaded in
+that frame, it is the **product**: it shows one screen element, hides the rest
+with the `hidden` attribute and sets `data-state="<state_id>"` on the one shown,
+so a page styles its states with selectors such as `[data-state="invalid"]`.
+The product has its own window at the size shown, so its media queries behave as
+in a window of that size.
+
+### Interface
+
+The viewer defines one global, `MockupViewer`:
+
+| Operation | Signature | Purpose |
+| --- | --- | --- |
+| `loadManifest` | `(url?)`, returns a promise of the manifest | Load the manifest: the one the manifest script defined, else an embedded `<script type="application/json" id="mockup-manifest">` block, else `url` by `fetch`. Rejects when none is found. |
+| `init` | `(manifest, options)`, returns the viewer | Initialise the page in its role: build the shell, or show the product. `options`: `appName` (the pages drawer heading), `navHandlers`, `onShow`. A `null` manifest shows the no-manifest message. |
+| `buildNav` | `(manifest, navRoot, onNavigate, navHandlers)` | Build the pages navigation into `navRoot`. A click runs `navHandlers[screen_id]` when there is one, else `onNavigate(screen_id)`. |
+| `buildDomMap` | `(manifest)`, returns `{ screen_id: dom_id }` | Map each screen to its page element. |
+| `getTargetFromUrl` | `(manifest, domMap, hash?)`, returns `{ screenId, stateId, viewportId, chromeOff, canonicalHash, corrected }` | Read what an address opens. It changes nothing; without `hash` it reads the page's. |
+| `updatePanels` | `(manifest, screenId, stateId)` | Update the drawers' highlighted entry and state list for a screen and state. |
+| `updateMeta` | `(manifest, screenId, stateId, options?)` | Update the inspector's metadata rows (`options.root` replaces `#meta-panel`). |
+
+`init` returns an object with `show(screenId, stateId)`. In the product it moves
+the product to a screen and state; in the host it does nothing.
+
+Two optional page hooks run in the product:
+
+- `onShow(screenId, stateId)` runs after the viewer switches the screen or
+  state, for product side effects. It does not run again for the target already
+  shown.
+- `navHandlers[screen_id]()` runs instead of the default switch when a reviewer
+  selects that screen in the pages drawer, and for no other navigation. It moves
+  the product with `viewer.show`. A handler that shows something later, after it
+  returns, counts as a navigation the product started.
+
+### Rules for product code
+
+- Put all product content inside `.screen` elements, and scope product styles
+  to them so they do not restyle the shell.
+- Address your own window: the product runs in a frame.
+- Move only through `viewer.show` or links whose `href` starts with
+  `#screen=`. Never assign `location` or `location.hash`: a fragment navigation
+  inside the frame adds a browser history entry of its own.
+- Do not redirect from `onShow` while the page loads: that is a navigation the
+  product started, so it adds a history entry that Back returns through.
+
+### Address
+
+The page's hash is the whole review state:
+`#screen=<screen_id>&state=<state_id>&viewport=<viewport_id>&chrome=off`.
+
+- `screen` is a screen id, `state` a state id of that screen, `viewport` a
+  declared viewport id; only `chrome=off` has a meaning.
+- Every key is optional. A key with an empty value counts as not given, the
+  first occurrence of a repeated key counts, and other keys are ignored.
+- A hash with no `=` is the legacy form `#<screen_id>`. A screen id is never
+  read as carrying a state.
+- After every resolution the address is replaced with the canonical form of
+  what is shown: the keys in the order above, `state` only when the screen has
+  states, `viewport` only when the size shown is a viewport, and `chrome=off`
+  only in chrome-off mode. Replacing it adds no history entry.
+
+The screen is decided first, then the state, the viewport and the chrome mode.
+The default screen is the manifest's `default_screen`, or its first screen when
+that names none. Rows 1 to 5 decide the screen and exactly one matches; rows 6
+to 8 then decide the state and exactly one matches.
+
+| # | Address | Screen opened | State opened |
+| --- | --- | --- | --- |
+| 1 | No screen given, and no legacy form | Default screen | Rows 6 to 8, as if no state were given |
+| 2 | A screen given that exists | That screen | Rows 6 to 8 |
+| 3 | A screen given that does not exist | Default screen | Rows 6 to 8, as if no state were given |
+| 4 | Legacy form naming a screen that exists | That screen | Rows 6 to 8, as if no state were given |
+| 5 | Legacy form naming no screen | Default screen | Rows 6 to 8, as if no state were given |
+| 6 | The opened screen has no states | | None, and any state given is dropped |
+| 7 | A state given that exists in the opened screen | | That state |
+| 8 | No state given, or one the screen does not have | | The initial state, or the first state when none is marked initial |
+
+### Shell
+
+- The product canvas fills the window. The two drawers and the scrim are
+  overlays fixed to the window; opening or closing one never resizes, moves or
+  reflows the product. The product is never placed inside a drawer. The shell's
+  controls use a neutral style of their own and sit above the product.
+- Both drawers start closed, and opening one closes the other. A scrim covers
+  the product while either drawer is open. A drawer closes when a screen or state
+  is selected in it, by its close button, by the scrim and by `Escape`. The edge
+  controls stay reachable at every viewport and in narrow windows; a drawer is at
+  most `min(320px, 92vw)` wide.
+- Accessibility: the edge controls are buttons named `Open pages` and
+  `Open inspector` that say whether their drawer is open. The drawers are
+  labelled `Pages` and `Inspector` and are hidden from assistive technology
+  while closed. Opening a drawer focuses its close button; closing it returns
+  focus to the edge control that opened it. Every control is a button.
+- Drawer headers: the pages drawer has a level-two heading with the mockup's
+  name (`appName`) and, under it, the link format `#screen=…&state=…` verbatim.
+  The inspector has the level-two heading `Inspector` and no subtitle. Each
+  header has a close button.
+- The shell's structure text is English. Each shell message says what is
+  missing in one sentence, so the canvas is never blank.
+
+### Pages drawer and state list
+
+- The pages drawer shows each navigation group under its label with its entries
+  in manifest order, nested entries indented under their parent. An entry with
+  no label shows its screen id.
+- The highlighted screen is the current screen's `nav_screen` when it names a
+  screen, otherwise the current screen. Every entry citing it is highlighted,
+  and the entries above each are marked as its parents. When no entry cites it,
+  nothing is highlighted.
+- For a screen with states, the inspector lists every state in manifest order
+  under the screen's `state_label`, else its `title`, else its id, with the
+  current state marked. A state with no label shows its state id. A screen with
+  no states shows a message that it has no local states.
+- The browser tab's title is the state's `title`, else the screen's `title`,
+  else the screen id.
+
+### Inspector rows
+
+Rows appear in this order, labelled with these names. The value elements have
+the ids `meta-<row>`.
+
+| Row | Value | When |
+| --- | --- | --- |
+| `screen` | The screen id | Always |
+| `state` | The state id, or `—` when the screen has no states | Always |
+| `route` | The screen's `route`, or `—` | Always |
+| `url` | The screen's `url`, or `—` | `browser` frame only |
+| `kind` | The screen's content type, `html` when absent | Always |
+| `persona` | The current state's `persona` value | Reproduction only, and only when present |
+| `forced` | The current state's `forced` value | Reproduction only, and only when present |
+| `updated` | The manifest's top-level `synced_at` as written, or `—` | Always |
+
+`persona`, `forced` and `synced_at` are not fields of the manifest contract
+above: the verify script ignores them, and the viewer shows them when they exist.
+A generated manifest omits `synced_at`.
+
+### Frames and viewports
+
+The manifest's `frame` decides how the product is framed. `desktop` and
+`browser` render it full-bleed, and `browser` adds a browser bar that shows the
+current screen's URL. `phone` centres a device frame in the canvas. The browser
+bar and the device frame are part of the product frame, not the shell.
+
+A mockup that declares more than one viewport shows a persistent viewport
+switch, outside the drawers and above the product, listing each viewport by its
+label and marking the active one. The viewport is part of the address, so a size
+can be linked. It is a review setting, never a state, and every declared
+viewport is available for every state. Row 8 is checked first; otherwise exactly
+one of rows 1 to 7 matches.
+
+| # | Manifest and address | Size shown | Switch |
+| --- | --- | --- | --- |
+| 1 | No viewports declared | Full window (any viewport given is dropped) | None |
+| 2 | One viewport declared, Design intent | Full window, or that viewport when the address names it | None |
+| 3 | One viewport declared, Reproduction | That viewport | None |
+| 4 | Several declared, Design intent, none given | Full window | Shown, none active |
+| 5 | Several declared, Design intent, a declared one given | That viewport | Shown, that one active |
+| 6 | Several declared, Reproduction, none given | The first declared viewport | Shown, that one active |
+| 7 | Several declared, Reproduction, a declared one given | That viewport | Shown, that one active |
+| 8 | Viewports declared, and the address names an undeclared one | As if none were given (rows 2, 3, 4 or 6), and the value is dropped | As in that row |
+
+**Full window** means the product fills the canvas, except a `phone` frame,
+which shows its device frame at the first declared viewport's size, or at
+393 × 852 when none is declared. **That viewport** means the product is rendered
+at exactly that width and height, centred and never scaled; when it is larger
+than the window, the canvas scrolls. The canvas is a keyboard focus stop, a
+region named `<appName> canvas` that comes before the product in tab order, so
+the arrow keys scroll it.
+
+### Navigation and history
+
+Every selection in the shell (a screen, a state, a viewport) updates the address
+and adds one history entry, even when it names what is already shown. Selecting
+a screen opens its initial state. A navigation the product starts adds one entry
+unless it names the target already shown. Editing the address by hand, and going
+back or forward, update the canvas and the drawers by the same tables and add no
+entry of the viewer's own.
+
+### Chrome-off mode and captures
+
+With `chrome=off` the page paints no edge control, viewport switch, drawer or
+scrim, and `Escape` opens nothing. The browser bar and device frame stay, and
+the size shown is the same as with the shell. Every navigation keeps
+`chrome=off` in the address. Any other value is dropped and the shell is shown.
+
+Screenshots and comparisons use `chrome=off`: closing the drawers is not enough,
+because the edge controls stay painted over the product. A capture tool opens
+the full address, then waits for `data-mockup-ready` (see Test hooks).
+
+### Images and messages
+
+- An image screen (`kind` `image`) needs no page element: the product shows the
+  image at its `export` path, read from the app folder, with the screen's title,
+  or its id, as the text alternative.
+- With no manifest, or a manifest that lists no screens, the canvas shows a
+  message saying so.
+- When the page has no element for a screen, the product shows a message naming
+  the screen id.
+
+### Test hooks
+
+These `<body>` attributes are read-only signals for tests and capture tools:
+
+| Attribute | Set on | Meaning |
+| --- | --- | --- |
+| `data-mockup-ready="1"` | Host and product | The product has shown a target (the host sets it after the first product report it applies). |
+| `data-mockup-error` | Host: `no-manifest`, `frame-timeout`. Product: `no-manifest`, `on-show`. | Something failed: no manifest, no answer from the product frame within 10 seconds, or `onShow` threw. |
+| `data-mockup-screen`, `data-mockup-state`, `data-mockup-hash` | Host and product | The target shown and its hash. |
+| `data-mockup-viewport`, `data-mockup-chrome` | Host | The viewport shown (empty for Full window) and `on` or `off`. |
+
+### Message protocol
+
+Informative. Host and product talk over `postMessage` (`mockup-viewer/1`),
+exchanging ids only. Under `file://` every origin is `null`, so each side
+accepts a message only from the other window.
+
+| Direction | `type` | Fields | Effect |
+| --- | --- | --- | --- |
+| Host to product | `mockup-viewer:show` | `seq`, `screen`, `state`, `handler` | The product shows the target, or runs the page's handler. |
+| Product to host | `mockup-viewer:shown` | `seq` (when answering), `screen`, `state` | The host updates the address, drawers and title. A reply to an older `seq` is ignored. |
+| Product to host | `mockup-viewer:key` | `key` (`Escape`) | The host closes the open drawer. |
+
+A selection or address edit made before the product's first report is kept: the
+host does not apply that report, and sends the target it holds again.
+
+### Automated test coverage
+
+`scripts/development-workflow/tests/test-mockup-viewer.sh` opens the example in
+headless Chrome. It reports Not applicable in a repository without the scaffold,
+fails when Chrome is missing in CI, and reports a visible skip when Chrome is
+missing elsewhere. The suite runs on a pull request only when the workflow test
+harness starts, so a pull request changing only scaffold files is covered by the
+nightly full run.
+
 ## Forthcoming
 
 These parts of the framework are delivered by later items and are not part of
 this contract yet:
 
-- Viewer and shell — #2207.
 - Setup bootstrap — #2208.
 - Adoption in an existing repository — #2214.

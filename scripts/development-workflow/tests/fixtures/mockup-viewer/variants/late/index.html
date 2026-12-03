@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Viewer variant: late</title>
+  <!-- A product that starts only when asked, so a reviewer can act first. -->
+  <link rel="stylesheet" href="../../../../../../../template/design-scaffold/design/mockups/shared/viewer.css">
+</head>
+<body>
+  <section class="screen" id="s-one">s-one</section>
+  <section class="screen" id="s-redirect">s-redirect</section>
+  <section class="screen" id="s-idle">s-idle</section>
+  <section class="screen" id="s-target">s-target</section>
+  <section class="screen" id="s-boom">s-boom</section>
+  <div id="mockup-viewer"></div>
+  <script src="../../../../../../../template/design-scaffold/design/mockups/shared/viewer.js"></script>
+  <script src="./mockup-manifest.js"></script>
+  <script>
+    let viewer = null;
+    const note = (text) => {
+      document.body.setAttribute('data-log', `${document.body.getAttribute('data-log') || ''}${text};`);
+    };
+    const boot = () => MockupViewer.loadManifest().then((manifest) => {
+      viewer = MockupViewer.init(manifest, {
+        appName: 'Variant',
+        navHandlers: {
+          redirect: () => { note('handler:redirect'); viewer.show('target'); },
+          idle: () => note('handler:idle'),
+          one: () => { note('handler:one'); viewer.show('one'); },
+        },
+        onShow: (screenId, stateId) => {
+          note(`show:${screenId}:${stateId || ''}`);
+          if (screenId === 'boom') throw new Error('planted onShow failure');
+        },
+      });
+    });
+    // The host starts at once; the product waits for the harness.
+    if (window.name === 'mockup-viewer-product') window.bootProduct = boot;
+    else boot();
+  </script>
+</body>
+</html>
