@@ -110,7 +110,7 @@ original findings and review state are untouched. Any raw HTML outside supported
 spans preserves the entire source field, even when that HTML follows an eligible
 span. Unsupported delimiters and fenced examples are never repaired. Renderer
 signature and imported-alias identity are checked before installing any hook.
-The consumer recognizes matching one- or two-backtick delimiters without internal runs of a different width; mixed-width support is deferred to #2078. Unsupported runs, escaped boundaries, multiline payloads and genuine HTML crossings still reject. Affected rendered spans preserve GFM code text (including padding-space normalization); embedded backticks are encoded as `&#96;` inside HTML code. Severity and independent blocker gates retain their existing policy.
+The consumer recognizes matching one- or two-backtick delimiters without internal runs of a different width. The producer also accepts a span whose internal runs are one or two backticks of the other width, and always publishes it as escaped HTML code, so the consumer never sees a raw mixed-width span. A mixed-width candidate that is multiline, blank, ends in a backslash or touches a word character preserves the entire source field. Unsupported runs, escaped boundaries, multiline payloads and genuine HTML crossings still reject. Affected rendered spans preserve GFM code text (including padding-space normalization); embedded backticks are encoded as `&#96;` inside HTML code. Severity and independent blocker gates retain their existing policy.
 
 For bootstrap, run the ordinary reviewer loop from the candidate item checkout:
 its classifier loads the adjacent runtime, while GitHub PR-Agent still executes

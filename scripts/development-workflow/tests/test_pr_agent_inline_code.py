@@ -286,8 +286,8 @@ class SourceTests(unittest.TestCase):
                 self.assertTrue(result.startswith('<code>'), result)
                 from html import unescape
                 self.assertEqual(decoded, unescape(result.removeprefix('<code>').removesuffix('</code>')))
-        mixed = TEXT + ' beside `` `value` ``.'
-        self.assertEqual(mixed, runtime.normalize_finding_inline_code(mixed))
+        collision = TEXT + ' beside `` `a``b` ``.'
+        self.assertEqual(collision, runtime.normalize_finding_inline_code(collision))
         for source in ('``helper()``', '``complex``', '``   ``', '``a <node> b``'):
             self.assertEqual(source, runtime.normalize_finding_inline_code(source))
             body = '<table><tr><td><details><summary>Inspect ' + source + '</summary></details></td></tr></table>'
@@ -295,15 +295,42 @@ class SourceTests(unittest.TestCase):
             self.assertEqual(len(body), len(masked))
             self.assertNotIn('`', masked)
 
-    def test_mixed_width_runs_are_deferred_without_relaxing_simple_doubles(self):
-        deferred = ('``git `<head>`:CHANGELOG.md``', '`` `value` ``',
-                    '`` `f("</node>")` ``', '``before ` after``')
-        for source in deferred:
+    def test_mixed_width_runs_become_escaped_html_code(self):
+        # #2078: GFM closes a span at the first run of exactly its opening width.
+        from html import unescape
+        for source, decoded in (
+                ('Use `source.startswith("``", end)` here.', 'source.startswith("``", end)'),
+                ('``git `<head>`:CHANGELOG.md``', 'git `<head>`:CHANGELOG.md'),
+                ('`` `value` ``', '`value`'),
+                ('`` `f("</node>")` ``', '`f("</node>")`'),
+                ('``before ` after``', 'before ` after'),
+                ('(`x``y`)', 'x``y'),
+                ('`` ` ``', '`')):
             with self.subTest(source=source):
-                self.assertEqual(source, runtime.normalize_finding_inline_code(source))
+                result = runtime.normalize_finding_inline_code(source)
+                code = re.search(r'<code>(.*?)</code>', result).group(1)
+                self.assertNotIn('`', code)
+                self.assertEqual(decoded, unescape(code))
+                self.assertEqual(result, runtime.normalize_finding_inline_code(result))
+                body = '<table><tr><td>' + result + '</td></tr></table>'
+                self.assertEqual(len(body), len(runtime.mask_review_code(body)))
+                # The guard itself is unchanged: raw mixed runs still reject.
                 for preserve in (True, False):
                     with self.assertRaises(ValueError):
                         runtime.mask_review_code(source, preserve_offsets=preserve)
+        both = TEXT + ' and `` `value` ``.'
+        result = runtime.normalize_finding_inline_code(both)
+        self.assertEqual(2, result.count('<code>'))
+        self.assertNotIn('`', result)
+
+    def test_mixed_width_collisions_keep_the_whole_field(self):
+        # A boundary touching a word character, an unsupported internal width,
+        # or an unclear end leaves every span in the field untouched.
+        for source in ('`` `a``b` ``', 'a`x``y`', '`x``y`b', '`x```y`', '``x```y``',
+                       '`x``', '``x`', '`a``\nb`', '`a``b\\`', '``  ` ``x', '\\`a``b`'):
+            for field in (source, TEXT + ' ' + source):
+                with self.subTest(field=field):
+                    self.assertEqual(field, runtime.normalize_finding_inline_code(field))
         source = '``complex``'
         suffix = '\n\n<table><tr><td>Visible</td></tr></table>'
         self.assertEqual(' ' * len(source) + suffix, runtime.mask_review_code(source + suffix))
@@ -494,10 +521,13 @@ class ProducerTests(unittest.TestCase):
             invalid['review']['key_issues_to_review'][0][field] = value
             self.assertFalse(instance._validate_review_schema(invalid))
 
-    def test_mixed_width_publication_remains_blocking(self):
+    def test_mixed_width_publication_is_classifiable(self):
         for mode in ('fresh', 'edit', 'persistent'):
             with self.subTest(mode=mode):
-                record = publication('Inspect `` `f("</node>")` ``.', mode=mode)
+                record = publication('Inspect `` `f("</node>")` `` and `source.startswith("``", end)`.', mode=mode)
+                self.assertIn('<code>&#96;f(&quot;&lt;/node&gt;&quot;)&#96;</code>', record['body'])
+                runtime.mask_review_code(record['body'])
+                record = publication('Inspect `` `a``b` ``.', mode=mode)
                 with self.assertRaises(ValueError):
                     runtime.mask_review_code(record['body'])
 
@@ -656,7 +686,8 @@ class ProducerTests(unittest.TestCase):
 def emit_records():
     import pr_agent.tools.pr_reviewer as reviewer
     records = []
-    for text in (TEXT, 'Consider `helper()` here.', 'Inspect ``f("</node>")`` and ``helper()``.'):
+    for text in (TEXT, 'Consider `helper()` here.', 'Inspect ``f("</node>")`` and ``helper()``.',
+                 'Inspect `` `f("</node>")` `` and `source.startswith("``", end)`.'):
         for mode in ('fresh', 'edit', 'persistent'):
             records.append(dict(publication(text, mode=mode), name=mode + text, verdict='clean', verification_only=False,
                                 focus='Possible Issue', d15=True))
@@ -687,7 +718,7 @@ def emit_records():
     for text in ('<details><summary>Example ``cross </summary> boundary``</details>',
                  '``f("</node>")`` <div>later</div>', '``unclosed', '``x`', '`x``',
                  '``x```', '``two\nlines``', '\\``escaped``', '``trailing\\``',
-                 '``git `<head>`:CHANGELOG.md``', '`` `f("</node>")` ``'):
+                 '`` `a``b` ``', 'a`x``y`'):
         copied = runtime.normalize_review_render_data(data(text))
         assert copied['review']['key_issues_to_review'][0]['issue_content'] == text
         records.append({'name': 'double-renderer-negative', 'body': reviewer.convert_to_markdown_v2(data(text)),
