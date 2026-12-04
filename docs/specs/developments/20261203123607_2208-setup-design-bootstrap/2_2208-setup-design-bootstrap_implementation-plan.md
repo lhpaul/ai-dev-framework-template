@@ -150,10 +150,10 @@ Each decision is stated here once; every other section refers to it by label.
 
 - **P7 — Writing the `design` block (BR3, BR5, AC10, AC21).** Rows 2 and 3
   have already ruled out any `design` key and any configuration not in block
-  style (P4). Setup first saves the original file's bytes as `orig` in a
-  temporary directory from `mktemp -d`, and keeps that directory until P9's
-  checks have finished. It builds the new configuration in the same
-  directory, as a file named `.ai-dev-workflow.yaml` there: the
+  style (P4). P7 reuses the configuration record P9 took at its start (the
+  temporary directory and `orig`); it does not capture the file again. It
+  builds the new configuration in that directory, as a file named
+  `.ai-dev-workflow.yaml` there: the
   original file with the block appended at the end as a new top-level key,
   after ensuring the file ends with a newline, with one comment line naming
   the setup step. It runs the opt-in check on that directory and continues
@@ -165,7 +165,8 @@ Each decision is stated here once; every other section refers to it by label.
   redirect empties the file before writing, so a write that fails after the
   open can leave it empty or partial; P9 restores it from `orig` (V18). If
   the copy does not report Opted in, or any command fails, the failure is a
-  P9 write failure and the file ends with the original bytes. Setup never
+  P9 write failure and the file ends with the original bytes, unless the
+  restore also fails (P9). Setup never
   rewrites or reformats a configuration.
 
   `root` is written only for a named
@@ -197,27 +198,32 @@ Each decision is stated here once; every other section refers to it by label.
   the final judge of the stored root.
 
 - **P9 — Write order and rollback (Step 10.6, the partial-copy note).**
-  Evaluation point 3 runs first. Setup then copies the scaffold into a staging
+  Evaluation point 3 runs first. Before any step that can lead to a
+  rollback, setup creates a temporary directory with `mktemp -d`, records
+  there whether `.ai-dev-workflow.yaml` existed, and, when it existed, saves
+  its bytes as `orig` (V18); P7 reuses this record. Setup then copies the scaffold into a staging
   folder from `mktemp -d`, applies the layout (P6) and fills the Project
   sections there, copies the staged tree to the design root, writes the
   configuration (P7), and runs the opt-in check and the tree check. If any command in
   this sequence fails, or the checks do not report Opted in and Conforms,
   setup removes the design root it created in this run (row 3 proved nothing
-  was there before), restores the configuration file whenever `cmp` shows it differs from P7's
+  was there before), and handles the configuration file from the record. When
+  the file existed, it restores it whenever `cmp` shows it differs from
   `orig`, including after an empty or partial write, with `cat orig >
-  .ai-dev-workflow.yaml` so the file keeps its mode (or deletes it when setup
-  created it in this step); if that restore also fails, the report gives the
-  path of `orig` so the person can recover the file by hand, and P7's
-  temporary directory is then left in place. Setup then removes any empty
+  .ai-dev-workflow.yaml` so the file keeps its mode; a failure before P7
+  leaves the file identical to `orig`, so nothing is written. When the file
+  did not exist, it deletes the file if one is there now. If a restore
+  fails, the report gives the path of `orig` so the person can recover the
+  file by hand, and the temporary directory is then left in place. Setup then removes any empty
   parent folder it created for a named root, and
   reports Not set up (scaffold unavailable) with the failing command, so the
   repository is never left with a block and no tree (BR4) or a tree with no
   block. The spec's outcome set has no separate write-failure outcome; this
   one is used because its meaning (nothing changed, the tree could not be
   started from the scaffold) is what the person sees, and the failing command
-  names the cause. The staging folder is removed in every case, and P7's
-  temporary directory is removed once the file matches `orig` or the checks
-  passed.
+  names the cause. The staging folder is removed in every case, and the
+  temporary directory with the record is removed once the checks passed or
+  the configuration is back to its recorded state.
 
 - **P10 — Correcting an answer at the approval gate.** Step 9 lets the person
   correct a design answer. A correction re-runs evaluation point 2 on the full
@@ -257,7 +263,9 @@ Each decision is stated here once; every other section refers to it by label.
 ## Verification Log
 
 All commands run at `9ce0cab1` (`origin/develop`, spec merged) in the item
-worktree, on 2026-12-03.
+worktree, on 2026-12-03, except V13 (re-run), V17 and V18, which ran on
+2026-12-04 at the plan revisions that introduced them, in disposable
+repositories and directories.
 
 | # | Check | Command / query | Result |
 | --- | --- | --- | --- |
@@ -278,7 +286,7 @@ worktree, on 2026-12-03.
 | V15 | Root containment with a symlinked parent | Disposable repository with `ui -> ../outside` (a symlink out of the repository) and a real `real/` folder; P8's tests in `python3 -I` on the answers `ui/design`, `real/design`, `design`, `../x`, `/tmp/d` and empty | `ui/design` rejected (symlink component); `real/design` and `design` accepted; `../x`, `/tmp/d` and empty rejected |
 | V16 | Document markers in the configuration | `workflow_design_opt_in` on disposable repositories whose `.ai-dev-workflow.yaml` is `schema_version: 2` followed by `...`, and one starting with `---` | Both: `DESIGN_OPT_IN=invalid` with a `DESIGN_PROBLEM=configuration:` line (row 2) |
 | V17 | Configuration not in block style (P4 deviation) | Disposable repositories: `{schema_version: 2}` alone and with the block appended; then the Code Samples start snippet under `bash` and `zsh` on `{schema_version: 2}`, `{"schema_version": 2}`, a comment line then an indented flow mapping, a byte-order mark then a flow mapping, a byte-order mark then a comment line then a flow mapping, `{design: {home: product, kind: design-intent}}`, block style with a flow value on line 2, a commented `# {not flow}` line then block style, and plain block style | `{schema_version: 2}` and `{"schema_version": 2}`: `not_opted_in` alone; appended: `invalid` (invalid YAML, line 2). Snippet, same in both shells: the six flow cases `config_unreadable`; the three block-style cases `awaiting_answers` |
-| V18 | Partial configuration write and restore (P7, P9) | Disposable directories under `bash` and `zsh`: save `orig` with `cp -p` (mode 664), write 7 bytes of it over the file with a redirect, restore with `cmp -s orig file \|\| cat orig > file`; then empty the file, make it read-only and attempt the same restore | Partial file differs (7 bytes); after restore `cmp` reports identical and the mode is still 664. Read-only case: the restore fails with a permission error, the fallback message names the `orig` path, and `orig` is kept (59 bytes). Same in both shells |
+| V18 | Configuration record, partial write and restore (P7, P9) | Disposable directories under `bash` and `zsh`: save `orig` with `cp -p` (mode 664), write 7 bytes of it over the file with a redirect, restore with `cmp -s orig file \|\| cat orig > file`; then empty the file, make it read-only and attempt the same restore | Partial file differs (7 bytes); after restore `cmp` reports identical and the mode is still 664. Read-only case: the restore fails with a permission error, the fallback message names the `orig` path, and `orig` is kept (59 bytes). Same in both shells. Record taken at the start of P9 (existence flag, `orig` with `cp -p`): a failed `mkdir` of `ui/design` under a read-only `ui/`, before P7, leaves the file identical with mode 664 and no `ui/design`; when the file did not exist, a file written later is deleted by the rollback |
 
 ---
 
@@ -427,7 +435,8 @@ automated suites as a regression check.
     again, then no valid answer, then a root under a symlink that points
     outside the repository asked again (AC21, P8).
 13. A forced failure after the copy (for example a read-only configuration
-    file): rollback leaves no tree and no block (P9); a truncated or partial
+    file): rollback leaves no tree and no block (P9); a failure while copying
+    the tree, before P7, leaves the configuration identical and no tree; a truncated or partial
     configuration write is restored from `orig` with its mode kept, and a
     failed restore reports the path of `orig` (V18).
 

@@ -221,9 +221,10 @@ the generated file. Both: Opted in, Conforms.
 
 **Expected result**: in every case the start snippet reports `config_unreadable`; no design
 question; outcome Not set up (configuration unreadable) with the instruction
-to repair the configuration; the file and the design files are unchanged
-(for case 3, the file hash is the same before and after, and the opt-in
-check on the original file still reports Not opted in).
+to repair the configuration (for case 3, the instruction is to rewrite it in
+block style and run setup again); the file and the design files are
+unchanged (for case 3, the file hash is the same before and after, and the
+opt-in check on the original file still reports Not opted in).
 
 ### Step 12: Named design root, invalid roots, no valid answer
 
@@ -254,22 +255,30 @@ symlink (the target folder stays empty), then proceeds with `app/design`.
    partial write, and delete one scaffold file under `design/` so the tree
    check fails. Then let P9 run. Repeat, but this time empty the file and
    make it read-only (`chmod a-w`) before P9 runs.
-3. Compare the Step 12 checklist with the vault standard's Bootstrap
+3. Disposable project with an empty folder `ui/` made read-only
+   (`chmod a-w ui`): record the hash and mode of `.ai-dev-workflow.yaml`,
+   answer as in Step 4 with the named root `ui/design`, and run Step 10.6.
+   Copying the tree into `ui/design` fails before P7. Afterwards run
+   `chmod u+w ui`.
+4. Compare the Step 12 checklist with the vault standard's Bootstrap
    checklist, item by item.
-4. Read the reference's "Starting from the scaffold" and "Forthcoming"
+5. Read the reference's "Starting from the scaffold" and "Forthcoming"
    sections.
-5. Run `git diff --stat origin/develop` on the implementation branch and the
+6. Run `git diff --stat origin/develop` on the implementation branch and the
    regression suites named in the plan's Testing Strategy.
-6. Read the implementation PR description.
+7. Read the implementation PR description.
 
 **Expected result**: 1 ends with no `design/` and an unchanged configuration,
 showing Not set up (scaffold unavailable) with the failing command (plan P9). 2: the
 first run ends with the recorded hash and mode 664 restored from `orig`
 and no `design/`; the second reports the restore failure with the path of
-`orig`, which still holds the original bytes (plan P9, V18). 3: every vault item appears once with its
+`orig`, which still holds the original bytes (plan P9, V18). 3: Not set up
+(scaffold unavailable) naming the failed copy; `.ai-dev-workflow.yaml` has
+the recorded hash and mode, there is no `ui/design`, and `ui/` is still
+there (plan P9: the record taken before the copy). 4: every vault item appears once with its
 class (done by setup, left for the team, Reproduction only, or replaced by a
-template reference). 4: setup is linked; #2208 is no longer forthcoming. 5:
-only the files in plan P1 changed; the suites pass. 6: replacement text for
+template reference). 5: setup is linked; #2208 is no longer forthcoming. 6:
+only the files in plan P1 changed; the suites pass. 7: replacement text for
 "Bootstrap checklist" and "Where mockups live" is present.
 
 ### Last Step: Validate & Shut Down
