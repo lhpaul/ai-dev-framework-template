@@ -6,6 +6,7 @@
 # covers: scripts/development-workflow/pr-review-loop.sh
 # covers: scripts/development-workflow/tests/lib/pr-review-loop-harness.sh
 # covers: docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md
+# covers: scripts/development-workflow/pr-agent-runtime.py
 #
 # The pr-review-loop.sh harness is split across these suites (#1876), which
 # share their preamble — snapshot re-exec, --area filter, gh/git mocks, the
