@@ -150,8 +150,10 @@ Each decision is stated here once; every other section refers to it by label.
 
 - **P7 — Writing the `design` block (BR3, BR5, AC10, AC21).** Rows 2 and 3
   have already ruled out any `design` key and any configuration not in block
-  style (P4). Setup builds the new configuration in a temporary directory
-  from `mktemp -d`, as a file named `.ai-dev-workflow.yaml` there: the
+  style (P4). Setup first saves the original file's bytes as `orig` in a
+  temporary directory from `mktemp -d`, and keeps that directory until P9's
+  checks have finished. It builds the new configuration in the same
+  directory, as a file named `.ai-dev-workflow.yaml` there: the
   original file with the block appended at the end as a new top-level key,
   after ensuring the file ends with a newline, with one comment line naming
   the setup step. It runs the opt-in check on that directory and continues
@@ -159,10 +161,12 @@ Each decision is stated here once; every other section refers to it by label.
   it write the copy's content over the original file (`cat copy >
   .ai-dev-workflow.yaml`), which keeps the file's mode, and a read-only file
   fails at open with nothing written. Every other byte stays unchanged, so
-  the comparison in AC10 is a plain diff that shows only added lines. If the
-  copy does not report Opted in, or any command fails, the original file is
-  left as it was and the failure is a P9 write failure. Setup never rewrites
-  or reformats a configuration.
+  the comparison in AC10 is a plain diff that shows only added lines. The
+  redirect empties the file before writing, so a write that fails after the
+  open can leave it empty or partial; P9 restores it from `orig` (V18). If
+  the copy does not report Opted in, or any command fails, the failure is a
+  P9 write failure and the file ends with the original bytes. Setup never
+  rewrites or reformats a configuration.
 
   `root` is written only for a named
   root other than `design/` (a named `design` or `design/` counts as the
@@ -199,16 +203,21 @@ Each decision is stated here once; every other section refers to it by label.
   configuration (P7), and runs the opt-in check and the tree check. If any command in
   this sequence fails, or the checks do not report Opted in and Conforms,
   setup removes the design root it created in this run (row 3 proved nothing
-  was there before), restores the configuration file only when P7 wrote it, by moving the
-  original bytes saved in P7's temporary directory back into place (or
-  deletes it when setup created it in this step), removes any empty
+  was there before), restores the configuration file whenever `cmp` shows it differs from P7's
+  `orig`, including after an empty or partial write, with `cat orig >
+  .ai-dev-workflow.yaml` so the file keeps its mode (or deletes it when setup
+  created it in this step); if that restore also fails, the report gives the
+  path of `orig` so the person can recover the file by hand, and P7's
+  temporary directory is then left in place. Setup then removes any empty
   parent folder it created for a named root, and
   reports Not set up (scaffold unavailable) with the failing command, so the
   repository is never left with a block and no tree (BR4) or a tree with no
   block. The spec's outcome set has no separate write-failure outcome; this
   one is used because its meaning (nothing changed, the tree could not be
   started from the scaffold) is what the person sees, and the failing command
-  names the cause. The staging folder is removed in every case.
+  names the cause. The staging folder is removed in every case, and P7's
+  temporary directory is removed once the file matches `orig` or the checks
+  passed.
 
 - **P10 — Correcting an answer at the approval gate.** Step 9 lets the person
   correct a design answer. A correction re-runs evaluation point 2 on the full
@@ -268,7 +277,8 @@ worktree, on 2026-12-03.
 | V14 | Checks behind P11 items 7 to 9 | `grep -n "expect('product box with drawer'\|expect('close button'\|expect('scrim closes'\|expect('Escape in the shell'\|expect('selection closes pages'" scripts/development-workflow/tests/fixtures/mockup-viewer/harness.html` (the page `test-mockup-viewer.sh` runs); `grep -n 'known_rule = \|exactly one state of the screen with initial true' scripts/development-workflow/mockup-manifest-verify.py` | Harness lines 545, 553, 558, 564, 573 (overlay without resizing, close button, scrim, `Escape`, selection); verify script lines 441 and 601: it rejects a navigation `screen_id` not in `screens` and a screen whose states lack exactly one `initial: true`; it has no check that a variant was modelled as a screen |
 | V15 | Root containment with a symlinked parent | Disposable repository with `ui -> ../outside` (a symlink out of the repository) and a real `real/` folder; P8's tests in `python3 -I` on the answers `ui/design`, `real/design`, `design`, `../x`, `/tmp/d` and empty | `ui/design` rejected (symlink component); `real/design` and `design` accepted; `../x`, `/tmp/d` and empty rejected |
 | V16 | Document markers in the configuration | `workflow_design_opt_in` on disposable repositories whose `.ai-dev-workflow.yaml` is `schema_version: 2` followed by `...`, and one starting with `---` | Both: `DESIGN_OPT_IN=invalid` with a `DESIGN_PROBLEM=configuration:` line (row 2) |
-| V17 | Configuration not in block style (P4 deviation) | Disposable repositories: `{schema_version: 2}` alone and with the block appended; then the Code Samples start snippet under `bash` and `zsh` on `{schema_version: 2}`, `{"schema_version": 2}`, a comment line then an indented flow mapping, a byte-order mark then a flow mapping, `{design: {home: product, kind: design-intent}}`, block style with a flow value on line 2, a commented `# {not flow}` line then block style, and plain block style | `{schema_version: 2}` and `{"schema_version": 2}`: `not_opted_in` alone; appended: `invalid` (invalid YAML, line 2). Snippet, same in both shells: the five flow cases `config_unreadable`; the three block-style cases `awaiting_answers` |
+| V17 | Configuration not in block style (P4 deviation) | Disposable repositories: `{schema_version: 2}` alone and with the block appended; then the Code Samples start snippet under `bash` and `zsh` on `{schema_version: 2}`, `{"schema_version": 2}`, a comment line then an indented flow mapping, a byte-order mark then a flow mapping, a byte-order mark then a comment line then a flow mapping, `{design: {home: product, kind: design-intent}}`, block style with a flow value on line 2, a commented `# {not flow}` line then block style, and plain block style | `{schema_version: 2}` and `{"schema_version": 2}`: `not_opted_in` alone; appended: `invalid` (invalid YAML, line 2). Snippet, same in both shells: the six flow cases `config_unreadable`; the three block-style cases `awaiting_answers` |
+| V18 | Partial configuration write and restore (P7, P9) | Disposable directories under `bash` and `zsh`: save `orig` with `cp -p` (mode 664), write 7 bytes of it over the file with a redirect, restore with `cmp -s orig file \|\| cat orig > file`; then empty the file, make it read-only and attempt the same restore | Partial file differs (7 bytes); after restore `cmp` reports identical and the mode is still 664. Read-only case: the restore fails with a permission error, the fallback message names the `orig` path, and `orig` is kept (59 bytes). Same in both shells |
 
 ---
 
@@ -342,7 +352,8 @@ worktree, on 2026-12-03.
     an existing one); Not set up (scaffold unavailable) points to the
     reference's "Starting from the scaffold" section and the scaffold link;
     Not set up (configuration unreadable) says to repair the configuration
-    first.
+    first, or, when the file is readable but not in block style (P4
+    approved deviation), to rewrite it in block style and run setup again.
 - [ ] **Step 9**: summary gains a `**Design**:` line (outcome label, and when
   they apply home, kind, repository type, apps); the file list gains the
   design tree and block for Set up, and `.ai-dev-workflow.yaml` "if
@@ -416,7 +427,9 @@ automated suites as a regression check.
     again, then no valid answer, then a root under a symlink that points
     outside the repository asked again (AC21, P8).
 13. A forced failure after the copy (for example a read-only configuration
-    file): rollback leaves no tree and no block (P9).
+    file): rollback leaves no tree and no block (P9); a truncated or partial
+    configuration write is restored from `orig` with its mode kept, and a
+    failed restore reports the path of `orig` (V18).
 
 **Coverage intent**: one walkthrough per outcome row and per acceptance
 criterion, plus the rollback path. The cases are indicative; an implementer
@@ -493,8 +506,9 @@ if [ "$is_template" = true ] && [ "$origin_repo" = "lhpaul/ai-dev-framework-temp
 fi
 first=""
 if [ -f .ai-dev-workflow.yaml ]; then
-  first="$(grep -m1 -v -E '^[[:space:]]*(#.*)?$' .ai-dev-workflow.yaml || true)"
-  first="${first#$'\357\273\277'}"
+  bom=$'\357\273\277'
+  first="$( { IFS= read -r l1 || [ -n "$l1" ]; printf '%s\n' "${l1#"$bom"}"; cat; } \
+    < .ai-dev-workflow.yaml | grep -m1 -v -E '^[[:space:]]*(#.*)?$' || true)"
   first="${first#"${first%%[![:space:]]*}"}"
 fi
 opt_in="$(workflow_design_opt_in "$PWD")"

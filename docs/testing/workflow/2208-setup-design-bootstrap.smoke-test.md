@@ -248,19 +248,28 @@ symlink (the target folder stays empty), then proceeds with `app/design`.
 1. Disposable project: answer as in Step 4, then before Step 10.6 make
    `.ai-dev-workflow.yaml` read-only (`chmod a-w`) and run Step 10.6. P7
    writes over the file in place, so the write fails at open.
-2. Compare the Step 12 checklist with the vault standard's Bootstrap
+2. Disposable project with `.ai-dev-workflow.yaml` set to mode 664: record
+   its hash and answer as in Step 4. Run Step 10.6 by hand and pause right
+   after P7's write. Replace the file with its first 7 bytes to simulate a
+   partial write, and delete one scaffold file under `design/` so the tree
+   check fails. Then let P9 run. Repeat, but this time empty the file and
+   make it read-only (`chmod a-w`) before P9 runs.
+3. Compare the Step 12 checklist with the vault standard's Bootstrap
    checklist, item by item.
-3. Read the reference's "Starting from the scaffold" and "Forthcoming"
+4. Read the reference's "Starting from the scaffold" and "Forthcoming"
    sections.
-4. Run `git diff --stat origin/develop` on the implementation branch and the
+5. Run `git diff --stat origin/develop` on the implementation branch and the
    regression suites named in the plan's Testing Strategy.
-5. Read the implementation PR description.
+6. Read the implementation PR description.
 
 **Expected result**: 1 ends with no `design/` and an unchanged configuration,
-showing Not set up (scaffold unavailable) with the failing command (plan P9). 2: every vault item appears once with its
+showing Not set up (scaffold unavailable) with the failing command (plan P9). 2: the
+first run ends with the recorded hash and mode 664 restored from `orig`
+and no `design/`; the second reports the restore failure with the path of
+`orig`, which still holds the original bytes (plan P9, V18). 3: every vault item appears once with its
 class (done by setup, left for the team, Reproduction only, or replaced by a
-template reference). 3: setup is linked; #2208 is no longer forthcoming. 4:
-only the files in plan P1 changed; the suites pass. 5: replacement text for
+template reference). 4: setup is linked; #2208 is no longer forthcoming. 5:
+only the files in plan P1 changed; the suites pass. 6: replacement text for
 "Bootstrap checklist" and "Where mockups live" is present.
 
 ### Last Step: Validate & Shut Down
