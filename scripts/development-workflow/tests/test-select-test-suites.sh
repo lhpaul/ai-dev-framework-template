@@ -390,6 +390,16 @@ real_selection="$(printf '%s\n' "$S/resolve-reviewer-availability.sh" \
   | SELECT_TEST_SUITES_REPO_ROOT="$SOURCE_REPO_ROOT" bash "$SELECTOR" --changed-files - 2>/dev/null)"
 assert_contains "real_availability_suite_is_selected" "$T/test-resolve-reviewer-availability.sh" "$real_selection"
 assert_contains "real_step7a_surface_suite_is_selected" "$T/test-step7a-surface-consistency.sh" "$real_selection"
+# A change to the PR-Agent runtime alone must select every suite whose
+# assertions load it end to end, not only its own unit suites (#2277). Read
+# the shipped suites' real declarations, so dropping one breaks this check.
+runtime_selection="$(printf '%s\n' "$S/pr-agent-runtime.py" \
+  | SELECT_TEST_SUITES_REPO_ROOT="$SOURCE_REPO_ROOT" bash "$SELECTOR" --changed-files - 2>/dev/null)"
+for suite in "$T"/test-readiness-label-matrix-part-{1,2,3,4}.sh \
+             "$T"/test-consumer-readiness-matrix-part-{1,2,3,4}.sh \
+             "$T/test-pr-review-loop-pr-agent-coderabbit.sh"; do
+  assert_contains "pr_agent_runtime_selects_${suite##*/}" "$suite" "$runtime_selection"
+done
 real_count="$(SELECT_TEST_SUITES_REPO_ROOT="$SOURCE_REPO_ROOT" bash "$SELECTOR" --all | grep -c .)"
 real_on_disk="$(find "$SOURCE_REPO_ROOT/$T" -maxdepth 1 -type f -name 'test-*.sh' | wc -l | tr -d ' ')"
 run_test "real_all_matches_disk_count" "$real_on_disk" "$real_count"
