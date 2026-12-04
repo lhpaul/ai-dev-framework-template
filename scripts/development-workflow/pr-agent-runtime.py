@@ -71,7 +71,7 @@ def fence_spans(source):
 
 
 def read_inline_code_span(source, start):
-    """Read matching one/two-backtick spans; mixed-width internal runs await #2078."""
+    """Read matching one/two-backtick spans; the guard rejects mixed-width internal runs."""
     if start > 0 and source[start - 1] == "\\":
         raise ValueError("ambiguous escaped backtick")
     width = len(re.match(r"`+", source[start:]).group())
@@ -87,6 +87,41 @@ def read_inline_code_span(source, start):
             raise ValueError("ambiguous inline span")
         return closing + width, content
     raise ValueError("unmatched inline delimiter")
+
+
+def read_producer_inline_code_span(source, start):
+    """Producer-only reader: also accept GFM spans with internal runs of the other width.
+
+    The shared reader above stays the guard's contract. Here, a complete one- or
+    two-backtick span may hold runs of the other supported width (#2078), e.g.
+    `source.startswith("``", end)`. GFM closes it at the first run of exactly the
+    opening width. A boundary touching a word character is not clear, because
+    an author's longer span may have been cut short there: the field stays
+    unchanged. Returns (end, content, mixed).
+    """
+    try:
+        end, content = read_inline_code_span(source, start)
+        return end, content, False
+    except ValueError as error:
+        if str(error) != "mismatched inline delimiter":
+            raise
+    width = len(re.match(r"`+", source[start:]).group())
+    for run in re.finditer(r"`+", source[start + width:]):
+        if len(run.group()) == width:
+            break
+        if len(run.group()) not in (1, 2):
+            raise ValueError("mismatched inline delimiter")
+    else:
+        raise ValueError("unmatched inline delimiter")
+    closing = start + width + run.start()
+    end = closing + width
+    content = source[start + width:closing]
+    if (re.search(r"[\r\n\v\f\x85  ]", content) or content.endswith("\\")
+            or not content.strip(" ")
+            or (start > 0 and re.match(r"\w", source[start - 1]))
+            or (end < len(source) and re.match(r"\w", source[end]))):
+        raise ValueError("ambiguous inline span")
+    return end, content, True
 
 
 def inline_code_text(content):
@@ -125,10 +160,12 @@ def normalize_finding_inline_code(source):
         while index < len(line):
             if line[index] == "`":
                 try:
-                    end, content = read_inline_code_span(line, index)
+                    end, content, mixed = read_producer_inline_code_span(line, index)
                 except ValueError:
                     return source
-                if re.search(r"<\s*/", content):
+                # The guard still rejects mixed-width backtick runs, so such a
+                # span always leaves the producer as escaped HTML code.
+                if mixed or re.search(r"<\s*/", content):
                     spans.append((offset + index, offset + end,
                                   "<code>" + escape(inline_code_text(content)).replace("`", "&#96;") + "</code>"))
                 index = end
