@@ -201,31 +201,29 @@ reference's "Starting from the scaffold" section and scaffold link; no
 2. Disposable project with `.ai-dev-workflow.yaml` deleted; choose an
    integration in Step 7 so setup generates the file in this run; answer as
    in Step 4.
-3. Disposable project whose `.ai-dev-workflow.yaml` is a comment line
-   followed by the one-line flow mapping
-   `{schema_version: 2, review: {on_draft: {github: [pr-agent]}}, n: "2"}`;
-   answer as in Step 4. Before Step 10.6, keep a copy of the file.
 
 **Expected result**: 1 creates `.ai-dev-workflow.yaml` holding
 `schema_version: 2` and the block, and Step 9 listed it; 2 has the block in
-the generated file. Both: Opted in, Conforms. 3 rewrites the file in block
-style: the comment line is kept, each top-level entry is on its own line with
-its original value text (`n: "2"` still quoted), the block is appended, the
-opt-in check reports Opted in, the tree check Conforms, and the PR
-description says the configuration was rewritten in block style.
+the generated file. Both: Opted in, Conforms.
 
-### Step 11: Unparseable configuration
+### Step 11: Unparseable configuration, or not in block style
 
-**Maps to**: AC20
+**Maps to**: AC20, plan P4 (approved deviation from the spec's row 2)
 
 1. Disposable project whose `.ai-dev-workflow.yaml` has `review: [unclosed`
    appended; run the step.
 2. Disposable project whose `.ai-dev-workflow.yaml` ends with a `...` line;
    then one that starts with a `---` line; run the step in each.
+3. Disposable project whose `.ai-dev-workflow.yaml` is the one-line flow
+   mapping `{schema_version: 2}`; then one that is a comment line followed by
+   `{"schema_version": 2, "review": {"on_draft": {"github": ["pr-agent"]}}}`;
+   record each file's hash and run the step in each.
 
 **Expected result**: in every case the start snippet reports `config_unreadable`; no design
 question; outcome Not set up (configuration unreadable) with the instruction
-to repair the configuration; the file and the design files are unchanged.
+to repair the configuration; the file and the design files are unchanged
+(for case 3, the file hash is the same before and after, and the opt-in
+check on the original file still reports Not opted in).
 
 ### Step 12: Named design root, invalid roots, no valid answer
 
@@ -248,7 +246,8 @@ symlink (the target folder stays empty), then proceeds with `app/design`.
 **Maps to**: AC15, AC16, AC17, AC18, AC19
 
 1. Disposable project: answer as in Step 4, then before Step 10.6 make
-   `.ai-dev-workflow.yaml` read-only (`chmod a-w`) and run Step 10.6.
+   `.ai-dev-workflow.yaml` read-only (`chmod a-w`) and run Step 10.6. P7
+   writes over the file in place, so the write fails at open.
 2. Compare the Step 12 checklist with the vault standard's Bootstrap
    checklist, item by item.
 3. Read the reference's "Starting from the scaffold" and "Forthcoming"

@@ -14,8 +14,9 @@ from the spec's resolution table at the spec's three evaluation points. The
 two checks that need no answer (rows 2 and 3) reuse the existing opt-in check
 `workflow_design_opt_in`. Only the Set up outcome writes anything: it copies
 the scaffold through a staging folder, keeps one repository-type layout,
-fills the Project sections, appends the `design` block and verifies the
-result with the opt-in check and the mockup tree check. The home and kind
+fills the Project sections, writes the `design` block through a verified
+copy of the configuration and verifies the result with the opt-in check and
+the mockup tree check. The home and kind
 questions are written once, in a new section of the framework reference,
 where adoption (#2214) can link to them too. No script, workflow, reviewer
 configuration, checkpoint policy or the template's own configuration changes.
@@ -111,6 +112,20 @@ Each decision is stated here once; every other section refers to it by label.
   check's strict reader rejects document markers (V16); P7's append therefore
   never runs on such a file.
 
+  **Approved deviation from the spec's row 2 (human decision, Luis,
+  2026-12-04).** A configuration that is not in block style is also row 2,
+  Not set up (configuration unreadable), and the file is not touched, even
+  when the opt-in check can read it. The spec defines row 2 as a file that
+  cannot be read or parsed; Luis explicitly approved widening it to this case
+  so that setup never rewrites a configuration. The test needs no parser: the
+  first line of the file that is neither blank nor a comment, after a
+  byte-order mark and leading spaces are skipped, starts with `{` or `[`.
+  That covers a one-line flow mapping with plain or quoted keys, which a
+  plain append turns into invalid YAML (V17); a block-style file with a flow
+  value on a later line is not affected. The test runs with the other row 2
+  checks at evaluation points 1 and 3, before row 3, so a flow mapping that
+  holds a `design` key is also row 2.
+
 - **P5 — Scaffold completeness (row 7).** The scaffold is complete when every
   file tracked under `template/design-scaffold/design/` in the template is
   present in the project. The protocol lists the eight files by path (V3) and
@@ -133,31 +148,21 @@ Each decision is stated here once; every other section refers to it by label.
   layouts were built in a disposable repository at plan time and reported
   Opted in and Conforms (V5).
 
-- **P7 — Writing the `design` block (BR3, BR5, AC10, AC21).** Row 3 has
-  already ruled out any `design` key. Setup never edits the file in place:
-  it writes the result to a temporary copy first, runs the opt-in check on
-  that copy, and replaces the file only when the copy reports Opted in with
-  the chosen values. If anything in this sequence fails, the original file is
-  left intact and the failure is a P9 write failure.
-  - **Append (first attempt).** The copy is the file with the block appended
-    at the end as a new top-level key, after ensuring the file ends with a
-    newline, with one comment line naming the setup step. This keeps every
-    other byte unchanged, so the comparison in AC10 is a plain diff that
-    shows only added lines.
-  - **Block-style rewrite (when the appended copy does not report Opted
-    in).** A configuration can be readable yet not accept an appended
-    top-level key: a one-line flow mapping such as `{schema_version: 2}`
-    (V17). Setup then builds a second copy in block style from the values
-    read: the flow-mapping line is replaced by one `key: value` line per
-    top-level entry, each value reusing its source text unchanged (so a
-    quoted `"2"` stays quoted and a plain `2` stays plain, which the
-    framework reader cannot tell apart once read), every other line of the
-    file is kept, and the block is appended. Setup reads the original and the
-    copy with the framework's strict reader (the one the opt-in check uses)
-    and accepts the copy only when every top-level value except `design` is
-    equal, and the opt-in check on the copy reports Opted in. The AC10
-    comparison is then that value comparison, and the PR description says
-    the configuration was rewritten in block style.
+- **P7 — Writing the `design` block (BR3, BR5, AC10, AC21).** Rows 2 and 3
+  have already ruled out any `design` key and any configuration not in block
+  style (P4). Setup builds the new configuration in a temporary directory
+  from `mktemp -d`, as a file named `.ai-dev-workflow.yaml` there: the
+  original file with the block appended at the end as a new top-level key,
+  after ensuring the file ends with a newline, with one comment line naming
+  the setup step. It runs the opt-in check on that directory and continues
+  only when the copy reports Opted in with the chosen values. Only then does
+  it write the copy's content over the original file (`cat copy >
+  .ai-dev-workflow.yaml`), which keeps the file's mode, and a read-only file
+  fails at open with nothing written. Every other byte stays unchanged, so
+  the comparison in AC10 is a plain diff that shows only added lines. If the
+  copy does not report Opted in, or any command fails, the original file is
+  left as it was and the failure is a P9 write failure. Setup never rewrites
+  or reformats a configuration.
 
   `root` is written only for a named
   root other than `design/` (a named `design` or `design/` counts as the
@@ -190,13 +195,13 @@ Each decision is stated here once; every other section refers to it by label.
 - **P9 — Write order and rollback (Step 10.6, the partial-copy note).**
   Evaluation point 3 runs first. Setup then copies the scaffold into a staging
   folder from `mktemp -d`, applies the layout (P6) and fills the Project
-  sections there, copies the staged tree to the design root, appends the
-  block (P7), and runs the opt-in check and the tree check. If any command in
+  sections there, copies the staged tree to the design root, writes the
+  configuration (P7), and runs the opt-in check and the tree check. If any command in
   this sequence fails, or the checks do not report Opted in and Conforms,
   setup removes the design root it created in this run (row 3 proved nothing
-  was there before), restores the configuration file only when it changed, by moving the copy
-  taken just before the append back into place rather than writing over the
-  file (or deletes it when setup created it in this step), removes any empty
+  was there before), restores the configuration file only when P7 wrote it, by moving the
+  original bytes saved in P7's temporary directory back into place (or
+  deletes it when setup created it in this step), removes any empty
   parent folder it created for a named root, and
   reports Not set up (scaffold unavailable) with the failing command, so the
   repository is never left with a block and no tree (BR4) or a tree with no
@@ -259,11 +264,11 @@ worktree, on 2026-12-03.
 | V10 | Opt-in output for rows 2 and 3 | `workflow_design_opt_in` on disposable repositories with invalid YAML, with `design: {home: both}`, and with no file | `invalid` + `DESIGN_PROBLEM=configuration: ...`; `invalid` + `design.home` and `design.kind` problems; `not_opted_in` |
 | V11 | Helpers exist | `grep -n '^workflow_template_is_template()\|^workflow_github_repo_from_git_url()\|^workflow_design_opt_in()' scripts/development-workflow/workflow-lib.sh` | All three defined |
 | V12 | Anchor consumers of the reference | `git grep -n 'mockup-framework.md#' -- ':!docs/specs'` | One: `scripts/development-workflow/README.md` links `#manifest`, which this plan does not touch |
-| V13 | The Code Samples snippet under Bash and zsh | Run with `bash` and `zsh` in this worktree and in disposable repositories: per-app opted in, invalid YAML, no file, and a copy of this repository's `.ai-dev-workflow.yaml` with origin `example-org/new-product`, then no origin, then origin `https://github.com/LHPaul/AI-Dev-Framework-Template.git` | Same output in both shells: `not_offered`, `already_present`, `config_unreadable`, `awaiting_answers`, `awaiting_answers`, `awaiting_answers`, `not_offered` |
+| V13 | The Code Samples snippet under Bash and zsh (re-run on 2026-12-04 with the P4 not-block-style branch, same results) | Run with `bash` and `zsh` in this worktree and in disposable repositories: per-app opted in, invalid YAML, no file, and a copy of this repository's `.ai-dev-workflow.yaml` with origin `example-org/new-product`, then no origin, then origin `https://github.com/LHPaul/AI-Dev-Framework-Template.git` | Same output in both shells: `not_offered`, `already_present`, `config_unreadable`, `awaiting_answers`, `awaiting_answers`, `awaiting_answers`, `not_offered` |
 | V14 | Checks behind P11 items 7 to 9 | `grep -n "expect('product box with drawer'\|expect('close button'\|expect('scrim closes'\|expect('Escape in the shell'\|expect('selection closes pages'" scripts/development-workflow/tests/fixtures/mockup-viewer/harness.html` (the page `test-mockup-viewer.sh` runs); `grep -n 'known_rule = \|exactly one state of the screen with initial true' scripts/development-workflow/mockup-manifest-verify.py` | Harness lines 545, 553, 558, 564, 573 (overlay without resizing, close button, scrim, `Escape`, selection); verify script lines 441 and 601: it rejects a navigation `screen_id` not in `screens` and a screen whose states lack exactly one `initial: true`; it has no check that a variant was modelled as a screen |
 | V15 | Root containment with a symlinked parent | Disposable repository with `ui -> ../outside` (a symlink out of the repository) and a real `real/` folder; P8's tests in `python3 -I` on the answers `ui/design`, `real/design`, `design`, `../x`, `/tmp/d` and empty | `ui/design` rejected (symlink component); `real/design` and `design` accepted; `../x`, `/tmp/d` and empty rejected |
 | V16 | Document markers in the configuration | `workflow_design_opt_in` on disposable repositories whose `.ai-dev-workflow.yaml` is `schema_version: 2` followed by `...`, and one starting with `---` | Both: `DESIGN_OPT_IN=invalid` with a `DESIGN_PROBLEM=configuration:` line (row 2) |
-| V17 | One-line flow-mapping configuration | Disposable repositories: `{schema_version: 2}` with the block appended; then an illustrative rewrite prototype (top-level entries split, value text reused, strict reader comparison) on `{schema_version: 2}` and on `{schema_version: 2, review: {on_draft: {github: [pr-agent, "a,b"]}}, s: 'x: y', n: "2", f: true}` with a comment line kept, then `workflow_design_opt_in` | Original: `not_opted_in` (readable); appended: `invalid` with a `configuration:` problem (invalid YAML, line 2). Rewrite: values equal for every top-level key, comment line and value quoting kept, block appended; opt-in check `opted_in` for both files |
+| V17 | Configuration not in block style (P4 deviation) | Disposable repositories: `{schema_version: 2}` alone and with the block appended; then the Code Samples start snippet under `bash` and `zsh` on `{schema_version: 2}`, `{"schema_version": 2}`, a comment line then an indented flow mapping, a byte-order mark then a flow mapping, `{design: {home: product, kind: design-intent}}`, block style with a flow value on line 2, a commented `# {not flow}` line then block style, and plain block style | `{schema_version: 2}` and `{"schema_version": 2}`: `not_opted_in` alone; appended: `invalid` (invalid YAML, line 2). Snippet, same in both shells: the five flow cases `config_unreadable`; the three block-style cases `awaiting_answers` |
 
 ---
 
@@ -405,7 +410,8 @@ automated suites as a regression check.
 9. Scaffold absent, and one scaffold file removed (AC9).
 10. Configuration: existing file with other values (diff shows only added
     lines), file created by setup in the same run, no file (AC10).
-11. Unparseable configuration (AC20).
+11. Unparseable configuration, and a configuration not in block style
+    (AC20, P4 approved deviation).
 12. Named root `ui/design`, then an absolute root and a `../x` root asked
     again, then no valid answer, then a root under a symlink that points
     outside the repository asked again (AC21, P8).
@@ -456,7 +462,7 @@ pointing to the setup protocol, P2 and P11 (AC19). The vault is not edited.
 | A fork of the template under another owner is offered the step (P3) | Low | Low | The person answers no or declines; nothing is written. A fork's maintainer does not normally run project setup. |
 | A project made by a plain `git clone` of the template, whose `origin` still points at the template, gets Not offered (P3) | Low | Low | Step 11 already pushes and opens the setup PR on `origin`, so such a run must re-point `origin` at the project's own repository anyway; the Not offered report (Layer-by-Layer, Step 8.5) says so. |
 | The P5 file list goes stale when the scaffold changes | Med | Low | P5 says the list is the scaffold's tracked list; the tree check in Step 10.6 still fails a missing page or manifest and triggers rollback. |
-| An agent edits the configuration instead of appending, changing other values | Low | Med | P7 fixes append-only writing, and the AC10 smoke step diffs the file. |
+| An agent edits the configuration instead of appending, changing other values | Low | Med | P7 appends to a verified copy and never rewrites the file, and the AC10 smoke step diffs the file. |
 | A half-written tree after a failed copy | Low | Med | P9 staging, verification and rollback. |
 | Step 10.5's own `is_template` check still treats an inherited value as the template | Existing | Low | Out of scope for #2208 and unchanged; P3 applies only to the design step. Noted in the implementation PR as an observation. |
 
@@ -485,8 +491,16 @@ origin_repo="$(printf '%s' "$origin_repo" | tr '[:upper:]' '[:lower:]')"
 if [ "$is_template" = true ] && [ "$origin_repo" = "lhpaul/ai-dev-framework-template" ]; then
   echo "DESIGN_STEP_START=not_offered"; exit 0
 fi
+first=""
+if [ -f .ai-dev-workflow.yaml ]; then
+  first="$(grep -m1 -v -E '^[[:space:]]*(#.*)?$' .ai-dev-workflow.yaml || true)"
+  first="${first#$'\357\273\277'}"
+  first="${first#"${first%%[![:space:]]*}"}"
+fi
 opt_in="$(workflow_design_opt_in "$PWD")"
 if printf '%s\n' "$opt_in" | grep -q '^DESIGN_PROBLEM=configuration:'; then
+  echo "DESIGN_STEP_START=config_unreadable"
+elif case "$first" in '{'*|'['*) true ;; *) false ;; esac; then
   echo "DESIGN_STEP_START=config_unreadable"
 elif printf '%s\n' "$opt_in" | grep -Eq '^DESIGN_OPT_IN=(opted_in|invalid)$' \
   || [ -e design ] || [ -L design ]; then
