@@ -116,7 +116,7 @@ def read_producer_inline_code_span(source, start):
     closing = start + width + run.start()
     end = closing + width
     content = source[start + width:closing]
-    if (re.search(r"[\r\n\v\f\x85  ]", content) or content.endswith("\\")
+    if (re.search(r"[\r\n\v\f\x85\u2028\u2029]", content) or content.endswith("\\")
             or not content.strip(" ")
             or (start > 0 and re.match(r"\w", source[start - 1]))
             or (end < len(source) and re.match(r"\w", source[end]))):
