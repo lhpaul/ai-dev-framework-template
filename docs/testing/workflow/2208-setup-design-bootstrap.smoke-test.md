@@ -260,25 +260,32 @@ symlink (the target folder stays empty), then proceeds with `app/design`.
    answer as in Step 4 with the named root `ui/design`, and run Step 10.6.
    Copying the tree into `ui/design` fails before P7. Afterwards run
    `chmod u+w ui`.
-4. Compare the Step 12 checklist with the vault standard's Bootstrap
+4. Disposable project with `.ai-dev-workflow.yaml` deleted and no
+   integrations chosen; answer as in Step 4. Run Step 10.6 by hand, pause
+   right after P7 creates the file, and delete one scaffold file under
+   `design/` so the tree check fails. Then let P9 run.
+5. Compare the Step 12 checklist with the vault standard's Bootstrap
    checklist, item by item.
-5. Read the reference's "Starting from the scaffold" and "Forthcoming"
+6. Read the reference's "Starting from the scaffold" and "Forthcoming"
    sections.
-6. Run `git diff --stat origin/develop` on the implementation branch and the
+7. Run `git diff --stat origin/develop` on the implementation branch and the
    regression suites named in the plan's Testing Strategy.
-7. Read the implementation PR description.
+8. Read the implementation PR description.
 
 **Expected result**: 1 ends with no `design/` and an unchanged configuration,
 showing Not set up (scaffold unavailable) with the failing command (plan P9). 2: the
 first run ends with the recorded hash and mode 664 restored from `orig`
-and no `design/`; the second reports the restore failure with the path of
-`orig`, which still holds the original bytes (plan P9, V18). 3: Not set up
+and no `design/`; in the second the restore fails, so `design/` is kept
+and the report gives both paths, `design/` and `orig`, which still holds
+the original bytes (plan P9 rollback order, V18). 3: Not set up
 (scaffold unavailable) naming the failed copy; `.ai-dev-workflow.yaml` has
 the recorded hash and mode, there is no `ui/design`, and `ui/` is still
-there (plan P9: the record taken before the copy). 4: every vault item appears once with its
+there (plan P9: the record taken before the copy). 4: Not set up (scaffold
+unavailable) naming the tree check; `.ai-dev-workflow.yaml` and `design/`
+are both gone, because the file did not exist before (plan P9). 5: every vault item appears once with its
 class (done by setup, left for the team, Reproduction only, or replaced by a
-template reference). 5: setup is linked; #2208 is no longer forthcoming. 6:
-only the files in plan P1 changed; the suites pass. 7: replacement text for
+template reference). 6: setup is linked; #2208 is no longer forthcoming. 7:
+only the files in plan P1 changed; the suites pass. 8: replacement text for
 "Bootstrap checklist" and "Where mockups live" is present.
 
 ### Last Step: Validate & Shut Down
