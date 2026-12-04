@@ -502,6 +502,7 @@ pointing to the setup protocol, P2 and P11 (AC19). The vault is not edited.
 | The P5 file list goes stale when the scaffold changes | Med | Low | P5 says the list is the scaffold's tracked list; the tree check in Step 10.6 still fails a missing page or manifest and triggers rollback. |
 | An agent edits the configuration instead of appending, changing other values | Low | Med | P7 appends to a verified copy and never rewrites the file, and the AC10 smoke step diffs the file. |
 | A half-written tree after a failed copy | Low | Med | P9 staging, verification and rollback. |
+| **Known risk, accepted by Luis on 2026-12-04:** removing the copied design tree fails during P9's rollback (step 2), leaving files that cannot be deleted while the report says nothing changed | Low | Med | Not resolved in this plan; the design of P9 is unchanged. The implementation must cover this failure with tests: detect the failed removal, say what is left in place, and give the design root path in the report. |
 | Step 10.5's own `is_template` check still treats an inherited value as the template | Existing | Low | Out of scope for #2208 and unchanged; P3 applies only to the design step. Noted in the implementation PR as an observation. |
 
 **Reversal.** The published change is documentation only (P1): the setup
