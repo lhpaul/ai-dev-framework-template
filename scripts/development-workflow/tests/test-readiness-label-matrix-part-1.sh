@@ -8,6 +8,7 @@
 # covers: scripts/development-workflow/tests/lib/readiness-matrix-record.py
 # covers: scripts/development-workflow/tests/lib/consumer-readiness-*.sh
 # covers: scripts/development-workflow/tests/test-apply-readiness-labels.sh
+# covers: scripts/development-workflow/pr-agent-runtime.py
 # duration: 150
 set -euo pipefail
 SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
