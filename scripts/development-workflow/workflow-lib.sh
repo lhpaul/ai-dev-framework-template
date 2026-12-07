@@ -4868,7 +4868,7 @@ _workflow_lowti_candidate_keys_json() {
     rest="${name:1}"
     key="${first}${rest}"
     dup=0
-    for existing in "${keys[@]:-}"; do
+    for existing in ${keys[@]+"${keys[@]}"}; do
       if [ "$existing" = "$key" ]; then
         dup=1
         break

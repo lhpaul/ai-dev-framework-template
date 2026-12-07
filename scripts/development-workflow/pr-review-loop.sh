@@ -1230,7 +1230,7 @@ array_contains_value() {
 
 is_phase_after_clean_platform() {
   local candidate="$1"
-  array_contains_value "$candidate" "${phase_after_clean_platforms[@]:-}"
+  array_contains_value "$candidate" ${phase_after_clean_platforms[@]+"${phase_after_clean_platforms[@]}"}
 }
 
 # Expensive reviewers (issue #1649): platforms whose dispatch is gated on
@@ -1290,7 +1290,7 @@ expensive_gate_sync_last_from_output() {
 }
 
 is_expensive_reviewer_platform() {
-  array_contains_value "$1" "${EXPENSIVE_REVIEWER_PLATFORMS[@]:-}"
+  array_contains_value "$1" ${EXPENSIVE_REVIEWER_PLATFORMS[@]+"${EXPENSIVE_REVIEWER_PLATFORMS[@]}"}
 }
 
 # reorder_expensive_reviewers_last
@@ -1384,7 +1384,7 @@ expensive_gate_local_ai_configured() {
     done
   elif declare -p platforms >/dev/null 2>&1; then
     # Harness fallback when repo_review_platforms was not populated.
-    for configured_line in "${platforms[@]:-}"; do
+    for configured_line in ${platforms[@]+"${platforms[@]}"}; do
       if [ "$configured_line" = "local-ai-reviewer" ]; then
         printf '1\n'
         return 0
@@ -1420,7 +1420,7 @@ expensive_gate_local_ai_head_current() {
     return 0
   fi
 
-  for entry in "${platform_reviewed_heads[@]:-}"; do
+  for entry in ${platform_reviewed_heads[@]+"${platform_reviewed_heads[@]}"}; do
     platform_name="${entry%%:*}"
     reviewed_head="${entry#*:}"
     if [ "$platform_name" = "local-ai-reviewer" ]; then
@@ -1514,7 +1514,7 @@ expensive_gate_lookup_peer_evidence() {
   local entry peer_name rest
   local last_rest=""
 
-  for entry in "${platform_peer_evidence[@]:-}"; do
+  for entry in ${platform_peer_evidence[@]+"${platform_peer_evidence[@]}"}; do
     peer_name="${entry%%|*}"
     rest="${entry#*|}"
     if [ "$peer_name" = "$platform" ]; then
@@ -1547,7 +1547,7 @@ expensive_gate_check_peers() {
   local platform peer_evidence peer_result peer_reason
   local -a peer_set=()
 
-  for platform in "${platforms[@]:-}"; do
+  for platform in ${platforms[@]+"${platforms[@]}"}; do
     if [ "$platform" = "$expensive_platform" ]; then
       expensive_idx=$idx
       break
@@ -1562,7 +1562,7 @@ expensive_gate_check_peers() {
   fi
 
   idx=0
-  for platform in "${platforms[@]:-}"; do
+  for platform in ${platforms[@]+"${platforms[@]}"}; do
     if [ "$idx" -ge "$expensive_idx" ]; then
       break
     fi
@@ -1579,7 +1579,7 @@ expensive_gate_check_peers() {
     idx=$((idx + 1))
   done
 
-  for platform in "${peer_set[@]:-}"; do
+  for platform in ${peer_set[@]+"${peer_set[@]}"}; do
     peer_evidence="$(expensive_gate_lookup_peer_evidence "$platform")"
     if [ -z "$peer_evidence" ]; then
       printf 'peer_reviewer_not_run\n'
@@ -2041,7 +2041,7 @@ expensive_reviewer_gate() {
 filter_pre_after_clean_platforms() {
   local configured_platform
   declare -a filtered=()
-  for configured_platform in "${platforms[@]:-}"; do
+  for configured_platform in ${platforms[@]+"${platforms[@]}"}; do
     if ! is_phase_after_clean_platform "$configured_platform"; then
       filtered+=("$configured_platform")
     fi
@@ -2057,9 +2057,9 @@ filter_phase_after_clean_platforms() {
   local phase_platform configured_platform matched
   declare -a filtered=()
   declare -a filtered_out=()
-  for phase_platform in "${phase_after_clean_platforms[@]:-}"; do
+  for phase_platform in ${phase_after_clean_platforms[@]+"${phase_after_clean_platforms[@]}"}; do
     matched=0
-    for configured_platform in "${platforms[@]:-}"; do
+    for configured_platform in ${platforms[@]+"${platforms[@]}"}; do
       if [ "$phase_platform" = "$configured_platform" ]; then
         filtered+=("$phase_platform")
         matched=1
@@ -10931,7 +10931,7 @@ reviewer_wait_budget_cache_fill() {
   local platform resolved
   for platform in "$@"; do
     [ -n "$platform" ] || continue
-    array_contains_value "$platform" "${reviewer_wait_budget_cache_platforms[@]:-}" && continue
+    array_contains_value "$platform" ${reviewer_wait_budget_cache_platforms[@]+"${reviewer_wait_budget_cache_platforms[@]}"} && continue
     resolved="$(reviewer_wait_budget_resolve "$platform")"
     reviewer_wait_budget_cache_platforms+=("$platform")
     reviewer_wait_budget_cache_values+=("$resolved")
@@ -11317,7 +11317,7 @@ reviewer_loop_recompute_current_round_aggregates() {
   aggregate_blocking_findings=()
 
   if declare -p platform_peer_evidence >/dev/null 2>&1; then
-    for entry in "${platform_peer_evidence[@]:-}"; do
+    for entry in ${platform_peer_evidence[@]+"${platform_peer_evidence[@]}"}; do
       peer_result="${entry#*|}"
       peer_reason="${peer_result#*|}"
       peer_result="${peer_result%%|*}"
@@ -11328,7 +11328,7 @@ reviewer_loop_recompute_current_round_aggregates() {
   fi
 
   if declare -p platform_blocking_outputs >/dev/null 2>&1; then
-    for output_blob in "${platform_blocking_outputs[@]:-}"; do
+    for output_blob in ${platform_blocking_outputs[@]+"${platform_blocking_outputs[@]}"}; do
       platform_name="${output_blob%%$'\036'*}"
       platform_output="${output_blob#*$'\036'}"
       platform_comment_count="$(kv_value_default COMMENT_COUNT "$platform_output" 0)"
@@ -12734,7 +12734,7 @@ reviewer_loop_append_late_thread_missed_findings() {
   local platform_name bot_login graphql_bot_login count json head output_blob
   local idx=0 row path line body title diagnostic_body
 
-  for platform_name in "${platforms[@]:-}"; do
+  for platform_name in ${platforms[@]+"${platforms[@]}"}; do
     bot_login="$(bot_login_for_platform "$platform_name")"
     graphql_bot_login="${bot_login%\[bot\]}"
     [ -n "$graphql_bot_login" ] || continue
@@ -13322,7 +13322,7 @@ reviewer_loop_current_round_heads_ok() {
       [ -n "$platform" ] || continue
       found=0
       reviewed_head=""
-      for entry in "${reviewed_entries[@]:-}"; do
+      for entry in ${reviewed_entries[@]+"${reviewed_entries[@]}"}; do
         if [ "${entry%%:*}" = "$platform" ]; then
           reviewed_head="${entry#*:}"
           found=1
@@ -13444,7 +13444,7 @@ reviewer_loop_evaluate_small_findings_terminal() {
   if [ -n "$_sf_contributors" ]; then
     _sf_current_json="$(
       printf '%s\n' "$_sf_contributors" \
-        | reviewer_loop_current_round_heads_ok "$loop_head_sha" "${platform_reviewed_heads[@]:-}"
+        | reviewer_loop_current_round_heads_ok "$loop_head_sha" ${platform_reviewed_heads[@]+"${platform_reviewed_heads[@]}"}
     )"
   else
     _sf_current_json='{"status":"head_unknown","blocked_by":"head_unknown","details":["head_unknown:"]}'
@@ -14890,7 +14890,7 @@ reviewer_loop_timing_summary_section() {
 reviewer_loop_failed_peer_platforms() {
   local entry peer_platform peer_result peer_reason
   declare -p platform_peer_evidence >/dev/null 2>&1 || return 0
-  for entry in "${platform_peer_evidence[@]:-}"; do
+  for entry in ${platform_peer_evidence[@]+"${platform_peer_evidence[@]}"}; do
     [ -n "$entry" ] || continue
     peer_platform="${entry%%|*}"
     peer_result="${entry#*|}"
@@ -17426,7 +17426,7 @@ if [ "$aggregate_result" = "clean" ] || [ "$aggregate_result" = "skipped" ] \
             "${loop_head_sha:-}" \
             "$small_findings_required_rounds" \
             "$unresolved_thread_count" \
-            "${platform_reviewed_heads[@]:-}"
+            ${platform_reviewed_heads[@]+"${platform_reviewed_heads[@]}"}
     )"
     aggregate_result="$(printf '%s' "$_sf_terminal_json" | jq -r '.result // "needs_fixes"')"
     aggregate_reason="$(printf '%s' "$_sf_terminal_json" | jq -r '.reason // empty')"
