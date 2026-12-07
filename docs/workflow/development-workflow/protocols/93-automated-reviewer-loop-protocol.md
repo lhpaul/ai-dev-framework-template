@@ -2107,9 +2107,9 @@ as a PR comment, confirm all of the following:
    means the run has not ended.
 
 If any check fails, or cannot be confirmed because a read failed, keep
-polling and re-run the loop as Protocol 91 Step 7 directs; do not report. A report or summary comment that presents the run as
-done, complete, or ready while any configured reviewer is pending is
-forbidden. **Waiting on reviewer** is always reported under that name, never
+polling and re-run the loop as Protocol 91 Step 7 directs; do not report.
+A report or summary comment that presents the run as done, complete, or
+ready while any configured reviewer is pending is forbidden. **Waiting on reviewer** is always reported under that name, never
 as completion.
 
 ---
