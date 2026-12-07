@@ -2110,7 +2110,10 @@ not re-run the loop or keep retrying the read.
    (a reviewer check run still queued or in progress, or a recorded review
    request still unanswered).
 3. The review threads were re-queried after the last push (see
-   "Re-query reviewThreads after each push" above) and none is unresolved.
+   "Re-query reviewThreads after each push" above) and none that Protocol 91
+   Step 8c counts as blocking remains. Step 8c's eligibility and clearance
+   rules decide which threads count (for example, outdated threads and
+   threads marked `✅ Addressed` do not).
 4. The head every result binds to equals the PR's current head
    (`gh pr view <number> --json headRefOid`). A push after the last result
    means the run has not ended.
