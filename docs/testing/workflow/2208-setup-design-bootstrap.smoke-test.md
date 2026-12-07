@@ -243,6 +243,9 @@ opt-in check on the original file still reports Not opted in).
    blank answer, `./` and an answer holding a tab; then with `ui\design`.
    Run the Step 10.6 write snippet with `DESIGN_ROOT_PATH` set to
    `..\outside`.
+6. Fresh project, in Bash and in zsh: name `-x`, a root that begins with a
+   hyphen. Run the answers check, the Step 10.6 write snippet and the
+   verification snippet.
 
 **Expected result**: 1 creates `ui/design/` and a block with
 `root: "ui/design"`; opt-in check reports Opted in with that root; tree check
@@ -254,7 +257,13 @@ symlink (the target folder stays empty), then proceeds with `app/design`.
 an empty answer, the repository root or a control character), as the opt-in
 check would reject it; `ui\design` is accepted as `ui/design`; the write
 snippet with `..\outside` writes nothing and reports Not set up (scaffold
-unavailable) naming the containment check.
+unavailable) naming the containment check. 6: the answers check reports
+`DESIGN_ANSWERS_CHECK=ready` with `DESIGN_ROOT_PATH=-x`; the write snippet
+reports `DESIGN_WRITE=done`; the verification snippet reports
+`DESIGN_STEP_OUTCOME=set_up`; `-x/` holds the eight scaffold files; the
+block has `root: "-x"`; the opt-in check reports Opted in with
+`DESIGN_ROOT=-x`; the tree check Conforms. No command reads the root as an
+option.
 
 ### Step 13: Rollback, checklist mapping and records
 

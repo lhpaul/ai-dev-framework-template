@@ -931,13 +931,13 @@ keep_framework "$m/README.md" && {
   && ( cd "$stage" && find . -mindepth 1 -type d | sed 's#^\./##' | sort -r ) > "$rec/dirs" \
   || fail "list the staged files"
 # Copy the staged tree to the design root, recording the parent folders created.
-p="$(dirname "$root")"; : > "$rec/parents"
+p="$(dirname -- "$root")"; : > "$rec/parents"
 while [ "$p" != "." ] && [ ! -e "$p" ] && [ ! -L "$p" ]; do
-  printf '%s\n' "$p" >> "$rec/parents"; p="$(dirname "$p")"
+  printf '%s\n' "$p" >> "$rec/parents"; p="$(dirname -- "$p")"
 done
-mkdir -p "$(dirname "$root")" || fail "mkdir -p $(dirname "$root")"
-mkdir "$root" && echo yes > "$rec/tree" || fail "mkdir $root"
-cp -R "$stage/." "$root/" || fail "cp -R $stage/. $root/"
+mkdir -p -- "$(dirname -- "$root")" || fail "mkdir -p $(dirname -- "$root")"
+mkdir -- "$root" && echo yes > "$rec/tree" || fail "mkdir $root"
+cp -R "$stage/." "./$root/" || fail "cp -R $stage/. $root/"
 # P7: build the new configuration in the record, check it, then write it.
 new="$rec/cfg/.ai-dev-workflow.yaml"
 mkdir "$rec/cfg" || fail "mkdir $rec/cfg"
@@ -1075,8 +1075,8 @@ done < "$rec/parents"
 if [ -f "$rec/tree" ] && { [ -e "$root" ] || [ -L "$root" ]; }; then
   echo "DESIGN_ROLLBACK=tree_not_removed"
   echo "DESIGN_LEFT_IN_PLACE=$PWD/$root"
-  echo "DESIGN_LEFT_COUNT=$(find "$root" 2>/dev/null | wc -l | tr -d ' ')"
-  find "$root" -type f 2>/dev/null | head -20 | sed 's/^/DESIGN_LEFT_FILE=/'
+  echo "DESIGN_LEFT_COUNT=$(find "./$root" 2>/dev/null | wc -l | tr -d ' ')"
+  find "./$root" -type f 2>/dev/null | head -20 | sed -e 's#^\./##' -e 's/^/DESIGN_LEFT_FILE=/'
 else
   echo "DESIGN_ROLLBACK=complete"
 fi
