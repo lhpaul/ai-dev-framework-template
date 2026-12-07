@@ -987,10 +987,11 @@ Otherwise it rolls back in this order and prints
    lists (never a recursive delete), then the design root and any parent
    folders it created. `DESIGN_ROLLBACK=complete` means nothing this run
    created is left; a design root this run did not create is never touched
-   and never reported as left. When something cannot be removed, it prints `DESIGN_ROLLBACK=tree_not_removed`
-   with the design root path (`DESIGN_LEFT_IN_PLACE`), the number of entries
-   left and the files left (`DESIGN_LEFT_FILE`): the configuration is back,
-   but those files are still in the project and must be deleted by hand.
+   and never reported as left. When something cannot be removed, it prints
+   `DESIGN_ROLLBACK=tree_not_removed` with the design root path
+   (`DESIGN_LEFT_IN_PLACE`), the number of entries left and the files left
+   (`DESIGN_LEFT_FILE`): the configuration is back, but those files are still
+   in the project and must be deleted by hand.
 3. **Otherwise, keep the tree.** When the configuration could not be returned
    to its recorded state, it leaves the design tree and the record in place
    and prints `DESIGN_ROLLBACK=config_not_restored` with the design root
