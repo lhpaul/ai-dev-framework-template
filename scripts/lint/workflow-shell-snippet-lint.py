@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import re
+import runpy
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -343,6 +345,67 @@ def lint(path: str, changed: set[int]) -> tuple[list[Finding], int]:
     return findings, evaluated
 
 
+SYNC_MANIFEST = "sync-manifest.yaml"
+MANIFEST_PARSER = Path(__file__).resolve().parent.parent / "development-workflow" / "select-sync-manifest-entries.py"
+
+
+def base_lacks_template(base_ref: str) -> bool:
+    """True when the merge base of `base_ref` and HEAD carries no sync manifest.
+
+    That is a base that predates the template, such as the empty `main` of a
+    consumer repository before its first release (issue #2015). Every template
+    file then reads as an added line. Any git failure answers False, so the
+    ordinary changed-line baseline stays in force.
+    """
+    merge_base = subprocess.run(["git", "merge-base", base_ref, "HEAD"], capture_output=True, text=True)
+    if merge_base.returncode != 0 or not merge_base.stdout.strip():
+        return False
+    probe = subprocess.run(
+        ["git", "cat-file", "-e", f"{merge_base.stdout.strip()}:{SYNC_MANIFEST}"],
+        capture_output=True,
+    )
+    return probe.returncode != 0
+
+
+def template_owned_matcher():
+    """Return a predicate for paths the HEAD sync manifest marks always_sync.
+
+    Only `always_sync` entries count as inherited template code: special_handling
+    and project_specific files may carry the repository's own edits, so they
+    keep WS007. An exact project_specific path wins over a directory entry, as
+    the manifest's precedence rule says. Returns None, with the reason, when the
+    manifest or its parser cannot be read; the caller then exempts nothing.
+    """
+    manifest = Path(SYNC_MANIFEST)
+    if not manifest.is_file():
+        return None, f"{SYNC_MANIFEST} is absent at HEAD"
+    try:
+        api = runpy.run_path(str(MANIFEST_PARSER))
+        _, entries = api["parse_manifest"](manifest)
+    except Exception as error:  # parser missing, unreadable or malformed manifest
+        return None, f"{SYNC_MANIFEST} could not be read ({type(error).__name__})"
+    owned = [entry for entry in entries if entry.category == "always_sync"]
+    project_exact = {entry.path for entry in entries if entry.category == "project_specific" and not entry.path.endswith("/")}
+
+    def matches(path: str) -> bool:
+        if path in project_exact:
+            return False
+        for entry in owned:
+            if not entry.path.endswith("/"):
+                if path == entry.path:
+                    return True
+                continue
+            if not path.startswith(entry.path):
+                continue
+            relative = path[len(entry.path):]
+            glob = entry.glob or "*"
+            if fnmatch.fnmatch(relative, glob) or (glob.startswith("**/") and fnmatch.fnmatch(relative, glob[3:])):
+                return True
+        return False
+
+    return matches, ""
+
+
 def emit_summary(files: int, fences: int, changed_line_count: int, source: str, findings: int) -> None:
     """Print the run summary. Called before EVERY exit, refusals included.
 
@@ -358,7 +421,7 @@ def emit_summary(files: int, fences: int, changed_line_count: int, source: str, 
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Lint changed shell fences and script array expansions (WS007, Bash 3.2). Existing script lines are excluded in diff mode; --all includes them.",
+        description="Lint changed shell fences and script array expansions (WS007, Bash 3.2). Existing script lines are excluded in diff mode; --all includes them. Against a base without sync-manifest.yaml (a consumer's first release), WS007 skips files the HEAD manifest marks always_sync.",
     )
     parser.add_argument("--base-ref", default="origin/develop")
     parser.add_argument(
@@ -443,6 +506,29 @@ def main() -> int:
         path_findings, path_fences = lint(path, lines)
         findings.extend(path_findings)
         fences += path_fences
+    # Issue #2015: against a base without the template, every inherited
+    # template line is an added line. WS007 then skips files the HEAD manifest
+    # marks always_sync; the repository's own files, and every other rule,
+    # are checked as before.
+    if not args.all and not args.input_file and findings and base_lacks_template(args.base_ref):
+        matcher, reason = template_owned_matcher()
+        if matcher is None:
+            print(
+                f"NOTE: the base ({args.base_ref}) has no {SYNC_MANIFEST}, but {reason}; "
+                "WS007 exempts no inherited template file.",
+                file=sys.stderr,
+            )
+        else:
+            inherited = [f for f in findings if f.rule == "WS007" and matcher(f.path)]
+            if inherited:
+                findings = [f for f in findings if not (f.rule == "WS007" and matcher(f.path))]
+                print(
+                    f"NOTE: the base ({args.base_ref}) has no {SYNC_MANIFEST}, so template files read as new. "
+                    f"WS007 skipped {len(inherited)} finding(s) in "
+                    f"{len({f.path for f in inherited})} template-owned (always_sync) file(s); "
+                    "run --all to list them.",
+                    file=sys.stderr,
+                )
     for finding in findings:
         print(f"{finding.path}:{finding.line}: {finding.rule}: {finding.message}")
     emit_summary(
