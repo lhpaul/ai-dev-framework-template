@@ -2088,8 +2088,12 @@ PR state:
 | **Escalated** | `RESULT=escalate` with its named `REASON=`, or a stuck-loop or cycle-cap rule from this protocol, reported with that name |
 | **Waiting on reviewer** | `RESULT=waiting_on_reviewer`, only once Protocol 91 Step 7 stops the runner after the automatic re-wait (`NO_VERDICT_REWAIT` is `used`, `untracked`, or absent), reported with `PENDING_REVIEWER` and `PENDING_REVIEW_HEAD_SHA` |
 
-Before writing any completion, readiness, or summary report, to the user or
-as a PR comment, confirm all of the following:
+Before writing any report, to the user or as a PR comment, confirm the
+checks below. Checks 1 and 4 apply to every report. Checks 2 and 3 apply to
+a **Ready for human review** report only: an **Escalated** or **Waiting on
+reviewer** outcome stops the run and is reported under its own name even when
+another configured reviewer is still pending, and it never claims
+completion.
 
 1. The latest `pr-review-loop.sh` invocation for the PR has exited and the
    runner read its `RESULT=` line itself. A run that was backgrounded and not
@@ -2097,20 +2101,17 @@ as a PR comment, confirm all of the following:
    exit: poll the earlier run per Protocol 91 Step 7 instead.
 2. No configured reviewer is pending or in progress on the current head
    (a reviewer check run still queued or in progress, or a recorded review
-   request still unanswered), except as the named **Waiting on reviewer**
-   outcome.
+   request still unanswered).
 3. The review threads were re-queried after the last push (see
-   "Re-query reviewThreads after each push" above); for **Ready for human
-   review**, none is unresolved.
+   "Re-query reviewThreads after each push" above) and none is unresolved.
 4. The head every result binds to equals the PR's current head
    (`gh pr view <number> --json headRefOid`). A push after the last result
    means the run has not ended.
 
-If any check fails, or cannot be confirmed because a read failed, keep
-polling and re-run the loop as Protocol 91 Step 7 directs; do not report.
-A report or summary comment that presents the run as done, complete, or
-ready while any configured reviewer is pending is forbidden. **Waiting on reviewer** is always reported under that name, never
-as completion.
+If an applicable check fails, or cannot be confirmed because a read failed,
+keep polling and re-run the loop as Protocol 91 Step 7 directs; do not
+report. A report or summary comment that presents the run as done,
+complete, or ready while any configured reviewer is pending is forbidden.
 
 ---
 
