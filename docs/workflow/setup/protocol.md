@@ -348,7 +348,7 @@ first=""
 if [ -f .ai-dev-workflow.yaml ]; then
   bom=$'\357\273\277'
   first="$( { IFS= read -r l1 || [ -n "$l1" ]; printf '%s\n' "${l1#"$bom"}"; cat; } \
-    < .ai-dev-workflow.yaml | grep -m1 -v -E '^[[:space:]]*(#.*)?$' || true)"
+    < .ai-dev-workflow.yaml | awk 'NF && substr($1, 1, 1) != "#" { print; exit }' || true)"
   first="${first#"${first%%[![:space:]]*}"}"
 fi
 opt_in="$(workflow_design_opt_in "$PWD")"
@@ -356,7 +356,7 @@ if printf '%s\n' "$opt_in" | grep -q '^DESIGN_PROBLEM=configuration:'; then
   echo "DESIGN_STEP_START=config_unreadable"
 elif case "$first" in '{'*|'['*) true ;; *) false ;; esac; then
   echo "DESIGN_STEP_START=config_unreadable"
-elif printf '%s\n' "$opt_in" | grep -Eq '^DESIGN_OPT_IN=(opted_in|invalid)$' \
+elif printf '%s\n' "$opt_in" | grep -Eq '^DESIGN_OPT_IN=opted_in$|^DESIGN_OPT_IN=invalid$' \
   || [ -e design ] || [ -L design ]; then
   echo "DESIGN_STEP_START=already_present"
 else
@@ -788,7 +788,7 @@ first=""
 if [ -f "$cfg" ]; then
   bom=$'\357\273\277'
   first="$( { IFS= read -r l1 || [ -n "$l1" ]; printf '%s\n' "${l1#"$bom"}"; cat; } \
-    < "$cfg" | grep -m1 -v -E '^[[:space:]]*(#.*)?$' || true)"
+    < "$cfg" | awk 'NF && substr($1, 1, 1) != "#" { print; exit }' || true)"
   first="${first#"${first%%[![:space:]]*}"}"
 fi
 opt_in="$(workflow_design_opt_in "$PWD")"
@@ -797,7 +797,7 @@ if printf '%s\n' "$opt_in" | grep -q '^DESIGN_PROBLEM=configuration:'; then
 fi
 case "$first" in '{'*|'['*) stop config_unreadable "the configuration is not in block style" ;; esac
 # Row 3: a design block, or something at the design root.
-if printf '%s\n' "$opt_in" | grep -Eq '^DESIGN_OPT_IN=(opted_in|invalid)$'; then
+if printf '%s\n' "$opt_in" | grep -Eq '^DESIGN_OPT_IN=opted_in$|^DESIGN_OPT_IN=invalid$'; then
   stop already_present "the configuration already has a design block"
 fi
 root_check="$(python3 -I -c '
