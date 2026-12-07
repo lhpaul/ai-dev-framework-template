@@ -746,11 +746,11 @@ empty_base_case() {
   )
   out="$(cd "$repo" && python3 "$LINTER" --base-ref main 2>&1)" || rc=$?
   check "empty_base_${name}_exit" "$expect_exit" "$rc"
-  check "empty_base_${name}_ws007_count" "$expect_count" "$(printf '%s\n' "$out" | grep -c ': WS007:' || true)"
+  check "empty_base_${name}_ws007_count" "$expect_count" "$(grep -c ': WS007:' <<< "$out" || true)"
   for path in $expect_paths; do
-    check "empty_base_${name}_flags_${path//\//_}" yes "$(printf '%s\n' "$out" | grep -q "^$path:[0-9]*: WS007:" && echo yes || echo no)"
+    check "empty_base_${name}_flags_${path//\//_}" yes "$(grep -q "^$path:[0-9]*: WS007:" <<< "$out" && echo yes || echo no)"
   done
-  check "empty_base_${name}_note" yes "$(printf '%s\n' "$out" | grep -Fq "$expect_note" && echo yes || echo no)"
+  check "empty_base_${name}_note" yes "$(grep -Fq "$expect_note" <<< "$out" && echo yes || echo no)"
 }
 
 # Empty base: the inherited template file is skipped, the consumer's own violation is still flagged.
