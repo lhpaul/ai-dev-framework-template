@@ -774,6 +774,8 @@ Either way, run the verification snippet next with `DESIGN_RECORD` set.
 
 <!-- workflow-shell-contract: bash-zsh -->
 ```bash
+# No -e on purpose: every command that can fail is checked and reported,
+# so a failure is recorded for the rollback instead of ending the script early.
 set -uo pipefail
 source scripts/development-workflow/workflow-lib.sh
 root="${DESIGN_ROOT_PATH:?}"; home="${DESIGN_HOME:?}"; kind="${DESIGN_KIND:?}"
@@ -986,6 +988,8 @@ complete, every path it printed.
 
 <!-- workflow-shell-contract: bash-zsh -->
 ```bash
+# No -e on purpose: every command that can fail is checked and reported,
+# so a failure is recorded for the rollback instead of ending the script early.
 set -uo pipefail
 source scripts/development-workflow/workflow-lib.sh
 rec="${DESIGN_RECORD:?}"; home="${DESIGN_HOME:?}"; kind="${DESIGN_KIND:?}"
