@@ -133,6 +133,12 @@ files, `special_handling` and `project_specific` paths, and every other rule
 are checked as before. Without a readable manifest at `HEAD`, nothing is
 skipped.
 
+Known limitation (accepted for #2015): on such a base the rule cannot tell
+inherited template bytes from the repository's own changes, so a new script or
+an edit inside an `always_sync` path is not checked by WS007 on that pull
+request. Each of those changes was already checked when it merged into the
+integration branch, where the base carries the template.
+
 ```bash
 python3 scripts/lint/workflow-shell-snippet-lint.py --base-ref origin/develop
 bash scripts/lint/tests/test-workflow-shell-snippet-lint.sh
