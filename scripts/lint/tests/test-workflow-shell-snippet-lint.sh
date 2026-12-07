@@ -712,6 +712,57 @@ print("PASS: array_all_includes_scripts")
 print(f"{case_count + 1} WS007 cases passed")
 PYARRAY
 
+# Issue #2015: a consumer's first release diffs against an empty main, so every
+# inherited template line is an added line. WS007 must skip files the HEAD
+# sync manifest marks always_sync, and still flag the repository's own files,
+# project_specific carve-outs, and modified template code on a normal base.
+empty_base_case() {
+  local name="$1" base_kind="$2" with_manifest="$3" consumer_line="$4"
+  local expect_exit="$5" expect_count="$6" expect_paths="$7" expect_note="$8"
+  local repo="$TMP_DIR/empty-base-$name" out rc=0 path
+  mkdir -p "$repo"
+  (
+    cd "$repo"
+    git init -q -b main .
+    git config user.email test@example.invalid
+    git config user.name test
+    printf 'readme\n' > README.md
+    if [ "$base_kind" = template ]; then
+      mkdir -p scripts/development-workflow
+      printf '%s\n' '#!/usr/bin/env bash' 'echo ok' > scripts/development-workflow/tool.sh
+      cp "$REPO_ROOT/sync-manifest.yaml" sync-manifest.yaml
+    fi
+    git add -A && git commit -q -m base
+    git checkout -q -b develop
+    mkdir -p scripts/development-workflow scripts/app
+    printf '%s\n' '#!/usr/bin/env bash' 'echo ok' 'echo "${arr[@]:-}"' > scripts/development-workflow/tool.sh
+    printf '%s\n' '#!/usr/bin/env bash' "$consumer_line" > scripts/app/build.sh
+    if [ "$with_manifest" = yes ]; then
+      cp "$REPO_ROOT/sync-manifest.yaml" sync-manifest.yaml
+    else
+      rm -f sync-manifest.yaml
+    fi
+    git add -A && git commit -q -m develop
+  )
+  out="$(cd "$repo" && python3 "$LINTER" --base-ref main 2>&1)" || rc=$?
+  check "empty_base_${name}_exit" "$expect_exit" "$rc"
+  check "empty_base_${name}_ws007_count" "$expect_count" "$(grep -c ': WS007:' <<< "$out" || true)"
+  for path in $expect_paths; do
+    check "empty_base_${name}_flags_${path//\//_}" yes "$(grep -q "^$path:[0-9]*: WS007:" <<< "$out" && echo yes || echo no)"
+  done
+  check "empty_base_${name}_note" yes "$(grep -Fq "$expect_note" <<< "$out" && echo yes || echo no)"
+}
+
+# Empty base: the inherited template file is skipped, the consumer's own violation is still flagged.
+empty_base_case consumer_violation empty yes 'echo "${list[@]}"' 1 1 scripts/app/build.sh 'WS007 skipped 1 finding(s) in 1 template-owned'
+# Empty base with only inherited violations: the run passes.
+empty_base_case inherited_only empty yes 'echo ${list[@]+"${list[@]}"}' 0 0 '' 'WS007 skipped 1 finding(s)'
+# Planted-violation proof, other direction: with the template on the base, a
+# modified template line keeps WS007.
+empty_base_case template_on_base template yes 'echo ok' 1 1 scripts/development-workflow/tool.sh 'findings=1'
+# Fail closed: no manifest at HEAD means nothing is exempt.
+empty_base_case no_manifest empty no 'echo "${list[@]}"' 1 2 'scripts/app/build.sh scripts/development-workflow/tool.sh' 'exempts no inherited template file'
+
 if ! command -v zsh >/dev/null; then
   echo "FAIL: zsh is required for cross-shell fixture coverage"
   exit 1
