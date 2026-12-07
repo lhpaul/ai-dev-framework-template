@@ -665,10 +665,10 @@ codex_review_finding_correlation() {
   for id in "${corr_inline_finding_ids[@]}"; do
     found=0
     rslv=0
-    for cand in "${corr_thread_ids[@]:-}"; do
+    for cand in ${corr_thread_ids[@]+"${corr_thread_ids[@]}"}; do
       if [ "$cand" = "$id" ]; then
         found=1
-        for r in "${corr_resolved_thread_ids[@]:-}"; do
+        for r in ${corr_resolved_thread_ids[@]+"${corr_resolved_thread_ids[@]}"}; do
           [ "$r" = "$id" ] && rslv=1
         done
         break
