@@ -2083,7 +2083,7 @@ PR state:
 
 | Outcome | Required evidence |
 | --- | --- |
-| **Ready for human review** | The latest `pr-review-loop.sh` result for the current head is `clean` (or `skipped` when no platform is configured), with every configured reviewer (`review.on_draft.github` and `review.on_ready.github`) `clean` or `skipped`; the review comments audit above finds nothing unaddressed; `pr-ci-loop.sh` returned green; Step 8a and Step 8c passed |
+| **Ready for human review** | The latest `pr-review-loop.sh` result for the current head is `clean`, or a `skipped` result Protocol 91 accepts for readiness (no platform configured, or `REASON=release_pr` on a `release/*` PR, which follows Protocol 05's release path); when reviewers ran, every configured reviewer (`review.on_draft.github` and `review.on_ready.github`) is `clean` or `skipped`; the review comments audit above finds nothing unaddressed; `pr-ci-loop.sh` returned green; Step 8a and Step 8c passed |
 | **Needs fixes, fixer dispatched** | The loop returned `needs_fixes`, the inline fix or fixer dispatch ran, and the loop runs again on the new head. This is not where the run ends: continue the loop |
 | **Escalated** | `RESULT=escalate` with its named `REASON=`, or a stuck-loop or cycle-cap rule from this protocol, reported with that name |
 | **Waiting on reviewer** | `RESULT=waiting_on_reviewer`, only once Protocol 91 Step 7 stops the runner after the automatic re-wait (`NO_VERDICT_REWAIT` is anything other than `available`: `used`, `untracked`, absent, or an unrecognized value), reported with `PENDING_REVIEWER` and `PENDING_REVIEW_HEAD_SHA` |
