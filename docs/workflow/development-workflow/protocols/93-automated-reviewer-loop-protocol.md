@@ -2090,13 +2090,13 @@ PR state:
 
 Before writing any report, to the user or as a PR comment, confirm the
 checks below. Check 1 applies to every report. Checks 2, 3 and 4 apply to a
-**Ready for human review** report, and check 4 also to **Waiting on
-reviewer**. An **Escalated** or **Waiting on reviewer** outcome stops the run
-and is reported under its own name even when another configured reviewer is
-still pending, and it never claims completion. When an escalation's cause
-makes the PR head unreadable (for example an unavailable API), report the
-escalation anyway and state that the current head could not be verified;
-do not keep retrying to verify it.
+**Ready for human review** report only. An **Escalated** or **Waiting on
+reviewer** outcome stops the run and is reported under its own name even when
+another configured reviewer is still pending, and it never claims completion.
+It names the head its result binds to (`PENDING_REVIEW_HEAD_SHA` for
+**Waiting on reviewer**). When the PR's current head cannot be read, report
+the outcome anyway and state that the current head could not be verified; do
+not re-run the loop or keep retrying the read.
 
 1. The latest `pr-review-loop.sh` invocation for the PR has exited and the
    runner read its `RESULT=` line itself. A run that was backgrounded and not
@@ -2115,10 +2115,11 @@ do not keep retrying to verify it.
    (`gh pr view <number> --json headRefOid`). A push after the last result
    means the run has not ended.
 
-If an applicable check fails, or cannot be confirmed because a read failed,
-keep polling and re-run the loop as Protocol 91 Step 7 directs; do not
-report. A report or summary comment that presents the run as done,
-complete, or ready while any configured reviewer is pending is forbidden.
+If a check that applies to a **Ready for human review** report fails, or
+cannot be confirmed because a read failed, keep polling and re-run the loop
+as Protocol 91 Step 7 directs; do not report. A report or summary comment
+that presents the run as done, complete, or ready while any configured
+reviewer is pending is forbidden.
 
 ---
 
