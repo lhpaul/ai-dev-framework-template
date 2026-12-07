@@ -2088,8 +2088,10 @@ PR state:
 | **Escalated** | `RESULT=escalate` with its named `REASON=`, a stuck-loop or cycle-cap rule from this protocol, or a checklist read that failed twice in a row, reported with that name |
 | **Waiting on reviewer** | `RESULT=waiting_on_reviewer`, only once Protocol 91 Step 7 stops the runner after the automatic re-wait (`NO_VERDICT_REWAIT` is anything other than `available`: `used`, `untracked`, absent, or an unrecognized value), reported with `PENDING_REVIEWER` and `PENDING_REVIEW_HEAD_SHA` |
 
-Before writing any report, to the user or as a PR comment, confirm the
-checks below. Check 1 applies to every report. Checks 2, 3 and 4 apply to a
+Before the runner writes any report, to the user or as a PR comment of its
+own, confirm the checks below. Comments `pr-review-loop.sh` posts itself
+(its per-run summary and history ledger) are script output, not runner
+reports, and are outside this checklist. Check 1 applies to every report. Checks 2, 3 and 4 apply to a
 **Ready for human review** report only. An **Escalated** or **Waiting on
 reviewer** outcome stops the run and is reported under its own name even when
 another configured reviewer is still pending, and it never claims completion.
