@@ -2083,7 +2083,7 @@ PR state:
 
 | Outcome | Required evidence |
 | --- | --- |
-| **Ready for human review** | The latest `pr-review-loop.sh` result for the current head is `clean`, with every configured reviewer (`review.on_draft.github` and `review.on_ready.github`) `clean` or `skipped`; the review comments audit above finds nothing unaddressed; `pr-ci-loop.sh` returned green; Step 8a and Step 8c passed |
+| **Ready for human review** | The latest `pr-review-loop.sh` result for the current head is `clean` (or `skipped` when no platform is configured), with every configured reviewer (`review.on_draft.github` and `review.on_ready.github`) `clean` or `skipped`; the review comments audit above finds nothing unaddressed; `pr-ci-loop.sh` returned green; Step 8a and Step 8c passed |
 | **Needs fixes, fixer dispatched** | The loop returned `needs_fixes`, the inline fix or fixer dispatch ran, and the loop runs again on the new head. This is not where the run ends: continue the loop |
 | **Escalated** | `RESULT=escalate` with its named `REASON=`, or a stuck-loop or cycle-cap rule from this protocol, reported with that name |
 | **Waiting on reviewer** | `RESULT=waiting_on_reviewer`, only once Protocol 91 Step 7 stops the runner after the automatic re-wait (`NO_VERDICT_REWAIT` is `used`, `untracked`, or absent), reported with `PENDING_REVIEWER` and `PENDING_REVIEW_HEAD_SHA` |
@@ -2106,8 +2106,8 @@ as a PR comment, confirm all of the following:
    (`gh pr view <number> --json headRefOid`). A push after the last result
    means the run has not ended.
 
-If any check fails, keep polling and re-run the loop as Protocol 91 Step 7
-directs; do not report. A report or summary comment that presents the run as
+If any check fails, or cannot be confirmed because a read failed, keep
+polling and re-run the loop as Protocol 91 Step 7 directs; do not report. A report or summary comment that presents the run as
 done, complete, or ready while any configured reviewer is pending is
 forbidden. **Waiting on reviewer** is always reported under that name, never
 as completion.
