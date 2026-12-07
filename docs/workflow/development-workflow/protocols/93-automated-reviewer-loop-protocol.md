@@ -2085,7 +2085,7 @@ PR state:
 | --- | --- |
 | **Ready for human review** | The latest `pr-review-loop.sh` result for the current head is `clean`, or a `skipped` result Protocol 91 accepts for readiness (no platform configured, or `REASON=release_pr` on a `release/*` PR, which follows Protocol 05's release path); when reviewers ran, every configured reviewer (`review.on_draft.github` and `review.on_ready.github`) is `clean` or `skipped`; the review comments audit above finds nothing unaddressed; `pr-ci-loop.sh` returned green; Step 8a and Step 8c passed |
 | **Needs fixes, fixer dispatched** | The loop returned `needs_fixes`, the inline fix or fixer dispatch ran, and the loop runs again on the new head. This is not where the run ends: continue the loop |
-| **Escalated** | `RESULT=escalate` with its named `REASON=`, or a stuck-loop or cycle-cap rule from this protocol, reported with that name |
+| **Escalated** | `RESULT=escalate` with its named `REASON=`, a stuck-loop or cycle-cap rule from this protocol, or a checklist read that failed twice in a row, reported with that name |
 | **Waiting on reviewer** | `RESULT=waiting_on_reviewer`, only once Protocol 91 Step 7 stops the runner after the automatic re-wait (`NO_VERDICT_REWAIT` is anything other than `available`: `used`, `untracked`, absent, or an unrecognized value), reported with `PENDING_REVIEWER` and `PENDING_REVIEW_HEAD_SHA` |
 
 Before writing any report, to the user or as a PR comment, confirm the
@@ -2120,7 +2120,10 @@ not re-run the loop or keep retrying the read.
 
 If a check that applies to a **Ready for human review** report fails, or
 cannot be confirmed because a read failed, keep polling and re-run the loop
-as Protocol 91 Step 7 directs; do not report. A report or summary comment
+as Protocol 91 Step 7 directs; do not report a Ready outcome. This is
+bounded: re-runs count toward `max_cycles` and `max_total_cycles`, and a
+read that fails on two consecutive attempts stops the run as **Escalated**
+(name the failed read; check 1 alone applies). A report or summary comment
 that presents the run as done, complete, or ready while any configured
 reviewer is pending is forbidden.
 
