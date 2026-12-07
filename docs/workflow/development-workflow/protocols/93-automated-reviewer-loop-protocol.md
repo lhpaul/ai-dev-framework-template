@@ -2089,11 +2089,14 @@ PR state:
 | **Waiting on reviewer** | `RESULT=waiting_on_reviewer`, only once Protocol 91 Step 7 stops the runner after the automatic re-wait (`NO_VERDICT_REWAIT` is `used`, `untracked`, or absent), reported with `PENDING_REVIEWER` and `PENDING_REVIEW_HEAD_SHA` |
 
 Before writing any report, to the user or as a PR comment, confirm the
-checks below. Checks 1 and 4 apply to every report. Checks 2 and 3 apply to
-a **Ready for human review** report only: an **Escalated** or **Waiting on
-reviewer** outcome stops the run and is reported under its own name even when
-another configured reviewer is still pending, and it never claims
-completion.
+checks below. Check 1 applies to every report. Checks 2, 3 and 4 apply to a
+**Ready for human review** report, and check 4 also to **Waiting on
+reviewer**. An **Escalated** or **Waiting on reviewer** outcome stops the run
+and is reported under its own name even when another configured reviewer is
+still pending, and it never claims completion. When an escalation's cause
+makes the PR head unreadable (for example an unavailable API), report the
+escalation anyway and state that the current head could not be verified;
+do not keep retrying to verify it.
 
 1. The latest `pr-review-loop.sh` invocation for the PR has exited and the
    runner read its `RESULT=` line itself. A run that was backgrounded and not
