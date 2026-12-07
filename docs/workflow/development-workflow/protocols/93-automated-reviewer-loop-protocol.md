@@ -2075,11 +2075,49 @@ After the review loop script returns `clean` for all platforms and before declar
 
 This prevents declaring a PR "clean" while substantive reviewer findings remain unresolved in the code changes view.
 
+### Terminal-state checklist before any report (#1377)
+
+A reviewer-loop run ends only in one of these outcomes. The runner observes
+each one itself, in the same turn, from the scripts' own output and the live
+PR state:
+
+| Outcome | Required evidence |
+| --- | --- |
+| **Ready for human review** | The latest `pr-review-loop.sh` result for the current head is `clean`, with every configured reviewer (`review.on_draft.github` and `review.on_ready.github`) `clean` or `skipped`; the review comments audit above finds nothing unaddressed; `pr-ci-loop.sh` returned green; Step 8a and Step 8c passed |
+| **Needs fixes, fixer dispatched** | The loop returned `needs_fixes`, the inline fix or fixer dispatch ran, and the loop runs again on the new head. This is not where the run ends: continue the loop |
+| **Escalated** | `RESULT=escalate` with its named `REASON=`, or a stuck-loop or cycle-cap rule from this protocol, reported with that name |
+| **Waiting on reviewer** | `RESULT=waiting_on_reviewer`, only once Protocol 91 Step 7 stops the runner after the automatic re-wait (`NO_VERDICT_REWAIT` is `used`, `untracked`, or absent), reported with `PENDING_REVIEWER` and `PENDING_REVIEW_HEAD_SHA` |
+
+Before writing any completion, readiness, or summary report, to the user or
+as a PR comment, confirm all of the following:
+
+1. The latest `pr-review-loop.sh` invocation for the PR has exited and the
+   runner read its `RESULT=` line itself. A run that was backgrounded and not
+   yet observed is not a result, and neither is a `REASON=lock_contention`
+   exit: poll the earlier run per Protocol 91 Step 7 instead.
+2. No configured reviewer is pending or in progress on the current head
+   (a reviewer check run still queued or in progress, or a recorded review
+   request still unanswered), except as the named **Waiting on reviewer**
+   outcome.
+3. The review threads were re-queried after the last push (see
+   "Re-query reviewThreads after each push" above); for **Ready for human
+   review**, none is unresolved.
+4. The head every result binds to equals the PR's current head
+   (`gh pr view <number> --json headRefOid`). A push after the last result
+   means the run has not ended.
+
+If any check fails, keep polling and re-run the loop as Protocol 91 Step 7
+directs; do not report. A report or summary comment that presents the run as
+done, complete, or ready while any configured reviewer is pending is
+forbidden. **Waiting on reviewer** is always reported under that name, never
+as completion.
+
 ---
 
 ## Summary to the user
 
-After processing the requested PR(s), report:
+Complete the terminal-state checklist above first. After processing the
+requested PR(s), report:
 
 - **Ready for human review**: PR link, branch, and that the internal review gate, every configured automated reviewer, and CI are all clean (or skipped). For spec and plan PRs, mention that the `Document Quality Gate` log is present. Confirm that Protocol 91’s ready-transition preflight passed after Step 7a APPROVED and that the full loop owned conversion when ready-phase reviewers were configured.
 - **Escalated**: PR link, reason (no progress over consecutive cycles, finding reappeared after fix, max cycles, or a review platform escalate such as Reviewer failed).
