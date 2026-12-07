@@ -587,6 +587,21 @@ _docs_has "1692_docs_p93_staging" "Per-head reviewer staging" "$_p93"
 _docs_has "1692_docs_p93_gate_owner" "#1649" "$_p93"
 
 
+# --- #1924: condition 2 (preceding peer evidence) with the Bash 3.2-safe
+# empty-array expansion. No preceding peer is vacuously satisfied; a missing
+# or unacceptable peer still blocks, and a clean peer passes.
+platform_reviewed_heads=()
+platforms=(codex-github)
+platform_peer_evidence=()
+run_test "1924_no_preceding_peer_passes" "" "$(expensive_gate_check_peers codex-github full)"
+platforms=(local-ai-reviewer codex-github)
+platform_peer_evidence=()
+run_test "1924_missing_peer_blocks" "peer_reviewer_not_run" "$(expensive_gate_check_peers codex-github full)"
+platform_peer_evidence=("local-ai-reviewer|needs_fixes|local_ai_review_findings")
+run_test "1924_unclean_peer_blocks" "peer_reviewer_not_clean" "$(expensive_gate_check_peers codex-github full)"
+platform_peer_evidence=("local-ai-reviewer|clean|")
+run_test "1924_clean_peer_passes" "" "$(expensive_gate_check_peers codex-github full)"
+
 echo ""
 echo "Results: $PASS_COUNT passed, $FAIL_COUNT failed"
 [ "$FAIL_COUNT" -eq 0 ]
