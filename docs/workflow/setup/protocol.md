@@ -544,7 +544,7 @@ Summarize everything collected:
 > - **Integrations**: [list]
 > - **Branch strategy**: [develop / main]
 > - **Deployment strategy**: [enabled/disabled + branch->environment mapping + provider/tool + required environment secret names]
-> - **Design**: [Step 8.5 outcome label; when they apply: home, kind, design root, repository type, apps, named home repository]
+> - **Design**: [Step 8.5 outcome label; when they apply: home, kind, design root, repository type, apps, named home repository; and the outcome's instruction or reason from "What each outcome reports" in Step 8.5]
 >
 > I'll now generate the following files:
 >
@@ -741,7 +741,9 @@ after approval.
 Otherwise, before anything that can need a rollback, it takes a record in a
 temporary directory (`design-setup.*`, printed as `DESIGN_RECORD`): whether
 `.ai-dev-workflow.yaml` existed and, when it did, a copy of its bytes named
-`orig`. It then:
+`orig`, plus the empty lists the rollback reads. When the record cannot be
+taken, it removes what it made of the record and prints Not set up
+(scaffold unavailable) with nothing written. It then:
 
 1. copies the scaffold into a staging folder inside the record;
 2. applies the layout: Monorepo apps and Knowledge repo keep
@@ -776,8 +778,10 @@ Either way, run the verification snippet next with `DESIGN_RECORD` set.
 ```bash
 # No -e on purpose: every command that can fail is checked and reported,
 # so a failure is recorded for the rollback instead of ending the script early.
+# workflow-lib.sh turns -e on when sourced, so set +e follows it.
 set -uo pipefail
 source scripts/development-workflow/workflow-lib.sh
+set +e
 root="${DESIGN_ROOT_PATH:?}"; home="${DESIGN_HOME:?}"; kind="${DESIGN_KIND:?}"
 layout="${DESIGN_LAYOUT:?}"; product="${DESIGN_PRODUCT:?}"; apps="${DESIGN_APPS:-}"
 cfg=.ai-dev-workflow.yaml
@@ -854,13 +858,24 @@ done
 tmp="${TMPDIR:-/tmp}"
 rec="$(mktemp -d "${tmp%/}/design-setup.XXXXXX")" \
   || stop scaffold_unavailable "mktemp -d failed before any write"
+drop_record() { # nothing is written yet: remove the record, file by file
+  rm -f -- "$rec/orig" "$rec/existed" "$rec/root" "$rec/files" "$rec/dirs" \
+    "$rec/parents" 2>/dev/null
+  rmdir -- "$rec" 2>/dev/null || true
+}
+made=yes
 if [ -e "$cfg" ] || [ -L "$cfg" ]; then
-  cp -p "$cfg" "$rec/orig" || stop scaffold_unavailable "cp -p $cfg $rec/orig failed before any write"
-  echo yes > "$rec/existed"
+  cp -p "$cfg" "$rec/orig" && echo yes > "$rec/existed" || made=no
 else
-  echo no > "$rec/existed"
+  echo no > "$rec/existed" || made=no
 fi
-printf '%s\n' "$root" > "$rec/root"
+# The lists start empty, so a rollback after an early failure can read them.
+[ "$made" = yes ] && printf '%s\n' "$root" > "$rec/root" && : > "$rec/files" \
+  && : > "$rec/dirs" && : > "$rec/parents" || made=no
+if [ "$made" = no ]; then
+  drop_record
+  stop scaffold_unavailable "could not record $cfg in $rec before any write"
+fi
 echo "DESIGN_RECORD=$rec"
 fail() { # a write command failed: the verification snippet rolls back
   printf '%s\n' "$1" > "$rec/failed"
@@ -970,8 +985,9 @@ Otherwise it rolls back in this order and prints
 2. **Tree only when the configuration is back.** It removes the files and
    folders this run copied to the design root, one by one from the record's
    lists (never a recursive delete), then the design root and any parent
-   folders it created. `DESIGN_ROLLBACK=complete` means nothing is left. When
-   something cannot be removed, it prints `DESIGN_ROLLBACK=tree_not_removed`
+   folders it created. `DESIGN_ROLLBACK=complete` means nothing this run
+   created is left; a design root this run did not create is never touched
+   and never reported as left. When something cannot be removed, it prints `DESIGN_ROLLBACK=tree_not_removed`
    with the design root path (`DESIGN_LEFT_IN_PLACE`), the number of entries
    left and the files left (`DESIGN_LEFT_FILE`): the configuration is back,
    but those files are still in the project and must be deleted by hand.
@@ -990,8 +1006,10 @@ complete, every path it printed.
 ```bash
 # No -e on purpose: every command that can fail is checked and reported,
 # so a failure is recorded for the rollback instead of ending the script early.
+# workflow-lib.sh turns -e on when sourced, so set +e follows it.
 set -uo pipefail
 source scripts/development-workflow/workflow-lib.sh
+set +e
 rec="${DESIGN_RECORD:?}"; home="${DESIGN_HOME:?}"; kind="${DESIGN_KIND:?}"
 cfg=.ai-dev-workflow.yaml
 case "$(basename "$rec")" in design-setup.*) ;; *) rec="" ;; esac
@@ -1053,7 +1071,7 @@ fi
 while IFS= read -r p; do
   if [ -d "$p" ]; then rmdir -- "$p" 2>/dev/null || true; fi
 done < "$rec/parents"
-if [ -e "$root" ] || [ -L "$root" ]; then
+if [ -f "$rec/tree" ] && { [ -e "$root" ] || [ -L "$root" ]; }; then
   echo "DESIGN_ROLLBACK=tree_not_removed"
   echo "DESIGN_LEFT_IN_PLACE=$PWD/$root"
   echo "DESIGN_LEFT_COUNT=$(find "$root" 2>/dev/null | wc -l | tr -d ' ')"
@@ -1082,10 +1100,12 @@ After generating all files:
 5. Push and open PR targeting the default branch with:
    - Title: `docs: initialize project documentation`
    - Body: summary of what was generated, list of TODOs for the team to review,
-     and the design line: `Design: <Step 8.5 outcome label>`, followed, when
-     they apply, by the home, kind, design root, repository type, the design
-     files created and the configuration change, or the named home repository
-     and the instruction to run the design step there
+     and the design line: `Design: <final Step 8.5 outcome label>` (the
+     outcome after evaluation point 3 and the verification snippet, which can
+     differ from the one approved at Step 9), followed, when they apply, by
+     the home, kind, design root, repository type, the design files created
+     and the configuration change, or the named home repository and the
+     instruction to run the design step there, or the outcome's reason
 
 ---
 
