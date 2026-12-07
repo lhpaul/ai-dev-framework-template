@@ -319,6 +319,10 @@ The table is applied at three points:
    row's outcome applies and nothing is written. Otherwise the outcome is Set
    up.
 
+At every point, row 3 tests the default `design/`; at points 2 and 3 it also
+tests a named root. Something at `design/` is Already present even when the
+person named another root.
+
 **Template repository.** Row 1 matches only when the versioned configuration
 declares `template.is_template: true` **and** the GitHub repository of the
 `origin` remote is `lhpaul/ai-dev-framework-template`, in any letter case. A
@@ -458,6 +462,12 @@ if printf '%s\n' "$opt_in" | grep -q '^DESIGN_OPT_IN=opted_in$' \
        && ! printf '%s\n' "$opt_in" | grep -q '^DESIGN_PROBLEM=configuration:'; }; then
   echo "DESIGN_ANSWERS_CHECK=already_present"
   echo "DESIGN_DETAIL=the configuration already has a design block"
+  exit 0
+fi
+# Row 3 for the default root too, also when a named root was given.
+if [ -e design ] || [ -L design ]; then
+  echo "DESIGN_ANSWERS_CHECK=already_present"
+  echo "DESIGN_DETAIL=something already exists at design"
   exit 0
 fi
 case "$result" in
@@ -805,6 +815,10 @@ case "$first" in '{'*|'['*) stop config_unreadable "the configuration is not in 
 # Row 3: a design block, or something at the design root.
 if printf '%s\n' "$opt_in" | grep -Eq '^DESIGN_OPT_IN=opted_in$|^DESIGN_OPT_IN=invalid$'; then
   stop already_present "the configuration already has a design block"
+fi
+# Row 3 for the default root too, also when a named root was given.
+if [ -e design ] || [ -L design ]; then
+  stop already_present "something already exists at design"
 fi
 root_check="$(python3 -I -c '
 import os, posixpath, re, sys

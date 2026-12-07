@@ -246,6 +246,12 @@ opt-in check on the original file still reports Not opted in).
 6. Fresh project, in Bash and in zsh: name `-x`, a root that begins with a
    hyphen. Run the answers check, the Step 10.6 write snippet and the
    verification snippet.
+7. Fresh projects, in Bash and in zsh, with the named root `ui/design`
+   (plan rule 6: the default root is tested at all three points):
+   (a) run the start snippet, then `mkdir design`, then the answers check and
+   the write snippet; (b) run the answers check, then create a file named
+   `design`, then the write snippet; (c) with `design` a dangling symlink,
+   run the answers check and the write snippet.
 
 **Expected result**: 1 creates `ui/design/` and a block with
 `root: "ui/design"`; opt-in check reports Opted in with that root; tree check
@@ -263,7 +269,13 @@ reports `DESIGN_WRITE=done`; the verification snippet reports
 `DESIGN_STEP_OUTCOME=set_up`; `-x/` holds the eight scaffold files; the
 block has `root: "-x"`; the opt-in check reports Opted in with
 `DESIGN_ROOT=-x`; the tree check Conforms. No command reads the root as an
-option.
+option. 7: (a) the start snippet reports `awaiting_answers`; the answers check
+and the write snippet report Already present with
+`DESIGN_DETAIL=something already exists at design`. (b) The answers check
+reports `ready`; the write snippet reports
+`DESIGN_STEP_OUTCOME=already_present` with the same detail. (c) Both report
+Already present. In every case nothing is written: `git status` shows only
+what the case created, and no `ui/` exists.
 
 ### Step 13: Rollback, checklist mapping and records
 
