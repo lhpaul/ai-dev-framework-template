@@ -2086,7 +2086,7 @@ PR state:
 | **Ready for human review** | The latest `pr-review-loop.sh` result for the current head is `clean` (or `skipped` when no platform is configured), with every configured reviewer (`review.on_draft.github` and `review.on_ready.github`) `clean` or `skipped`; the review comments audit above finds nothing unaddressed; `pr-ci-loop.sh` returned green; Step 8a and Step 8c passed |
 | **Needs fixes, fixer dispatched** | The loop returned `needs_fixes`, the inline fix or fixer dispatch ran, and the loop runs again on the new head. This is not where the run ends: continue the loop |
 | **Escalated** | `RESULT=escalate` with its named `REASON=`, or a stuck-loop or cycle-cap rule from this protocol, reported with that name |
-| **Waiting on reviewer** | `RESULT=waiting_on_reviewer`, only once Protocol 91 Step 7 stops the runner after the automatic re-wait (`NO_VERDICT_REWAIT` is `used`, `untracked`, or absent), reported with `PENDING_REVIEWER` and `PENDING_REVIEW_HEAD_SHA` |
+| **Waiting on reviewer** | `RESULT=waiting_on_reviewer`, only once Protocol 91 Step 7 stops the runner after the automatic re-wait (`NO_VERDICT_REWAIT` is anything other than `available`: `used`, `untracked`, absent, or an unrecognized value), reported with `PENDING_REVIEWER` and `PENDING_REVIEW_HEAD_SHA` |
 
 Before writing any report, to the user or as a PR comment, confirm the
 checks below. Check 1 applies to every report. Checks 2, 3 and 4 apply to a
@@ -2101,7 +2101,11 @@ do not keep retrying to verify it.
 1. The latest `pr-review-loop.sh` invocation for the PR has exited and the
    runner read its `RESULT=` line itself. A run that was backgrounded and not
    yet observed is not a result, and neither is a `REASON=lock_contention`
-   exit: poll the earlier run per Protocol 91 Step 7 instead.
+   exit: poll the earlier run per Protocol 91 Step 7 instead. When an
+   interrupted run's output is lost, the runner may instead confirm the
+   earlier process is gone and read its outcome from PR state, as Protocol
+   91 Step 7 allows (the reviewer-loop summary comment for the current head),
+   and must say the outcome was recovered that way.
 2. No configured reviewer is pending or in progress on the current head
    (a reviewer check run still queued or in progress, or a recorded review
    request still unanswered).
