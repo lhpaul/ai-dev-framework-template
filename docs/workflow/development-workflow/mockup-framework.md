@@ -123,6 +123,46 @@ leave the Project section untouched.
 Structure text (headings, section names, folder names) is in English; mockup
 content is in the product's language.
 
+## Choosing the home and kind
+
+A team that starts a design tree answers two questions first: where the tree
+lives (its home) and what kind of mockups it holds by default. Both are
+expensive to change later, so each option is shown with its consequences.
+Anyone who asks these questions, in a new project or in an existing
+repository, asks them in this wording and shows the options by their display
+labels; the code values from the Home and Kind tables above appear only in the
+written `design` block.
+
+### Home question
+
+> Where will the design tree live? Choose one. The same mockup tree is never
+> kept in both places.
+>
+> - **Knowledge repository**: the tree lives in a knowledge or specs
+>   repository. Specs own the user experience, and mockups change in the same
+>   pull request as the spec they belong to.
+> - **Product repository**: the tree lives next to the app code. Engineers are
+>   its daily consumers, and mockups change alongside the code.
+
+### Kind question
+
+> What kind of mockups will this project start with? The kind is the default
+> for new mockups; a mockup can declare its own kind later.
+>
+> - **Design intent**: authored by hand from the spec, before the code exists.
+>   Its tokens come from the token file `tokens.json`. When the mockup and the
+>   app disagree, the mockup wins and the code converges toward it. It lives
+>   until the screen is built; then it is regenerated as a Reproduction.
+> - **Reproduction**: generated from the running app. Its tokens come from the
+>   app's stylesheet. When the mockup and the app disagree, the app wins and
+>   the mockup is wrong. It lives as long as the screen exists. The template
+>   provides no reproduction tooling; capturing and comparing the app is left
+>   to the team.
+
+The token rule, source-of-truth hierarchy and kind precedence behind these
+consequences are in Mockup kinds and tokens and Source-of-truth hierarchy
+above.
+
 ## Opting in
 
 ### The `design` block
@@ -233,6 +273,10 @@ The template ships a starter design tree as an opt-in scaffold at
 <https://github.com/lhpaul/ai-dev-framework-template/tree/develop/template/design-scaffold/design>.
 Template sync never copies the scaffold into a project and never creates,
 changes or deletes a project's own design tree.
+
+For a new project, the optional design step of project setup performs the
+steps below after asking the home and kind questions (see
+[Step 8.5 of the setup protocol](../setup/protocol.md#step-85-design-mockups-optional)).
 
 To start a design tree by hand:
 
@@ -762,5 +806,4 @@ nightly full run.
 These parts of the framework are delivered by later items and are not part of
 this contract yet:
 
-- Setup bootstrap — #2208.
 - Adoption in an existing repository — #2214.

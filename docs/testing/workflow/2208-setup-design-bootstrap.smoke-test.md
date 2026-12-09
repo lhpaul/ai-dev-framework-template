@@ -27,10 +27,12 @@ git@github.com:example-org/new-product.git`. It keeps the inherited
 `.ai-dev-workflow.yaml`, as a project created from the template does.
 
 Run every shell snippet of the design step that a step reaches (Step 8.5
-start snippet, Step 10.6 pre-write and verification snippets) once with
-`bash` and once with `zsh` in at least Steps 2, 4 and 11, and confirm the
-output is the same. Step 4 reaches all three snippets; Steps 2 and 11 reach
-only the start snippet.
+start snippet and answers check, Step 10.6 write and verification snippets)
+once with `bash` and once with `zsh`, and confirm the output is the same
+apart from temporary paths. Step 4 reaches all four snippets; Steps 2 and 11
+reach only the start snippet. The Step 10.6 write snippet runs evaluation
+point 3 (rows 2, 3 and 7, and the design root tests) before it writes
+anything.
 
 No application is started. No design assets exist for this item (no
 `## Design assets` section in #2208 and no `assets/` folder in the
@@ -235,12 +237,45 @@ opt-in check on the original file still reports Not opted in).
 3. Fresh project: name `/tmp/design` and stop answering.
 4. Fresh project with `ln -s "$(mktemp -d)" ui` (a symlink pointing outside
    the project): name `ui/design`, then `app/design`.
+5. Fresh project (plan Risks, P8 path validation aligned with the opt-in
+   check): run the answers check with each of `C:design`, `c:\design`,
+   `..\outside`, `ui\..\..\x`, `\\server\share`, an empty answer, a
+   blank answer, `./` and an answer holding a tab; then with `ui\design`.
+   Run the Step 10.6 write snippet with `DESIGN_ROOT_PATH` set to
+   `..\outside`.
+6. Fresh project, in Bash and in zsh: name `-x`, a root that begins with a
+   hyphen. Run the answers check, the Step 10.6 write snippet and the
+   verification snippet.
+7. Fresh projects, in Bash and in zsh, with the named root `ui/design`
+   (plan rule 6: the default root is tested at all three points):
+   (a) run the start snippet, then `mkdir design`, then the answers check and
+   the write snippet; (b) run the answers check, then create a file named
+   `design`, then the write snippet; (c) with `design` a dangling symlink,
+   run the answers check and the write snippet.
 
 **Expected result**: 1 creates `ui/design/` and a block with
 `root: "ui/design"`; opt-in check reports Opted in with that root; tree check
 Conforms. 2 asks again twice, then proceeds as in 1. 3 shows Declined and
 changes nothing. 4 asks again for `ui/design` and writes nothing through the
 symlink (the target folder stays empty), then proceeds with `app/design`.
+5: every answer in the first list is asked again at the question
+(`DESIGN_ANSWERS_CHECK=ask_again`, naming an absolute path, a `..` segment,
+an empty answer, the repository root or a control character), as the opt-in
+check would reject it; `ui\design` is accepted as `ui/design`; the write
+snippet with `..\outside` writes nothing and reports Not set up (scaffold
+unavailable) naming the containment check. 6: the answers check reports
+`DESIGN_ANSWERS_CHECK=ready` with `DESIGN_ROOT_PATH=-x`; the write snippet
+reports `DESIGN_WRITE=done`; the verification snippet reports
+`DESIGN_STEP_OUTCOME=set_up`; `-x/` holds the eight scaffold files; the
+block has `root: "-x"`; the opt-in check reports Opted in with
+`DESIGN_ROOT=-x`; the tree check Conforms. No command reads the root as an
+option. 7: (a) the start snippet reports `awaiting_answers`; the answers check
+and the write snippet report Already present with
+`DESIGN_DETAIL=something already exists at design`. (b) The answers check
+reports `ready`; the write snippet reports
+`DESIGN_STEP_OUTCOME=already_present` with the same detail. (c) Both report
+Already present. In every case nothing is written: `git status` shows only
+what the case created, and no `ui/` exists.
 
 ### Step 13: Rollback, checklist mapping and records
 
@@ -261,16 +296,26 @@ symlink (the target folder stays empty), then proceeds with `app/design`.
    Copying the tree into `ui/design` fails before P7. Afterwards run
    `chmod u+w ui`.
 4. Disposable project with `.ai-dev-workflow.yaml` deleted and no
-   integrations chosen; answer as in Step 4. Run Step 10.6 by hand, pause
-   right after P7 creates the file, and delete one scaffold file under
-   `design/` so the tree check fails. Then let P9 run.
-5. Compare the Step 12 checklist with the vault standard's Bootstrap
+   integrations chosen; answer as in Step 4. Run the Step 10.6 write snippet,
+   and before the verification snippet delete one scaffold file under
+   `design/` so the tree check fails. Then run the verification snippet.
+   Repeat, but this time also make the project folder read-only
+   (`chmod a-w .`) before the verification snippet, so the created file
+   cannot be deleted; afterwards run `chmod u+w .`.
+5. Tree-removal failure (plan Risks, P9): disposable project; record the
+   hash of `.ai-dev-workflow.yaml`; answer as in Step 4 and run the write
+   snippet. Before the verification snippet, delete `design/tokens.json` and
+   make `design/mockups/shared` read-only (`chmod a-w`). Run the
+   verification snippet. Repeat with the named root `ui/design`, making
+   `ui/design/mockups/example-app` read-only. Afterwards restore the write
+   permission.
+6. Compare the Step 12 checklist with the vault standard's Bootstrap
    checklist, item by item.
-6. Read the reference's "Starting from the scaffold" and "Forthcoming"
+7. Read the reference's "Starting from the scaffold" and "Forthcoming"
    sections.
-7. Run `git diff --stat origin/develop` on the implementation branch and the
+8. Run `git diff --stat origin/develop` on the implementation branch and the
    regression suites named in the plan's Testing Strategy.
-8. Read the implementation PR description.
+9. Read the implementation PR description.
 
 **Expected result**: 1 ends with no `design/` and an unchanged configuration,
 showing Not set up (scaffold unavailable) with the failing command (plan P9). 2: the
@@ -282,11 +327,19 @@ the original bytes (plan P9 rollback order, V18). 3: Not set up
 the recorded hash and mode, there is no `ui/design`, and `ui/` is still
 there (plan P9: the record taken before the copy). 4: Not set up (scaffold
 unavailable) naming the tree check; `.ai-dev-workflow.yaml` and `design/`
-are both gone, because the file did not exist before (plan P9). 5: every vault item appears once with its
-class (done by setup, left for the team, Reproduction only, or replaced by a
-template reference). 6: setup is linked; #2208 is no longer forthcoming. 7:
-only the files in plan P1 changed; the suites pass. 8: replacement text for
-"Bootstrap checklist" and "Where mockups live" is present.
+are both gone, because the file did not exist before (plan P9); in the
+repeat the file cannot be deleted, so `design/` is kept and the report gives
+`design/` and the leftover file (`DESIGN_ROLLBACK=config_not_restored`). 5:
+the configuration has the recorded hash and the opt-in check reports Not
+opted in; the files that could not be deleted stay, and the report says so:
+`DESIGN_ROLLBACK=tree_not_removed`, the design root path in
+`DESIGN_LEFT_IN_PLACE`, the number of entries left and each file left
+(`DESIGN_LEFT_FILE`); the same for `ui/design`. 6: every vault item appears
+once with its class (done by setup, left for the team, Reproduction only, or
+replaced by a template reference). 7: setup is linked; #2208 is no longer
+forthcoming. 8: only the files in plan P1 changed; the suites pass. 9:
+replacement text for "Bootstrap checklist" and "Where mockups live" is
+present.
 
 ### Last Step: Validate & Shut Down
 
