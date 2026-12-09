@@ -100,7 +100,13 @@ Each decision is stated here once; every other section refers to it by label.
        (`sort_by(.created_at) | reverse`, as today):
        `{head, by, reason, comment_id, comment_url, created_at, payload}`.
        Returns 1 on a failed or unparseable read; an empty read prints
-       nothing and returns 0.
+       nothing and returns 0. The read and jq output are captured into a
+       variable first (`out="$(set -o pipefail; gh ... | jq ...)" || return 1`,
+       today's shape), and printed only after that succeeds, so a failed read
+       prints nothing. Each wrapper likewise captures helper 1's output with
+       `|| return 1` before filtering it, and never pipes helper 1 straight
+       into helper 3, so no candidate from a failed read reaches a permission
+       check (BR8).
   2. `workflow_human_marker_author_permission <repo> <login> <permission_failure_mode>`
      - Reads `gh api "repos/$repo/collaborators/$login/permission" --jq '.permission // ""'`
        (today's argv).
@@ -423,12 +429,12 @@ line numbers in this plan are at `0d96c775`.
 | V12 | Occupancy reader consumers | `grep -rn -E 'codex_current_occupancy_comment_ids\|codex_unavailability_notice_present\|comment_only_reviewer_verdict "' --include='*.sh' --include='*.py' --include='*.md' . \| grep -v '^./docs/specs/' \| grep -v -E '^[^:]+:[0-9]+:\s*#'` (one search for V12 to V14) | Defined at 1347; called at 867 (`comment_only_reviewer_verdict`, every comment-only platform), 1438 (codex-github completion), 1619 (greptile trigger); no other file |
 | V13 | Notice scan consumers | V12 search | Defined at 781; called at 902 and 979 |
 | V14 | Verdict function consumers | V12 search | Called at 2251 (main loop) and 2524 (revalidation) |
-| V15 | Verdict output consumers | `git grep -n -E 'reviewerReport\|REVIEWER_REPORT' -- scripts .github ':!scripts/development-workflow/tests'`; `git grep -n 'apply-readiness-labels' -- .github scripts/development-workflow/pr-review-loop.sh` | Only `apply-readiness-labels.sh` itself; `pr-policy.yml:385` and `pr-review-loop.sh:10671`/`10686` use the exit status only |
+| V15 | Verdict output consumers | `git grep -n -E 'reviewerReport\|REVIEWER_REPORT' -- scripts .github ':!scripts/development-workflow/tests'`; `git grep -n 'apply-readiness-labels' -- .github scripts/development-workflow/pr-review-loop.sh` | Only `apply-readiness-labels.sh` itself; `pr-policy.yml:385` and `pr-review-loop.sh:10671`/`10686` use the exit status only. The second search also lists `pr-policy.yml:73`/`391`/`393` and `claude-code-review.yml:10` (comments and log text), `pr-review-loop.sh:6346`/`6459`/`6462` (the `--pr-agent-focus-labels` / `--inspect-pr-agent` classifier modes, dispatched at `apply-readiness-labels.sh:536` before any verdict code) and `pr-review-loop.sh:10663`/`10673`/`10685`/`10688`/`16885` (comments, log and printed instruction text); none reads verdict output |
 | V16 | New names unused | `git grep -n -E 'reviewer-waiver\|reviewer_waiver\|_occupancy_boundary_found\|MOCK_OCC_TIMELINE_RAW\|MOCK_OCC_HEAD_OID\|workflow_human_marker' -- scripts docs ':!docs/specs'`; `git ls-files \| grep -i waiver` | No match; only the spec file |
 | V17 | Suite registration and sync | `sed -n 1,30p scripts/development-workflow/select-test-suites.sh`; `grep -n 'path: scripts/development-workflow/$' sync-manifest.yaml` | Suites self-register through `# covers:` headers; `scripts/development-workflow/` is synced as a directory (line 109) |
 | V18 | Matrix digest inputs | `sed -n 1,30p scripts/development-workflow/tests/lib/readiness-matrix-record.py`; `grep -n 'source' scripts/development-workflow/tests/lib/readiness-label-matrix-driver.sh` | The record hashes every `MOCK_*` variable in the producer environment; the matrix driver sources `readiness-label-fixture.sh` |
 | V19 | No timeline fixture lacks `databaseId` | `grep -n -o '{"__typename":"IssueComment"[^}]*}' scripts/development-workflow/tests/test-*.sh scripts/development-workflow/tests/lib/*.sh \| grep -v databaseId` (and the same for `PullRequestReview`) | No match |
-| V20 | No existing case has a Codex notice without review and verdict | `grep -n 'usage limits\|create an environment\|create a codex account' scripts/development-workflow/tests/*.sh scripts/development-workflow/tests/lib/*.sh`, then read each hit | Codex hits at readiness-suite lines 1622 to 1641 (the other hits are Bugbot); each Codex case runs with a Codex review or a clean root verdict on the head |
+| V20 | No existing case has a Codex notice without review and verdict | `grep -n 'usage limits\|create an environment\|create a codex account' scripts/development-workflow/tests/*.sh scripts/development-workflow/tests/lib/*.sh`, then read each hit | Readiness-suite hits are all Codex, at lines 1622 to 1641; each runs with a Codex review or a clean root verdict on the head. The other hits are in `test-local-ai-reviewer.sh` and `test-pr-review-loop-failure-paths-{1,2,3}.sh`, which exercise those scripts' own notice handling; where `pr-review-loop.sh` reaches this helper it reads the exit status only (V15), which is 1 for both `reviewer-check-absent` and `reviewer-unavailable` |
 | V21 | Dismissed reviews excluded from head binding | `grep -n 'DISMISSED' scripts/development-workflow/codex-github-evidence-lib.sh scripts/development-workflow/codex-github-reviewer.sh scripts/development-workflow/apply-readiness-labels.sh` | `apply-readiness-labels.sh:876`; `codex-github-evidence-lib.sh:169`; `codex-github-reviewer.sh:2246` to `2264` |
 | V22 | `gh` permission-read behavior | Factual claim evidence, Rule 1 record A | Non-collaborators on this public repository read `read` (exit 0); 404 only for missing users or repositories |
 | V23 | Codex notice wording | Factual claim evidence, Rule 1 record B | Existing classifier matched real notices and one non-notice |
@@ -709,8 +715,11 @@ Timeline parser cases (Area 2 ported plus Area 6):
 
 Ronda's suite (ported, H13; V32) already holds the timeline rows T1, T3 to
 T7, T9 (the `IssueComment` node only), T11 and T12 and the marker rows E1,
-E5, E13 (other head), E14 (other platform), E15 (blank reason), E17 (mismatch) and E18 (bot); every other row
-is a new case in Area 3b, 2 or 6. The implementation PR body maps each E and
+E4, E13 (other head), E14 (other platform), E15 (blank reason), E17 (mismatch) and E18 (bot); every other row
+is a new case in Area 3b, 2 or 6. Ronda's `marker_not_first_line` is E4, not
+E5: its prefix `'Quoting an old note:\n'` passes through `jq --arg`, so the
+`\n` is a literal backslash and `n` and the marker stays on line 1. E5 needs
+its own case with a real newline. The implementation PR body maps each E and
 T row to its named case.
 
 **Suppression semantics.** The waiver works like a suppression directive, so:
