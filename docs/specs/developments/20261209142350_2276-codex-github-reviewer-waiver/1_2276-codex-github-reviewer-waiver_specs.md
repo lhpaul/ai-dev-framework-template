@@ -74,6 +74,9 @@ Product constraints for this spec, not reopened here:
 1. The human posts a pull request conversation comment whose first line is the
    waiver marker, naming the `codex-github` platform, the full 40-character
    current head and a non-empty reason. Free text may follow on later lines.
+   The marker has the same shape as the #2116 override marker, for example
+   `<!-- reviewer-waiver:v1 {"platform":"codex-github","head":"<40-character head>","reason":"<why>"} -->`;
+   an optional `by` value names the comment author.
 2. The workflow runs the readiness gate again.
 
 **Postconditions**:
@@ -127,7 +130,7 @@ Codex reviews it.
 
 **Steps**: The readiness gate evaluates `codex-github`.
 
-**Postconditions**, each refusing as today, with the waiver not reported:
+**Postconditions**, each refusing, with the waiver not reported:
 
 - Codex left a blocking verdict: refusal stays `blocking-findings`.
 - Codex left inline comments, reviews or unresolved, non-outdated review
@@ -140,6 +143,9 @@ Codex reviews it.
 
 **Considerations**:
 
+- The unavailability refusal does not depend on a waiver: with no review, no
+  verdict and no waiver, a notice in the current occupancy also refuses
+  `reviewer-unavailable` (previously `reviewer-check-absent`).
 - An unavailability notice from an earlier head does not block a waiver on
   the current head.
 - When GitHub records no head transition for the current head, every notice
@@ -188,10 +194,11 @@ Codex reviews it.
   `codex-occupancy-timeline-parse-failed`. An unreadable timeline is never
   treated as an empty one.
 - **BR6 — Same rule for every occupancy-bounded check.** The fail-closed
-  timeline rule in BR5 also applies to the gate's other checks that use head
-  occupancy (codex-github completion evidence and the greptile trigger). An
-  unreadable timeline there escalates with the same two codes instead of
-  reading as missing evidence.
+  timeline rule in BR5 also applies to the gate's other reads of head
+  occupancy: the current-head review binding used for every comment-only
+  reviewer platform (not only `codex-github`), codex-github completion
+  evidence, and the greptile trigger. An unreadable timeline there escalates
+  with the same two codes instead of reading as missing evidence.
 - **BR7 — Per-platform waiver state.** A waiver decision is made afresh on
   every evaluation and belongs to `codex-github` only. Evaluating a later
   platform in the same run neither carries a waiver over to it nor erases the
@@ -215,24 +222,32 @@ Existing refusal reasons used here are unchanged: `reviewer-check-absent`,
 
 ### Decision matrix (codex-github on the current head)
 
-Rows are evaluated in this order; the first matching row decides.
+Rows are evaluated in this order; the first matching row decides. As in
+Ronda, the gate reads the occupancy timeline before it examines any Codex
+verdict, so an unreadable timeline escalates even when a verdict exists.
 
 | # | Condition | Outcome |
 | - | --------- | ------- |
-| 1 | Codex left a blocking verdict | Refuse `blocking-findings` (unchanged) |
-| 2 | Codex left a clean verdict for the head | Existing clean path (unchanged; waiver not consulted) |
-| 3 | Occupancy timeline fetch fails or is empty | Escalate `codex-occupancy-timeline-fetch-failed`, no label |
-| 4 | Occupancy timeline malformed (BR5) | Escalate `codex-occupancy-timeline-parse-failed`, no label |
-| 5 | Unavailability notice in the current occupancy (or anywhere, when no head transition is recorded) | Refuse `reviewer-unavailable` |
-| 6 | No qualifying waiver (BR1, BR2, BR8 or Use Case 4) | Refuse `reviewer-check-absent` (unchanged) |
-| 7 | Qualifying waiver, finding scan counts a finding | Refuse `blocking-findings`; waiver not reported |
-| 8 | Qualifying waiver, finding scan read fails | Escalate (existing finding-scan escalation); waiver not reported |
-| 9 | Qualifying waiver, no findings | `codex-github` passes as waived; readiness continues with the remaining checks |
+| 1 | Occupancy timeline fetch fails or is empty | Escalate `codex-occupancy-timeline-fetch-failed`, no label |
+| 2 | Occupancy timeline malformed (BR5) | Escalate `codex-occupancy-timeline-parse-failed`, no label |
+| 3 | Codex left a review on the head during its current occupancy | Existing review path (unchanged; waiver not consulted) |
+| 4 | Conversation comments unreadable | Escalate `issue-comment-fetch-failed` (existing code), no label |
+| 5 | Codex's newest verdict comment for the head is blocking | Refuse `blocking-findings` (unchanged) |
+| 6 | Codex's newest verdict comment for the head is clean | Existing clean path (unchanged; waiver not consulted) |
+| 7 | Unavailability notice in the current occupancy (or anywhere, when no head transition is recorded) | Refuse `reviewer-unavailable`, with or without a waiver |
+| 8 | No qualifying waiver (BR1, BR2, BR8 or Use Case 4) | Refuse `reviewer-check-absent` (unchanged) |
+| 9 | Qualifying waiver, finding scan counts a finding | Refuse `blocking-findings`; waiver not reported |
+| 10 | Qualifying waiver, finding scan read fails | Escalate (existing finding-scan escalation); waiver not reported |
+| 11 | Qualifying waiver, no findings | `codex-github` passes as waived; readiness continues with the remaining checks |
 
-Rows 3–5 are reached only when Codex left no review and no clean verdict on
-the head. Other paths that read the same timeline follow BR6; a path that
-never reads the timeline is unchanged. Readiness conditions outside this
-matrix (CI, other reviewers, labels) are evaluated as today.
+Rows 7–11 are reached only when Codex left no review and no verdict comment
+on the head during its current occupancy. Rows 1, 2 and 4 apply to every
+read of the timeline or the conversation comments on this path, including the
+re-reads on the waiver path; a failed read of the comments while looking for
+a waiver grants no waiver and falls to row 8 (BR8). Other paths that read the
+same timeline follow BR6; a path that never reads the timeline is unchanged.
+Readiness conditions outside this matrix (CI, other reviewers, labels) are
+evaluated as today.
 
 ---
 
@@ -254,8 +269,16 @@ matrix (CI, other reviewers, labels) are evaluated as today.
 The readiness gate and its shared library are synced to consumer
 repositories. The change adds an accept path that only a human marker can
 open, and tightens timeline reads to fail closed. A consumer that never posts
-the marker sees the same verdicts, except that an unreadable occupancy
-timeline now escalates instead of refusing. Consumers that configure
+the marker sees the same verdicts, with two exceptions:
+
+- an unreadable or malformed occupancy timeline now escalates instead of
+  reading as empty, for every comment-only reviewer platform (BR6);
+- a `codex-github` reviewer that left no review and no verdict comment but
+  posted an unavailability notice in the current occupancy now refuses with
+  `reviewer-unavailable` instead of `reviewer-check-absent`. Both refuse and
+  apply no label; only the reported reason changes.
+
+Consumers that configure
 `codex-github` (such as Ronda) gain the recorded exit. No GitHub Actions
 workflow or repository configuration changes.
 
@@ -279,6 +302,8 @@ workflow or repository configuration changes.
 - [ ] **AC5** — With a valid waiver, a Codex unavailability notice in the
   current occupancy refuses `reviewer-unavailable`; a notice from an earlier
   head does not block; with no recorded head transition any notice refuses.
+  With no review, no verdict comment and no waiver, a notice in the current
+  occupancy also refuses `reviewer-unavailable`.
 - [ ] **AC6** — A failed timeline fetch escalates with
   `codex-occupancy-timeline-fetch-failed`; GraphQL errors, a missing pull
   request, non-list nodes, no pages, or a node without an identifier escalate
@@ -290,7 +315,9 @@ workflow or repository configuration changes.
 - [ ] **AC8** — A later comment-only platform evaluated in the same run neither
   inherits nor erases the `codex-github` waiver.
 - [ ] **AC9** — Without any waiver marker, every existing readiness test
-  passes unchanged, apart from the BR6 change for unreadable timelines.
+  passes unchanged. The only verdict changes are the two listed in the
+  Template-Fit Check: the BR6 escalation for an unreadable timeline, and the
+  `reviewer-unavailable` reason for a Codex notice with no review (AC5).
 - [ ] **AC10** — The waiver test suite from Ronda is ported and runs in the
   template's test harness with local fixtures only; each new fail-closed rule
   has planted-violation proof recorded in the implementation pull request.
