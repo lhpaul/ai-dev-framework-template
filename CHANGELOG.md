@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.53.0] - 2026-12-09
+
+### Added
+
+- **Project setup offers an optional design step** (#2208): setup asks whether a new project has a user interface and, if the team wants HTML mockups, where they live (knowledge or product repository) and what kind they are (design intent or reproduction), stating the consequences at the moment of choice. When the design tree lives in the repository being set up, setup copies the design scaffold in the chosen layout and writes the `design` opt-in block; any other answer leaves the project as before.
+- **Mockup framework layout and design opt-in key** (#2211): the HTML Mockup Framework contract lives in `docs/workflow/development-workflow/mockup-framework.md` (design tree, repository types, token rules, README sections, source-of-truth hierarchy). An opt-in starter tree ships under `template/design-scaffold/` (never copied by sync), `.ai-dev-workflow.yaml` documents an inactive `design:` block, and `workflow_design_opt_in` in `workflow-lib.sh` reports Not opted in, Opted in or Invalid configuration.
+- **Mockup viewer and shell scaffold** (#2207): the design scaffold ships `mockups/shared/viewer.js` and `viewer.css` with a working example — full-bleed canvas with pages and inspector drawers, a persistent viewport switch and a `chrome=off` capture mode — that opens over `file://` or HTTP with no build step.
+- **Mockup manifest contract and verify script** (#2206): the `mockup-manifest.js` contract is documented (data-only form, screen and state fields, navigation, `#screen=&state=` links, token mirroring), and `mockup-manifest-verify.sh` checks a manifest or opted-in design tree without executing it, lists the screen and state ids a spec may cite, and reports whether a citation resolves.
+
+### Fixed
+
+- **Large comment bodies no longer read as "not found" under `pipefail`** (#2144, #2229, #2285, #2286): `workflow-lib.sh`, the Protocol 91 Step 8a readiness checklist (checks 0.5 and 0.6), `pr-review-loop.sh`, `pr-ci-loop.sh`, `apply-readiness-labels.sh` and `workflow-branch-push-guard.sh` now pass bodies to `grep -q` through a here-string instead of a pipe, so a body over the pipe buffer (~64 KB) can no longer turn a real match into a miss or stop the push guard without a result.
+- **PR-Agent draft gate keeps more hidden markup visible** (#2046, #2257): a review no longer reads as clean when a form feed stands where GFM needs a blank line, a list-nested fence ends early, a line-leading or inline HTML block (`<summary>`, `<details>`, `<table>`) precedes a fence, an HTML block opens on a list marker line, or a lone carriage return ends a line. These now escalate.
+- **PR-Agent findings with mixed-width backticks no longer escalate** (#2078): a complete one- or two-backtick span holding a run of the other width is published as escaped HTML code, so the draft gate can classify it; the gate itself still rejects raw mixed-width backticks.
+- **A change to the PR-Agent runtime now runs the suites that depend on it** (#2277): CI selects the readiness matrix suites and the PR-Agent/CodeRabbit reviewer-loop suite when `pr-agent-runtime.py` changes.
+- **Human override satisfies the expensive-reviewer gate** (#2166): a head-bound `local-ai-reviewer` override recorded as `skipped|human_override` counts as a clean local verdict, and as peer evidence only for `local-ai-reviewer`; `unavailable` and `disabled_by_config` skips stay refused.
+- **Expensive-reviewer gate no longer reports `peer_reviewer_not_run` spuriously** (#1924): workflow scripts stop expanding empty arrays as `"${arr[@]:-}"` (one empty argument) and use the Bash 3.2-safe `${arr[@]+"${arr[@]}"}` form at 22 call sites.
+- **Local AI reviewer shows suggestion text** (#2171): non-blocking findings print as `SUGGESTION_<n>_PATH/LINE/BODY` (redacted like blocking findings) and appear in the evidence file's new `suggestions` array; a suggestions-only review is still `RESULT=clean`.
+- **Reviewer loop has a terminal-state checklist** (#1377): a run keeps polling until it is ready for human review, re-runs after a fixer, escalates with a named reason, or stops as Waiting on reviewer; no run is reported done while a configured reviewer is pending.
+- **CI loop no longer flags production deploys on hotfix backports** (#2259): `pr-ci-loop.sh` stops expecting a `push` run from another branch (such as `Deploy Web to Prod` on `main`) when the workflow at the PR head would not run for the PR branch or base; missing push runs on the PR branch and missing `pull_request` workflows still report `expected_checks_missing`.
+- **Workflow test suites no longer time out at 600 s** (#2143): suites may run 900 s, full runs use 12 shards instead of 8, and the repository variable `WORKFLOW_TESTS_SUITE_TIMEOUT_SECONDS` overrides the cap. Consumers get this after syncing `workflow-tests.yml`.
+- **Release scope no longer stalls on not-planned items left in Merged** (#1952): `workflow-merge-budget.py project-release` excludes issues closed as not planned with no merged PR and lists them in `excludedNotPlanned`; any other Merged item without merge evidence still stops the release, and nested-helper deferrals now show the helper's reason.
+- **Epic tooling recognizes `feat/` branches** (#2223): the scope resolver, delegated gate, audit trail and checkpoint lifecycle treat `feat/` like `feature/`, so a `feat/` child is no longer seen as unstarted and no longer skips the `ready-for-regression` requirement.
+- **`/run-work` resolves Linear identifiers** (#1455): a single identifier such as `LEA-233` redirects to `/run-item`; a list containing Linear identifiers stays `ambiguous` and says to run each individually.
+- **Completion self-check accepts Linear follow-up IDs** (#2221): `item-completion-self-check.sh --followup` takes `<TEAM>-<number>` beside GitHub issue numbers and checks it for a closing keyword in the PR title, body or commits.
+- **Tracker status updates work when `workflow-lib.sh` is sourced from zsh** (#1860): the library records its own directory under zsh, so it reads `.ai-dev-workflow.yaml` and resolves the project number; an unresolved project number now also warns on stderr.
+- **Spec PRs can carry their design assets** (#1994): `check-documentation-stage-alignment.sh` accepts `<dev-folder>/assets/` files when the same PR changes that folder's spec; assets-only PRs, other folders and `.`/`..` paths are still rejected.
+- **WS007 skips inherited template scripts when the base has no `sync-manifest.yaml`** (#2015): such as a consumer's first release against an empty `main`; `always_sync` files are skipped with a note and the repository's own scripts are still checked.
+- **COUNT001 no longer merges two checklists separated by indented prose** (#1812): a less-indented prose paragraph after a blank line now ends the list, as in CommonMark.
+- **Test hardening** (#1448, #2169, #2262, #2263): a regression test pins `post-merge-cleanup.sh` restoring a detached HEAD; local reviewer fixtures are hermetic (local bare `origin`, minimal doctrine) so consumer presets that probe reachability pass offline; three suites resolve `REPO_ROOT` from the worktree, not the main clone; readiness fixtures get the blank line GFM needs before a fence after `</table>`.
+
 ## [0.52.0] - 2026-11-24
 
 ### Added
@@ -3502,7 +3533,8 @@ Known limitation: human-verification headings split by HTML comments can still b
 - `.claude/settings.json` with pre-approved permissions for common git and fetch operations; `.claude/settings.local.json.example` documenting machine-specific overrides for optional integrations
 - `.gitignore` covering local Claude settings, `.env` files, and common system files
 
-[Unreleased]: https://github.com/lhpaul/ai-dev-framework-template/compare/v0.52.0...HEAD
+[Unreleased]: https://github.com/lhpaul/ai-dev-framework-template/compare/v0.53.0...HEAD
+[0.53.0]: https://github.com/lhpaul/ai-dev-framework-template/compare/v0.52.0...v0.53.0
 [0.52.0]: https://github.com/lhpaul/ai-dev-framework-template/compare/v0.51.0...v0.52.0
 [0.51.0]: https://github.com/lhpaul/ai-dev-framework-template/compare/v0.50.0...v0.51.0
 [0.50.0]: https://github.com/lhpaul/ai-dev-framework-template/compare/v0.49.0...v0.50.0
