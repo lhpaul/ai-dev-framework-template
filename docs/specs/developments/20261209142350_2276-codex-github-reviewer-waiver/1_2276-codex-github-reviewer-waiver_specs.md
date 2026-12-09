@@ -294,9 +294,11 @@ workflow or repository configuration changes.
 
 ## Acceptance Criteria
 
-- [ ] **AC1** — With `codex-github` configured, no Codex review on the head,
-  and a valid waiver for the current head posted during its current occupancy
-  by a user with write permission, readiness applies the label and reports
+- [ ] **AC1** — With `codex-github` configured, no Codex review and no Codex
+  verdict comment on the head, no Codex unavailability notice in the current
+  occupancy, no Codex findings on the head, and a valid waiver for the current
+  head posted during its current occupancy by a user with write permission
+  (matrix row 11), readiness applies the label and reports
   `codex-github:waived` with author, head, reason and comment (plain and JSON).
 - [ ] **AC2** — A waiver naming another head, another platform, a blank reason,
   a mismatching `by`, a bot author, an author with read-only permission, or a
@@ -304,9 +306,13 @@ workflow or repository configuration changes.
   `reviewer-check-absent`.
 - [ ] **AC3** — A waiver posted during an earlier occupancy of the same head
   (A, B, A) is ignored; a head with no recorded transition accepts no waiver.
-- [ ] **AC4** — With a valid waiver, an unresolved non-outdated Codex review
-  thread, inline comment or review on the head refuses `blocking-findings`
-  and the verdict reports no waiver.
+- [ ] **AC4** — With a valid waiver and no Codex review that counts as a
+  current-occupancy review (matrix row 3), any Codex finding the shared finding
+  scan counts on the head refuses `blocking-findings` and the verdict reports
+  no waiver (matrix row 9). This covers an unresolved non-outdated Codex review
+  thread, a Codex inline comment, and a finding left under a dismissed Codex
+  review. A Codex review that counts under row 3 keeps the existing review
+  path and its existing outcomes.
 - [ ] **AC5** — With a valid waiver, a Codex unavailability notice in the
   current occupancy refuses `reviewer-unavailable`; a notice from an earlier
   head does not block; with no recorded head transition any notice refuses.
@@ -314,8 +320,9 @@ workflow or repository configuration changes.
   occupancy also refuses `reviewer-unavailable`.
 - [ ] **AC6** — A failed timeline fetch escalates with
   `codex-occupancy-timeline-fetch-failed`; GraphQL errors, a missing pull
-  request, non-list nodes, no pages, or a current-occupancy node without an
-  identifier escalate with `codex-occupancy-timeline-parse-failed`. No label
+  request, non-list nodes, no pages, or a comment or review node after the
+  current head's last transition without an identifier escalate with
+  `codex-occupancy-timeline-parse-failed`. No label
   is applied and no waiver is reported in any of these cases.
 - [ ] **AC7** — A permission read answering "not a collaborator" drops only
   that author; any other failed permission read or an unreadable comment read
