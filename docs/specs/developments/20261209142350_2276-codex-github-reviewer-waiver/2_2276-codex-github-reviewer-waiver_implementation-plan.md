@@ -73,7 +73,8 @@ Each decision is stated here once; every other section refers to it by label.
 
 - **P2 — Shared marker rules (D5, AC11).** Three new functions in
   `workflow-lib.sh`, placed directly above `workflow_reviewer_human_override_json`
-  (today at line 5258, V10). They hold every rule the two markers share; each
+  (its header comment starts at line 5258 and the function at 5278, V10).
+  They hold every rule the two markers share; each
   marker keeps its outcome through two mode parameters.
 
   1. `workflow_human_marker_candidates <repo> <pr> <head> <marker> <first_line_mode>`
@@ -237,7 +238,7 @@ Each decision is stated here once; every other section refers to it by label.
   | H8 verdict fields | `emit_verdict` ~1879 and ~1897 | P9 (plain and JSON bullets) | Template's JSON is a one-line `python3 -c` with argv 1 to 11 and no #197 block (V5); rewrite it as a multi-line program and use argv 12 and 13 |
   | H9 reviewer report | ~2420 | P9 (reviewer report bullet) | None |
   | H10 fixture | `readiness-label-fixture.sh` ~228 | Same lines (file identical, V8) | None; add no new env assignment (Rule 6 record S1) |
-  | H11 AC8 cases | `test-apply-readiness-labels.sh` after `coderabbit_addressed_finding_not_blocking_result` | After line 1356 | Template has no `_empty_rollup` (V9): save `MOCK_PR_JSON` before the block and restore that saved value after it |
+  | H11 AC8 cases | `test-apply-readiness-labels.sh` after `coderabbit_addressed_finding_not_blocking_result` | After line 1356 | None: the block ports verbatim. `_empty_rollup` is defined in the sourced `readiness-label-fixture.sh` (line 543, V9), and `MOCK_PR_JSON` is `$_empty_rollup` at the anchor (line 1308), so Ronda's restore line is correct as written |
   | H12 library | `workflow-lib.sh` new `workflow_reviewer_waiver_json` after the override | P2 and P3 | Template shares the rules instead of a second copy (D5) |
   | H13 suite | `test-reviewer-waiver.sh` | New file, same path | Header `#193` becomes `#2276`; extra areas (Testing Strategy) |
   | H14 docs | P93 after the #197 section | After the #2116 section (P13) | Template has no #197 section |
@@ -341,10 +342,10 @@ Each decision is stated here once; every other section refers to it by label.
   | Shape guard, nodes-type disjunct | Drop the array-type test | `timeline_nodes_not_array_*`, `timeline_null_pullrequest_*` |
   | Shape guard, empty-pages disjunct | `length == 0` to `false` | `timeline_empty_pages_*` |
   | Missing `databaseId` | `error(...)` to `0` | `timeline_comment_without_id_*` |
-  | BR6 on other paths | Same `errors` plant as above | `br6_*` (Area 6) |
+  | BR6 on other paths | Same `errors` plant as above; the nodes-type plant covers the greptile case | `br6_coderabbit_parse_failed_*` (errors plant), `br6_greptile_parse_failed_*` (nodes-type plant) (Area 6) |
   | Waiver occupancy membership | `index($cid) != null` to `true` | `waiver_from_earlier_occupancy_not_waived_*` |
-  | No transition accepts no waiver | Drop the `_occupancy_boundary_found` check in P6 | `no_transition_waiver_refused_*`, `occ_no_boundary_false` |
-  | Notice bound fallback | `null` fallback to `[]` | `no_transition_notice_not_waived_*`, `unavailability_not_waived_*` |
+  | No transition accepts no waiver | Drop the `_occupancy_boundary_found` check in P6 | `occ_no_boundary_false`, `occ_boundary_unset_false`. End to end, `no_transition_waiver_refused_*` cannot isolate this check, because no boundary already yields an empty `_occupancy_out`; it stays a behavior case, not this plant's proof |
+  | Notice bound fallback | `null` fallback to `[]` | `no_transition_notice_not_waived_*` (`unavailability_not_waived_*` runs with a boundary, because the suite exports `MOCK_OCC_HEAD_OID`, so it does not reach the fallback) |
   | Notice bound to occupancy | Always pass `null` | `stale_notice_earlier_head_*` |
   | Notice refuses | Remove the row 7 refusal | `unavailability_not_waived_*`, `current_occupancy_notice_not_waived_*`, `notice_without_waiver_unavailable_*` |
   | Finding scan with a waiver | Remove the row 9 scan | `waiver_unresolved_thread_still_blocks_*`, `waiver_inline_finding_still_blocks_*`, `waiver_dismissed_review_body_blocks_*` |
@@ -416,7 +417,7 @@ line numbers in this plan are at `0d96c775`.
 | V6 | `count_reviewer_blocking_findings` divergence | Same `diff` on that function | Only `<<< "$body"` vs `<<<"$body"`, two lines |
 | V7 | `revalidate_reviewer_state` | Same `diff` | Identical |
 | V8 | Readiness fixture | `git -C <ronda> show 5f752365^:scripts/development-workflow/tests/lib/readiness-label-fixture.sh \| diff - scripts/development-workflow/tests/lib/readiness-label-fixture.sh` | No difference |
-| V9 | Readiness suite anchors | Same `diff` for `test-apply-readiness-labels.sh`; `grep -n '_empty_rollup=\|coderabbit_addressed_finding_not_blocking_result' scripts/development-workflow/tests/test-apply-readiness-labels.sh` | Only Ronda's #181 `stale_ledger` case differs; anchor at line 1356; no `_empty_rollup` |
+| V9 | Readiness suite anchors | Same `diff` for `test-apply-readiness-labels.sh`; `grep -n 'coderabbit_addressed_finding_not_blocking_result' scripts/development-workflow/tests/test-apply-readiness-labels.sh`; `grep -rn '_empty_rollup=' scripts/development-workflow/tests/`; last `MOCK_PR_JSON=` before line 1356 | Only Ronda's #181 `stale_ledger` case differs; anchor at line 1356; `_empty_rollup` defined at `tests/lib/readiness-label-fixture.sh:543` (as in Ronda's base); last assignment before the anchor is `MOCK_PR_JSON="$_empty_rollup"` at line 1308 |
 | V10 | Override helper today | `grep -n '^workflow_reviewer_human_override_json()' scripts/development-workflow/workflow-lib.sh`; read lines 5258 to 5312 | Defined at 5278; lead `[ \t\r\n]*` at 5289; permission failure `\|\| continue` at 5306 |
 | V11 | Override consumers (Rule 5) | `git grep -n 'workflow_reviewer_human_override_json' -- scripts`; `git grep -l 'reviewer-loop-human-override' -- scripts docs/workflow .claude .agents .codex .cursor REVIEW.md AGENTS.md` | Callers: `apply-readiness-labels.sh:1295`, `item-completion-self-check.sh:966`, `pr-review-loop.sh:9520`, and `tests/test-pr-review-loop-human-override.sh` (Area 2116a). Marker text also in `tests/test-item-completion-self-check.sh`, `tests/test-apply-readiness-labels.sh` and Protocol 93 |
 | V12 | Occupancy reader consumers | `grep -rn -E 'codex_current_occupancy_comment_ids\|codex_unavailability_notice_present\|comment_only_reviewer_verdict "' --include='*.sh' --include='*.py' --include='*.md' . \| grep -v '^./docs/specs/' \| grep -v -E '^[^:]+:[0-9]+:\s*#'` (one search for V12 to V14) | Defined at 1347; called at 867 (`comment_only_reviewer_verdict`, every comment-only platform), 1438 (codex-github completion), 1619 (greptile trigger); no other file |
@@ -537,8 +538,8 @@ does not decide (row 8).
   `test-apply-readiness-labels.sh` (added lines only, all inside the H11
   block). Discharged at step 9 with
   `git diff --stat origin/develop -- <those files>` and
-  `git diff origin/develop -- scripts/development-workflow/tests/test-apply-readiness-labels.sh | grep -c '^-[^-]'`
-  returning 0.
+  `git diff --numstat origin/develop -- scripts/development-workflow/tests/test-apply-readiness-labels.sh`
+  showing `0` in the deleted-lines column.
 - S3: "Each plant is restored before the next one and none is committed."
   Scope: every P14 row. Discharged at step 8: after the last plant
   `git status --short` shows only intended files and
