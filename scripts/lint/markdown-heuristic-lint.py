@@ -14,6 +14,12 @@ Two checks are implemented:
       disagrees with the count of list items in the section immediately
       following (within 30 lines).
 
+      COUNT001 does not run on CHANGELOG.md or on fragments under a
+      changelog.d/ directory. Every changelog entry is itself a top-level
+      list item, so a count phrase in an entry's prose would be compared
+      against however many entries follow it, which is unrelated (#2284).
+      GLOB001 still runs on those files.
+
 Both checks support inline suppression via:
     <!-- markdown-heuristic-disable GLOB001 -->
     <!-- markdown-heuristic-disable COUNT001 -->
@@ -27,6 +33,7 @@ Exit codes:
     1 — one or more violations found
 """
 
+import os
 import re
 import sys
 from typing import List, Optional
@@ -370,6 +377,15 @@ def check_count001(path: str, lines: List[str]) -> List[str]:
     return findings
 
 
+def _is_changelog_path(path: str) -> bool:
+    """Return True for CHANGELOG.md or a fragment under a changelog.d/ directory."""
+    normalized = os.path.normpath(path)
+    if os.path.basename(normalized) == "CHANGELOG.md":
+        return True
+    parent_parts = os.path.dirname(normalized).split(os.sep)
+    return "changelog.d" in parent_parts
+
+
 def lint_file(path: str) -> List[str]:
     """Run all heuristic checks on one file and return findings."""
     try:
@@ -380,7 +396,8 @@ def lint_file(path: str) -> List[str]:
 
     findings: List[str] = []
     findings.extend(check_glob001(path, lines))
-    findings.extend(check_count001(path, lines))
+    if not _is_changelog_path(path):
+        findings.extend(check_count001(path, lines))
     return findings
 
 
