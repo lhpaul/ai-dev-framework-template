@@ -223,6 +223,12 @@ Each decision is stated here once; every other section refers to it by label.
     `reviewerWaiver` (parsed object) only when the platform argument is
     non-empty, as two new trailing argv values. Without a waiver the JSON is
     byte-identical to today's.
+  - Extraction constraint: two test consumers (V33) cut `emit_verdict` out of
+    the script at the first newline followed by `}` and run it without the
+    gate's globals. So no line inside the function, the multi-line Python
+    included, may begin with `}` except the closing brace, and the new
+    globals are read only as `${reviewer_waiver_platform:-}` and
+    `${reviewer_waiver_json:-null}` (as Ronda).
   - Reviewer report: the main loop appends `<platform>:waived` instead of
     `<platform>:review` when `reviewer_waiver_platform` equals the platform
     (template line 2257).
@@ -447,6 +453,7 @@ line numbers in this plan are at `0d96c775`.
 | V30 | Fixture permission stub | `sed -n 272,284p scripts/development-workflow/tests/lib/readiness-label-fixture.sh` | An unlisted login exits 1 with no stderr, which the waiver treats as a non-404 failure; Ronda's suite wraps the stub to emit `HTTP 404` / `HTTP 502` |
 | V31 | Ronda change size | `git -C <ronda> show --stat 5f752365` | 7 files, 669 insertions, 11 deletions; the files are P10's H-rows |
 | V32 | Ronda suite case inventory | `git -C <ronda> show 5f752365:scripts/development-workflow/tests/test-reviewer-waiver.sh \| grep -n -E 'run_test "\|_expect_refused '` | Cases named in the Testing Strategy as ported, including `timeline_read_fails_*`, `timeline_empty_pages_*`, `timeline_graphql_error_*`, `timeline_errors_readable_*`, `timeline_null_pullrequest_*`, `timeline_nodes_not_array_*`, `timeline_comment_without_id_*`, `no_transition_notice_not_waived`, `waiver_from_earlier_occupancy_not_waived`, `marker_not_first_line`, `other_head`, `other_platform`, `blank_reason`, `by_mismatch`, `bot_author` |
+| V33 | `emit_verdict` test consumers and suites selected for the P1 files | `git grep -n 'emit_verdict' -- scripts ':!scripts/development-workflow/apply-readiness-labels.sh'`; `git grep -l 'covers: scripts/development-workflow/apply-readiness-labels.sh' -- scripts/development-workflow/tests`; `printf '%s\n' <P1 script and test paths> \| bash scripts/development-workflow/select-test-suites.sh --changed-files -` | `tests/test_diagnostic_kv_batch.py:90` (test B08, run by `test-diagnostic-kv-batch.sh`) and `tests/test_runner_diagnostic_emitters.py:573` (test D41, run by `test-runner-diagnostic-emitters.sh`) extract `emit_verdict` with `function_text`, which ends at the first `\n}`, and call it with only the pre-existing globals set. Suites declaring the readiness script also include `test-diagnostic-kv-batch.sh`, `test-runner-diagnostic-emitters.sh`, `test-pr-agent-runtime.sh`, `test-private-source-consumers.sh` and `test-private-source-authority.sh`. The selector prints `full run triggered by scripts/development-workflow/workflow-lib.sh`. Run at about 20:53Z in Step 7a cycle 3; `git diff --quiet 0d96c775 HEAD -- scripts` exits 0, so the result holds at `0d96c775` |
 
 ---
 
@@ -507,9 +514,9 @@ line numbers in this plan are at `0d96c775`.
   is the human's recorded decision. A false match (like 5267428173) refuses
   `reviewer-unavailable`, the safe direction.
 
-**Rule 5 — consumer outcomes after the change.** Searches are V11 to V15
-(whole repository for code, plus docs, agent and skill trees for the marker
-name).
+**Rule 5 — consumer outcomes after the change.** Searches are V11 to V15 and
+V33 (whole repository for code, plus docs, agent and skill trees for the
+marker name; V33 adds the test-side extractions of `emit_verdict`).
 
 | Changed unit | Consumer site | Path and outcome after the change |
 | --- | --- | --- |
@@ -524,6 +531,7 @@ name).
 | `comment_only_reviewer_verdict` (P7, P8) | line 2251, main loop | New rows 7 to 11 for `codex-github` only; other platforms unchanged apart from the BR6 parse |
 | same | line 2524, revalidation | Re-reads the waiver; a removed or invalid waiver refuses there (`reviewer-check-absent` from the function) |
 | `emit_verdict` (P9) | `refuse`, `escalate`, dry-run and final exits; `pr-policy.yml:385`, `pr-review-loop.sh:10671` and `10686` | Two kv lines and two JSON keys only when waived; external callers read the exit status only (V15) |
+| same | `test_diagnostic_kv_batch.py` B08 and `test_runner_diagnostic_emitters.py` D41 (V33) | The extracted function runs with no waiver global set, so it prints today's kv lines and JSON keys; this holds only under the P9 extraction constraint |
 
 No branch is removed or narrowed: the waiver block sits before the existing
 `reviewer-check-absent` refusal, which still receives every input the block
@@ -628,7 +636,11 @@ with additions only, Rule 6 record S2):
 `test-consumer-readiness-matrix-part-{1..4}.sh`,
 `test-readiness-partition-coverage.sh`,
 `test-consumer-tree-test-gating.sh` (it re-runs the edited readiness suite in
-a consumer tree and covers the edited fixture), plus
+a consumer tree and covers the edited fixture),
+`test-diagnostic-kv-batch.sh` and `test-runner-diagnostic-emitters.sh` (the
+`emit_verdict` consumers, V33), and every other suite
+`select-test-suites.sh --changed-files` selects for the P1 files (the
+`workflow-lib.sh` change selects the full run, V33), plus
 `bash scripts/development-workflow/select-test-suites.sh --report-gaps`,
 `shellcheck` on the two changed scripts and the new suite,
 `python3 scripts/lint/workflow-shell-guard-lint.py` and
