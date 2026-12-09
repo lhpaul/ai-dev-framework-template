@@ -298,6 +298,9 @@ workflow or repository configuration changes.
 
 ## Acceptance Criteria
 
+Each AC assumes the earlier matrix rows do not apply; the matrix's
+first-match order governs.
+
 - [ ] **AC1** — With `codex-github` configured, no Codex review and no Codex
   verdict comment on the head, no Codex unavailability notice in the current
   occupancy, no Codex findings on the head, and a valid waiver for the current
@@ -310,18 +313,18 @@ workflow or repository configuration changes.
   `reviewer-check-absent`.
 - [ ] **AC3** — A waiver posted during an earlier occupancy of the same head
   (A, B, A) is ignored; a head with no recorded transition accepts no waiver.
-- [ ] **AC4** — With a valid waiver and no Codex review that counts as a
-  current-occupancy review (matrix row 3), any Codex finding the shared finding
-  scan counts on the head refuses `blocking-findings` and the verdict reports
-  no waiver (matrix row 9). This covers an unresolved non-outdated Codex review
+- [ ] **AC4** — With a valid waiver, and no Codex review, verdict comment or
+  unavailability notice that decides first (matrix rows 3, 5, 6 and 7), any
+  Codex finding the shared finding scan counts on the head refuses
+  `blocking-findings` and the verdict reports no waiver (matrix row 9). This covers an unresolved non-outdated Codex review
   thread, a Codex inline comment, and a finding left under a dismissed Codex
   review. A Codex review that counts under row 3 keeps the existing review
   path and its existing outcomes.
-- [ ] **AC5** — With a valid waiver, a Codex unavailability notice in the
-  current occupancy refuses `reviewer-unavailable`; a notice from an earlier
-  head does not block; with no recorded head transition any notice refuses.
-  With no review, no verdict comment and no waiver, a notice in the current
-  occupancy also refuses `reviewer-unavailable`.
+- [ ] **AC5** — With no Codex review and no Codex verdict comment on the head
+  (matrix rows 3, 5 and 6 do not apply), a Codex unavailability notice in the
+  current occupancy refuses `reviewer-unavailable` with or without a valid
+  waiver (matrix row 7); a notice from an earlier head does not block; with no
+  recorded head transition any notice refuses.
 - [ ] **AC6** — A failed timeline fetch escalates with
   `codex-occupancy-timeline-fetch-failed`; GraphQL errors, a missing pull
   request, non-list nodes, no pages, or a comment or review node after the
