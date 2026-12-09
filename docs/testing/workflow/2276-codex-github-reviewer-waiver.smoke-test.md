@@ -190,13 +190,13 @@ for part in 1 2 3 4; do
   bash "scripts/development-workflow/tests/test-consumer-readiness-matrix-part-$part.sh" >/dev/null 2>&1; echo "consumer-$part exit=$?"
 done
 bash scripts/development-workflow/tests/test-readiness-partition-coverage.sh >/dev/null 2>&1; echo "partition exit=$?"
+bash scripts/development-workflow/tests/test-consumer-tree-test-gating.sh >/dev/null 2>&1; echo "consumer-tree exit=$?"
 grep -E '^(PASS|FAIL): (br6_|notice_without_waiver_unavailable|emit_verdict_json_no_waiver)' "$SMOKE_DIR/waiver.log"
 ```
 
 **Expected result**: the readiness suite reports `0 failed`; the `--numstat`
 line shows `0` in its second (deleted lines) column (only additions in that
-file); every matrix, consumer and
-partition run exits 0; the BR6 and delta cases pass: a coderabbit or greptile
+file); every matrix, consumer, partition and consumer-tree run exits 0; the BR6 and delta cases pass: a coderabbit or greptile
 platform with a malformed timeline escalates
 `codex-occupancy-timeline-parse-failed`, a codex-github notice with no review,
 no verdict and no marker refuses `reviewer-unavailable`, and the JSON verdict

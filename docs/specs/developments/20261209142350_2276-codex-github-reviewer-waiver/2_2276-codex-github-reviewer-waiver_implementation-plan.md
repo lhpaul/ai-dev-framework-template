@@ -620,7 +620,9 @@ with additions only, Rule 6 record S2):
 `test-item-completion-self-check.sh`, the new `test-reviewer-waiver.sh`,
 `test-readiness-label-matrix-part-{1..4}.sh`,
 `test-consumer-readiness-matrix-part-{1..4}.sh`,
-`test-readiness-partition-coverage.sh`, plus
+`test-readiness-partition-coverage.sh`,
+`test-consumer-tree-test-gating.sh` (it re-runs the edited readiness suite in
+a consumer tree and covers the edited fixture), plus
 `bash scripts/development-workflow/select-test-suites.sh --report-gaps`,
 `shellcheck` on the two changed scripts and the new suite,
 `python3 scripts/lint/workflow-shell-guard-lint.py` and
@@ -642,7 +644,7 @@ and the issue number (H13); Areas 3b, 5 and 6 and the extra cases marked
 | 3b Shared marker rules (added) | `marker_rules_*`: helper 1 and 3 unit cases against the parser edge cases below, in both modes; `override_leading_blank_line_accepted` pins the override's existing lead; `permission_mode_*`: helper 2 return codes for a permission, a 404 and a 502 in both modes | AC11 |
 | 4 Occupancy membership | Ported unit cases for `waiver_in_current_occupancy`, loaded with Ronda's `awk` extraction | AC3 |
 | 5 JSON verdict (added) | `emit_verdict_json_*`: `emit_verdict` extracted the same way: with a waiver the JSON has `reviewerWaiverPlatform` and `reviewerWaiver.by/head/reason/comment_url`; without one (`emit_verdict_json_no_waiver`) the JSON has neither key and equals today's key set | AC1, AC9 |
-| 6 BR6 (added) | `br6_coderabbit_parse_failed_*`: a coderabbit review on the head with a GraphQL `errors` timeline escalates `codex-occupancy-timeline-parse-failed`; `br6_greptile_parse_failed_*`: a greptile platform with a non-array nodes timeline escalates the same. The second no-marker delta is Area 2's `notice_without_waiver_unavailable`. The guard lives in one function (P4) and every comment-only platform reads the timeline first at line 867, so the later reads at 1438 and 1619 only run after that read succeeded; a per-caller case would need a call-counting stub and adds no coverage of the guard | AC6, AC9 |
+| 6 BR6 (added) | `br6_coderabbit_parse_failed_*`: a coderabbit review on the head with a GraphQL `errors` timeline whose `pullRequest` is readable and whose `nodes` is an array (T5, so only the `errors` disjunct rejects it and the P14 `errors` plant isolates it) escalates `codex-occupancy-timeline-parse-failed`; `br6_greptile_parse_failed_*`: a greptile platform with a non-array nodes timeline escalates the same. The second no-marker delta is Area 2's `notice_without_waiver_unavailable`. The guard lives in one function (P4) and every comment-only platform reads the timeline first at line 867, so the later reads at 1438 and 1619 only run after that read succeeded; a per-caller case would need a call-counting stub and adds no coverage of the guard | AC6, AC9 |
 
 The AC8 cases (H11) live in `test-apply-readiness-labels.sh`, as Ronda.
 
