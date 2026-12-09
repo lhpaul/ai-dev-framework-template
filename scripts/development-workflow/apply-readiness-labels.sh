@@ -1342,8 +1342,16 @@ coderabbit_cli_local_ai_ledger_verdict() {
 # an occupancy boundary; this mirrors it with the server-ordered timeline: the
 # boundary is the LAST PullRequestCommit for the head oid or
 # HeadRefForcePushedEvent whose afterCommit is the head oid, and only
-# IssueComment nodes after it qualify. No boundary found, or an unreadable
-# timeline, fails closed (empty set / escalate).
+# IssueComment nodes after it qualify. A failed or empty fetch escalates
+# codex-occupancy-timeline-fetch-failed. A response with GraphQL errors, no
+# pull request, timeline nodes that are not a list, no pages, or an
+# IssueComment / PullRequestReview node after the boundary without a
+# databaseId escalates codex-occupancy-timeline-parse-failed: an unreadable
+# timeline is never read as an empty one. When no boundary is found, the
+# sets are empty and _occupancy_boundary_found is 0; the codex-github waiver
+# path then accepts no waiver and falls back to the unbounded notice scan,
+# while the greptile path treats an empty set as no current-occupancy
+# evidence.
 codex_current_occupancy_comment_ids() {
   local _o_owner="${repo%%/*}" _o_name="${repo#*/}" _o_json
   if ! _o_json="$(gh api graphql --paginate --slurp \
@@ -1352,8 +1360,15 @@ codex_current_occupancy_comment_ids() {
       || [ -z "$_o_json" ]; then
     escalate codex-occupancy-timeline-fetch-failed
   fi
+  # A GraphQL error, a null pullRequest, or a page without an array of
+  # timeline nodes is an UNREADABLE timeline, never an empty one, so the shape
+  # guard errors before any node is read.
   if ! _occupancy_out="$(printf '%s\n' "$_o_json" | jq -c --arg sha "$head_sha" '
-        [ .[]?.data.repository.pullRequest.timelineItems.nodes[]? ] as $n
+        . as $pages
+        | if ($pages | length) == 0
+             or ([ $pages[]? | select(((.errors // null) != null) or (((.data.repository.pullRequest.timelineItems.nodes) | type) != "array")) ] | length) > 0
+          then error("occupancy timeline unreadable") else . end
+        | [ .[]?.data.repository.pullRequest.timelineItems.nodes[]? ] as $n
         | ([ $n | to_entries[]
              | select(
                  (.value.__typename == "PullRequestCommit" and ((.value.commit.oid // "" | ascii_downcase) == ($sha | ascii_downcase)))
@@ -1361,15 +1376,19 @@ codex_current_occupancy_comment_ids() {
                )
              | .key
            ] | last) as $b
-        | if $b == null then {c: [], r: []}
+        | if $b == null then {b: false, c: [], r: []}
           else {
-            c: [ $n[($b + 1):][] | select(.__typename == "IssueComment") | (.databaseId // 0) ],
-            r: [ $n[($b + 1):][] | select(.__typename == "PullRequestReview") | (.databaseId // 0) ]
+            b: true,
+            c: [ $n[($b + 1):][] | select(.__typename == "IssueComment") | (.databaseId // error("occupancy timeline node without databaseId")) ],
+            r: [ $n[($b + 1):][] | select(.__typename == "PullRequestReview") | (.databaseId // error("occupancy timeline node without databaseId")) ]
           }
           end
       ' 2>/dev/null)"; then
     escalate codex-occupancy-timeline-parse-failed
   fi
+  # _occupancy_boundary_found is 1 when GitHub recorded a head transition for
+  # head_sha and 0 when none was found.
+  _occupancy_boundary_found="$(printf '%s\n' "$_occupancy_out" | jq -r 'if .b then 1 else 0 end' 2>/dev/null)" || escalate codex-occupancy-timeline-parse-failed
   _occupancy_reviews_out="$(printf '%s\n' "$_occupancy_out" | jq -c '.r' 2>/dev/null)" || escalate codex-occupancy-timeline-parse-failed
   _occupancy_out="$(printf '%s\n' "$_occupancy_out" | jq -c '.c' 2>/dev/null)" || escalate codex-occupancy-timeline-parse-failed
 }

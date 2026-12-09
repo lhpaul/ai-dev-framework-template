@@ -119,6 +119,83 @@ _expect_escalated() {
 # @@AREAS_1_2@@
 
 echo ""
+echo "=== Area 2 (timeline): unreadable occupancy timelines fail closed ==="
+
+# An unreadable occupancy timeline escalates fail-closed: no waiver, no label.
+export MOCK_OCC_TIMELINE=''
+MOCK_ISSUE_COMMENTS="[$(_waiver maintainer User "$H40")]"
+export MOCK_OCC_TIMELINE_EXIT=1
+result="$(run_helper_platform "$_codex_config")"
+run_test "timeline_read_fails_not_waived_exit" "2" "${result%%|*}"
+run_test "timeline_read_fails_reason" "codex-occupancy-timeline-fetch-failed" "$(field "$result" REASON)"
+run_test "timeline_read_fails_no_waiver_field" "" "$(field "$result" REVIEWER_WAIVER_PLATFORM)"
+run_test "timeline_read_fails_no_label" "0" "$(_labels)"
+export MOCK_OCC_TIMELINE_EXIT=0
+# An empty timeline response is a failed read, never an empty timeline.
+export MOCK_OCC_TIMELINE_MODE=empty
+_expect_escalated timeline_empty_stdout codex-occupancy-timeline-fetch-failed
+export MOCK_OCC_TIMELINE_MODE=''
+
+# A GraphQL error or a null pullRequest is an UNREADABLE timeline, never an empty
+# one: it escalates fail-closed, with no waiver and no label.
+MOCK_ISSUE_COMMENTS="[$(_waiver maintainer User "$H40")]"
+export MOCK_OCC_TIMELINE_RAW='[{"errors":[{"message":"Something went wrong"}],"data":{"repository":{"pullRequest":null}}}]'
+result="$(run_helper_platform "$_codex_config")"
+run_test "timeline_graphql_error_exit" "2" "${result%%|*}"
+run_test "timeline_graphql_error_reason" "codex-occupancy-timeline-parse-failed" "$(field "$result" REASON)"
+run_test "timeline_graphql_error_no_waiver_field" "" "$(field "$result" REVIEWER_WAIVER_PLATFORM)"
+run_test "timeline_graphql_error_no_label" "0" "$(_labels)"
+export MOCK_OCC_TIMELINE_RAW='[{"data":{"repository":{"pullRequest":null}}}]'
+result="$(run_helper_platform "$_codex_config")"
+run_test "timeline_null_pullrequest_exit" "2" "${result%%|*}"
+run_test "timeline_null_pullrequest_reason" "codex-occupancy-timeline-parse-failed" "$(field "$result" REASON)"
+run_test "timeline_null_pullrequest_no_label" "0" "$(_labels)"
+# Each shape-guard disjunct has its own case: GraphQL errors with a
+# readable pullRequest, a non-array node list, and an empty page list.
+export MOCK_OCC_TIMELINE_RAW='[{"errors":[{"message":"partial"}],"data":{"repository":{"pullRequest":{"timelineItems":{"nodes":[{"__typename":"PullRequestCommit","commit":{"oid":"'"$H40"'"}},{"__typename":"IssueComment","databaseId":9101}]}}}}}]'
+result="$(run_helper_platform "$_codex_config")"
+run_test "timeline_errors_readable_exit" "2" "${result%%|*}"
+run_test "timeline_errors_readable_reason" "codex-occupancy-timeline-parse-failed" "$(field "$result" REASON)"
+run_test "timeline_errors_readable_no_label" "0" "$(_labels)"
+export MOCK_OCC_TIMELINE_RAW='[{"data":{"repository":{"pullRequest":{"timelineItems":{"nodes":"oops"}}}}}]'
+result="$(run_helper_platform "$_codex_config")"
+run_test "timeline_nodes_not_array_exit" "2" "${result%%|*}"
+run_test "timeline_nodes_not_array_reason" "codex-occupancy-timeline-parse-failed" "$(field "$result" REASON)"
+run_test "timeline_nodes_not_array_no_label" "0" "$(_labels)"
+export MOCK_OCC_TIMELINE_RAW='[]'
+result="$(run_helper_platform "$_codex_config")"
+run_test "timeline_empty_pages_exit" "2" "${result%%|*}"
+run_test "timeline_empty_pages_reason" "codex-occupancy-timeline-parse-failed" "$(field "$result" REASON)"
+run_test "timeline_empty_pages_no_label" "0" "$(_labels)"
+# Non-JSON input fails the parse as well.
+export MOCK_OCC_TIMELINE_RAW='not json'
+_expect_escalated timeline_not_json codex-occupancy-timeline-parse-failed
+unset MOCK_OCC_TIMELINE_RAW
+# Page 1 readable, page 2 malformed: any malformed page escalates.
+export MOCK_OCC_TIMELINE='[{"__typename":"PullRequestCommit","commit":{"oid":"'"$H40"'"}}]'
+export MOCK_OCC_TIMELINE_PAGE2='"oops"'
+_expect_escalated timeline_second_page_malformed codex-occupancy-timeline-parse-failed
+export MOCK_OCC_TIMELINE_PAGE2=''
+export MOCK_OCC_TIMELINE=''
+
+# A timeline comment node without a databaseId escalates; it never defaults to 0.
+MOCK_ISSUE_COMMENTS="[$(_waiver maintainer User "$H40")]"
+export MOCK_OCC_TIMELINE='[{"__typename":"PullRequestCommit","commit":{"oid":"'"$H40"'"}},{"__typename":"IssueComment"}]'
+result="$(run_helper_platform "$_codex_config")"
+run_test "timeline_comment_without_id_exit" "2" "${result%%|*}"
+run_test "timeline_comment_without_id_reason" "codex-occupancy-timeline-parse-failed" "$(field "$result" REASON)"
+run_test "timeline_comment_without_id_no_waiver_field" "" "$(field "$result" REVIEWER_WAIVER_PLATFORM)"
+run_test "timeline_comment_without_id_no_label" "0" "$(_labels)"
+# The same for a review node after the boundary.
+export MOCK_OCC_TIMELINE='[{"__typename":"PullRequestCommit","commit":{"oid":"'"$H40"'"}},{"__typename":"PullRequestReview"},{"__typename":"IssueComment","databaseId":9101}]'
+_expect_escalated timeline_review_without_id codex-occupancy-timeline-parse-failed
+# Control: a node without an id BEFORE the boundary is not inspected.
+export MOCK_OCC_TIMELINE='[{"__typename":"IssueComment"},{"__typename":"PullRequestReview"},{"__typename":"PullRequestCommit","commit":{"oid":"'"$H40"'"}},{"__typename":"IssueComment","databaseId":9101}]'
+result="$(run_helper_platform "$_codex_config")"
+run_test "timeline_node_without_id_before_boundary_not_escalated" "1" "$([ "${result%%|*}" != 2 ] && echo 1 || echo 0)"
+export MOCK_OCC_TIMELINE=''
+
+echo ""
 echo "=== Area 3: the library rejects unsupported input ==="
 
 MOCK_ISSUE_COMMENTS="[$(_waiver maintainer User "$H40")]"
@@ -345,6 +422,44 @@ run_test "marker_rules_newest_unknown_mode" "rc1" "$(_newest any "$(_cand mainta
 export MOCK_PERM_FAIL_LOGINS=''
 
 # @@AREAS_4_6@@
+
+echo ""
+echo "=== Area 6: the fail-closed timeline read binds every comment-only platform (BR6) ==="
+
+# coderabbit: a review on the head, but the timeline response carries GraphQL
+# errors with a readable pullRequest and an array of nodes, so only the
+# errors disjunct of the shape guard rejects it.
+_rabbit_only_yaml='review:
+  on_ready:
+    github:
+      - coderabbit'
+MOCK_HEAD_CONFIG="$_rabbit_only_yaml"
+MOCK_BASE_CONFIG="$_rabbit_only_yaml"
+MOCK_ISSUE_COMMENTS='[]'
+MOCK_REVIEWS='[{"id":77,"user":{"login":"coderabbitai"},"commit_id":"'"$H40"'","state":"COMMENTED","body":"Ready for review","submitted_at":"2026-01-02T00:00:00Z"}]'
+export MOCK_OCC_TIMELINE_RAW='[{"errors":[{"message":"partial"}],"data":{"repository":{"pullRequest":{"timelineItems":{"nodes":[{"__typename":"PullRequestCommit","commit":{"oid":"'"$H40"'"}},{"__typename":"PullRequestReview","databaseId":77}]}}}}}]'
+_expect_escalated br6_coderabbit_parse_failed codex-occupancy-timeline-parse-failed
+# Control: the same coderabbit review with a readable timeline labels.
+unset MOCK_OCC_TIMELINE_RAW
+export MOCK_OCC_TIMELINE='[{"__typename":"PullRequestCommit","commit":{"oid":"'"$H40"'"}},{"__typename":"PullRequestReview","databaseId":77}]'
+result="$(run_helper_platform "$_codex_config")"
+run_test "br6_coderabbit_readable_control" "labeled" "$(field "$result" RESULT)"
+export MOCK_OCC_TIMELINE=''
+# greptile: a non-array nodes timeline escalates the same code.
+_greptile_only_yaml='review:
+  on_ready:
+    github:
+      - greptile'
+MOCK_HEAD_CONFIG="$_greptile_only_yaml"
+MOCK_BASE_CONFIG="$_greptile_only_yaml"
+MOCK_REVIEWS='[]'
+export MOCK_OCC_TIMELINE_RAW='[{"data":{"repository":{"pullRequest":{"timelineItems":{"nodes":"oops"}}}}}]'
+_expect_escalated br6_greptile_parse_failed codex-occupancy-timeline-parse-failed
+unset MOCK_OCC_TIMELINE_RAW
+MOCK_HEAD_CONFIG="$_codex_yaml"
+MOCK_BASE_CONFIG="$_codex_yaml"
+MOCK_REVIEWS='[]'
+MOCK_ISSUE_COMMENTS='[]'
 
 # shellcheck disable=SC2154 # Counters provided by the sourced fixture.
 echo "$pass passed, $fail failed"
