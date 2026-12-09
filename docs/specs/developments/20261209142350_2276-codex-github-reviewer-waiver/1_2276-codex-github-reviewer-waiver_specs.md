@@ -47,7 +47,11 @@ Product constraints for this spec, not reopened here:
   family of rules as the #2116 human override and the upcoming readiness-check
   exception (#2264). They must be defined once and reused, so #2264 can adopt
   them without a second copy. The #2116 override's existing behavior does not
-  change in this item.
+  change in this item. Two of these rules are stricter for the waiver as Ronda
+  merged it, and each marker keeps its own outcome: the waiver allows only
+  spaces or tabs before the marker, while the override also allows leading
+  blank lines; and a failed permission read other than "not a collaborator"
+  grants no waiver at all (BR2), while the override only skips that author.
 - **D6 — Relationship to #2264 and #2251.** #2264 is open with no branch or
   pull request, and Ronda's waiver change does not use the #2264 exception
   rules. This item therefore lands independently; #2264 later reuses the
@@ -190,8 +194,8 @@ Codex reviews it.
   server-ordered timeline. A failed or empty read escalates with
   `codex-occupancy-timeline-fetch-failed`. A response with GraphQL errors, no
   pull request, timeline nodes that are not a list, no pages, or a comment or
-  review node without an identifier escalates with
-  `codex-occupancy-timeline-parse-failed`. An unreadable timeline is never
+  review node after the current head's last transition without an identifier
+  escalates with `codex-occupancy-timeline-parse-failed`. An unreadable timeline is never
   treated as an empty one.
 - **BR6 — Same rule for every occupancy-bounded check.** The fail-closed
   timeline rule in BR5 also applies to the gate's other reads of head
@@ -241,10 +245,13 @@ verdict, so an unreadable timeline escalates even when a verdict exists.
 | 11 | Qualifying waiver, no findings | `codex-github` passes as waived; readiness continues with the remaining checks |
 
 Rows 7–11 are reached only when Codex left no review and no verdict comment
-on the head during its current occupancy. Rows 1, 2 and 4 apply to every
-read of the timeline or the conversation comments on this path, including the
-re-reads on the waiver path; a failed read of the comments while looking for
-a waiver grants no waiver and falls to row 8 (BR8). Other paths that read the
+on the head during its current occupancy. Rows 1 and 2 apply to every read
+of the timeline on this path, including the re-read on the waiver path. Row 4
+applies to every read of the conversation comments on this path, including
+the notice scan of row 7, except the waiver lookup itself: a failed comment or
+permission read while looking for a waiver grants no waiver and falls to row 8
+(BR2, BR8). The existing escalations for an unreadable list of pull request
+reviews, which surround rows 1–3, are unchanged. Other paths that read the
 same timeline follow BR6; a path that never reads the timeline is unchanged.
 Readiness conditions outside this matrix (CI, other reviewers, labels) are
 evaluated as today.
@@ -272,7 +279,8 @@ open, and tightens timeline reads to fail closed. A consumer that never posts
 the marker sees the same verdicts, with two exceptions:
 
 - an unreadable or malformed occupancy timeline now escalates instead of
-  reading as empty, for every comment-only reviewer platform (BR6);
+  reading as empty, for every comment-only reviewer platform whose check
+  reads it (BR6);
 - a `codex-github` reviewer that left no review and no verdict comment but
   posted an unavailability notice in the current occupancy now refuses with
   `reviewer-unavailable` instead of `reviewer-check-absent`. Both refuse and
@@ -306,9 +314,9 @@ workflow or repository configuration changes.
   occupancy also refuses `reviewer-unavailable`.
 - [ ] **AC6** — A failed timeline fetch escalates with
   `codex-occupancy-timeline-fetch-failed`; GraphQL errors, a missing pull
-  request, non-list nodes, no pages, or a node without an identifier escalate
-  with `codex-occupancy-timeline-parse-failed`. No label is applied and no
-  waiver is reported in any of these cases.
+  request, non-list nodes, no pages, or a current-occupancy node without an
+  identifier escalate with `codex-occupancy-timeline-parse-failed`. No label
+  is applied and no waiver is reported in any of these cases.
 - [ ] **AC7** — A permission read answering "not a collaborator" drops only
   that author; any other failed permission read or an unreadable comment read
   grants no waiver.
@@ -322,7 +330,8 @@ workflow or repository configuration changes.
   template's test harness with local fixtures only; each new fail-closed rule
   has planted-violation proof recorded in the implementation pull request.
 - [ ] **AC11** — The marker rules are defined once and shared (D5); the #2116
-  override keeps its current behavior and tests.
+  override keeps its current behavior and tests, and the waiver keeps the
+  stricter first-line and permission-read rules named in D5.
 - [ ] **AC12** — Protocol 93 documents the waiver, and a changelog fragment
   describes it.
 
