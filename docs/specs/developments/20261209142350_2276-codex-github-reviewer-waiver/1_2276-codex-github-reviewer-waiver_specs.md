@@ -137,9 +137,10 @@ Codex reviews it.
 **Postconditions**, each refusing, with the waiver not reported:
 
 - Codex left a blocking verdict: refusal stays `blocking-findings`.
-- Codex left inline comments, reviews or unresolved, non-outdated review
-  threads on the head (including behind a dismissed review): refusal is
-  `blocking-findings`.
+- Codex left no review that counts under matrix row 3, but the shared finding
+  scan counts a Codex finding on the head (an inline comment, an unresolved,
+  non-outdated review thread, or a finding left under a dismissed review):
+  refusal is `blocking-findings` (matrix row 9).
 - Codex posted an unavailability notice (usage limit, missing environment or
   account) during the current head's occupancy: refusal is
   `reviewer-unavailable`. The waiver covers a reviewer that never ran, not
@@ -147,6 +148,9 @@ Codex reviews it.
 
 **Considerations**:
 
+- A Codex review submitted on the head during its current occupancy (matrix
+  row 3) is not a waiver case: it keeps the existing review path and its
+  existing outcomes, and the waiver is not consulted.
 - The unavailability refusal does not depend on a waiver: with no review, no
   verdict and no waiver, a notice in the current occupancy also refuses
   `reviewer-unavailable` (previously `reviewer-check-absent`).
