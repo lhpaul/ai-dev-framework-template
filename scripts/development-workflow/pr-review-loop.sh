@@ -1857,7 +1857,7 @@ expensive_gate_deferral_count() {
 
   json="$(printf '%s\n' "$body" | reviewer_loop_history_extract_latest_json)"
   if [ -z "$json" ]; then
-    if printf '%s\n' "$body" | grep -Fq "$REVIEWER_LOOP_HISTORY_MARKER"; then
+    if grep -Fq "$REVIEWER_LOOP_HISTORY_MARKER" <<<"$body"; then
       printf '%s\n' '-1'
     else
       printf '0\n'
@@ -4380,7 +4380,7 @@ run_bugbot_review() {
             if [ "$_rv_state" = "COMMENTED" ]; then
               if [ "$inline_count" -gt 0 ]; then
                 : # umbrella COMMENTED for inline findings — blocking
-              elif printf '%s\n' "$body" | grep -q "BUGBOT_REVIEW\|BUGBOT_BUG_ID\|LOCATIONS"; then
+              elif grep -q "BUGBOT_REVIEW\|BUGBOT_BUG_ID\|LOCATIONS" <<<"$body"; then
                 : # body carries Bugbot finding markers — blocking
               else
                 suggestion_count=$((suggestion_count + 1))
@@ -4555,7 +4555,7 @@ run_bugbot_review() {
             if [ "$_nrv_state" = "COMMENTED" ]; then
               if [ "$neutral_inline_count" -gt 0 ]; then
                 : # umbrella COMMENTED for inline findings — blocking
-              elif printf '%s\n' "$body" | grep -q "BUGBOT_REVIEW\|BUGBOT_BUG_ID\|LOCATIONS"; then
+              elif grep -q "BUGBOT_REVIEW\|BUGBOT_BUG_ID\|LOCATIONS" <<<"$body"; then
                 : # body carries Bugbot finding markers — blocking
               else
                 suggestion_count=$((suggestion_count + 1))
@@ -5501,8 +5501,8 @@ run_devin_review() {
     [ -z "${comment_json:-}" ] && continue
     body="$(printf '%s\n' "$comment_json" | jq -r '.body')"
     [ -z "$body" ] && continue
-    if printf '%s\n' "$body" | grep -qi "No Issues Found"; then continue; fi
-    if printf '%s\n' "$body" | grep -q "^✅"; then continue; fi
+    if grep -qi "No Issues Found" <<<"$body"; then continue; fi
+    if grep -q "^✅" <<<"$body"; then continue; fi
     existing_blocking_count=$((existing_blocking_count + 1))
     printf '%s\n' "$comment_json" >> "$existing_blocking_file"
   done <<< "$existing_comments"
@@ -5514,8 +5514,8 @@ run_devin_review() {
     body="$(printf '%s\n' "$review_json" | jq -r '.body')"
     review_state="$(printf '%s\n' "$review_json" | jq -r '.state // ""')"
     [ -z "$body" ] && continue
-    if printf '%s\n' "$body" | grep -qi "No Issues Found"; then continue; fi
-    if printf '%s\n' "$body" | grep -q "^✅"; then continue; fi
+    if grep -qi "No Issues Found" <<<"$body"; then continue; fi
+    if grep -q "^✅" <<<"$body"; then continue; fi
     # For COMMENTED reviews, only treat as blocking when:
     # (a) the body starts with "**Devin Review**" (Devin uses COMMENTED instead of
     #     CHANGES_REQUESTED regardless of finding severity), OR
@@ -5523,7 +5523,7 @@ run_devin_review() {
     #     umbrella review object that accompanies those inline findings).
     # COMMENTED reviews with no inline findings are informational and not blocking.
     if [ "$review_state" = "COMMENTED" ]; then
-      if printf '%s\n' "$body" | grep -qi "^\\*\\*Devin Review\\*\\*"; then
+      if grep -qi "^\\*\\*Devin Review\\*\\*" <<<"$body"; then
         : # falls through to blocking logic below
       elif [ "$existing_inline_blocking_count" -gt 0 ]; then
         : # COMMENTED review with inline findings — treat as blocking
@@ -5861,8 +5861,8 @@ run_devin_review() {
     [ -z "${comment_json:-}" ] && continue
     body="$(printf '%s\n' "$comment_json" | jq -r '.body')"
     [ -z "$body" ] && continue
-    if printf '%s\n' "$body" | grep -qi "No Issues Found"; then continue; fi
-    if printf '%s\n' "$body" | grep -q "^✅"; then continue; fi
+    if grep -qi "No Issues Found" <<<"$body"; then continue; fi
+    if grep -q "^✅" <<<"$body"; then continue; fi
     comment_count=$((comment_count + 1))
     blocking_count=$((blocking_count + 1))
     inline_comment_count=$((inline_comment_count + 1))
@@ -5874,8 +5874,8 @@ run_devin_review() {
     body="$(printf '%s\n' "$review_json" | jq -r '.body')"
     review_state="$(printf '%s\n' "$review_json" | jq -r '.state // ""')"
     [ -z "$body" ] && continue
-    if printf '%s\n' "$body" | grep -qi "No Issues Found"; then continue; fi
-    if printf '%s\n' "$body" | grep -q "^✅"; then continue; fi
+    if grep -qi "No Issues Found" <<<"$body"; then continue; fi
+    if grep -q "^✅" <<<"$body"; then continue; fi
     # For COMMENTED reviews, only treat as blocking when:
     # (a) the body starts with "**Devin Review**" (Devin uses COMMENTED instead of
     #     CHANGES_REQUESTED regardless of finding severity), OR
@@ -5884,7 +5884,7 @@ run_devin_review() {
     # Non-matching COMMENTED reviews with no inline comments are informational and
     # not blocking.
     if [ "$review_state" = "COMMENTED" ]; then
-      if printf '%s\n' "$body" | grep -qi "^\\*\\*Devin Review\\*\\*"; then
+      if grep -qi "^\\*\\*Devin Review\\*\\*" <<<"$body"; then
         : # falls through to blocking logic below
       elif [ "$inline_comment_count" -gt 0 ]; then
         : # COMMENTED review with inline findings — treat as blocking
@@ -7105,9 +7105,9 @@ is_coderabbit_blocking() {
   # comment body when the finding has been fixed in a subsequent commit. These
   # resolved findings are NOT blocking even if they still contain 🔴/🟠 markers.
   local body="$1"
-  if printf '%s\n' "$body" | grep -q "✅ Addressed"; then return 1; fi
-  if printf '%s\n' "$body" | grep -q "🔴"; then return 0; fi
-  if printf '%s\n' "$body" | grep -q "🟠"; then return 0; fi
+  if grep -q "✅ Addressed" <<<"$body"; then return 1; fi
+  if grep -q "🔴" <<<"$body"; then return 0; fi
+  if grep -q "🟠" <<<"$body"; then return 0; fi
   return 1
 }
 
@@ -9452,7 +9452,7 @@ check_unresolved_threads() {
       # Thread is resolved if isResolved=true, isOutdated=true, or body contains "✅ Addressed"
       if [ "$is_resolved" = "true" ]; then continue; fi
       if [ "$is_outdated" = "true" ]; then continue; fi
-      if printf '%s\n' "$body" | grep -q "✅ Addressed"; then continue; fi
+      if grep -q "✅ Addressed" <<<"$body"; then continue; fi
 
       if [ "$mode" = "provisional" ] && [ -n "$head_committed_date" ]; then
         local last_author last_created_at last_is_bot
@@ -11530,7 +11530,7 @@ reviewer_loop_prior_history_payload_from_pr() {
     printf '%s\n' "$payload"
     return 0
   fi
-  if printf '%s' "$body" | grep -Fq "$REVIEWER_LOOP_HISTORY_MARKER"; then
+  if grep -Fq "$REVIEWER_LOOP_HISTORY_MARKER" <<<"$body"; then
     jq -nc --arg schema "$REVIEWER_LOOP_HISTORY_SCHEMA" \
       '{schema: $schema, history_status: "unavailable", history_unavailable_reason: "prior_unavailable", entries: []}'
     return 0
@@ -13920,7 +13920,7 @@ reviewer_loop_history_payload_from_existing() {
       unavailable_reason="$(printf '%s\n' "$payload" | jq -r '.history_unavailable_reason // "prior_unavailable"')"
       append_safe=0
     fi
-  elif printf '%s\n' "$existing_body" | grep -Fq "$REVIEWER_LOOP_HISTORY_MARKER"; then
+  elif grep -Fq "$REVIEWER_LOOP_HISTORY_MARKER" <<<"$existing_body"; then
     history_status="unavailable"
     unavailable_reason="missing_history_json"
     append_safe=0
@@ -13969,7 +13969,7 @@ reviewer_loop_history_payload_from_existing() {
   # Expose append decision to the summary renderer (#1651).
   reviewer_loop_history_last_append_safe="$append_safe"
   reviewer_loop_history_last_unavailable_reason="$unavailable_reason"
-  if printf '%s\n' "$existing_body" | grep -Fq "$REVIEWER_LOOP_HISTORY_MARKER"; then
+  if grep -Fq "$REVIEWER_LOOP_HISTORY_MARKER" <<<"$existing_body"; then
     reviewer_loop_history_had_prior_block=1
   else
     reviewer_loop_history_had_prior_block=0
@@ -14076,7 +14076,7 @@ reviewer_loop_history_extract_preserved_section() {
     return 0
   fi
 
-  if ! printf '%s\n' "$existing_body" | grep -Fq "$REVIEWER_LOOP_HISTORY_MARKER"; then
+  if ! grep -Fq "$REVIEWER_LOOP_HISTORY_MARKER" <<<"$existing_body"; then
     return 1
   fi
 
@@ -14111,7 +14111,7 @@ reviewer_loop_history_append_to_summary() {
   if ! reviewer_loop_history_payload_from_existing "$existing_body" "$@" >"$_payload_tmp" 2>/dev/null; then
     reviewer_loop_history_last_append_safe=0
     reviewer_loop_history_last_unavailable_reason="history_render_failed"
-    if printf '%s\n' "$existing_body" | grep -Fq "$REVIEWER_LOOP_HISTORY_MARKER"; then
+    if grep -Fq "$REVIEWER_LOOP_HISTORY_MARKER" <<<"$existing_body"; then
       reviewer_loop_history_had_prior_block=1
     fi
     jq -n \
@@ -14335,7 +14335,7 @@ reviewer_loop_history_entries_count() {
 
   json="$(printf '%s\n' "$body" | reviewer_loop_history_extract_latest_json)"
   if [ -z "$json" ]; then
-    if printf '%s\n' "$body" | grep -Fq "$REVIEWER_LOOP_HISTORY_MARKER"; then
+    if grep -Fq "$REVIEWER_LOOP_HISTORY_MARKER" <<<"$body"; then
       # Marker present but no parseable ```json block — history is present
       # but unreadable; do not silently treat it as zero cycles.
       printf '%s %s %s\n' -1 -1 unavailable
@@ -17092,7 +17092,7 @@ $(reviewer_loop_head_evidence_render "${loop_head_sha:-}" "${platform_reviewed_h
   _mf_prior_payload="$_prior_payload"
   if [ "$(printf '%s\n' "$_prior_payload" | jq -r '.history_status // "available"')" = "unavailable" ] \
       || { [ -z "$_prior_history_json" ] \
-           && printf '%s\n' "$_existing_comment_body" | grep -Fq "$REVIEWER_LOOP_HISTORY_MARKER"; }; then
+           && grep -Fq "$REVIEWER_LOOP_HISTORY_MARKER" <<<"$_existing_comment_body"; }; then
     local _mf_fallback_record="" _mf_fallback_body="" _mf_fallback_json=""
     if [ -n "$_repo" ]; then
       _mf_fallback_record="$(
@@ -17160,7 +17160,7 @@ ${_attr_line}"
       _hist_append_safe=0
       _hist_unavail_reason="$(printf '%s\n' "$_prior_payload" | jq -r '.history_unavailable_reason // "prior_unavailable"')"
     fi
-  elif printf '%s\n' "$_existing_comment_body" | grep -Fq "$REVIEWER_LOOP_HISTORY_MARKER"; then
+  elif grep -Fq "$REVIEWER_LOOP_HISTORY_MARKER" <<<"$_existing_comment_body"; then
     _hist_append_safe=0
     _hist_unavail_reason="missing_history_json"
   fi

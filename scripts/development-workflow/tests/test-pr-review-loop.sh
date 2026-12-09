@@ -2342,6 +2342,34 @@ unset _1876_uncovered _1876_suite _1876_name _1876_lines _1876_fp2 _1876_sc_work
 echo "=== Area 1876 complete ==="
 
 # ---------------------------------------------------------------------------
+# Area 2285: a large reviewer comment body still matches under pipefail
+# ---------------------------------------------------------------------------
+echo ""
+echo "=== Area 2285: large comment body matches under pipefail ==="
+
+# A reviewer comment body larger than the pipe buffer (~64 KB) with its marker
+# on the first line. Piped into `grep -q`, the producer gets SIGPIPE once grep
+# exits on that first match, pipefail turns the pipeline into status 141, and
+# the real match reads as "not found". The suite runs under set -o pipefail,
+# so the functions below are exercised exactly as the loop runs them.
+_2285_filler="$(printf 'filler line for a large reviewer comment body.%.0s\n' $(seq 1 6000))"
+_2285_critical_body="$(printf '🔴 Critical: example finding\n%s\n' "$_2285_filler")"
+_2285_major_body="$(printf '🟠 Major: example finding\n%s\n' "$_2285_filler")"
+_2285_resolved_body="$(printf '✅ Addressed in commit abc1234\n🔴 Critical: example finding\n%s\n' "$_2285_filler")"
+run_test "2285_large_body_exceeds_pipe_buffer" "yes" \
+  "$([ "${#_2285_critical_body}" -gt 131072 ] && echo yes || echo no)"
+run_test "2285_large_critical_body_is_blocking" "yes" \
+  "$(if is_coderabbit_blocking "$_2285_critical_body"; then echo yes; else echo no; fi)"
+run_test "2285_large_major_body_is_blocking" "yes" \
+  "$(if is_coderabbit_blocking "$_2285_major_body"; then echo yes; else echo no; fi)"
+run_test "2285_large_addressed_body_is_not_blocking" "no" \
+  "$(if is_coderabbit_blocking "$_2285_resolved_body"; then echo yes; else echo no; fi)"
+
+unset _2285_filler _2285_critical_body _2285_major_body _2285_resolved_body
+
+echo "=== Area 2285 complete ==="
+
+# ---------------------------------------------------------------------------
 # Summary
 # ---------------------------------------------------------------------------
 echo ""
