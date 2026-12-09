@@ -5413,6 +5413,44 @@ workflow_reviewer_human_override_json() {
   workflow_human_marker_newest_authorized "$repo" skip-author <<<"$matched"
 }
 
+# Human waiver of a codex-github reviewer that never ran (#2276). A
+# machine-local `.ai-dev-workflow.local.yaml` can narrow the reviewers that
+# run on a machine, while the base policy still expects codex-github, so
+# readiness refuses reviewer-check-absent. A human records the waiver for ONE
+# head with a PR conversation comment whose FIRST line is exactly:
+#
+#   <!-- reviewer-waiver:v1 {"platform":"codex-github","head":"<40-hex sha>","reason":"<why>"} -->
+#
+# The waiver is valid only when all of these hold at read time:
+#   - platform is codex-github (the only platform this waiver covers);
+#   - head equals the CURRENT PR head passed by the caller (a push voids it,
+#     because the old marker names another head);
+#   - reason is a non-empty string, and an optional "by" equals the author;
+#   - the author is a GitHub User (not a Bot/App) whose live repository
+#     permission is admin, maintain or write. A 404 permission read (not a
+#     collaborator) only drops that author; any other failed read returns 1.
+# The marker must be on the comment's first line (only spaces or tabs before
+# it, no leading blank lines). These are the shared marker rules of the
+# #2116 override (workflow_human_marker_*), with the two stricter waiver
+# modes: first-line-only and fail-closed-except-404. Agents never post this
+# marker; it is a human decision. The reason is sanitized like the override's.
+# Prints one JSON object {platform, head, by, reason, comment_id, comment_url,
+# created_at} for the newest valid waiver and returns 0; returns 1 when there
+# is none or anything cannot be read (fail closed).
+workflow_reviewer_waiver_json() {
+  local repo="${1:-}" pr="${2:-}" head="${3:-}" platform="${4:-}"
+  local candidates matched
+  [ -n "$repo" ] && [[ "$pr" =~ ^[1-9][0-9]*$ ]] || return 1
+  [[ "$head" =~ ^[0-9a-f]{40}$ ]] || return 1
+  [ "$platform" = codex-github ] || return 1
+  candidates="$(workflow_human_marker_candidates "$repo" "$pr" "$head" \
+    reviewer-waiver:v1 first-line-only)" || return 1
+  matched="$(printf '%s\n' "$candidates" | jq -c --arg platform "$platform" '
+      select((.payload.platform // "") == $platform)
+      | {platform: $platform, head, by, reason, comment_id, comment_url, created_at}')" || return 1
+  workflow_human_marker_newest_authorized "$repo" fail-closed-except-404 <<<"$matched"
+}
+
 # Shared loop/readiness decision. The caller authenticates the request and
 # binds it to this head using the existing PR-Agent selector before calling.
 workflow_pr_agent_evidence_verdict() {
