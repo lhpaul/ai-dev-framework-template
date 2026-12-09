@@ -311,7 +311,7 @@ case "$auth_source_kind" in
       */issues/"$pr_number") ;;
       *) block "untrusted_authorization_source" ;;
     esac
-    printf '%s\n' "$comment_body" | grep -Fq "$authorization_id" || block "untrusted_authorization_source"
+    grep -Fq "$authorization_id" <<<"$comment_body" || block "untrusted_authorization_source"
     [ "$(body_field "$comment_body" authorization_id)" = "$authorization_id" ] || block "untrusted_authorization_source"
     [ "$(body_field "$comment_body" canonical_repo)" = "$canonical_repo" ] || block "untrusted_authorization_source"
     [ "$(body_field "$comment_body" pr_number)" = "$pr_number" ] || block "untrusted_authorization_source"
