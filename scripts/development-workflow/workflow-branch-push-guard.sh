@@ -56,7 +56,7 @@ allowed() {
 body_field() {
   local body="$1"
   local field="$2"
-  printf '%s\n' "$body" | awk -F= -v key="$field" '$1 == key {print substr($0, length(key) + 2); exit}'
+  awk -F= -v key="$field" '$1 == key {print substr($0, length(key) + 2); exit}' <<<"$body"
 }
 
 require_value() {
