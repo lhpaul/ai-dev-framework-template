@@ -6,6 +6,7 @@
 # covers: scripts/development-workflow/local-ai-reviewer.sh
 # covers: scripts/development-workflow/local-claude-review-command.sh
 # covers: scripts/development-workflow/workflow-config-resolver.py
+# covers: scripts/development-workflow/tests/lib/hermetic-review-origin.sh
 #
 # Hermetic: every case pins AI_DEV_WORKFLOW_CONFIG_FILE to a fixture file, or
 # runs a copied tooling tree when the case needs "no shared file" (plan D7).
@@ -21,6 +22,8 @@ REVIEWER="$TOOLS/local-ai-reviewer.sh"
 
 TMP_ROOT="$(mktemp -d)"
 TMP_ROOT="$(CDPATH='' cd -- "$TMP_ROOT" && pwd -P)"
+# shellcheck source=lib/hermetic-review-origin.sh
+. "$SCRIPT_DIR/lib/hermetic-review-origin.sh"
 cleanup() {
   local status=$?
   chmod -R u+rwx "$TMP_ROOT" 2>/dev/null || true
@@ -290,10 +293,12 @@ git init -q -b main "$FX"
 git -C "$FX" config user.email fixture@example.test
 git -C "$FX" config user.name Fixture
 printf '# Review contract\n' > "$FX/REVIEW.md"
-git -C "$FX" add REVIEW.md
+hermetic_doctrine_write "$FX"
+git -C "$FX" add REVIEW.md docs
 git -C "$FX" commit -qm base
 git -C "$FX" update-ref refs/remotes/origin/develop HEAD
 git -C "$FX" remote add origin git@github.com:owner/repo.git
+hermetic_origin_prepare "$FX" "$TMP_ROOT"
 printf 'change\n' > "$FX/change.txt"
 git -C "$FX" add change.txt
 git -C "$FX" commit -qm change
@@ -501,6 +506,7 @@ FX_EMPTY="$TMP_ROOT/fx-empty"
 git clone -q "$FX" "$FX_EMPTY"
 git -C "$FX_EMPTY" remote set-url origin git@github.com:owner/repo.git
 git -C "$FX_EMPTY" update-ref refs/remotes/origin/develop HEAD
+hermetic_origin_prepare "$FX_EMPTY" "$TMP_ROOT"
 FX_SAVED="$FX"
 FX="$FX_EMPTY"
 review AI_DEV_WORKFLOW_CONFIG_FILE="$NEUTRAL_CFG" LOCAL_AI_REVIEWER_BACKEND=claude --

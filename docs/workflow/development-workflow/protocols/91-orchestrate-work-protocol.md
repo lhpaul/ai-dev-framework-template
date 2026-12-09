@@ -293,7 +293,7 @@ bash ./scripts/development-workflow/item-completion-self-check.sh \
   [--require-review-summary true] \
   [--require-review-threads true] \
   [--expected-tracker-status "<status>"] \
-  [--followup <issue>=<fixed|deferred>]...
+  [--followup <issue|LINEAR-ID>=<fixed|deferred>]...
 ```
 
 **Follow-up issue disposition (issue #1331).** Before the merge step and in every
@@ -313,14 +313,16 @@ belongs to, or from the runner's completion plan. Classify from the PR diff. The
 merge step and `post-merge-cleanup` close only `fixed` issues: the runner must
 not name a `deferred` issue in any closing keyword, and must not run an explicit
 close for it. The helper detects violations rather than preventing them. It reads
-each `deferred` issue live and reports a `discrepancy` when it is closed or when
+each `deferred` GitHub issue live (a Linear identifier's state is not readable
+through GitHub, so only the PR-text scan applies to it, and its row says the
+tracker state was not read) and reports a `discrepancy` when it is closed or when
 the PR title, body or commit messages close it (same closing-keyword reading
 `post-merge-cleanup.sh` uses, via `closing-keyword-lib.sh`), and
 `unavailable_required` when its state or the PR text cannot be read. The helper
 cannot know which follow-ups were filed, so enumerating all of them is the
 runner's obligation.
-The helper's `followup.#<N>` rows (each issue with its disposition, and deferred
-issues confirmed still open) are part of the pasted
+The helper's `followup.#<N>` / `followup.<TEAM>-<N>` rows (each issue with its
+disposition, and deferred GitHub issues confirmed still open) are part of the pasted
 `## Ground-Truth Completion Verification` section and therefore part of the PR
 merge completion record. Run the check again after merge for the cleanup claim
 so continued-open status is verified against the merged state. A run with filed
@@ -341,6 +343,9 @@ reference counts, because a bare `#N` names a product-repository issue.
 | `deferred` | `OPEN` | PR text unreadable or scan failed | `unavailable_required` | Rerun; a failed scan is never read as "no closing keyword" |
 | `deferred` | `OPEN` | not run (`--pr` omitted) | `unavailable_required` | Rerun with `--pr`; for the cleanup claim pass the merged PR number |
 | any | n/a | tracker repository unresolvable | `unavailable_required` | Fix repository resolution, rerun |
+| `deferred`, Linear ID (`<TEAM>-<number>`) | not read (not a GitHub issue) | no closing keyword | `verified`, row says the tracker state was not read | Confirm the Linear issue stays open in the Linear tracker |
+| `deferred`, Linear ID | not read | closing keyword present | `discrepancy` | Remove the keyword from the PR body or commit message before merge |
+| `deferred`, Linear ID | not read | PR text unreadable or `--pr` omitted | `unavailable_required` | Rerun with `--pr` |
 
 Every claimed surface in the summary must be `verified`, `not_applicable`, or
 `unavailable_*` with a reason in that section. Use flags that match the state
@@ -3459,7 +3464,11 @@ if [ -z "$LOOP_SUMMARY_BODY" ]; then
     exit 7  # Exit code 7 = "reviewer-loop summary missing or non-clean"
   fi
 fi
-if [ -n "$LOOP_SUMMARY_BODY" ] && echo "$LOOP_SUMMARY_BODY" | grep -Eiq '(^|[ *[:space:]])Result:([ *[:space:]])*(clean|skipped)([ [:space:]—.,;:)]|$)|No blocking PR feedback'; then
+# Feed the summary to grep through a here-string, never `echo ... | grep -q`:
+# grep -q exits on its first match and closes the pipe, so with pipefail a
+# summary larger than the pipe buffer makes echo die of SIGPIPE (141) and a
+# clean summary reads as non-clean (issue #2229).
+if [ -n "$LOOP_SUMMARY_BODY" ] && grep -Eiq '(^|[ *[:space:]])Result:([ *[:space:]])*(clean|skipped)([ [:space:]—.,;:)]|$)|No blocking PR feedback' <<<"$LOOP_SUMMARY_BODY"; then
   echo "✅ Automated reviewer-loop summary result is clean/skipped."
 elif [ -n "$LOOP_SUMMARY_BODY" ]; then
   echo "ERROR: Latest automated reviewer-loop summary is not clean/skipped."
@@ -3494,7 +3503,7 @@ settle_head_ok() {
 # never settled, or whose platform never submitted a review for this HEAD, is
 # refused here rather than re-checked with a wait of this script's own.
 SETTLE_APPLIES=1
-if [ "${REVIEWER_LOOP_SKIPPED_NO_PLATFORMS:-false}" = "true" ]   || { [ -n "$LOOP_SUMMARY_BODY" ] && echo "$LOOP_SUMMARY_BODY" | grep -Eiq '(^|[ *[:space:]])Result:([ *[:space:]])*skipped([ [:space:]—.,;:)]|$)'; }; then
+if [ "${REVIEWER_LOOP_SKIPPED_NO_PLATFORMS:-false}" = "true" ]   || { [ -n "$LOOP_SUMMARY_BODY" ] && grep -Eiq '(^|[ *[:space:]])Result:([ *[:space:]])*skipped([ [:space:]—.,;:)]|$)' <<<"$LOOP_SUMMARY_BODY"; }; then
   SETTLE_APPLIES=0
   echo "✅ Settle-state check not applicable: Step 7 was skipped."
 elif [ -z "${POST_CLEAN_RECHECK:-}" ]; then

@@ -71,7 +71,7 @@ def fence_spans(source):
 
 
 def read_inline_code_span(source, start):
-    """Read matching one/two-backtick spans; mixed-width internal runs await #2078."""
+    """Read matching one/two-backtick spans; the guard rejects mixed-width internal runs."""
     if start > 0 and source[start - 1] == "\\":
         raise ValueError("ambiguous escaped backtick")
     width = len(re.match(r"`+", source[start:]).group())
@@ -87,6 +87,41 @@ def read_inline_code_span(source, start):
             raise ValueError("ambiguous inline span")
         return closing + width, content
     raise ValueError("unmatched inline delimiter")
+
+
+def read_producer_inline_code_span(source, start):
+    """Producer-only reader: also accept GFM spans with internal runs of the other width.
+
+    The shared reader above stays the guard's contract. Here, a complete one- or
+    two-backtick span may hold runs of the other supported width (#2078), e.g.
+    `source.startswith("``", end)`. GFM closes it at the first run of exactly the
+    opening width. A boundary touching a word character is not clear, because
+    an author's longer span may have been cut short there: the field stays
+    unchanged. Returns (end, content, mixed).
+    """
+    try:
+        end, content = read_inline_code_span(source, start)
+        return end, content, False
+    except ValueError as error:
+        if str(error) != "mismatched inline delimiter":
+            raise
+    width = len(re.match(r"`+", source[start:]).group())
+    for run in re.finditer(r"`+", source[start + width:]):
+        if len(run.group()) == width:
+            break
+        if len(run.group()) not in (1, 2):
+            raise ValueError("mismatched inline delimiter")
+    else:
+        raise ValueError("unmatched inline delimiter")
+    closing = start + width + run.start()
+    end = closing + width
+    content = source[start + width:closing]
+    if (re.search(r"[\r\n\v\f\x85\u2028\u2029]", content) or content.endswith("\\")
+            or not content.strip(" ")
+            or (start > 0 and re.match(r"\w", source[start - 1]))
+            or (end < len(source) and re.match(r"\w", source[end]))):
+        raise ValueError("ambiguous inline span")
+    return end, content, True
 
 
 def inline_code_text(content):
@@ -125,10 +160,12 @@ def normalize_finding_inline_code(source):
         while index < len(line):
             if line[index] == "`":
                 try:
-                    end, content = read_inline_code_span(line, index)
+                    end, content, mixed = read_producer_inline_code_span(line, index)
                 except ValueError:
                     return source
-                if re.search(r"<\s*/", content):
+                # The guard still rejects mixed-width backtick runs, so such a
+                # span always leaves the producer as escaped HTML code.
+                if mixed or re.search(r"<\s*/", content):
                     spans.append((offset + index, offset + end,
                                   "<code>" + escape(inline_code_text(content)).replace("`", "&#96;") + "</code>"))
                 index = end
@@ -163,9 +200,16 @@ def normalize_review_render_data(output_data):
 
 def mask_review_code(source, preserve_offsets=True):
     """Exclude supported single-line code and closed fences; reject ambiguity."""
+    # GFM ends a line at a lone CR as well, and this scanner only follows LF.
+    # Any such line end could hide a fence opener or a line-leading tag (#2257).
+    if re.search(r"\r(?!\n)", source):
+        raise ValueError("lone carriage return in review source")
     parts = []
     index = 0
     html_depth = []
+    # Parallel to html_depth: whether the tag opened a line, so only a real
+    # block-level table or details can grant the fence exception (#2257).
+    html_lead = []
     html_block = None
     producer_table_closed = False
     resolved_history = False
@@ -174,6 +218,17 @@ def mask_review_code(source, preserve_offsets=True):
                    "details", "summary", "strong", "a", "b", "em", "span"}
     opener = re.compile(r"[ \t]*(`{3,}|~{3,})[^\r\n]*(?:\r?\n|$)")
     html = re.compile(r"<\s*/?\s*[A-Za-z]|<!|<\?")
+
+    block_start = re.compile(r"(?:[ \t]*(?:[-+*]|[0-9]{1,9}[.)])[ \t]+)*[ \t]*")
+
+    def starts_block(prefix):
+        # An HTML block opens after a list marker too; the scanner does not
+        # follow list containers, so it treats the marker as indentation (#2257).
+        return block_start.fullmatch(prefix) is not None
+
+    def opens_line(prefix):
+        # Four columns of indentation make indented code, not a block opener.
+        return re.fullmatch(r" {0,3}", prefix) is not None
 
     def masked(start, end):
         content = source[start:end]
@@ -210,12 +265,22 @@ def mask_review_code(source, preserve_offsets=True):
         if index == 0 or source[index - 1] == "\n":
             line_end = source.find("\n", index)
             line_end = len(source) if line_end < 0 else line_end
-            if not source[index:line_end].strip():
+            # GFM ends a block only at a line of spaces and tabs. A form feed or
+            # other whitespace leaves the HTML block open (#2046).
+            if not source[index:line_end].strip(" \t\r"):
                 html_block = None
+            if re.match(r"[ \t]*(?:[-+*]|[0-9]{1,9}[.)])[ \t]+~~~", source[index:line_end]):
+                raise ValueError("unsupported fence on a list marker line")
             fence = opener.match(source, index)
             if fence:
                 producer_tags = {"table", "tbody", "thead", "tfoot", "tr", "td", "th", "details"}
+                # The producer fences code inside its table or details. An HTML
+                # block with neither open carries no such exception, whichever
+                # tag started its last line (#2046).
                 if (any(tag not in producer_tags for tag in html_depth)
+                        or (html_block is not None
+                            and not {"table", "details"}
+                            & {tag for tag, lead in zip(html_depth, html_lead) if lead})
                         or (html_block not in producer_tags | {None, "summary"}
                             and not (html_depth and html_block == "strong"))):
                     raise ValueError("ambiguous fence in raw HTML")
@@ -231,6 +296,19 @@ def mask_review_code(source, preserve_offsets=True):
                 ).search(source, fence.end())
                 if closing is None:
                     raise ValueError("unclosed source fence")
+                # GFM also ends a line at a lone CR, which the closer search
+                # above does not see (#2046).
+                if re.search(r"\r(?!\n)", source[index:closing.end()]):
+                    raise ValueError("lone carriage return in source fence")
+                # An indented fence may belong to a list item, which a dedented
+                # line ends together with the fence; what follows is live. In a
+                # list, a closer may also sit more than three spaces in (#2046).
+                if indent and (
+                        any(line.strip(" \t\r") and not line.startswith(indent)
+                            for line in source[fence.end():closing.end()].split("\n"))
+                        or re.search(r"^[ \t]*" + re.escape(marker[0]) + r"{" + str(len(marker))
+                                     + r",}[ \t]*\r?$", source[fence.end():closing.start()], re.M)):
+                    raise ValueError("source fence leaves its indented container")
                 parts.append(masked(index, closing.end()))
                 index = closing.end()
                 continue
@@ -309,18 +387,20 @@ def mask_review_code(source, preserve_offsets=True):
                         # tags, mask every byte of its body, and let the
                         # line-leading closing tag end it normally.
                         body_start = index + history.end()
-                        if not source[line_start:index].strip():
+                        if starts_block(source[line_start:index]):
                             html_block = tag_name
                         html_depth.append(tag_name)
+                        html_lead.append(opens_line(source[line_start:index]))
                         parts.append(source[index:body_start])
                         parts.append(masked(body_start, history_end))
                         index = history_end
                         continue
-                if not source[line_start:index].strip():
+                if starts_block(source[line_start:index]):
                     html_block = tag_name
                 if closing:
                     if html_depth and html_depth[-1] == tag_name:
                         html_depth.pop()
+                        html_lead.pop()
                         if not html_depth:
                             if tag_name == "table":
                                 producer_table_closed = True
@@ -328,6 +408,7 @@ def mask_review_code(source, preserve_offsets=True):
                                 resolved_history = False
                 elif tag_name not in VOID_TAGS:
                     html_depth.append(tag_name)
+                    html_lead.append(opens_line(source[line_start:index]))
             parts.append(tag)
             index = end
             continue

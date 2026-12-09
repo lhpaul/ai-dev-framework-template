@@ -188,6 +188,56 @@ diff_error_fixture="$(write_fixture diff-error '{
 diff_error_output="$(run_checker_expect_status 10 "$CHECKER" --input "$diff_error_fixture" --json || true)"
 run_test "diff_read_failure_exits_infrastructure_error" "true" "$(grep -Fq 'fixture indicates changed-file read failure' <<< "$diff_error_output" && echo true || echo false)"
 
+# Design assets in a spec PR (#1994): Protocol 01 copies confirmed design
+# assets into <dev-folder>/assets/, so the spec stage accepts them only when the
+# same PR changes that folder's 1_*_specs.md document.
+ASSET_DEV="docs/specs/developments/20261001120000_709-account-home"
+ASSET_SPEC="$ASSET_DEV/1_709-account-home_specs.md"
+
+assert_spec_assets() {
+  local name="$1"
+  local expected="$2"
+  local expected_unexpected="$3"
+  shift 3
+  local fixture output files_json
+
+  files_json="$(printf '%s\n' "$@" | jq -R -s -c 'split("\n") | map(select(length > 0))')"
+  fixture="$(write_fixture "$name" "$(jq -n --argjson files "$files_json" '{head: "spec/709-account-home", changed_files: $files}')")"
+  set +e
+  output="$("$CHECKER" --input "$fixture" --json 2>&1)"
+  set -e
+  run_test "$name" "$expected" "$(printf '%s\n' "$output" | jq -r '.result')"
+  run_test "${name}_unexpected_files" "$expected_unexpected" "$(printf '%s\n' "$output" | jq -c '.unexpected_files')"
+}
+
+assert_spec_assets "spec_allows_assets_with_same_folder_spec" "aligned" '[]' \
+  "$ASSET_SPEC" "$ASSET_DEV/assets/README.md" "$ASSET_DEV/assets/account.html" "$ASSET_DEV/assets/home.html"
+assert_spec_assets "spec_allows_nested_assets_listed_before_spec" "aligned" '[]' \
+  "$ASSET_DEV/assets/screens/home.png" "$ASSET_SPEC"
+assert_spec_assets "spec_allows_assets_with_doc_md_spec" "aligned" '[]' \
+  "$ASSET_DEV/1_709-account-home_specs.doc.md" "$ASSET_DEV/assets/home.html"
+assert_spec_assets "spec_rejects_assets_only_pr" "mismatch" "[\"$ASSET_DEV/assets/home.html\"]" \
+  "$ASSET_DEV/assets/home.html"
+assert_spec_assets "spec_rejects_assets_from_other_folder" "mismatch" '["docs/specs/developments/20261002120000_710-other/assets/home.html"]' \
+  "$ASSET_SPEC" "docs/specs/developments/20261002120000_710-other/assets/home.html"
+assert_spec_assets "spec_rejects_dotdot_asset_segment" "mismatch" "[\"$ASSET_DEV/assets/../../20261002120000_710-other/assets/x.html\"]" \
+  "$ASSET_SPEC" "$ASSET_DEV/assets/../../20261002120000_710-other/assets/x.html"
+assert_spec_assets "spec_rejects_dot_asset_segment" "mismatch" "[\"$ASSET_DEV/assets/./home.html\"]" \
+  "$ASSET_SPEC" "$ASSET_DEV/assets/./home.html"
+assert_spec_assets "spec_rejects_non_asset_file_in_same_folder" "mismatch" "[\"$ASSET_DEV/notes.md\"]" \
+  "$ASSET_SPEC" "$ASSET_DEV/notes.md"
+
+plan_assets_fixture="$(write_fixture plan-assets '{
+  "head": "implementation-plan/709-account-home",
+  "changed_files": [
+    "docs/specs/developments/20261001120000_709-account-home/2_709-account-home_implementation-plan.md",
+    "docs/specs/developments/20261001120000_709-account-home/1_709-account-home_specs.md",
+    "docs/specs/developments/20261001120000_709-account-home/assets/home.html"
+  ]
+}')"
+plan_assets_output="$(run_checker_expect_status 8 "$CHECKER" --input "$plan_assets_fixture" --json)"
+run_test "plan_stage_still_rejects_assets" "docs/specs/developments/20261001120000_709-account-home/assets/home.html" "$(printf '%s\n' "$plan_assets_output" | jq -r '.unexpected_files[-1]')"
+
 run_test "warning_comment_uses_stable_marker" "<!-- documentation-stage-alignment -->" "$(printf '%s\n' "$plan_bad_output" | jq -r '.warning_marker')"
 
 cat > "$MOCK_BIN/gh" <<'MOCK_GH'

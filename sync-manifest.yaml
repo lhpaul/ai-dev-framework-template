@@ -559,3 +559,13 @@ sync_coverage_exemptions:
     reason: test-check-documentation-stage-alignment.sh uses the name only inside mocked PR file lists
   - path: docs/testing/workflow/1655-strict-plan-review-mode.smoke-test.md
     reason: test-local-ai-reviewer.sh passes the name only to a gh mock as a changed-file value
+  - path: template/design-scaffold/design/mockups/example-app/exports/overview.svg
+    reason: "test-mockup-viewer.sh reads this opt-in scaffold file only where the scaffold exists; sync never ships it (#2211 P1) and the suite reports NOT APPLICABLE without the scaffold (#2207 P12)"
+  - path: template/design-scaffold/design/mockups/example-app/index.html
+    reason: "test-mockup-viewer.sh reads this opt-in scaffold file only where the scaffold exists; sync never ships it (#2211 P1) and the suite reports NOT APPLICABLE without the scaffold (#2207 P12)"
+  - path: template/design-scaffold/design/mockups/example-app/mockup-manifest.js
+    reason: "test-mockup-viewer.sh reads this opt-in scaffold file only where the scaffold exists; sync never ships it (#2211 P1) and the suite reports NOT APPLICABLE without the scaffold (#2207 P12)"
+  - path: template/design-scaffold/design/mockups/shared/viewer.css
+    reason: "test-mockup-viewer.sh reads this opt-in scaffold file only where the scaffold exists; sync never ships it (#2211 P1) and the suite reports NOT APPLICABLE without the scaffold (#2207 P12)"
+  - path: template/design-scaffold/design/mockups/shared/viewer.js
+    reason: "test-mockup-viewer.sh reads this opt-in scaffold file only where the scaffold exists; sync never ships it (#2211 P1) and the suite reports NOT APPLICABLE without the scaffold (#2207 P12)"

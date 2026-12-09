@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Viewer variant: missing</title>
+  <!-- A screen with no page element, a dom_id and image screens. -->
+  <link rel="stylesheet" href="../../../../../../../template/design-scaffold/design/mockups/shared/viewer.css">
+</head>
+<body>
+  <section class="screen" id="custom-element">custom-element</section>
+  <div id="mockup-viewer"></div>
+  <script src="../../../../../../../template/design-scaffold/design/mockups/shared/viewer.js"></script>
+  <script src="./mockup-manifest.js"></script>
+  <script>
+    MockupViewer.loadManifest()
+      .then((manifest) => MockupViewer.init(manifest, { appName: 'Variant' }))
+      .catch(() => MockupViewer.init(null, { appName: 'Variant' }));
+  </script>
+</body>
+</html>

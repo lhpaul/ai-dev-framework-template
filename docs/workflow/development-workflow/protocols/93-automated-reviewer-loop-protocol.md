@@ -530,6 +530,11 @@ exists for that head. A removed marker, a revoked permission or a new head
 refuses as before. Any other `skipped` reason, such as
 `LOCAL_AI_REVIEWER_DISABLED=1` (`disabled_by_config`), still refuses readiness.
 
+The expensive-reviewer gate (`expensive_reviewer_gate`) treats a current-head
+`skipped` / `human_override` record for `local-ai-reviewer` as a clean local
+verdict, and accepts it as peer evidence only for that platform. Other skip
+reasons and other platforms are refused as before (#2166).
+
 If PR-Agent verification needs a local-ai-reviewer pass and cannot get one,
 because the reviewer is not configured, is disabled, or already failed on the
 head without `--retry-local-review-head`, the PR-Agent platform escalates
@@ -2070,11 +2075,66 @@ After the review loop script returns `clean` for all platforms and before declar
 
 This prevents declaring a PR "clean" while substantive reviewer findings remain unresolved in the code changes view.
 
+### Terminal-state checklist before any report (#1377)
+
+A reviewer-loop run ends only in one of these outcomes. The runner observes
+each one itself, in the same turn, from the scripts' own output and the live
+PR state:
+
+| Outcome | Required evidence |
+| --- | --- |
+| **Ready for human review** | The latest `pr-review-loop.sh` result for the current head is `clean`, or a `skipped` result Protocol 91 accepts for readiness (no platform configured, or `REASON=release_pr` on a `release/*` PR, which follows Protocol 05's release path); when reviewers ran, every configured reviewer (`review.on_draft.github` and `review.on_ready.github`) is `clean` or `skipped`; the review comments audit above finds nothing unaddressed; `pr-ci-loop.sh` returned green; Step 8a and Step 8c passed |
+| **Needs fixes, fixer dispatched** | The loop returned `needs_fixes`, the inline fix or fixer dispatch ran, and the loop runs again on the new head. This is not where the run ends: continue the loop |
+| **Escalated** | `RESULT=escalate` with its named `REASON=`, a stuck-loop or cycle-cap rule from this protocol, or a checklist read that failed twice in a row, reported with that name |
+| **Waiting on reviewer** | `RESULT=waiting_on_reviewer`, only once Protocol 91 Step 7 stops the runner after the automatic re-wait (`NO_VERDICT_REWAIT` is anything other than `available`: `used`, `untracked`, absent, or an unrecognized value), reported with `PENDING_REVIEWER` and `PENDING_REVIEW_HEAD_SHA` |
+
+Before the runner writes any report, to the user or as a PR comment of its
+own, confirm the checks below. Comments `pr-review-loop.sh` posts itself
+(its per-run summary and history ledger) are script output, not runner
+reports, and are outside this checklist. Check 1 applies to every report. Checks 2, 3 and 4 apply to a
+**Ready for human review** report only. An **Escalated** or **Waiting on
+reviewer** outcome stops the run and is reported under its own name even when
+another configured reviewer is still pending, and it never claims completion.
+It names the head its result binds to (`PENDING_REVIEW_HEAD_SHA` for
+**Waiting on reviewer**). When the PR's current head cannot be read, report
+the outcome anyway and state that the current head could not be verified; do
+not re-run the loop or keep retrying the read.
+
+1. The latest `pr-review-loop.sh` invocation for the PR has exited and the
+   runner read its `RESULT=` line itself. A run that was backgrounded and not
+   yet observed is not a result, and neither is a `REASON=lock_contention`
+   exit: poll the earlier run per Protocol 91 Step 7 instead. When an
+   interrupted run's output is lost, the runner may instead confirm the
+   earlier process is gone and read its outcome from PR state, as Protocol
+   91 Step 7 allows (the reviewer-loop summary comment for the current head),
+   and must say the outcome was recovered that way.
+2. No configured reviewer is pending or in progress on the current head
+   (a reviewer check run still queued or in progress, or a recorded review
+   request still unanswered).
+3. The review threads were re-queried after the last push (see
+   "Re-query reviewThreads after each push" above) and none that Protocol 91
+   Step 8c counts as blocking remains. Step 8c's eligibility and clearance
+   rules decide which threads count (for example, outdated threads and
+   threads marked `✅ Addressed` do not).
+4. The head every result binds to equals the PR's current head
+   (`gh pr view <number> --json headRefOid`). A push after the last result
+   means the run has not ended.
+
+If a check that applies to a **Ready for human review** report fails, or
+cannot be confirmed because a read failed, keep polling and re-run the loop
+as Protocol 91 Step 7 directs; do not report a Ready outcome. This is
+bounded: re-runs count toward `max_cycles` and `max_total_cycles`, and a
+read that fails on two consecutive attempts stops the run as **Escalated**
+(name the failed read; check 1 alone applies). A report or summary comment
+that presents the run as done, complete, or ready while any configured
+reviewer is pending is forbidden.
+
 ---
 
 ## Summary to the user
 
-After processing the requested PR(s), report:
+Complete the terminal-state checklist above first. After processing the
+requested PR(s), report:
 
 - **Ready for human review**: PR link, branch, and that the internal review gate, every configured automated reviewer, and CI are all clean (or skipped). For spec and plan PRs, mention that the `Document Quality Gate` log is present. Confirm that Protocol 91’s ready-transition preflight passed after Step 7a APPROVED and that the full loop owned conversion when ready-phase reviewers were configured.
 - **Escalated**: PR link, reason (no progress over consecutive cycles, finding reappeared after fix, max cycles, or a review platform escalate such as Reviewer failed).

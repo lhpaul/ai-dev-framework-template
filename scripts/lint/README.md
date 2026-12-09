@@ -123,6 +123,22 @@ fence:
 Bash-only syntax. The linter reports WS001 through WS006 for missing contracts
 or unsafe boundaries.
 
+WS007 flags unguarded array expansions (`"${arr[@]}"`, `"${arr[@]:-}"`) on
+changed script and fence lines; `--all` checks existing lines too. When the
+base has no `sync-manifest.yaml` at its merge base with `HEAD` (for example a
+consumer's first release against an empty `main`), every inherited template
+line reads as new. WS007 then skips files the `HEAD` manifest marks
+`always_sync` and prints a `NOTE` with the skipped count. The repository's own
+files, `special_handling` and `project_specific` paths, and every other rule
+are checked as before. Without a readable manifest at `HEAD`, nothing is
+skipped.
+
+Known limitation (accepted for #2015): on such a base the rule cannot tell
+inherited template bytes from the repository's own changes, so a new script or
+an edit inside an `always_sync` path is not checked by WS007 on that pull
+request. Each of those changes was already checked when it merged into the
+integration branch, where the base carries the template.
+
 ```bash
 python3 scripts/lint/workflow-shell-snippet-lint.py --base-ref origin/develop
 bash scripts/lint/tests/test-workflow-shell-snippet-lint.sh

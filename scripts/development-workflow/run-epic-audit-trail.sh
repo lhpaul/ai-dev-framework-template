@@ -112,7 +112,7 @@ checkpoint_stage_filter='
   def stage_from_branch($branch):
     if ($branch | test("^spec/")) then "spec"
     elif ($branch | test("^implementation-plan/")) then "plan"
-    elif ($branch | test("^(feature|fix|refactor|hotfix|backport/hotfix)/")) then "implementation"
+    elif ($branch | test("^(feature|feat|fix|refactor|hotfix|backport/hotfix)/")) then "implementation"
     else "implementation" end;
   def checkpoint_applies($cp; $item; $prStage):
     (($cp.item_number | tonumber) == ($item | tonumber))

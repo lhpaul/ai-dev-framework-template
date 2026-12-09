@@ -170,19 +170,19 @@ readiness_fixture_1946 raw_structure_p_full refused "${_ticket_body_1946}"$'<p d
 readiness_fixture_1946 raw_structure_p_partial refused "${_ticket_body_1946/Fully compliant/Partially compliant}"$'<p data-note=pre`bad`post>Reviewer notes</p>\n' reviewer-check-absent
 readiness_fixture_1946 raw_structure_div_full refused "${_ticket_body_1946}"$'<div data-note=pre`bad`post>Reviewer notes</div>\n' reviewer-check-absent
 readiness_fixture_1946 raw_structure_div_partial refused "${_ticket_body_1946/Fully compliant/Partially compliant}"$'<div data-note=pre`bad`post>Reviewer notes</div>\n' reviewer-check-absent
-readiness_fixture_1946 raw_structure_fenced_bad_attribute_full labeled "${_ticket_body_1946}"$'```html\n<h3 data-note=pre`bad`post>Reviewer notes</h3>\n```\n'
-readiness_fixture_1946 raw_structure_fenced_bad_attribute_partial labeled "${_ticket_body_1946/Fully compliant/Partially compliant}"$'```html\n<h3 data-note=pre`bad`post>Reviewer notes</h3>\n```\n' gate-passed clean
+readiness_fixture_1946 raw_structure_fenced_bad_attribute_full labeled "${_ticket_body_1946}"$'\n```html\n<h3 data-note=pre`bad`post>Reviewer notes</h3>\n```\n'
+readiness_fixture_1946 raw_structure_fenced_bad_attribute_partial labeled "${_ticket_body_1946/Fully compliant/Partially compliant}"$'\n```html\n<h3 data-note=pre`bad`post>Reviewer notes</h3>\n```\n' gate-passed clean
 readiness_fixture_1946 raw_structure_inline_bad_attribute_full refused "${_ticket_body_1946}"$'``<h3 data-note=pre`bad`post>Reviewer notes</h3>``\n' reviewer-check-absent escalate
 readiness_fixture_1946 raw_structure_inline_bad_attribute_partial refused "${_ticket_body_1946/Fully compliant/Partially compliant}"$'``<h3 data-note=pre`bad`post>Reviewer notes</h3>``\n' reviewer-check-absent escalate
-readiness_fixture_1946 raw_structure_fenced_unclosed_full labeled "${_ticket_body_1946}"$'```html\n<h3>Reviewer notes\n```\n'
-readiness_fixture_1946 raw_structure_fenced_unclosed_partial labeled "${_ticket_body_1946/Fully compliant/Partially compliant}"$'```html\n<h3>Reviewer notes\n```\n' gate-passed clean
+readiness_fixture_1946 raw_structure_fenced_unclosed_full labeled "${_ticket_body_1946}"$'\n```html\n<h3>Reviewer notes\n```\n'
+readiness_fixture_1946 raw_structure_fenced_unclosed_partial labeled "${_ticket_body_1946/Fully compliant/Partially compliant}"$'\n```html\n<h3>Reviewer notes\n```\n' gate-passed clean
 readiness_fixture_1946 raw_structure_inline_unclosed_full labeled "${_ticket_body_1946}"$'\n`<h3>Reviewer notes`\n'
 readiness_fixture_1946 raw_structure_inline_unclosed_partial labeled "${_ticket_body_1946/Fully compliant/Partially compliant}"$'\n`<h3>Reviewer notes`\n' gate-passed clean
 readiness_fixture_1946 raw_structure_quoted_backticks refused "${_ticket_body_1946}"$'<h3 data-note="pre`bad`post">Reviewer notes</h3>\n' reviewer-check-absent escalate
 readiness_fixture_1946 raw_structure_quoted_spaced_literal labeled "${_ticket_body_1946}"$'<h3 title="< h3">Reviewer notes</h3>\n'
 readiness_fixture_1946 raw_structure_opaque_history labeled "${_ticket_body_1946}"$'<!-- <h3 data-note=pre`bad`post>old malformed sample -->\n'
 readiness_fixture_1946 raw_structure_opaque_spaced_literal labeled "${_ticket_body_1946}"$'<!-- < h3>old malformed sample -->\n'
-readiness_fixture_1946 raw_structure_complete_fenced labeled "${_ticket_body_1946}"$'```html\n<h3>Recommended focus areas for review</h3><strong>Critical</strong>\n```\n'
+readiness_fixture_1946 raw_structure_complete_fenced labeled "${_ticket_body_1946}"$'\n```html\n<h3>Recommended focus areas for review</h3><strong>Critical</strong>\n```\n'
 readiness_fixture_1946 raw_structure_complete_inline labeled "${_ticket_body_1946}"$'\n`<h3>Recommended focus areas for review</h3><strong>Critical</strong>`\n'
 readiness_fixture_1946 raw_structure_ordinary_inline labeled "${_ticket_body_1946}"$'\nUse `known_helper()` for this operation.\n'
 # Malformed HTML headers/children cannot hide behind compliant evidence.
@@ -263,7 +263,7 @@ readiness_fixture_1946 html_structure_valid_voids labeled "${_ticket_body_1946}"
 readiness_fixture_1946 html_structure_closed_focus refused "${_ticket_body_1946}"$'<h3>Recommended focus areas for review</h3><strong>Critical</strong>\n' blocking-findings needs_fixes
 readiness_fixture_1946 html_structure_escaped_literal labeled "${_ticket_body_1946}"$'&lt; h3&gt; is a literal example.\n'
 readiness_fixture_1946 html_structure_hidden labeled "${_ticket_body_1946}"$'<!-- <h3>Reviewer notes -->\n'
-readiness_fixture_1946 html_structure_fenced labeled "${_ticket_body_1946}"$'```html\n<h3>Reviewer notes\n```\n'
+readiness_fixture_1946 html_structure_fenced labeled "${_ticket_body_1946}"$'\n```html\n<h3>Reviewer notes\n```\n'
 # Hard focus blockers override compliant tickets, even with heading prefixes.
 readiness_fixture_1946 focus_hard_h3_bare_full refused "${_ticket_body_1946}"$'<h3>Recommended focus areas for review</h3>\n<strong>Critical</strong>\n' blocking-findings needs_fixes
 readiness_fixture_1946 focus_hard_h3_bare_partial refused "${_ticket_body_1946/Fully compliant/Partially compliant}"$'<h3>Recommended focus areas for review</h3>\n<strong>Critical</strong>\n' blocking-findings needs_fixes
@@ -325,7 +325,7 @@ readiness_fixture_1946 focus_hard_empty refused "${_ticket_body_1946}"$'<h3>Cust
 readiness_fixture_1946 focus_hard_duplicate refused "${_ticket_body_1946}"$'<h3>Recommended focus areas for review</h3>\n<strong>Possible Issue</strong>\n<h3>Custom Recommended focus areas for review</h3>\n<strong>Critical</strong>\n' reviewer-check-absent
 readiness_fixture_1946 focus_hard_wrapper_duplicate refused "${_ticket_body_1946}"$'<div><h3>Recommended focus areas for review</h3><strong>Critical</strong><h3>Recommended focus areas for review</h3></div>\n' reviewer-check-absent
 readiness_fixture_1946 focus_hard_hidden labeled "${_ticket_body_1946}"$'<!-- <h3>Recommended focus areas for review</h3><strong>Critical</strong> -->\n'
-readiness_fixture_1946 focus_hard_code labeled "${_ticket_body_1946}"$'```html\n<h3>Recommended focus areas for review</h3><strong>Critical</strong>\n```\n'
+readiness_fixture_1946 focus_hard_code labeled "${_ticket_body_1946}"$'\n```html\n<h3>Recommended focus areas for review</h3><strong>Critical</strong>\n```\n'
 # HTML security headings use the same explicit value lists (#1946).
 readiness_fixture_1946 html_security_h1_negative_full labeled "${_ticket_body_1946}"$'<h1>Security concerns</h1><p>None</p>\n'
 readiness_fixture_1946 html_security_h1_negative_partial labeled "${_ticket_body_1946/Fully compliant/Partially compliant}"$'<h1>Security concerns</h1><p>None</p>\n' gate-passed clean
@@ -430,7 +430,7 @@ readiness_fixture_1946 html_security_next_heading labeled "${_ticket_body_1946}"
 readiness_fixture_1946 html_security_prefix labeled "${_ticket_body_1946}"$'<h3>Custom Security concerns</h3><p>Unknown</p>\n'
 readiness_fixture_1946 html_security_prose labeled "${_ticket_body_1946}"$'<p>Document Security concerns in the user guide.</p>\n'
 readiness_fixture_1946 html_security_hidden labeled "${_ticket_body_1946}"$'<!-- <h3>Security concerns</h3><p>Unknown</p> -->\n'
-readiness_fixture_1946 html_security_code labeled "${_ticket_body_1946}"$'```html\n<h3>Security concerns</h3><p>Unknown</p>\n```\n'
+readiness_fixture_1946 html_security_code labeled "${_ticket_body_1946}"$'\n```html\n<h3>Security concerns</h3><p>Unknown</p>\n```\n'
 # Unprefixed rendered manual-request headings outrank compliance (#1946).
 readiness_fixture_1946 html_human_h3_full refused "${_ticket_body_1946}"$'<h3>Requires further human verification</h3><p>Verify authorization manually.</p>\n' reviewer-check-absent
 readiness_fixture_1946 html_human_h3_partial refused "${_ticket_body_1946/Fully compliant/Partially compliant}"$'<h3>Requires further human verification</h3><p>Verify authorization manually.</p>\n' reviewer-check-absent
@@ -457,7 +457,7 @@ readiness_fixture_1946 html_human_fragmented_partial refused "${_ticket_body_194
 readiness_fixture_1946 html_human_custom_prefix labeled "${_ticket_body_1946}"$'<h3>Custom Requires further human verification</h3>\n'
 readiness_fixture_1946 html_human_prose labeled "${_ticket_body_1946}"$'<p>Support Requires further human verification descriptions.</p>\n'
 readiness_fixture_1946 html_human_hidden labeled "${_ticket_body_1946}"$'<!-- <h3>Requires further human verification</h3> -->\n'
-readiness_fixture_1946 html_human_code labeled "${_ticket_body_1946}"$'```html\n<h3>Requires further human verification</h3>\n```\n'
+readiness_fixture_1946 html_human_code labeled "${_ticket_body_1946}"$'\n```html\n<h3>Requires further human verification</h3>\n```\n'
 # Verification status is independent of presentation and compliance verdict.
 readiness_fixture_1946 format_plain_colon_required_full refused "${_ticket_body_1946}"$'Verification status: Required\n' reviewer-check-absent
 readiness_fixture_1946 format_plain_colon_required_partial refused "${_ticket_body_1946/Fully compliant/Partially compliant}"$'Verification status: Required\n' reviewer-check-absent

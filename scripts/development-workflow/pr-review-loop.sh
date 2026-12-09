@@ -1230,7 +1230,7 @@ array_contains_value() {
 
 is_phase_after_clean_platform() {
   local candidate="$1"
-  array_contains_value "$candidate" "${phase_after_clean_platforms[@]:-}"
+  array_contains_value "$candidate" ${phase_after_clean_platforms[@]+"${phase_after_clean_platforms[@]}"}
 }
 
 # Expensive reviewers (issue #1649): platforms whose dispatch is gated on
@@ -1290,7 +1290,7 @@ expensive_gate_sync_last_from_output() {
 }
 
 is_expensive_reviewer_platform() {
-  array_contains_value "$1" "${EXPENSIVE_REVIEWER_PLATFORMS[@]:-}"
+  array_contains_value "$1" ${EXPENSIVE_REVIEWER_PLATFORMS[@]+"${EXPENSIVE_REVIEWER_PLATFORMS[@]}"}
 }
 
 # reorder_expensive_reviewers_last
@@ -1384,7 +1384,7 @@ expensive_gate_local_ai_configured() {
     done
   elif declare -p platforms >/dev/null 2>&1; then
     # Harness fallback when repo_review_platforms was not populated.
-    for configured_line in "${platforms[@]:-}"; do
+    for configured_line in ${platforms[@]+"${platforms[@]}"}; do
       if [ "$configured_line" = "local-ai-reviewer" ]; then
         printf '1\n'
         return 0
@@ -1420,7 +1420,7 @@ expensive_gate_local_ai_head_current() {
     return 0
   fi
 
-  for entry in "${platform_reviewed_heads[@]:-}"; do
+  for entry in ${platform_reviewed_heads[@]+"${platform_reviewed_heads[@]}"}; do
     platform_name="${entry%%:*}"
     reviewed_head="${entry#*:}"
     if [ "$platform_name" = "local-ai-reviewer" ]; then
@@ -1448,9 +1448,9 @@ expensive_gate_local_ai_head_current() {
 # expensive_gate_local_ai_result_clean
 #
 # Prints 1 when the latest local-ai-reviewer peer evidence records a clean
-# verdict, 0 when it records any other verdict, or empty when absent.
+# verdict (or a skipped|human_override, #2166), 0 when it records any other verdict, or empty when absent.
 expensive_gate_local_ai_result_clean() {
-  local evidence result
+  local evidence result reason
 
   evidence="$(expensive_gate_lookup_peer_evidence local-ai-reviewer)"
   if [ -z "$evidence" ]; then
@@ -1459,26 +1459,39 @@ expensive_gate_local_ai_result_clean() {
   fi
 
   result="${evidence%%|*}"
-  if [ "$result" = "clean" ]; then
+  reason="${evidence#*|}"
+  if [ "$reason" = "$evidence" ]; then
+    reason=""
+  fi
+  # #2166: a head-bound human override of local-ai-reviewer (#2116) is recorded
+  # as skipped|human_override and counts as a clean local verdict. Head currency
+  # is checked separately by expensive_gate_local_ai_head_current.
+  if [ "$result" = "clean" ] || { [ "$result" = "skipped" ] && [ "$reason" = "human_override" ]; }; then
     printf '1\n'
   else
     printf '0\n'
   fi
 }
 
-# expensive_gate_peer_evidence_acceptable <result> <reason>
+# expensive_gate_peer_evidence_acceptable <result> <reason> [platform]
 #
 # Acceptable when result is clean, or skipped with an allow-listed reason
 # AND reviewer_failed_label_required_for_result returns false for the pair.
+# skipped|human_override (#2116) is acceptable only for local-ai-reviewer
+# (#2166); for any other or unspecified platform it is refused.
 expensive_gate_peer_evidence_acceptable() {
   local result="$1"
   local reason="${2:-}"
+  local platform="${3:-}"
 
   case "$result" in
     clean)
       return 0
       ;;
     skipped)
+      if [ "$reason" = "human_override" ] && [ "$platform" = "local-ai-reviewer" ]; then
+        return 0
+      fi
       if array_contains_value "$reason" "${EXPENSIVE_GATE_ACCEPTED_SKIP_REASONS[@]}"; then
         if ! reviewer_failed_label_required_for_result "$result" "$reason"; then
           return 0
@@ -1501,7 +1514,7 @@ expensive_gate_lookup_peer_evidence() {
   local entry peer_name rest
   local last_rest=""
 
-  for entry in "${platform_peer_evidence[@]:-}"; do
+  for entry in ${platform_peer_evidence[@]+"${platform_peer_evidence[@]}"}; do
     peer_name="${entry%%|*}"
     rest="${entry#*|}"
     if [ "$peer_name" = "$platform" ]; then
@@ -1534,7 +1547,7 @@ expensive_gate_check_peers() {
   local platform peer_evidence peer_result peer_reason
   local -a peer_set=()
 
-  for platform in "${platforms[@]:-}"; do
+  for platform in ${platforms[@]+"${platforms[@]}"}; do
     if [ "$platform" = "$expensive_platform" ]; then
       expensive_idx=$idx
       break
@@ -1549,7 +1562,7 @@ expensive_gate_check_peers() {
   fi
 
   idx=0
-  for platform in "${platforms[@]:-}"; do
+  for platform in ${platforms[@]+"${platforms[@]}"}; do
     if [ "$idx" -ge "$expensive_idx" ]; then
       break
     fi
@@ -1566,7 +1579,7 @@ expensive_gate_check_peers() {
     idx=$((idx + 1))
   done
 
-  for platform in "${peer_set[@]:-}"; do
+  for platform in ${peer_set[@]+"${peer_set[@]}"}; do
     peer_evidence="$(expensive_gate_lookup_peer_evidence "$platform")"
     if [ -z "$peer_evidence" ]; then
       printf 'peer_reviewer_not_run\n'
@@ -1577,7 +1590,7 @@ expensive_gate_check_peers() {
     if [ "$peer_reason" = "$peer_result" ]; then
       peer_reason=""
     fi
-    if ! expensive_gate_peer_evidence_acceptable "$peer_result" "$peer_reason"; then
+    if ! expensive_gate_peer_evidence_acceptable "$peer_result" "$peer_reason" "$platform"; then
       printf 'peer_reviewer_not_clean\n'
       return 0
     fi
@@ -1844,7 +1857,7 @@ expensive_gate_deferral_count() {
 
   json="$(printf '%s\n' "$body" | reviewer_loop_history_extract_latest_json)"
   if [ -z "$json" ]; then
-    if printf '%s\n' "$body" | grep -Fq "$REVIEWER_LOOP_HISTORY_MARKER"; then
+    if grep -Fq "$REVIEWER_LOOP_HISTORY_MARKER" <<<"$body"; then
       printf '%s\n' '-1'
     else
       printf '0\n'
@@ -2028,7 +2041,7 @@ expensive_reviewer_gate() {
 filter_pre_after_clean_platforms() {
   local configured_platform
   declare -a filtered=()
-  for configured_platform in "${platforms[@]:-}"; do
+  for configured_platform in ${platforms[@]+"${platforms[@]}"}; do
     if ! is_phase_after_clean_platform "$configured_platform"; then
       filtered+=("$configured_platform")
     fi
@@ -2044,9 +2057,9 @@ filter_phase_after_clean_platforms() {
   local phase_platform configured_platform matched
   declare -a filtered=()
   declare -a filtered_out=()
-  for phase_platform in "${phase_after_clean_platforms[@]:-}"; do
+  for phase_platform in ${phase_after_clean_platforms[@]+"${phase_after_clean_platforms[@]}"}; do
     matched=0
-    for configured_platform in "${platforms[@]:-}"; do
+    for configured_platform in ${platforms[@]+"${platforms[@]}"}; do
       if [ "$phase_platform" = "$configured_platform" ]; then
         filtered+=("$phase_platform")
         matched=1
@@ -4367,7 +4380,7 @@ run_bugbot_review() {
             if [ "$_rv_state" = "COMMENTED" ]; then
               if [ "$inline_count" -gt 0 ]; then
                 : # umbrella COMMENTED for inline findings — blocking
-              elif printf '%s\n' "$body" | grep -q "BUGBOT_REVIEW\|BUGBOT_BUG_ID\|LOCATIONS"; then
+              elif grep -q "BUGBOT_REVIEW\|BUGBOT_BUG_ID\|LOCATIONS" <<<"$body"; then
                 : # body carries Bugbot finding markers — blocking
               else
                 suggestion_count=$((suggestion_count + 1))
@@ -4542,7 +4555,7 @@ run_bugbot_review() {
             if [ "$_nrv_state" = "COMMENTED" ]; then
               if [ "$neutral_inline_count" -gt 0 ]; then
                 : # umbrella COMMENTED for inline findings — blocking
-              elif printf '%s\n' "$body" | grep -q "BUGBOT_REVIEW\|BUGBOT_BUG_ID\|LOCATIONS"; then
+              elif grep -q "BUGBOT_REVIEW\|BUGBOT_BUG_ID\|LOCATIONS" <<<"$body"; then
                 : # body carries Bugbot finding markers — blocking
               else
                 suggestion_count=$((suggestion_count + 1))
@@ -5488,8 +5501,8 @@ run_devin_review() {
     [ -z "${comment_json:-}" ] && continue
     body="$(printf '%s\n' "$comment_json" | jq -r '.body')"
     [ -z "$body" ] && continue
-    if printf '%s\n' "$body" | grep -qi "No Issues Found"; then continue; fi
-    if printf '%s\n' "$body" | grep -q "^✅"; then continue; fi
+    if grep -qi "No Issues Found" <<<"$body"; then continue; fi
+    if grep -q "^✅" <<<"$body"; then continue; fi
     existing_blocking_count=$((existing_blocking_count + 1))
     printf '%s\n' "$comment_json" >> "$existing_blocking_file"
   done <<< "$existing_comments"
@@ -5501,8 +5514,8 @@ run_devin_review() {
     body="$(printf '%s\n' "$review_json" | jq -r '.body')"
     review_state="$(printf '%s\n' "$review_json" | jq -r '.state // ""')"
     [ -z "$body" ] && continue
-    if printf '%s\n' "$body" | grep -qi "No Issues Found"; then continue; fi
-    if printf '%s\n' "$body" | grep -q "^✅"; then continue; fi
+    if grep -qi "No Issues Found" <<<"$body"; then continue; fi
+    if grep -q "^✅" <<<"$body"; then continue; fi
     # For COMMENTED reviews, only treat as blocking when:
     # (a) the body starts with "**Devin Review**" (Devin uses COMMENTED instead of
     #     CHANGES_REQUESTED regardless of finding severity), OR
@@ -5510,7 +5523,7 @@ run_devin_review() {
     #     umbrella review object that accompanies those inline findings).
     # COMMENTED reviews with no inline findings are informational and not blocking.
     if [ "$review_state" = "COMMENTED" ]; then
-      if printf '%s\n' "$body" | grep -qi "^\\*\\*Devin Review\\*\\*"; then
+      if grep -qi "^\\*\\*Devin Review\\*\\*" <<<"$body"; then
         : # falls through to blocking logic below
       elif [ "$existing_inline_blocking_count" -gt 0 ]; then
         : # COMMENTED review with inline findings — treat as blocking
@@ -5848,8 +5861,8 @@ run_devin_review() {
     [ -z "${comment_json:-}" ] && continue
     body="$(printf '%s\n' "$comment_json" | jq -r '.body')"
     [ -z "$body" ] && continue
-    if printf '%s\n' "$body" | grep -qi "No Issues Found"; then continue; fi
-    if printf '%s\n' "$body" | grep -q "^✅"; then continue; fi
+    if grep -qi "No Issues Found" <<<"$body"; then continue; fi
+    if grep -q "^✅" <<<"$body"; then continue; fi
     comment_count=$((comment_count + 1))
     blocking_count=$((blocking_count + 1))
     inline_comment_count=$((inline_comment_count + 1))
@@ -5861,8 +5874,8 @@ run_devin_review() {
     body="$(printf '%s\n' "$review_json" | jq -r '.body')"
     review_state="$(printf '%s\n' "$review_json" | jq -r '.state // ""')"
     [ -z "$body" ] && continue
-    if printf '%s\n' "$body" | grep -qi "No Issues Found"; then continue; fi
-    if printf '%s\n' "$body" | grep -q "^✅"; then continue; fi
+    if grep -qi "No Issues Found" <<<"$body"; then continue; fi
+    if grep -q "^✅" <<<"$body"; then continue; fi
     # For COMMENTED reviews, only treat as blocking when:
     # (a) the body starts with "**Devin Review**" (Devin uses COMMENTED instead of
     #     CHANGES_REQUESTED regardless of finding severity), OR
@@ -5871,7 +5884,7 @@ run_devin_review() {
     # Non-matching COMMENTED reviews with no inline comments are informational and
     # not blocking.
     if [ "$review_state" = "COMMENTED" ]; then
-      if printf '%s\n' "$body" | grep -qi "^\\*\\*Devin Review\\*\\*"; then
+      if grep -qi "^\\*\\*Devin Review\\*\\*" <<<"$body"; then
         : # falls through to blocking logic below
       elif [ "$inline_comment_count" -gt 0 ]; then
         : # COMMENTED review with inline findings — treat as blocking
@@ -7092,9 +7105,9 @@ is_coderabbit_blocking() {
   # comment body when the finding has been fixed in a subsequent commit. These
   # resolved findings are NOT blocking even if they still contain 🔴/🟠 markers.
   local body="$1"
-  if printf '%s\n' "$body" | grep -q "✅ Addressed"; then return 1; fi
-  if printf '%s\n' "$body" | grep -q "🔴"; then return 0; fi
-  if printf '%s\n' "$body" | grep -q "🟠"; then return 0; fi
+  if grep -q "✅ Addressed" <<<"$body"; then return 1; fi
+  if grep -q "🔴" <<<"$body"; then return 0; fi
+  if grep -q "🟠" <<<"$body"; then return 0; fi
   return 1
 }
 
@@ -9439,7 +9452,7 @@ check_unresolved_threads() {
       # Thread is resolved if isResolved=true, isOutdated=true, or body contains "✅ Addressed"
       if [ "$is_resolved" = "true" ]; then continue; fi
       if [ "$is_outdated" = "true" ]; then continue; fi
-      if printf '%s\n' "$body" | grep -q "✅ Addressed"; then continue; fi
+      if grep -q "✅ Addressed" <<<"$body"; then continue; fi
 
       if [ "$mode" = "provisional" ] && [ -n "$head_committed_date" ]; then
         local last_author last_created_at last_is_bot
@@ -10918,7 +10931,7 @@ reviewer_wait_budget_cache_fill() {
   local platform resolved
   for platform in "$@"; do
     [ -n "$platform" ] || continue
-    array_contains_value "$platform" "${reviewer_wait_budget_cache_platforms[@]:-}" && continue
+    array_contains_value "$platform" ${reviewer_wait_budget_cache_platforms[@]+"${reviewer_wait_budget_cache_platforms[@]}"} && continue
     resolved="$(reviewer_wait_budget_resolve "$platform")"
     reviewer_wait_budget_cache_platforms+=("$platform")
     reviewer_wait_budget_cache_values+=("$resolved")
@@ -11304,7 +11317,7 @@ reviewer_loop_recompute_current_round_aggregates() {
   aggregate_blocking_findings=()
 
   if declare -p platform_peer_evidence >/dev/null 2>&1; then
-    for entry in "${platform_peer_evidence[@]:-}"; do
+    for entry in ${platform_peer_evidence[@]+"${platform_peer_evidence[@]}"}; do
       peer_result="${entry#*|}"
       peer_reason="${peer_result#*|}"
       peer_result="${peer_result%%|*}"
@@ -11315,7 +11328,7 @@ reviewer_loop_recompute_current_round_aggregates() {
   fi
 
   if declare -p platform_blocking_outputs >/dev/null 2>&1; then
-    for output_blob in "${platform_blocking_outputs[@]:-}"; do
+    for output_blob in ${platform_blocking_outputs[@]+"${platform_blocking_outputs[@]}"}; do
       platform_name="${output_blob%%$'\036'*}"
       platform_output="${output_blob#*$'\036'}"
       platform_comment_count="$(kv_value_default COMMENT_COUNT "$platform_output" 0)"
@@ -11517,7 +11530,7 @@ reviewer_loop_prior_history_payload_from_pr() {
     printf '%s\n' "$payload"
     return 0
   fi
-  if printf '%s' "$body" | grep -Fq "$REVIEWER_LOOP_HISTORY_MARKER"; then
+  if grep -Fq "$REVIEWER_LOOP_HISTORY_MARKER" <<<"$body"; then
     jq -nc --arg schema "$REVIEWER_LOOP_HISTORY_SCHEMA" \
       '{schema: $schema, history_status: "unavailable", history_unavailable_reason: "prior_unavailable", entries: []}'
     return 0
@@ -12721,7 +12734,7 @@ reviewer_loop_append_late_thread_missed_findings() {
   local platform_name bot_login graphql_bot_login count json head output_blob
   local idx=0 row path line body title diagnostic_body
 
-  for platform_name in "${platforms[@]:-}"; do
+  for platform_name in ${platforms[@]+"${platforms[@]}"}; do
     bot_login="$(bot_login_for_platform "$platform_name")"
     graphql_bot_login="${bot_login%\[bot\]}"
     [ -n "$graphql_bot_login" ] || continue
@@ -13309,7 +13322,7 @@ reviewer_loop_current_round_heads_ok() {
       [ -n "$platform" ] || continue
       found=0
       reviewed_head=""
-      for entry in "${reviewed_entries[@]:-}"; do
+      for entry in ${reviewed_entries[@]+"${reviewed_entries[@]}"}; do
         if [ "${entry%%:*}" = "$platform" ]; then
           reviewed_head="${entry#*:}"
           found=1
@@ -13431,7 +13444,7 @@ reviewer_loop_evaluate_small_findings_terminal() {
   if [ -n "$_sf_contributors" ]; then
     _sf_current_json="$(
       printf '%s\n' "$_sf_contributors" \
-        | reviewer_loop_current_round_heads_ok "$loop_head_sha" "${platform_reviewed_heads[@]:-}"
+        | reviewer_loop_current_round_heads_ok "$loop_head_sha" ${platform_reviewed_heads[@]+"${platform_reviewed_heads[@]}"}
     )"
   else
     _sf_current_json='{"status":"head_unknown","blocked_by":"head_unknown","details":["head_unknown:"]}'
@@ -13907,7 +13920,7 @@ reviewer_loop_history_payload_from_existing() {
       unavailable_reason="$(printf '%s\n' "$payload" | jq -r '.history_unavailable_reason // "prior_unavailable"')"
       append_safe=0
     fi
-  elif printf '%s\n' "$existing_body" | grep -Fq "$REVIEWER_LOOP_HISTORY_MARKER"; then
+  elif grep -Fq "$REVIEWER_LOOP_HISTORY_MARKER" <<<"$existing_body"; then
     history_status="unavailable"
     unavailable_reason="missing_history_json"
     append_safe=0
@@ -13956,7 +13969,7 @@ reviewer_loop_history_payload_from_existing() {
   # Expose append decision to the summary renderer (#1651).
   reviewer_loop_history_last_append_safe="$append_safe"
   reviewer_loop_history_last_unavailable_reason="$unavailable_reason"
-  if printf '%s\n' "$existing_body" | grep -Fq "$REVIEWER_LOOP_HISTORY_MARKER"; then
+  if grep -Fq "$REVIEWER_LOOP_HISTORY_MARKER" <<<"$existing_body"; then
     reviewer_loop_history_had_prior_block=1
   else
     reviewer_loop_history_had_prior_block=0
@@ -14063,7 +14076,7 @@ reviewer_loop_history_extract_preserved_section() {
     return 0
   fi
 
-  if ! printf '%s\n' "$existing_body" | grep -Fq "$REVIEWER_LOOP_HISTORY_MARKER"; then
+  if ! grep -Fq "$REVIEWER_LOOP_HISTORY_MARKER" <<<"$existing_body"; then
     return 1
   fi
 
@@ -14098,7 +14111,7 @@ reviewer_loop_history_append_to_summary() {
   if ! reviewer_loop_history_payload_from_existing "$existing_body" "$@" >"$_payload_tmp" 2>/dev/null; then
     reviewer_loop_history_last_append_safe=0
     reviewer_loop_history_last_unavailable_reason="history_render_failed"
-    if printf '%s\n' "$existing_body" | grep -Fq "$REVIEWER_LOOP_HISTORY_MARKER"; then
+    if grep -Fq "$REVIEWER_LOOP_HISTORY_MARKER" <<<"$existing_body"; then
       reviewer_loop_history_had_prior_block=1
     fi
     jq -n \
@@ -14322,7 +14335,7 @@ reviewer_loop_history_entries_count() {
 
   json="$(printf '%s\n' "$body" | reviewer_loop_history_extract_latest_json)"
   if [ -z "$json" ]; then
-    if printf '%s\n' "$body" | grep -Fq "$REVIEWER_LOOP_HISTORY_MARKER"; then
+    if grep -Fq "$REVIEWER_LOOP_HISTORY_MARKER" <<<"$body"; then
       # Marker present but no parseable ```json block — history is present
       # but unreadable; do not silently treat it as zero cycles.
       printf '%s %s %s\n' -1 -1 unavailable
@@ -14877,7 +14890,7 @@ reviewer_loop_timing_summary_section() {
 reviewer_loop_failed_peer_platforms() {
   local entry peer_platform peer_result peer_reason
   declare -p platform_peer_evidence >/dev/null 2>&1 || return 0
-  for entry in "${platform_peer_evidence[@]:-}"; do
+  for entry in ${platform_peer_evidence[@]+"${platform_peer_evidence[@]}"}; do
     [ -n "$entry" ] || continue
     peer_platform="${entry%%|*}"
     peer_result="${entry#*|}"
@@ -17079,7 +17092,7 @@ $(reviewer_loop_head_evidence_render "${loop_head_sha:-}" "${platform_reviewed_h
   _mf_prior_payload="$_prior_payload"
   if [ "$(printf '%s\n' "$_prior_payload" | jq -r '.history_status // "available"')" = "unavailable" ] \
       || { [ -z "$_prior_history_json" ] \
-           && printf '%s\n' "$_existing_comment_body" | grep -Fq "$REVIEWER_LOOP_HISTORY_MARKER"; }; then
+           && grep -Fq "$REVIEWER_LOOP_HISTORY_MARKER" <<<"$_existing_comment_body"; }; then
     local _mf_fallback_record="" _mf_fallback_body="" _mf_fallback_json=""
     if [ -n "$_repo" ]; then
       _mf_fallback_record="$(
@@ -17147,7 +17160,7 @@ ${_attr_line}"
       _hist_append_safe=0
       _hist_unavail_reason="$(printf '%s\n' "$_prior_payload" | jq -r '.history_unavailable_reason // "prior_unavailable"')"
     fi
-  elif printf '%s\n' "$_existing_comment_body" | grep -Fq "$REVIEWER_LOOP_HISTORY_MARKER"; then
+  elif grep -Fq "$REVIEWER_LOOP_HISTORY_MARKER" <<<"$_existing_comment_body"; then
     _hist_append_safe=0
     _hist_unavail_reason="missing_history_json"
   fi
@@ -17413,7 +17426,7 @@ if [ "$aggregate_result" = "clean" ] || [ "$aggregate_result" = "skipped" ] \
             "${loop_head_sha:-}" \
             "$small_findings_required_rounds" \
             "$unresolved_thread_count" \
-            "${platform_reviewed_heads[@]:-}"
+            ${platform_reviewed_heads[@]+"${platform_reviewed_heads[@]}"}
     )"
     aggregate_result="$(printf '%s' "$_sf_terminal_json" | jq -r '.result // "needs_fixes"')"
     aggregate_reason="$(printf '%s' "$_sf_terminal_json" | jq -r '.reason // empty')"

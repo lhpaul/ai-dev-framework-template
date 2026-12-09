@@ -11,10 +11,10 @@ redirect command. It performs **no mutation** in any routing mode.
 | Routing mode | Action |
 | ------------ | ------ |
 | `no_target_scan` | Protocol 90 scan + propose (no dispatch) |
-| `redirect_items` | Stop; re-invoke `/run-items <targets>` (no mutation) |
+| `redirect_items` | Stop; re-invoke `/run-items <targets>` (no mutation). Never emitted for a list containing a Linear identifier |
 | `redirect_item` | Stop; re-invoke `/run-item <target>` (no mutation) |
-| `redirect_epic` | Stop; re-invoke `/run-epic --epic <n>` (no mutation) |
-| `ambiguous` | Stop for human clarification |
+| `redirect_epic` | Stop; re-invoke `/run-epic --epic <n>` (no mutation). A single Linear identifier is not checked for being epic-like and gets `redirect_item` |
+| `ambiguous` | Stop for human clarification. A list containing a Linear identifier lands here; run each one with `/run-item` |
 
 Classifier (read-only):
 
