@@ -274,8 +274,12 @@ grep -E '^(RESULT|REASON|DRY_RUN|REVIEWER_REPORT)=' "$SMOKE_DIR/live.log"
 **Expected result**: `DRY_RUN=true`; `REASON` is not
 `codex-occupancy-timeline-fetch-failed` or
 `codex-occupancy-timeline-parse-failed`; no `REVIEWER_WAIVER_PLATFORM` line
-(the PR has no marker). Any other reason is acceptable and is recorded in the
-PR body.
+(the PR has no marker). The step counts only when the `codex-github` path
+was reached: `REASON` is `reviewer-check-absent`, `blocking-findings` or
+`reviewer-unavailable`, or `RESULT=labeled` with `REVIEWER_REPORT` naming
+`codex-github`. Any earlier refusal (for example CI or PR ownership) proves
+nothing about the timeline read; rerun the step on another implementation
+PR. Record the PR number and reason in the PR body.
 
 ### Last Step: Validate and clean up
 

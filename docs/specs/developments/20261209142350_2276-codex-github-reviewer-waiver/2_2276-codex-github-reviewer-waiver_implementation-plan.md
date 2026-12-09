@@ -355,7 +355,7 @@ Each decision is stated here once; every other section refers to it by label.
   | Notice bound to occupancy | Always pass `null` | `stale_notice_earlier_head_*` |
   | Notice refuses | Remove the row 7 refusal | `unavailability_not_waived_*`, `current_occupancy_notice_not_waived_*`, `notice_without_waiver_unavailable_*` |
   | Finding scan with a waiver | Remove the row 9 scan | `waiver_unresolved_thread_still_blocks_*`, `waiver_inline_finding_still_blocks_*`, `waiver_dismissed_review_body_blocks_*` |
-  | Head binding | Drop `payload.head == head` in P2 helper 1 | `other_head_*` (and override Area 2116a `older_head_has_no_effect`) |
+  | Head binding | Drop `payload.head == head` in P2 helper 1 | `other_head_*` (and override case `2116a_older_head_has_no_effect`) |
   | Platform match | Drop the P3 platform filter | `other_platform_*` |
   | Author type | Drop the `User` check | `bot_type_with_write_not_waived_*` |
   | Write permission | Accept `read` in helper 3 | `read_only_author_*` |
