@@ -235,7 +235,7 @@ verdict, so an unreadable timeline escalates even when a verdict exists.
 | 1 | Occupancy timeline fetch fails or is empty | Escalate `codex-occupancy-timeline-fetch-failed`, no label |
 | 2 | Occupancy timeline malformed (BR5) | Escalate `codex-occupancy-timeline-parse-failed`, no label |
 | 3 | Codex left a review on the head during its current occupancy | Existing review path (unchanged; waiver not consulted) |
-| 4 | Conversation comments unreadable | Escalate `issue-comment-fetch-failed` (existing code), no label |
+| 4 | Conversation comments unreadable or unparseable | Escalate `issue-comment-fetch-failed` or `issue-comment-parse-failed` (existing codes), no label |
 | 5 | Codex's newest verdict comment for the head is blocking | Refuse `blocking-findings` (unchanged) |
 | 6 | Codex's newest verdict comment for the head is clean | Existing clean path (unchanged; waiver not consulted) |
 | 7 | Unavailability notice in the current occupancy (or anywhere, when no head transition is recorded) | Refuse `reviewer-unavailable`, with or without a waiver |
