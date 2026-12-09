@@ -1668,7 +1668,7 @@ commented_review_body_blocks() {
       # Devin's findings summary — blocking regardless of severity (Devin
       # uses COMMENTED instead of CHANGES_REQUESTED). Any other COMMENTED
       # body (completion text, "No Issues Found") is informational.
-      if printf '%s\n' "$body_arg" | grep -qi '^\*\*Devin Review\*\*'; then
+      if grep -qi '^\*\*Devin Review\*\*' <<<"$body_arg"; then
         return 0
       fi
       return 1
@@ -1698,7 +1698,7 @@ commented_review_body_blocks() {
       # (the pre-round-15 rule, unchanged for the check-run-bearing
       # platforms); haystack/ronda publish findings inline, counted by the
       # inline loop.
-      if printf '%s\n' "$body_arg" | grep -q "BUGBOT_REVIEW\|BUGBOT_BUG_ID\|LOCATIONS"; then
+      if grep -q "BUGBOT_REVIEW\|BUGBOT_BUG_ID\|LOCATIONS" <<<"$body_arg"; then
         return 0
       fi
       return 1
@@ -1972,7 +1972,7 @@ count_reviewer_blocking_findings() {
     if is_soft_suggestion "$body" || is_bugbot_clean_review "$body" || is_bugbot_explicit_skip_message "$body"; then
       continue
     fi
-    if printf '%s\n' "$body" | grep -q "✅ Addressed"; then
+    if grep -q "✅ Addressed" <<<"$body"; then
       continue
     fi
     if [ "$state" = "COMMENTED" ]; then
@@ -2000,7 +2000,7 @@ count_reviewer_blocking_findings() {
     if is_soft_suggestion "$body" || is_bugbot_clean_review "$body" || is_bugbot_explicit_skip_message "$body"; then
       continue
     fi
-    if printf '%s\n' "$body" | grep -q "✅ Addressed"; then
+    if grep -q "✅ Addressed" <<<"$body"; then
       continue
     fi
     scan_blocking_count=$((scan_blocking_count + 1))
