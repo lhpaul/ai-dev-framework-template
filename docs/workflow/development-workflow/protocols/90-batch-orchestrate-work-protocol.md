@@ -1117,14 +1117,14 @@ For each item in the batch, prepare a short handoff:
 
   | Step 2.5 log line for the item | Value |
   | --- | --- |
-  | Status changed from `<prior>` to `<resulting>` | `advanced <prior> -> <resulting>` |
-  | Item added to the board by Step 2.5 item 1 and set to `<resulting>` | `advanced not-on-board -> <resulting>` |
-  | "no change (already in-flight)" at `<status>` | `unchanged <status>` |
+  | `already on board; status <prior> → <resulting>` | `advanced <prior> -> <resulting>` |
+  | `added to board; status <shown> → <resulting>` (the `<shown>` Status is not a prior board Status) | `advanced not-on-board -> <resulting>` |
+  | `already on board; status <status> → no change (already in-flight)` | `unchanged <status>` |
   | Tracker warning (Step 2.5 item 4), or no line for the item | `not-recorded` |
 
-  When one line matches two rows (an item added to the board whose line also
-  prints a Status change), the "added to the board" row wins, because the item
-  had no board Status before Step 2.5. Every redispatch of the item in the
+  An `added to board` line always maps to `not-on-board`, whatever Status it
+  prints before the arrow, because the item had no board Status before Step
+  2.5. Every redispatch of the item in the
   same run carries the same value, because Step 2.5 does not run again. The
   field is prose handoff metadata; no script parses it.
 - `BASE_BRANCH=<resolved-base>` — include the bounded-prelude-approved base,

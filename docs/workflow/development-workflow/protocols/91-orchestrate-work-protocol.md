@@ -919,7 +919,7 @@ corrective action. Select its form from the handoff's
 | --- | --- | --- |
 | `advanced <prior> -> <resulting>` (including `advanced not-on-board -> <resulting>`) | Step 2.5 moved the item from `<prior>` to `<resulting>` before this stop, and the Status it holds now | Chosen by the live read below. When the live Status still equals `<resulting>`: either reset the Status to `<prior>` on the board (for `not-on-board`: remove the item from the board), or leave it at `<resulting>` when the item will be re-run after the unblock action |
 | `unchanged <status>` | Step 2.5 left the Status at `<status>`, which predates this run, and the Status it holds now | None for the tracker |
-| `not-recorded`, field absent, or any other value | The handoff carried no usable Step 2.5 record, and the Status it holds now (or that it could not be re-read) | Check the Portfolio Orchestrator's Step 2.5 log line for this item. If it shows an advance, its two Statuses act as `<prior>` and `<resulting>` and the first row's live-read cases apply; if it shows "no change", no tracker action; if there is no result line, or only a tracker warning, the Step 2.5 effect is unknown: the human checks the board's Status history for this item and resets only if that history shows Step 2.5 moved it |
+| `not-recorded`, field absent, or any other value | The handoff carried no usable Step 2.5 record, and the Status it holds now (or that it could not be re-read) | Check the Portfolio Orchestrator's Step 2.5 log line for this item. If it shows an advance, its two Statuses act as `<prior>` and `<resulting>` (an `added to board` line means `<prior>` is `not-on-board`, whatever Status it prints first) and the first row's live-read cases apply; if it shows "no change", no tracker action; if there is no result line, or only a tracker warning, the Step 2.5 effect is unknown: the human checks the board's Status history for this item and resets only if that history shows Step 2.5 moved it |
 
 - Read "the Status it holds now" with the read-only
   `get_tracker_status_for_issue` from
@@ -944,7 +944,8 @@ corrective action. Select its form from the handoff's
   the same three cases; when the line is missing, the human works from the
   board's Status history, as the table says.
 - The runner performs neither corrective action. This stop forbids tracker
-  mutation for the item (see the paragraph above), and the tracker helper
+  mutation for the item (see the "A `Blocked` or `Prerequisite not met`
+  preflight is a stop" paragraph above), and the tracker helper
   never moves Status backward. Leaving the Status is safe because
   re-dispatching the same stage at its in-flight Status changes nothing
   ([`tracker-status-mapping.md`](../tracker-status-mapping.md)).
