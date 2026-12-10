@@ -89,12 +89,23 @@ Each decision is stated here once. Every other section refers to it by label.
   as one child process under an inline Python runner (same pattern as the
   prelude supervisor, V5, and `resolve-reviewer-availability.sh`, V12). The
   runner is a quoted heredoc in `run-bounded-prelude.sh` with the marker
-  `PY_EXPECTED_RISK_RUNNER`. It starts the child with
-  `start_new_session=False` and a `preexec_fn` that registers the child and
-  then makes it the leader of its own process group (`os.setsid()`, see the
-  registration protocol below). It waits up to the D2 share, and on expiry
-  signals that process group with `os.killpg` (TERM, then KILL) and exits
-  `124`. It also installs TERM and INT handlers that signal the child's
+  `PY_EXPECTED_RISK_RUNNER`. It starts the child as a small launcher,
+  `Popen([sys.executable, "-I", "-c", EXPECTED_RISK_LAUNCHER, <registry
+  path>, <evidence argv>...], start_new_session=False)`, with no
+  `preexec_fn` and the default `close_fds`. The launcher registers itself,
+  makes itself the leader of its own process group (`os.setsid()`) and
+  then `exec`s the evidence command (see the registration protocol below).
+  `Popen` therefore returns as soon as the launcher interpreter has been
+  `exec`ed, and the runner's share deadline, which starts before `Popen`,
+  covers process creation, registration and execution. On expiry the
+  runner sends TERM, then KILL, both to the pid (`os.kill(pid, ...)`) and
+  to the group (`os.killpg(pid, ...)`), ignoring `ProcessLookupError` and
+  `PermissionError`: before `setsid` the launcher is an ordinary member of
+  the worker group (its group id is not its pid), and after `setsid` the
+  group id equals the pid. It then applies the group id reuse ordering
+  below and exits `124`, which the prelude maps to Unknown
+  `evidence_timeout` within the share, so the prelude still completes
+  successfully (AC14). It also installs TERM and INT handlers that signal the child's
   process group before exiting, as a first line of cleanup only.
   **The outer supervisor owns the child group.** The runner's handlers are
   not the guarantee, because the supervisor kills the worker group, runner
@@ -107,37 +118,40 @@ Each decision is stated here once. Every other section refers to it by label.
     worker as `_BOUNDED_PRELUDE_CHILD_GROUPS_FILE` (alongside
     `_BOUNDED_PRELUDE_STAGE_FILE`). The registry holds one line per child
     (`<pid>\n`) and, once teardown starts, the sentinel line `closing\n`.
-  - **Child registration** (in `preexec_fn`, so in the forked child before
-    `exec`). The runner block defines it as named functions, in this order:
-    0. `reset_child_signals()`: set SIGTERM and SIGINT to `SIG_DFL`, then
-       unblock them with `signal.pthread_sigmask(SIG_UNBLOCK, ...)`. This is
-       the child's first act, so the runner's Python handlers never run
-       inside the child, and the mask the runner sets around `Popen` (see
-       "Runner failures") is not inherited by the evidence command.
-    1. `registry_lock(path)`: open the registry (`O_RDWR | O_APPEND |
-       O_CLOEXEC`) and take `fcntl.flock(fd, LOCK_EX | LOCK_NB)`, retried
-       every 10 ms for at most `LOCK_WAIT_SECONDS` (0.5 s); on expiry,
-       `os._exit(EXPECTED_RISK_REGISTRY_CLOSED_EXIT)` before `exec`, as for
-       `closing`. The child never blocks on the lock.
-    2. `registry_is_closing(fd)`: if the registry has a `closing` line,
-       `os._exit(EXPECTED_RISK_REGISTRY_CLOSED_EXIT)` (fixed code `97`)
-       before `exec`.
-    3. `registry_append_pid(fd)`: write `<own pid>\n` in one `os.write`. The
-       pid becomes the group id at the next step.
-    4. `become_group_leader()`: `os.setsid()`.
-    5. `registry_unlock(fd)`: release the lock and close the descriptor.
-    `register_child(path)` calls these six in order and is the
-    `preexec_fn`. Every open of the registry, by the child, the runner or
-    the supervisor, uses `O_CLOEXEC`. The runner block defines these functions at module level
-    and runs its main logic only under `if __name__ == "__main__":`, so a
-    test can import the extracted block and wrap the named steps without a
-    production test hook. **Invariant:** at every instant the child is either still
+  - **Child registration** (in the launcher, a separate interpreter after
+    `exec`, so no Python handler of the runner exists in it). The launcher
+    is the fixed Python source string `EXPECTED_RISK_LAUNCHER` in the runner
+    block, run with `python3 -I -c`. Its steps, in order:
+    1. reset SIGTERM and SIGINT to `SIG_DFL` and unblock them with
+       `signal.pthread_sigmask(SIG_UNBLOCK, ...)`, because a blocked mask
+       survives `exec` (V28);
+    2. `registry_lock`: open the registry (`O_RDWR | O_APPEND | O_CLOEXEC`)
+       and take `fcntl.flock(fd, LOCK_EX | LOCK_NB)`, retried every 10 ms
+       for at most `LOCK_WAIT_SECONDS` (0.5 s); on expiry,
+       `os._exit(EXPECTED_RISK_REGISTRY_CLOSED_EXIT)` (fixed code `97`);
+       the launcher never blocks on the lock;
+    3. `registry_is_closing`: if the registry has a `closing` line,
+       `os._exit(97)`;
+    4. `registry_append_pid`: write `<own pid>\n` in one `os.write`; the
+       pid becomes the group id at the next step;
+    5. `become_group_leader`: `os.setsid()`;
+    6. `registry_unlock`: release the lock and close the descriptor;
+    7. `os.execvp` the evidence command, which keeps the same pid and
+       group.
+    Every open of the registry, by the launcher, the runner or the
+    supervisor, uses `O_CLOEXEC`. The runner block defines its own helpers
+    at module level and runs its main logic only under
+    `if __name__ == "__main__":`; tests import the extracted block and
+    replace `EXPECTED_RISK_LAUNCHER` with a test-only launcher variant that
+    adds pause points between these steps, so no production test hook
+    exists. **Invariant:** at every instant the launcher is either still
     in the worker group, or its pid is already in the registry, because the
-    write (step 3) precedes `setsid` (step 4). The critical section does no
+    write (step 4) precedes `setsid` (step 5). The critical section does no
     I/O other than one local append, and `flock` is released by the kernel
-    if the child dies holding it. The runner is single-threaded, so
-    `preexec_fn` is safe here, and `Popen` returns only after the child has
-    left the critical section and called `exec` (or exited).
+    if the launcher dies holding it. A launcher stopped or delayed inside
+    registration no longer holds up the runner: `Popen` has already
+    returned, the share deadline still runs, and the runner's KILL to the
+    pid ends it and releases the lock.
   - **Supervisor teardown.** The supervisor block is restructured so its
     body is `main(argv)` with module-level helpers, run under
     `if __name__ == "__main__": main(sys.argv)`; the prelude's
@@ -235,29 +249,28 @@ Each decision is stated here once. Every other section refers to it by label.
     JSON timeout object and exit `124` stay, invalid budgets still exit
     `64`, and a worker killed by signal N still maps to exit `128 + N`. T4
     pins each of these (see "Supervisor contract" in the Testing Strategy).
-  - **Runner failures.** A `Popen` exception (including a `preexec_fn`
-    failure, which Python reports as `SubprocessError` and which stops the
-    child before `exec`) or a child exit status of
-    `EXPECTED_RISK_REGISTRY_CLOSED_EXIT` makes the runner exit nonzero,
-    which maps to `evidence_unavailable` (internal). The runner blocks
-    SIGTERM and SIGINT around the `Popen` call and restores its mask in a
-    `try`/`finally`, so the mask is restored whether `Popen` returns with
-    the child's pid or raises, so a runner TERM/INT handler
-    never runs while the child's pid is unknown: a signal sent in that
-    interval stays pending and runs the handler, with the pid, right after.
-    The child unblocks the signals for itself (step 0). If the child is
-    stopped inside `preexec_fn` (before `exec`), `Popen` does not return,
-    so the runner cannot apply its share timeout; the outer prelude budget
-    then ends the run through the supervisor's bounded teardown with exit
-    `124`. This is bounded and safe: the child holds the lock or is in the
-    worker group, and the teardown kills it either way.
+  - **Runner failures.** A `Popen` exception (the launcher interpreter
+    could not be started) or a child exit status of
+    `EXPECTED_RISK_REGISTRY_CLOSED_EXIT` (`97`: lock not acquired within
+    its bound, or `closing` present) makes the runner exit nonzero, which
+    maps to `evidence_unavailable` (internal). The runner still blocks
+    SIGTERM and SIGINT around the `Popen` call, restoring its mask in a
+    `try`/`finally`, for one reason only: the pid-known handoff, so a
+    runner TERM/INT handler never runs while the child's pid is unknown (a
+    signal sent in that interval stays pending and runs the handler, with
+    the pid, right after). It is not needed for the child's sake, because
+    no Python handler of the runner runs in the launcher; the launcher
+    unblocks the inherited mask itself (step 1). **Share bound:** the
+    share deadline covers creation, registration and execution, so a
+    launcher that is stopped or delayed at any step yields Unknown within
+    the share and the prelude still completes successfully.
   - **Group id reuse.** The runner never reaps the child's leader before
     its entry is removed. On every runner exit path (normal exit, share
     timeout, and the runner's TERM/INT handlers) it uses one ordering:
     1. detect that the leader has exited without reaping it, with
        `os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)`
        polled every 50 ms (on the timeout and signal paths, after sending
-       TERM, pausing and sending KILL to the group);
+       TERM, pausing and sending KILL to the pid and the group);
     2. send KILL to the group to sweep any leftover descendant, ignoring
        `ProcessLookupError` and `PermissionError` (macOS returns
        `PermissionError` for a group whose only member is an unreaped
@@ -824,8 +837,9 @@ All commands run in the plan worktree at revision `91b4caf9` (V1) on
 | V23 | Compare API file cap | GitHub REST documentation, "Compare two commits" (`https://docs.github.com/en/rest/commits/commits#compare-two-commits`), as cited in the Step 7a plan review; not re-inspected from this worktree | the changed-file list is limited to 300 files for the whole comparison and is not paged. The design does not depend on the exact number being current: any list at or above 300, or a missing list, maps to `evidence_unavailable` |
 | V24 | Enforcement-surface allowlist | `sed -n 145,160p scripts/development-workflow/security-advisory-classifier.sh` | `ENFORCEMENT_SURFACE_FILES` includes `scripts/development-workflow/run-epic-risk-classifier.sh` (line 155) |
 | V25 | `os.waitid` and zombie group signalling on macOS | a scratch `python3 -I` script on this machine (Darwin, Python 3.14.8): `Popen(['sleep','0.3'], start_new_session=True)`, then `os.waitid(P_PID, pid, WEXITED \| WNOHANG \| WNOWAIT)` before and after exit, `os.killpg(pid, SIGKILL)` on the unreaped group, `wait()`, then `os.killpg(pid, 0)` | `os.waitid`, `WNOWAIT` and `P_PID` exist; `waitid` returns `None` while running and a result after exit without reaping; `killpg` on the zombie-only group raises `PermissionError`; after reaping, `killpg(pid, 0)` raises `ProcessLookupError` |
-| V26 | `flock`, `setsid` in `preexec_fn` and the sentinel exit on macOS | a scratch `python3 -I` script on this machine (Darwin, Python 3.14.8): a `preexec_fn` that opens a registry, takes `fcntl.flock(LOCK_EX)`, checks for `closing`, writes its pid, calls `os.setsid()` and unlocks; then the same after appending `closing` under the lock, with `Popen(['touch', 'marker'])` | first run: `os.getpgid(child) == child pid` and the registry holds that pid; sentinel run: the child exits `97` (the fixed code) and `marker` is never created, so `os._exit` in `preexec_fn` stops the child before `exec` and `Popen` returns normally |
-| V27 | Signal reset in `preexec_fn` and `flock` self-deadlock on macOS | a scratch `python3 -I` script on this machine (Darwin, Python 3.14.8): the parent installs a SIGTERM handler and blocks SIGTERM/SIGINT around `Popen(['sleep','5'], preexec_fn=...)`, whose `preexec_fn` sets both to `SIG_DFL`, unblocks them and calls `setsid`; the parent restores its mask and sends TERM to the group; then two separate `os.open` descriptors on one file in one process, `LOCK_EX` on the first and `LOCK_EX \| LOCK_NB` on the second | the child is killed by SIGTERM (so the reset and unblock reach the exec'd command); the second lock raises `BlockingIOError`, so a blocking second lock in the same process would deadlock, as the 7a review found |
+| V26 | `flock`, `setsid` in `preexec_fn` and the sentinel exit on macOS (recorded for an earlier revision that registered in `preexec_fn`; the `flock` and sentinel behavior still applies to the launcher, V28) | a scratch `python3 -I` script on this machine (Darwin, Python 3.14.8): a `preexec_fn` that opens a registry, takes `fcntl.flock(LOCK_EX)`, checks for `closing`, writes its pid, calls `os.setsid()` and unlocks; then the same after appending `closing` under the lock, with `Popen(['touch', 'marker'])` | first run: `os.getpgid(child) == child pid` and the registry holds that pid; sentinel run: the child exits `97` (the fixed code) and `marker` is never created, so `os._exit` in `preexec_fn` stops the child before `exec` and `Popen` returns normally |
+| V27 | Signal reset in `preexec_fn` and `flock` self-deadlock on macOS (the signal-reset part was recorded for the earlier `preexec_fn` design; the launcher's reset is V28; the self-deadlock part still applies) | a scratch `python3 -I` script on this machine (Darwin, Python 3.14.8): the parent installs a SIGTERM handler and blocks SIGTERM/SIGINT around `Popen(['sleep','5'], preexec_fn=...)`, whose `preexec_fn` sets both to `SIG_DFL`, unblocks them and calls `setsid`; the parent restores its mask and sends TERM to the group; then two separate `os.open` descriptors on one file in one process, `LOCK_EX` on the first and `LOCK_EX \| LOCK_NB` on the second | the child is killed by SIGTERM (so the reset and unblock reach the exec'd command); the second lock raises `BlockingIOError`, so a blocking second lock in the same process would deadlock, as the 7a review found |
+| V28 | Post-`exec` launcher on macOS | a scratch `python3 -I` script on this machine (Darwin, Python 3.14.8): the parent blocks SIGTERM/SIGINT, then runs `Popen([sys.executable, '-I', '-c', LAUNCHER, reg, 'sleep', '5'])`, where `LAUNCHER` resets TERM/INT to `SIG_DFL`, unblocks them, takes `flock(LOCK_EX \| LOCK_NB)` with a 0.5 s retry bound, checks for `closing`, writes its pid, calls `os.setsid()`, unlocks and calls `os.execvp`; the parent restores its mask and sends TERM to the group | `Popen` returned in about 1 ms; `os.getpgid(pid) == pid`; the registry holds exactly that pid; `ps` shows the process as `sleep` (the `exec` happened with the same pid); TERM to the group killed it, so the inherited blocked mask was unblocked after `exec` |
 
 ---
 
@@ -941,7 +955,8 @@ stage.
       `reap_worker` step, and
       restructure the supervisor block as `main(argv)` with module-level
       helpers (D3); add the `PY_EXPECTED_RISK_RUNNER` runner
-      block with `register_child()` and its named steps, `registry_remove()`
+      block with the `EXPECTED_RISK_LAUNCHER` source string and its steps,
+      the pid-and-group share kill, `registry_remove()`
       and the reap ordering (D3); add the
       `expected_risk` stage for item scope (D1); compute the share and run the
       bounded child (D2, D3); compute `delegatedMerge`, `ceiling`,
@@ -1098,12 +1113,18 @@ plus the smoke runbook.
   `os.killpg(pgid, 0)` for up to about 2 seconds after exit ends in
   `ProcessLookupError` or `PermissionError` (macOS reaps orphaned zombies
   asynchronously, V25); stderr contains no group id or path.
-  **Interruption inside registration.** Test wrappers (not production
-  hooks) import the extracted runner and supervisor blocks as modules and
-  replace named steps with wrappers that coordinate through go-files, not
-  timing; no threads are used:
+  **Interruption inside registration.** Tests import the extracted runner
+  and supervisor blocks as modules. On the runner module they replace the
+  `EXPECTED_RISK_LAUNCHER` constant with a test-only launcher variant (the
+  same steps plus pause points between them); on the supervisor module
+  they wrap named steps. No production hook exists. Coordination uses
+  go-files, not timing, and no threads. In cases (a) and (e) the fake
+  worker passes the runner a share far above the supervisor's budget (for
+  example 30 seconds against 2), so the supervisor's teardown, not the
+  runner's share timeout, is what is tested; "the launcher" below is the
+  test variant:
   (a) the supervisor runs with a 2-second budget over a fake worker that
-  runs the runner. The child's wrapper takes the lock, writes a
+  runs the runner. The launcher takes the lock, writes a
   `child-holds-lock` file and waits for a `go` file that the test never
   creates, in two variants: at the point between `registry_lock` and
   `registry_append_pid`, and between `registry_append_pid` and
@@ -1115,7 +1136,7 @@ plus the smoke runbook.
   on the retry after the holder died); the child's group is gone (polled,
   accepting `ProcessLookupError` or `PermissionError`); and the marker
   never appears;
-  (b) the child's wrapper waits for a `go` file before `registry_lock`. A
+  (b) the launcher waits for a `go` file before `registry_lock`. A
   separate test process calls the extracted `registry_close_and_read()` on
   the test-owned registry (so the directory still exists) and then creates
   `go`. Assertions: the child exits `97`
@@ -1141,13 +1162,13 @@ plus the smoke runbook.
   supervisor exits within 5 seconds of the TERM, before `go` is created
   (the nested call performs no wait).
   (e) stopped or descheduled lock holder, in three variants:
-  (e1) the child's wrapper takes the lock and stops itself with
+  (e1) the launcher takes the lock and stops itself with
   `os.kill(os.getpid(), signal.SIGSTOP)` before `registry_append_pid`
   (it is still in the worker group);
-  (e2) the child's wrapper stops itself the same way after
+  (e2) the launcher stops itself the same way after
   `become_group_leader`, still holding the lock (it has left the worker
   group and is in the registry);
-  (e3) escape attempt: the child's wrapper first writes its own pid to a
+  (e3) escape attempt: the launcher first writes its own pid to a
   `child-pid` file, takes the lock and waits, before
   `registry_append_pid`, for a `read-done` file; the supervisor's
   `registry_read_unlocked` wrapper calls the real read, writes
@@ -1159,7 +1180,9 @@ plus the smoke runbook.
   then creates `go`. With the correct order the worker-group KILL comes
   before the read, so the child dies before it sees `read-done`, and
   `escaped` is never created. Extra assertion for (e3): `escaped` never
-  exists.
+  exists. The (e3) test's own teardown (a `finally`) sends KILL to the
+  pid from `child-pid` and to its group, ignoring errors, so a failing run
+  (for example under the planted proof) leaves no process behind.
   The supervisor's timeout fires in each variant. Assertions: the
   supervisor exits `124` within about 3 seconds of its deadline; the
   child's group is gone (polled, accepting `ProcessLookupError` or
@@ -1170,10 +1193,22 @@ plus the smoke runbook.
   registry lock for longer than 0.5 seconds while the runner starts its
   child: the child exits `97` without `exec`, the marker never appears,
   and the runner reports `evidence_unavailable` (internal); (ii) a
-  separate test process takes the lock after the child has exited and
-  holds it while the runner deregisters: the runner exits nonzero
-  (`evidence_unavailable`, internal) within about 1 second and the
-  child's entry is still in the registry.
+  separate test process takes the lock while the runner deregisters,
+  coordinated by go-files: the test wraps the runner module's
+  `registry_remove` so that it writes `remove-start` and waits for `go`
+  before calling the real step; the test process waits for
+  `remove-start`, takes the lock, creates `go`, and holds the lock. The
+  runner exits nonzero (`evidence_unavailable`, internal) within about 1
+  second of `go`, and the child's entry is still in the registry.
+  (g) launcher stopped inside registration, against the runner's own
+  share: the test launcher takes the lock and stops itself with SIGSTOP
+  (before and after writing its pid), with a generous outer budget
+  (`BOUNDED_PRELUDE_TIMEOUT_SECONDS=30`) and a share of 1 to 2 seconds,
+  end to end through the prelude. Assertions: the runner returns within
+  the share plus about 1 second; the prelude exits `0` and prints the
+  section with Unknown and the timeout reason; the marker never appears;
+  and the launcher's group is gone (polled, accepting
+  `ProcessLookupError` or `PermissionError`).
   **Supervisor contract.** The performance suite asserts, on the
   restructured `main(argv)`: the exact timeout stderr line
   `bounded-prelude: result=timeout stage=<stage> budget_seconds=<n>` with
@@ -1301,8 +1336,10 @@ planted-proof practice:
   local-only base case fails;
   remove the registry read from `stop_tree()` → the outer-timeout race case
   fails (the TERM-resistant descendant survives and the marker appears);
-  remove the runner's `preexec_fn` registration → the AC14 registration
-  check fails (the stub's group id is not in the registry); reap the leader
+  remove the launcher's registration steps → the AC14 registration
+  check fails (the stub's group id is not in the registry); put
+  registration back in `preexec_fn` → case (g) hangs in `Popen` until the
+  outer budget and fails (the prelude exits `124`, not `0`); reap the leader
   before deregistering → the runner-order case fails; remove the
   `registry_is_closing` check → interruption case (b) fails (the child
   execs and the marker appears); remove the signal mask and `stopping`
