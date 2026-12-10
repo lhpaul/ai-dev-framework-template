@@ -482,6 +482,22 @@ silent skip. Every stop must appear in the run summary under a "Stops" or
 "Blocked" section with its named cause, the affected item, and the unblocking
 action.
 
+### Conditional fourth element — batch-dispatch tracker disclosure
+
+**Scope**: required only when **both** hold: the Work Item Runner's handoff
+carries `BATCH_CONTEXT=true`, and the stop is `reviewer_preflight_blocked`,
+`reviewer_preflight_prerequisite_failed`, or
+`reviewer_preflight_tooling_failed`. In that case Protocol 90 Step 2.5 set the
+item's tracker Status before the preflight stopped it, so the stop message
+adds a fourth element after the three above. It names the Status Step 2.5 set,
+the Status the item holds now, and the corrective action. Protocol 91's
+"Batch-dispatch tracker disclosure" paragraph (§ "Reviewer preflight before
+child dispatch") defines its content for each handoff value. The element is
+omitted for every other stop and for every stop emitted without
+`BATCH_CONTEXT=true`, including direct invocations. When it applies, the run
+summary's Stops / Blocked entry for the item carries it too. The three
+baseline elements above are unchanged and still required.
+
 ### `architecture_decision` escalation content
 
 When a stop's named cause is `architecture_decision`, the stop message's third
