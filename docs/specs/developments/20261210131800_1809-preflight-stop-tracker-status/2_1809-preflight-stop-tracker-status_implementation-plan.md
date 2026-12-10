@@ -360,8 +360,8 @@ The change is a decision-gate change: the stop message's content depends on
 
 | Gate input | Allowed outcome | Required next action | Mirror surfaces |
 | --- | --- | --- | --- |
-| No `BATCH_CONTEXT=true`; any preflight outcome | Elements 1 to 3 only, as today | Human acts on element 3 | Protocol 91, § 5, agent mirrors |
-| `BATCH_CONTEXT=true`; outcome `passed`, `passed-unverified` or `no-review-remaining` | No stop | Dispatch proceeds | Protocol 91 |
+| Any `BATCH_CONTEXT` value; outcome `passed`, `passed-unverified` or `no-review-remaining` | No stop, as today | Dispatch proceeds | Protocol 91 |
+| No `BATCH_CONTEXT=true`; D1 stop (`blocked`, `prerequisite-failed` or tooling failure) | Elements 1 to 3 only, as today | Human acts on element 3 | Protocol 91, § 5, agent mirrors |
 | `BATCH_CONTEXT=true`; D1 stop; `advanced <prior> -> <resulting>` (including `not-on-board`) | Elements 1 to 4, first D3 form | Human acts on element 3, then resets the Status or leaves it for a re-run | Protocol 91, § 5, Protocol 90, agent mirrors |
 | `BATCH_CONTEXT=true`; D1 stop; `unchanged <status>` | Elements 1 to 4, second D3 form | Human acts on element 3; no tracker action | same |
 | `BATCH_CONTEXT=true`; D1 stop; `not-recorded`, absent or malformed | Elements 1 to 4, third D3 form | Human checks the Step 2.5 log, then as the first form | same |
