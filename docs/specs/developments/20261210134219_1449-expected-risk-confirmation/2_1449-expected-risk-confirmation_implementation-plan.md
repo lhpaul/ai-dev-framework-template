@@ -99,11 +99,12 @@ Each decision is stated here once. Every other section refers to it by label.
   - **Per-call helper.** Every external command of the evidence step (each
     `gh` and `git` call, the classifier in `--paths-only` mode and
     `workflow-risk-paths.py --plan-paths`) runs through one helper,
-    `workflow_expected_risk_call <deadline> <output-file> <argv>...`, in
+    `workflow_expected_risk_call [--stdin-file <file>] <deadline> <output-file> <argv>...`, in
     `workflow-lib.sh`. It is a bash function that runs a short inline Python
     block as an ordinary child of the worker shell. It reads the quoted
     heredoc `PY_EXPECTED_RISK_CALL` into a local variable (`src`) and runs
-    `python3 -I -c "$src" "$deadline" "$out" "$@" </dev/null >/dev/null 2>&1 || status=$?`
+    `python3 -I -c "$src" "$deadline" "$out" "$stdin_file" "$@" </dev/null >/dev/null 2>&1 || status=$?`
+    (`$stdin_file` is the `--stdin-file` value, or empty)
     after `status=0`, so a nonzero status never trips `set -e` and nothing
     the helper starts inherits the prelude's own output. The deadline is
     computed once by the stage as `$(( $(date +%s) + share ))` (bash 3.2 has
@@ -111,8 +112,10 @@ Each decision is stated here once. Every other section refers to it by label.
     under a second, the safe direction). The Python block:
     1. returns `124` without starting anything when
        `deadline - time.time() <= 0`;
-    2. starts the command with `subprocess.Popen(argv, stdin=DEVNULL,
-       stdout=<output file>, stderr=DEVNULL, start_new_session=False)`: no
+    2. starts the command with `subprocess.Popen(argv, stdin=<stdin>,
+       stdout=<output file>, stderr=DEVNULL, start_new_session=False)`,
+       where `<stdin>` is the `--stdin-file` file opened read-only when one
+       is given and `DEVNULL` otherwise: no
        shell, no `preexec_fn`, default `close_fds`; the output file is a
        regular file in the prelude's own `tmp_dir`, never a pipe;
     3. waits with `proc.wait(timeout=deadline - time.time())`;
@@ -123,8 +126,30 @@ Each decision is stated here once. Every other section refers to it by label.
        own `124`, or death by a signal, becomes `1`, so `124` means only
        "the share expired"; a command that cannot start (`OSError`) gives
        `127`.
-    No evidence command reads stdin: every input is an argument or a file
-    (the plan reaches the extractor through `--plan-file`, D11). It never
+    Every input of an evidence command is an argument or a file, including
+    any stdin, which is either `/dev/null` or a `--stdin-file` in the work
+    directory. **Stdin audit of every D6 helper call** (V27):
+    - step 1: the configuration resolver command that
+      `workflow_repository_mode` wraps (`python3 <resolver> mode
+      --repo-root <root>`, V7) runs through the helper with arguments only;
+    - step 2: `workflow-risk-paths.py --repo-root <root>` reads its
+      evidence JSON from stdin, so the step writes `{"changed_files": []}`
+      to `map-check.json` in the work directory and passes it with
+      `--stdin-file`; the only stdin-reading call;
+    - steps 4, 5 and 8: `gh pr view` and `gh pr diff --name-only` take
+      arguments only;
+    - step 6 and `gh repo view`: `gh api graphql` passes the query inline
+      with `-f`/`-F` (never `--input`), and the compare and `contents`
+      GETs take arguments only; `git for-each-ref`, `git rev-parse`,
+      `git cat-file -e`, `git rev-list --count` and `git diff --name-only`
+      take arguments only;
+    - step 8: the base64 decode reads its input file by argument, and the
+      extractor reads the plan through `--plan-file` (D11);
+    - classification: `run-epic-risk-classifier.sh --paths-only --input
+      <file> --json` reads its input file by argument (V27); its own
+      internal pipe into `workflow-risk-paths.py` is inside its process
+      and not the helper's stdin.
+    It never
     calls `communicate()`, never signals a process group, and
     installs no Python signal handlers, so the default action of SIGTERM
     and SIGINT applies to it.
@@ -211,7 +236,9 @@ Each decision is stated here once. Every other section refers to it by label.
      Unknown `product_repo_unresolved` (C1). If the mode cannot be read →
      Unknown `evidence_unavailable` (internal).
   2. **Map validity.** Run `workflow-risk-paths.py --repo-root <root>` with
-     `{"changed_files": []}`. Any nonzero exit, whatever the cause (invalid
+     `{"changed_files": []}` as its stdin, written to `map-check.json` in
+     the work directory and passed through the helper's `--stdin-file` (D3;
+     with `/dev/null` as stdin the helper exits `2`, V27). Any nonzero exit, whatever the cause (invalid
      map, unreadable YAML, missing PyYAML for the review parser, an identity
      error), → Unknown `risk_map_invalid` with the general reason "path risk
      configuration cannot be read" (Section wording).
@@ -303,8 +330,10 @@ Each decision is stated here once. Every other section refers to it by label.
      the same commit (a plan file missing at A is a failed read). The
      `contents` call runs through the helper with
      `--jq 'if .encoding == "base64" then .content else error("encoding") end'`,
-     so its output file holds the base64 text (any other encoding is a
-     failed read); a second helper call runs a fixed
+     so its output file holds the base64 text. Any other encoding is a
+     failed read, including the `encoding: "none"` response GitHub returns
+     for a file larger than 1 MB, which gives Unknown rather than a
+     prediction from partial content (the safe direction); a second helper call runs a fixed
      `python3 -I -c` decode (`base64.b64decode` of that file, written to
      its own output file `plan.md` in the work directory). Before it
      builds `repos/<owner>/<repo>/contents/<path>?ref=<A>`, the step checks
@@ -822,6 +851,7 @@ All commands run in the plan worktree at revision `91b4caf9` (V1) on
 | V24 | Enforcement-surface allowlist | `sed -n 145,160p scripts/development-workflow/security-advisory-classifier.sh` | `ENFORCEMENT_SURFACE_FILES` includes `scripts/development-workflow/run-epic-risk-classifier.sh` (line 155) |
 | V25 | A copied prelude finds symlinked siblings | `grep -n 'SCRIPT_DIR' scripts/development-workflow/run-bounded-prelude.sh`; `grep -n 'SCRIPT_DIR=\|workflow-risk-paths.py' scripts/development-workflow/run-epic-risk-classifier.sh` | the prelude sets `SCRIPT_DIR` from `dirname "$0"` (line 5), sources `$SCRIPT_DIR/workflow-lib.sh` (87) and calls the resolvers, gate and recommender through `$SCRIPT_DIR` (560-665); the classifier does the same (5) and runs `$SCRIPT_DIR/workflow-risk-paths.py` (727). A prelude copied into a tree whose other scripts are symlinks therefore uses that tree's siblings |
 | V26 | Per-call wait and kill on macOS | a scratch `python3 -I` script on this machine (Darwin 27.0.0, Python 3.14.8): `Popen(argv, stdin=DEVNULL, stdout=<regular file>, stderr=DEVNULL, start_new_session=False)`, then `wait(timeout=...)` and, on `TimeoutExpired`, `kill()` and `wait()`, for (a) a child that stops itself with SIGSTOP (timeout 1 s), (b) `sleep 30` (timeout 1 s), (c) a child that starts `sleep 5` and prints a line (timeout 3 s); (d) the same as (c) with `stdout=PIPE` and `communicate(timeout=3)` | (a) timed out after 1.01 s and `os.kill(pid, 0)` then raised `ProcessLookupError`; (b) timed out after 1.0 s, pid gone; (c) exit `0` after 0.02 s although the grandchild still held the output file; (d) `TimeoutExpired` after 3.0 s, because the grandchild held the pipe open |
+| V27 | Stdin dependencies of the evidence commands | `python3 scripts/development-workflow/workflow-risk-paths.py --repo-root . </dev/null`, then the same with stdin from a scratch file holding `{"changed_files": []}`; `sed -n 154,160p scripts/development-workflow/run-epic-risk-classifier.sh`; `sed -n 1848,1858p scripts/development-workflow/workflow-lib.sh` | exit `2` with `/dev/null`, exit `0` with the file; the classifier's `--input` value is read as a file by `normalize_fixture` (154-160); `workflow_repository_mode` runs `python3 <resolver> mode --repo-root <root>` with arguments only (1857) |
 
 ---
 
@@ -1139,7 +1169,8 @@ plus the smoke runbook.
   scenario, so the comparison point is the base) whose `git` wrapper log
   shows the same base SHA in `rev-list` and `diff`; and an evidence step
   that prints well-formed JSON whose `classification.files` is a string, which
-  gives the fixed D10 fallback with prelude exit 0. A plan scenario whose
+  gives the fixed D10 fallback with prelude exit 0. Every scenario with a
+  valid map asserts that the outcome is not `risk_map_invalid`. A plan scenario whose
   `## Layer-by-Layer Changes` section has a checklist item naming `docs/a.md` and a plain bullet
   naming `auth/x.py`, with `--max-risk medium` and delegated merge on, must
   report level `high` and `Exceeds max risk` with the floor note: a
@@ -1236,7 +1267,9 @@ planted-proof practice:
   the branch name instead of the oid → the pinned-compare case fails; issue
   a second compare call for `files` → the one-call case fails; remove the
   plan pull request's head re-read, or read `contents` at the branch name →
-  the plan A-then-B case fails; read the plan from stdin again instead of
+  the plan A-then-B case fails; feed the map check through stdin piping
+  again instead of `--stdin-file` → every scenario reports
+  `risk_map_invalid` (stdin is `/dev/null`, exit `2`); read the plan from stdin again instead of
   `--plan-file` → both plan-only source cases fail with empty extraction
   (Unknown `plan_names_no_files`, because stdin is `/dev/null`); remove the plan-path character check → the
   `?ref=main` plan case fails (a `contents` call appears in the `gh` log and
@@ -1464,14 +1497,18 @@ expected_risk_share_seconds() {
 
 ```python
 # Illustrative — adapt during implementation. PY_EXPECTED_RISK_CALL body (D3).
-# argv: <deadline epoch seconds> <output file> <command argv...>
+# argv: <deadline epoch seconds> <output file> <stdin file or ""> <command argv...>
 import subprocess, sys, time
-deadline, out, argv = float(sys.argv[1]), sys.argv[2], sys.argv[3:]
+deadline, out, stdin_file, argv = float(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4:]
 if deadline - time.time() <= 0:
     sys.exit(124)
+try:
+    stdin = open(stdin_file, "rb") if stdin_file else subprocess.DEVNULL
+except OSError:
+    sys.exit(127)
 with open(out, "wb") as output:
     try:
-        proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=output,
+        proc = subprocess.Popen(argv, stdin=stdin, stdout=output,
                                 stderr=subprocess.DEVNULL, start_new_session=False)
     except OSError:
         sys.exit(127)
@@ -1486,14 +1523,26 @@ sys.exit(1 if status < 0 or status == 124 else status)
 
 ```bash
 # Illustrative — adapt during implementation. Remote plan to --plan-file (D6 step 8, D11).
-workflow_expected_risk_call "$deadline" "$work/plan.b64" gh api \
+# Each call is checked: 124 → evidence_timeout (D3); any other nonzero → failed read.
+# expected_risk_stop stands for printing the D8 Unknown result with that code and detail.
+expected_risk_step() {
+  local status=0
+  workflow_expected_risk_call "$@" || status=$?
+  case "$status" in
+    0) return 0 ;;
+    124) expected_risk_stop evidence_timeout ;;
+    *) expected_risk_stop evidence_unavailable plan ;;
+  esac
+  return 1
+}
+expected_risk_step "$deadline" "$work/plan.b64" gh api \
   "repos/$slug/contents/$plan_path?ref=$head_a" \
-  --jq 'if .encoding == "base64" then .content else error("encoding") end' || status=$?
-workflow_expected_risk_call "$deadline" "$work/plan.md" python3 -I -c \
+  --jq 'if .encoding == "base64" then .content else error("encoding") end' || return 0
+expected_risk_step "$deadline" "$work/plan.md" python3 -I -c \
   'import base64, sys; sys.stdout.buffer.write(base64.b64decode(open(sys.argv[1], "rb").read()))' \
-  "$work/plan.b64" || status=$?
-workflow_expected_risk_call "$deadline" "$work/plan-paths.json" python3 "$SCRIPT_DIR/workflow-risk-paths.py" \
-  --plan-paths --repo-root "$root" --plan-file "$work/plan.md" --plan-path "$plan_path" || status=$?
+  "$work/plan.b64" || return 0
+expected_risk_step "$deadline" "$work/plan-paths.json" python3 "$SCRIPT_DIR/workflow-risk-paths.py" \
+  --plan-paths --repo-root "$root" --plan-file "$work/plan.md" --plan-path "$plan_path" || return 0
 ```
 
 ```jq
