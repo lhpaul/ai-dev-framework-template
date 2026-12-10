@@ -263,7 +263,7 @@ no-network and import-allowlist cases and the template not-opted-in case.
 | --- | --- | --- |
 | Exit 2 with no stdout | The document is outside the repository root, or more than one spec sits beside the plan | Pass `--repo-root`, or keep one spec in the folder |
 | Every row reports Cannot check | The manifest does not conform | Run `mockup-manifest-verify.sh manifest <path>` and fix the problems |
-| `CHECKED_CLEAN=false` | Uncommitted edits to the document or the design tree | Commit, then re-run |
+| `CHECKED_CLEAN=false` | Uncommitted edits to the document, its spec, the design tree or `.ai-dev-workflow.yaml` | Commit or revert the document, spec or design tree change; revert a `.ai-dev-workflow.yaml` edit or move it to its own pull request; then re-run |
 
 ---
 
