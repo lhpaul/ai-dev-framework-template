@@ -272,9 +272,10 @@ Each decision is stated here once. Every other section refers to it by label.
        the mask (in a `try`/`finally`, so the mask is restored even if a
        step raises). If the lock is not acquired within the bound, the
        runner leaves the entry and the unreaped leader in place and exits
-       nonzero (`evidence_unavailable`, internal); only the supervisor's
-       teardown or a stopped child can hold the lock that long, and in
-       both cases the supervisor's bounded teardown follows. A
+       nonzero (`evidence_unavailable`, internal); once the runner exits,
+       the system reaps the orphaned leader. Only the supervisor's
+       teardown can hold the lock that long at this point (the child has
+       already exited), and its bounded teardown follows. A
        `deregistered` flag lets a runner handler that runs afterwards skip
        the steps already done;
     4. only then reap the leader with `os.waitpid(pid, 0)`. The reap is
@@ -286,9 +287,15 @@ Each decision is stated here once. Every other section refers to it by label.
     group id, from being reused, so every id in the registry belongs to a
     group this run created. If the runner is killed before step 3, the
     entry stays; the runner is killed by the supervisor's `stop_tree()`,
-    which has already read that entry under the lock and signals it in the
-    same teardown, and the registry is deleted with the run's temporary
-    directory right after.
+    which has already read that entry (under the lock, or by the unlocked
+    read after the worker-group KILL) and signals it in the same teardown,
+    and the registry is deleted with the run's temporary directory right
+    after. One residual remains and is accepted: the supervisor's
+    in-memory entry list can name a pid that the runner removes and reaps
+    between the supervisor's unlock and its signals; signalling that id
+    would reach another process only if the system wrapped pids around to
+    that exact id and made it a new group leader within that sub-second
+    gap, which is negligible.
   `os.killpg` reaches only
   processes still in that group. The evidence step therefore calls `gh` and
   `git` directly and never through `gh_api_bounded`, `timeout` or `setsid`,
@@ -1140,20 +1147,33 @@ plus the smoke runbook.
   (e2) the child's wrapper stops itself the same way after
   `become_group_leader`, still holding the lock (it has left the worker
   group and is in the registry);
-  (e3) escape attempt: the child's wrapper takes the lock and waits,
-  before `registry_append_pid`, for a `read-done` file; the supervisor's
+  (e3) escape attempt: the child's wrapper first writes its own pid to a
+  `child-pid` file, takes the lock and waits, before
+  `registry_append_pid`, for a `read-done` file; the supervisor's
   `registry_read_unlocked` wrapper calls the real read, writes
   `read-done` and waits for a `go` file; once the child sees `read-done`
-  it appends its pid, calls `setsid` and writes `escaped`; the test
-  creates `go` after `escaped` exists or after the child is gone. With the
-  correct order the worker-group KILL comes before the read, so the child
-  dies before it can escape.
+  it appends its pid, calls `setsid`, writes `escaped`, and then keeps
+  holding the lock by waiting on a file that is never created. The test
+  reads `child-pid`, then polls `os.kill(pid, 0)` until it raises
+  `ProcessLookupError` (the child is gone) or `escaped` exists, and only
+  then creates `go`. With the correct order the worker-group KILL comes
+  before the read, so the child dies before it sees `read-done`, and
+  `escaped` is never created. Extra assertion for (e3): `escaped` never
+  exists.
   The supervisor's timeout fires in each variant. Assertions: the
   supervisor exits `124` within about 3 seconds of its deadline; the
   child's group is gone (polled, accepting `ProcessLookupError` or
   `PermissionError`); the registry ends with `closing` (the lock was
   released by the holder's death and taken on the retry); and the marker
   never appears.
+  (f) lock-bound expiry paths: (i) a separate test process holds the
+  registry lock for longer than 0.5 seconds while the runner starts its
+  child: the child exits `97` without `exec`, the marker never appears,
+  and the runner reports `evidence_unavailable` (internal); (ii) a
+  separate test process takes the lock after the child has exited and
+  holds it while the runner deregisters: the runner exits nonzero
+  (`evidence_unavailable`, internal) within about 1 second and the
+  child's entry is still in the registry.
   **Supervisor contract.** The performance suite asserts, on the
   restructured `main(argv)`: the exact timeout stderr line
   `bounded-prelude: result=timeout stage=<stage> budget_seconds=<n>` with
@@ -1288,13 +1308,19 @@ planted-proof practice:
   execs and the marker appears); remove the signal mask and `stopping`
   guard from `stop_tree()` → interruption case (c) hangs until the test's
   own timeout and fails; make `registry_try_lock` blocking again →
-  case (e) hangs until the test's timeout and fails; skip the KILL after
+  case (e) hangs until the test's timeout and fails; make the child's
+  `registry_lock` or the runner's `registry_remove` lock blocking again →
+  case (f)(i) or (f)(ii) respectively times out and fails; skip the KILL after
   `registry_read_unlocked` → case (e2) fails (the stopped child has left
   the worker group, so nothing kills it, it keeps the lock, `closing` is
   never written and its group remains); restore the old read-then-KILL
-  order in the fallback → case (e3) fails (the read misses the child,
-  which then registers and calls `setsid`, so the worker-group KILL
-  misses it and its group survives); replace `reap_worker` with `process.wait()` and
+  order in the fallback → case (e3) fails: the read misses the child,
+  which then registers, calls `setsid` and writes `escaped`, so the
+  `escaped` assertion fails; because the escaped child keeps the lock,
+  the retry cannot take it, so `closing` is never written and the
+  `closing` assertion fails too (the final fallback's unlocked read then
+  finds and kills the child, so the group-gone assertion alone would not
+  catch this plant); replace `reap_worker` with `process.wait()` and
   let the nested call wait too → interruption case (d) hangs on Popen's
   wait lock until the test's timeout and fails; move `sys.excepthook`
   below the budget parsing → the supervisor-contract error-line case
