@@ -268,7 +268,9 @@ review surface does nothing (D7).
   pull request, otherwise at the current head of its artifact base branch.
   The stages check them with the reference check at that commit; a result
   recorded for an older commit decides nothing.
-- **BR3: Declarations that cannot be read block the stage.** When the item's
+- **BR3: Declarations that cannot be read block the stage.** This rule
+  applies to an item that has a spec or a plan; a Fast Track item, which has
+  neither, has no design section to read and follows BR11. When the item's
   design section is missing, holds neither declarations nor the no-screen
   statement, or holds both, when any declaration is broken, when the reference
   check reports any result other than No screens affected or All references
@@ -341,15 +343,16 @@ decides. "Declared set" is the item's declarations read per BR2.
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | Not opted in | Not read | — | — | As today (Approved, Needs Revision or Skipped; no review when no frontend file changed); the Codex and DSH surface does nothing (D7) | As today |
 | 2 | Invalid configuration | Not read | — | — | Blocked | Fix the design block; rerun the review |
-| 3 | Opted in | Section missing, contradictory, any declaration broken, any other result than No screens affected or All references resolve, or the reference check cannot run (BR3) | — | — | Blocked | Fix the declarations, mapping or manifest through the authoring path; rerun |
+| 3 | Opted in | The item has a spec or a plan, and its section is missing, contradictory, any declaration broken, any other result than No screens affected or All references resolve, or the reference check cannot run (BR3) | — | — | Blocked | Fix the declarations, mapping or manifest through the authoring path; rerun |
 | 4 | Opted in | No screens affected, or the item has neither a spec nor a plan (Fast Track) | — | — | As today (row 1) | As today |
 | 5 | Opted in | One or more declarations | A browser provider is available, and any declaration is unreachable at any viewport | Any | Blocked | Make each named declaration reachable; rerun |
 | 6 | Opted in | One or more declarations | All reached, or not opened because no browser provider is available | Not reachable (no preview), or no browser provider is available | Skipped, naming the declarations not compared | As today for Skipped; does not clear an earlier Blocked or Needs Revision (BR12) |
 | 7 | Opted in | One or more declarations | All reached | Any declaration differs from what it says changes or cannot be brought to the declared state, or a console error, or a critical or serious accessibility finding | Needs Revision | Fix the implementation; rerun |
 | 8 | Opted in | One or more declarations | All reached | Every declaration matches and no blocking finding | Approved | Continue to the reviewer dispatch |
 
-Row 5 comes before rows 6 to 8, so a run where one design is unreachable is
-Blocked even when the application is also unreachable or another declaration
+Row 3 applies only to an item with a spec or a plan, so a Fast Track item
+never matches it and reaches row 4 (BR3, BR11). Row 5 comes before rows 6
+to 8, so a run where one design is unreachable is Blocked even when the application is also unreachable or another declaration
 differs; the comment still lists every result. Without a browser provider the
 review can open no mockup, so row 5 cannot match and row 6 reports Skipped
 (D12). Every row ends in a verdict with a next action; Blocked and Needs
