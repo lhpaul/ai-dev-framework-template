@@ -114,7 +114,7 @@ Each decision is stated here once; every other section refers to it by label.
   | --- | --- | --- |
   | `advanced <prior> -> <resulting>` | Step 2.5 moved the item from `<prior>` to `<resulting>` before this stop, and the Status it holds now | Chosen by the live read (see the bullets below): when it still equals `<resulting>`, either reset the Status to `<prior>` on the board (for `not-on-board`: remove the item from the board), or leave it at `<resulting>` when the item will be re-run after the unblock action |
   | `unchanged <status>` | Step 2.5 left the Status at `<status>`, which predates this run, and the Status it holds now | None for the tracker |
-  | `not-recorded`, field absent, or any other value | The handoff carried no usable Step 2.5 record, and the Status it holds now (or that it could not be re-read) | Check the Portfolio Orchestrator's Step 2.5 log line for this item. If it shows an advance, its two Statuses act as `<prior>` and `<resulting>` and the first row's live-read cases apply; if it shows no change or has no line for the item, no tracker action |
+  | `not-recorded`, field absent, or any other value | The handoff carried no usable Step 2.5 record, and the Status it holds now (or that it could not be re-read) | Check the Portfolio Orchestrator's Step 2.5 log line for this item. If it shows an advance, its two Statuses act as `<prior>` and `<resulting>` and the first row's live-read cases apply; if it shows "no change", no tracker action; if there is no result line, or only a tracker warning, the Step 2.5 effect is unknown: the human checks the board's Status history for this item and resets only if that history shows Step 2.5 moved it |
 
   Rules the paragraph also states:
 
@@ -139,8 +139,9 @@ Each decision is stated here once; every other section refers to it by label.
 
     In the third row no Status is recorded, so the message names none: it
     states the live Status, or that the read failed, and points the human to
-    the Step 2.5 log line, whose two Statuses then drive the same three cases
-    once the human has them.
+    the Step 2.5 log line. When that line shows an advance, its two Statuses
+    drive the same three cases; when the line is missing, the human works
+    from the board's Status history, as the table says.
   - The runner performs neither corrective action. This stop forbids tracker
     mutation for the item (Protocol 91, paragraph after the outcome table),
     and the tracker helper never moves Status backward (V7, V13).
@@ -382,11 +383,11 @@ The change is a decision-gate change: the stop message's content depends on
 | No `BATCH_CONTEXT=true`; D1 stop (`blocked`, `prerequisite-failed` or tooling failure) | Elements 1 to 3 only, as today | Human acts on element 3 | Protocol 91, § 5, agent mirrors |
 | `BATCH_CONTEXT=true`; D1 stop; `advanced <prior> -> <resulting>` (including `not-on-board`); live Status equals `<resulting>` | Elements 1 to 4, first D3 form | Human acts on element 3, then resets the Status or leaves it for a re-run | Protocol 91, § 5, Protocol 90, agent mirrors |
 | `BATCH_CONTEXT=true`; D1 stop; `unchanged <status>`; live read succeeds | Elements 1 to 4, second D3 form | Human acts on element 3; no tracker action | same |
-| `BATCH_CONTEXT=true`; D1 stop; `not-recorded`, absent or malformed; live read succeeds | Elements 1 to 4, third D3 form | Human acts on element 3 and reads the Step 2.5 log line: if it shows an advance, the first-form cases apply with its two Statuses; if it shows no change or has no line for the item, no tracker action | same |
+| `BATCH_CONTEXT=true`; D1 stop; `not-recorded`, absent or malformed; live read succeeds | Elements 1 to 4, third D3 form | Human acts on element 3 and reads the Step 2.5 log line: an advance applies the first-form cases with its two Statuses; "no change" means no tracker action; no result line or only a warning means the effect is unknown, so the human checks the board's Status history before any reset | same |
 | First-form row with the live Status differing from `<resulting>` | Element 4 names `<prior>`, `<resulting>` and the live Status; no reset recommended | Human decides whether the newer Status is right | Protocol 91 |
 | First-form row with the live Status read failing | Element 4 says the Status could not be re-read and names `<resulting>` as last recorded | Reset only after the human confirms the board still shows `<resulting>` | Protocol 91 |
 | Second-form row with the live Status read failing | Element 4 says Step 2.5 left the Status at `<status>` and the Status could not be re-read | None for the tracker | Protocol 91 |
-| Third-form row with the live Status read failing | Element 4 says no Step 2.5 record was handed over and the Status could not be re-read; names no Status | Human reads the Step 2.5 log line and the board: if the line shows an advance, the first-form cases apply with its two Statuses; if it shows no change or has no line for the item, no tracker action | Protocol 91 |
+| Third-form row with the live Status read failing | Element 4 says no Step 2.5 record was handed over and the Status could not be re-read; names no Status | Human reads the Step 2.5 log line and the board: an advance applies the first-form cases with its two Statuses; "no change" means no tracker action; no result line or only a warning means the effect is unknown, so the human checks the board's Status history before any reset | Protocol 91 |
 | `BATCH_CONTEXT=true`; non-D1 stop | Elements 1 to 3 only | Unchanged | § 5 |
 
 Examples: the stop messages in the runbook (steps 2 to 4) are the worked

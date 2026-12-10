@@ -65,7 +65,9 @@ reset is recommended only when the live Status still equals the Status Step
 2.5 set; when it differs, the message names all three Statuses and asks the
 human to decide; when the read fails, the reset waits for the human to confirm
 the board. For `not-recorded`, the message names no Step 2.5 Status and
-points the human to the Step 2.5 log line. The paragraph says the runner
+points the human to the Step 2.5 log line; when that line is missing, the
+human is told the effect is unknown and to check the board's Status history
+before any reset. The paragraph says the runner
 makes no tracker change itself.
 
 ### Step 3: § 5 records the fourth element and keeps the three
