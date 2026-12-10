@@ -205,7 +205,8 @@ unchanged.
   The mockup is named by its folder path relative to the design root, as the
   repository type lays it out: `mockups/<app>` for Monorepo apps and Knowledge
   repo, `mockups` for Single app. A declaration without a state means the
-  screen as a whole.
+  screen as a whole; its link opens the screen's initial state, as the
+  framework's link rule says.
 - **BR3: Every declaration carries a link** that opens it in the mockup: the
   path of the mockup folder's `index.html`, relative to the document that
   declares it, followed by
@@ -278,7 +279,10 @@ compare its mapping with those declarations.
 Not ready means the author completes the document and runs the check again;
 the pull request is not opened or updated meanwhile. Stopped means the stage
 stops before opening or updating its pull request and reports the named
-action (BR7); row 5 routes back to a spec amendment. A result recorded for an
+action (BR7); row 5 routes back to a spec amendment. Because row 4 is evaluated before
+row 5, a plan entry that is both undeclared and unresolvable is reported as
+Broken references; once it resolves, the next run reports it as Undeclared
+reference. A result recorded for an
 older head is stale and decides nothing (BR8). Every row ends in Continues,
 Not ready or Stopped.
 
