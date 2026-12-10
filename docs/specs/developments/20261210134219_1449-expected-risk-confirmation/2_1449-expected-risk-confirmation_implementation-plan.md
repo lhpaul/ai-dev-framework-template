@@ -177,9 +177,10 @@ Each decision is stated here once. Every other section refers to it by label.
     - the main path waits for the worker by polling
       `os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)`
       every 50 ms until the budget expires, and on exit reaps it with
-      `os.waitpid(pid, 0)`; the exit code comes from
-      `os.waitstatus_to_exitcode`, so a worker killed by signal N still
-      exits `128 + N`, as today;
+      `os.waitpid(pid, 0)`. With `code = os.waitstatus_to_exitcode(status)`,
+      the supervisor exits `code if code >= 0 else 128 - code`, the same
+      mapping as today's `result if result >= 0 else 128 - result`, so a
+      worker killed by signal N (`code == -N`) still exits `128 + N`;
     - inside `stop_tree()`, the existing reap between TERM and KILL (for
       macOS's zombie-only group) uses `os.waitpid(pid, os.WNOHANG)`, and the
       final reap is the named step `reap_worker(pid)`, which calls
@@ -1078,10 +1079,15 @@ plus the smoke runbook.
   (d) final-reap re-entrancy: the test wraps `os.waitpid` in the imported
   supervisor module so that a blocking call (`options == 0`) on the
   worker's pid writes an `in-reap` file and waits for a `go` file before
-  delegating. The fake worker exits promptly when signalled. The test
+  delegating. The fake worker ignores TERM (`trap '' TERM`), so it
+  survives the TERM and the pause, the non-blocking reap between TERM and
+  KILL finds it still running, and it dies only on KILL; the blocking
+  `os.waitpid` in `reap_worker` is therefore always reached. The test
   waits for `in-reap` (the outer `stop_tree()` is inside `reap_worker`),
-  sends TERM to the supervisor, and asserts it exits within 5 seconds of
-  the TERM, before `go` is created (the nested call performs no wait).
+  sends TERM to the supervisor, and asserts that `in-reap` appeared (so the
+  case cannot pass without reaching the blocking reap) and that the
+  supervisor exits within 5 seconds of the TERM, before `go` is created
+  (the nested call performs no wait).
   **Supervisor contract.** The performance suite asserts, on the
   restructured `main(argv)`: the exact timeout stderr line
   `bounded-prelude: result=timeout stage=<stage> budget_seconds=<n>` with
