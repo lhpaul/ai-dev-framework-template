@@ -1,0 +1,867 @@
+# Run item: expected merge risk in the policy confirmation — Implementation Plan
+
+**Spec**: [1_1449-expected-risk-confirmation_specs.md](./1_1449-expected-risk-confirmation_specs.md) (issue #1449, merged in PR #2302)
+**Smoke test runbook**: [1449-expected-risk-confirmation.smoke-test.md](../../../testing/workflow/1449-expected-risk-confirmation.smoke-test.md)
+
+---
+
+## Summary
+
+**Approach**: The `/run-item` bounded prelude gains one read-only stage,
+`expected_risk`, that runs after the policy recommender and before the
+confirmation summary is assembled. A bounded child process gathers the item's
+implementation evidence (open pull request, implementation branch, or plan)
+and classifies the evidence paths with the merge gate's own classifier, called
+in a new path-only mode (D3, D4, D5). The prelude then decides the outcome with
+one jq function that implements the spec's decision matrix (D7) and adds an
+"Expected merge risk" section to `confirmationSummary`, plus a machine-readable
+`expectedRisk` object (D8). Nothing else in the policy output changes (D10).
+Documentation gains the "map product paths to `low`" note, and every
+`/run-item` surface describes the section as advisory (D12).
+
+**Estimated complexity**: L
+
+**Rationale**: new evidence-gathering logic with ten matrix outcomes, a new
+path-only classifier mode, a plan path extractor (parser-risk), a bounded
+child process inside an already supervised prelude (concurrency), four
+extended test suites, and about a dozen guidance surfaces.
+
+**Dependencies**: #1949 (project path risk maps) and #1048 (orchestration
+command refactor) are both closed (V2), and their code is on `develop`
+(`workflow-risk-paths.py`, `run-bounded-prelude.sh`).
+
+**Template-Fit Check (Protocol 02 Step 0)**: passed. `template.is_template` is
+`true` (V3). The change is to the template's own workflow tooling and is
+stack-agnostic.
+
+**Repository mode**: `single_repo`. `.ai-dev-workflow.yaml` has no top-level
+`mode:` key (V3), so this repository owns the plan.
+
+**Confirmed decisions (formerly the spec's Open Questions)**: the maintainer
+confirmed all three spec defaults on 2026-12-10 in the issue #1449 comment
+"Spec open questions — confirmed by the maintainer (2026-12-10)" (V22): no
+pause on "Exceeds max risk" (D10), `/run-item` only (D1), and no prelude
+product routing in `workflow_hub` this iteration (C1). The plan treats them as
+settled decisions, not open questions.
+
+---
+
+## Plan decisions
+
+Each decision is stated here once. Every other section refers to it by label.
+
+### Clarifications carried from spec review
+
+- **C1 — Hub mode is unconditional.** In `workflow_hub` mode this iteration
+  always reports Unknown with reason "product repository not resolved" (BR5
+  third bullet, BR9, matrix row 3). The evidence step makes no pull request,
+  branch, plan or map lookup in hub mode. It does not check whether a product
+  or the hub owns any evidence. With delegated merge off, row 1 still wins
+  and shows this reason as the evidence note (AC15).
+- **C2 — Follow-up branches after merges.** When one or more implementation
+  pull requests for the item are merged, the excluded branch set is the head
+  branches of **all** merged implementation pull requests, not only the
+  latest. The merge point is the merge commit of the merged implementation
+  pull request with the **latest** `mergedAt`. A remaining branch is a
+  follow-up candidate only when it has commits ahead of that latest merge
+  point (BR2 item 2, BR6, AC17).
+
+### Architecture
+
+- **D1 — Scope of the new stage.** The `expected_risk` stage runs only when
+  the prelude's scope mode is `item` (`--target`, `--issue`, `--branch`,
+  `--pr` or `--development`). `--epic` and `--items` runs skip it entirely, so
+  their JSON and text output stay byte-identical (AC12, spec D5). The
+  deprecated `/run-item-work` alias calls the same prelude with the same
+  flags, so it behaves identically (AC11).
+- **D2 — Stage placement and deadline share.** The stage runs after `policy`
+  (it needs the effective policy and base) and before the summary is
+  assembled. The supervisor's allowed stage names (`run-bounded-prelude.sh`
+  line 65, V5) gain `expected_risk`. The stage's share is
+  `min(EXPECTED_RISK_SHARE_MAX_SECONDS, floor(budget / 3), budget - elapsed - EXPECTED_RISK_OUTPUT_RESERVE_SECONDS)`
+  seconds, with `EXPECTED_RISK_SHARE_MAX_SECONDS=30`,
+  `EXPECTED_RISK_OUTPUT_RESERVE_SECONDS=5`, `budget` from
+  `BOUNDED_PRELUDE_TIMEOUT_SECONDS` (default 90, V6) and `elapsed` from the
+  worker's `$SECONDS`. A share below 1 second skips the lookup and records
+  "evidence lookup timed out" (row 2). With the default budget the share is
+  30 seconds, which leaves the rest of the budget for the existing stages.
+- **D3 — Bounded child, never fetching.** The prelude runs the evidence step
+  as one child process under an inline Python runner (same pattern as the
+  prelude supervisor, V5, and `resolve-reviewer-availability.sh`, V12). The
+  runner starts the child in a new session, waits up to the D2 share, and on
+  expiry kills the child's session (TERM, then KILL) and exits `124`. It also
+  installs TERM and INT handlers that kill the child's session before exiting,
+  so a global prelude timeout cannot leave the child running (see the
+  concurrency addendum). The child's stdout goes to a file under the
+  prelude's existing `tmp_dir`. Its stderr goes to `/dev/null`, because the
+  prelude's success path prints only stage metadata on stderr (V5). Every
+  failure maps to an Unknown outcome. None fails the prelude (BR5, BR8).
+- **D4 — Evidence step: `workflow_expected_risk_evidence`.** A new function in
+  `workflow-lib.sh` (the prelude already sources it, and the existing
+  single-item evidence helpers live there, V7). Arguments: the scope file, the
+  effective base branch, and the repository root. It applies the steps in D6
+  in order, makes only the lookups the next step needs, and prints one JSON
+  object `{evidence, classification}` (shape in D8). It uses only read-only
+  calls: `gh pr view`, `gh pr diff --name-only`, `gh api graphql` with a
+  `query` (never a `mutation`), `gh api` GET on `repos/{owner}/{repo}/compare/...`
+  and `repos/{owner}/{repo}/contents/...`, and local `git for-each-ref`,
+  `git rev-parse`, `git cat-file -e`, `git rev-list --count` and
+  `git diff --name-only`. It never runs `git fetch`, `git pull` or
+  `git remote update` (BR8, AC10).
+- **D5 — Reuse the classifier's path logic: `--paths-only` mode.**
+  `run-epic-risk-classifier.sh` gains `--paths-only`, valid only with
+  `--input <file>` and `--json`. It rejects `--pr`, `--why-safe-file` and
+  `--merge-session` with exit `64`, and ignores `--max-risk`. In this mode the
+  classifier rebuilds project map matches with `workflow-risk-paths.py`
+  exactly as today (V8), then calls the unchanged `changed_file_risk`. It
+  skips blockers, CI policy, why-safe evidence and merge-session metadata, and
+  prints `{risk, reasons, files, read_only_guarantee}`.
+  `changed_file_risk` gains one additive output field, `files`: one entry per
+  path, `{path, risk, reasons, floor}`. `floor` is `true` exactly when the
+  function set `floor_reason` for that path (protected paths and non-test or
+  lint CI workflows, V8). The default mode reads only `.risk` and `.reasons`
+  from `changed_file_risk`, so its output keys and values do not change (see
+  Rule 5 table). No category, floor or rank is added, removed or re-ranked
+  (spec D4). Categories stay defined only in the classifier and the map stays
+  defined only in `workflow-risk-paths.py`.
+- **D6 — Evidence selection order (implements matrix rows 3 to 8 and BR2).**
+  `workflow_expected_risk_evidence` stops at the first step that decides:
+  1. **Hub mode.** `workflow_repository_mode` returns `workflow_hub` →
+     Unknown `product_repo_unresolved` (C1). If the mode cannot be read →
+     Unknown `evidence_unavailable` (internal).
+  2. **Map validity.** Run `workflow-risk-paths.py --repo-root <root>` with
+     `{"changed_files": []}`. A nonzero exit → Unknown `risk_map_invalid`.
+     This runs before any remote lookup, so an invalid map wins over rows 4
+     to 8 (row 3 precedes them).
+  3. **Pull request evidence available.** No numeric `resolvedIssueNumber`
+     (for example a Linear deferred scope), `trackerReadDeferred: true`, or
+     `items[0].prEvidenceUnavailable: true` → Unknown `evidence_unavailable`
+     (pull request).
+  4. **Open implementation pull requests.** From `items[0].pullRequests.open`,
+     keep entries whose `headRefName` starts with an implementation kind
+     (`HEAD_REF_IMPL_KIND_RE`, D9). More than one → Unknown
+     `multiple_open_prs`. Exactly one → read `headRefOid` with `gh pr view`
+     and changed files with `gh pr diff --name-only` (the merge gate's own
+     file source, V8). A failed read → Unknown `evidence_unavailable` (pull
+     request). No changed files → Unknown `empty_change`. Otherwise the pull
+     request is the selected source.
+  5. **Merged implementation pull requests.** From
+     `items[0].pullRequests.merged`, keep implementation-kind heads. When any
+     exist, read the merge commit of the one with the latest `mergedAt` with
+     `gh pr view <n> --json mergeCommit` (C2). A failed read → Unknown
+     `evidence_unavailable` (pull request).
+  6. **Candidate branches.** Remote branches come from one GraphQL query of
+     `repository.refs(refPrefix: "refs/heads/", query: "<issue>")` (name and
+     target oid). Local-only branches come from `refs/heads/` entries whose
+     name is not on the remote list. Remote-tracking refs are ignored, because
+     the hosting service reports the current remote state (BR10). A branch is
+     an implementation branch for the item when its name matches
+     `^HEAD_REF_IMPL_KIND_RE/HEAD_REF_TEAM_PREFIX_RE<issue>(-|$)`. Remove the
+     head branches of all merged implementation pull requests (C2). A
+     remaining branch is a candidate when it has commits ahead of the latest
+     merge point if step 5 found merged pull requests, and ahead of the
+     effective base otherwise. Remote branches use the compare API
+     (`ahead_by`). Local-only branches use `git rev-list --count`, with
+     `refs/remotes/origin/<base>` or `refs/heads/<base>` as the base ref and
+     the merge commit only if `git cat-file -e` finds it locally. Any failed
+     query, missing base or ref, or null effective base when a comparison is
+     needed → Unknown `evidence_unavailable` (branch). More than one
+     candidate → Unknown `multiple_branches`. Exactly one → its changed files
+     against the effective base (compare API `files[].filename`, or
+     `git diff --name-only <base-ref>...<branch>` for a local-only branch). No
+     changed files → Unknown `empty_change`. Otherwise the branch is the
+     selected source.
+  7. **Already merged.** Step 5 found merged pull requests and step 6 found no
+     candidate → `already_merged` (row 5).
+  8. **Plan.** The plan document comes from exactly one open pull request
+     whose head starts with `implementation-plan/` (its latest revision: the
+     single changed path matching `workflow_is_plan_document_path`, read with
+     the `contents` API at that pull request's head SHA). If no plan pull
+     request is open, it comes from the local checkout: the development folder
+     whose issue number matches (`extract_github_issue_number`, the same
+     lookup the prelude's framework-mode gate uses, V7), file
+     `2_*_implementation-plan.md`. More than one open plan pull request, more
+     than one matching folder or plan file, a failed read, or a merged
+     `implementation-plan/` pull request in scope with no local plan file (a
+     stale checkout) → Unknown `evidence_unavailable` (plan). No plan → Unknown
+     `no_evidence`. A plan whose extracted paths (D11) are empty → Unknown
+     `plan_names_no_files`. Otherwise the plan is the selected source, labeled
+     as a prediction.
+  When a source is selected, the function calls the classifier in
+  `--paths-only` mode on the evidence paths (D5). A classifier failure →
+  Unknown `evidence_unavailable` (internal). A lookup that a decided step does
+  not need is never made. For example, with two open implementation pull
+  requests no branch or plan lookup runs, so an unreadable branch cannot
+  change the outcome.
+- **D7 — Decision function `expected_risk_section`.** A new function in
+  `run-bounded-prelude.sh`, beside `guardrails_scope_max_risk` (V4), so
+  tests can extract and table-test it the same way (V9). It is one jq program
+  over the inputs in D8 and returns `{expectedRisk, lines}`. Rows, first match
+  wins (the spec matrix, unchanged):
+  1. delegated merge off → `not_compared`, reason "a human merges in this
+     run". The expected risk shown follows the evidence: the level when a
+     source was classified, otherwise "unknown" with the evidence reason as an
+     extra line. For `already_merged` evidence the merged sentence is the extra
+     line.
+  2. evidence `evidence_timeout` → `unknown`.
+  3. evidence `evidence_unavailable`, `product_repo_unresolved` or
+     `risk_map_invalid` → `unknown`.
+  4. `multiple_open_prs` → `unknown`.
+  5. `already_merged` → `not_compared`.
+  6. `multiple_branches` → `unknown`.
+  7. `empty_change` → `unknown`.
+  8. `no_evidence` or `plan_names_no_files` → `unknown`, with the low-ceiling
+     hint only when the ceiling is `low`.
+  9. classified level ranks above the ceiling → `exceeds_max_risk`.
+  10. otherwise → `within_max_risk`.
+  Rows 9 and 10 are reachable only with a selected source and a
+  classification (D6 never selects a source without paths).
+- **D8 — Data shapes.**
+  - Child output: `{"evidence": {"status": "selected"|"unknown"|"already_merged", "reasonCode": <code or null>, "reasonDetail": "pull_request"|"branch"|"plan"|"internal"|null, "source": {"kind": "pull_request"|"branch"|"plan"|"none", "number", "sha", "name", "path", "location"}, "paths": [...]}, "classification": {risk, files} | null}`.
+  - Decision input: `{evidence, classification, delegatedMerge, ceiling: {value, source}, maxRiskLine, maxRiskFlagGiven}`.
+  - Prelude output (additive): `policyRecommendation.expectedRisk` =
+    `{advisory: true, outcome, outcomeLabel, level, reasonCode, reason, evidenceReasonCode, evidenceReason, source: {kind, label, number, sha, name, path}, ceiling: {value, source, label}, maxRiskLine, delegatedMerge, contributingPaths: [{path, risk, reason, floor}], contributingPathsMore, mapPointer, floorNote, lowCeilingHint}`
+    and `policyRecommendation.confirmationSummary.expectedRiskLines` (array of
+    strings). Neither field is added for `--epic` or `--items` (D1).
+    `preludeVersion` stays `1` because the change is additive.
+  - **Binding enumeration** — machine values. `outcome`: `within_max_risk`,
+    `exceeds_max_risk`, `unknown`, `not_compared` (display labels from the
+    spec's Statuses table). `reasonCode`: `delegated_merge_off`,
+    `evidence_timeout`, `evidence_unavailable`, `product_repo_unresolved`,
+    `risk_map_invalid`, `multiple_open_prs`, `already_merged`,
+    `multiple_branches`, `empty_change`, `no_evidence`, `plan_names_no_files`,
+    and `null` for rows 9 and 10. `ceiling.source`: `invocation_flag`,
+    `guardrails`, `conservative_defaults`. `source.kind`: `pull_request`,
+    `branch`, `plan`, `none`.
+- **D9 — Shared branch patterns.** Move `HEAD_REF_TEAM_PREFIX_RE` and
+  `HEAD_REF_IMPL_KIND_RE` (V10) from `run-epic-scope-resolver.sh` to
+  `workflow-lib.sh`, unchanged, so the resolver and the evidence step use one
+  definition. The resolver sources `workflow-lib.sh` at line 7 (V10), before
+  any use. `HEAD_REF_KIND_RE` and `HEAD_REF_KIND_PREFIXES` stay in the
+  resolver because only it uses them.
+- **D10 — Advisory only.** The stage never changes `requiresConfirmation`,
+  `confirmationReason`, `effectivePolicy`, `selectedPolicy`, `fieldSources`,
+  `copyPasteCommand`, `copyPasteCheckpointCommand`, or
+  `confirmationSummary.invocationBinding`, and never makes the prelude exit
+  nonzero (BR1, AC8). With all flags explicit and "Exceeds max risk",
+  Protocol 91 proceeds as before; the surfaces say so (D12). Confirming the
+  summary does not waive a later Gate 5 risk stop.
+- **D11 — Plan path extraction: `workflow-risk-paths.py --plan-paths`.** A new
+  mode of the existing helper reads a plan document on stdin and prints
+  `{"paths": [...]}`. `--repo-root` stays required, because it is used for
+  the root-file existence rule. The helper already owns repository-relative
+  path validation (`relative_path`), so every emitted path is one the
+  classifier accepts. Rules, applied in this order (parser-risk; edge cases
+  in the Testing Strategy):
+  1. **Sections.** Only lines under an ATX heading of level 2 or 3 whose text,
+     case-insensitive and after stripping closing `#`s, matches
+     `layer[- ]by[- ]layer|layer changes|files to (create|modify|change|touch|add|update)|affected files`.
+     The section ends at the next ATX heading of the same or a higher level.
+     Deeper headings stay inside. Setext headings are not recognized.
+  2. **Fenced code blocks are skipped**, including their content and any
+     heading-like lines inside them. A fence opens with three or more
+     backticks or tildes, indented at most three spaces, and closes with a
+     run of the same character at least as long. An unclosed fence runs to
+     the end of the document.
+  3. **Candidates are inline code spans**. A span opened by N backticks closes
+     at the next run of exactly N backticks on the same line. An unmatched
+     opener is literal. Every span on a line is a candidate.
+  4. **Normalization.** Trim the span text. Strip one leading `./`.
+  5. **Acceptance.** Keep the token only when all of these hold: it matches
+     `^[A-Za-z0-9._@+-]+(/[A-Za-z0-9._@+-]+)*$`, so whitespace, `:`, `#`, `<`,
+     `>`, `[`, `]`, `{`, `}`, `*`, `?`, `~`, a trailing `/` or `://` reject
+     it; it passes `relative_path` (no `.` or `..` segments); it does not
+     consist only of digits and dots; and either it contains `/` and its last
+     segment matches `^.+\.[A-Za-z0-9]{1,10}$`, or `<repo-root>/<token>` is an
+     existing file. The existence rule covers extension-less files such as
+     `hooks/pre-commit` and root files such as `REVIEW.md`, and keeps branch
+     names (`fix/1449-x`), repository slugs (`owner/repo`) and JSON field
+     paths (`policyRecommendation.expectedRisk`) out.
+  6. **Order.** Keep the first occurrence of each path, in document order.
+  Plans written before this change are read with these rules as they are.
+  Plans without a matching heading yield no paths (outcome
+  `plan_names_no_files`), which fails toward Unknown rather than a guessed
+  level (spec D3).
+- **D12 — Surfaces describe the section once.** Protocol 91's bounded-prelude
+  section and `bounded-run-prelude.md` carry the normative description: what
+  the section shows, that it is advisory, and that Gate 5 stays
+  authoritative. Each `/run-item` command, skill and agent surface adds one
+  sentence that points to them (file list in Layer-by-Layer Changes).
+- **D13 — Changelog fragment.** One fragment,
+  `changelog.d/1449.added.expected-merge-risk-confirmation.md`. Body in
+  Implementation Order step 9.
+
+### Section wording
+
+The section header is `Expected merge risk:`. The prelude's text renderer
+prints it with its lines directly after the `Effective policy:` lines and
+before `Human checkpoints:` (V4).
+
+**Binding enumeration** — strings tests assert (quoted from the spec where the
+spec quotes them):
+
+| Element | Text |
+| --- | --- |
+| First line | `- Expected risk: <level or unknown>; evidence: <source label>; ceiling <value> (<ceiling source label>); outcome: <outcome label>` |
+| Source labels | `open pull request #<n> at <7-char head>`, `implementation branch <name> at <7-char tip>`, `implementation plan (prediction)`, `none` |
+| Ceiling source labels | `invocation flag`, `guardrails stages.implementation.max_merge_risk`, `conservative defaults` |
+| Reason line | `- Reason: <reason>` |
+| Reasons | `a human merges in this run`; `evidence lookup timed out`; `pull request evidence unavailable`; `implementation branch cannot be read`; `implementation plan cannot be read`; `evidence could not be read`; `product repository not resolved`; `project path risk map is invalid; the merge gate will stop on the same error until the map is repaired`; `more than one open implementation pull request`; `implementation change already merged; no implementation merge remains`; `more than one implementation branch`; `implementation change has no changed files yet`; `no implementation plan, branch or pull request yet`; `plan does not name the files to change` |
+| Contributing path line | `  - <reason>` with the path's reason (its floor reason when `floor` is true, else its first reason), at most five, highest risk first then path ascending, then `  - and <N> more` |
+| Map pointer | contains `docs/workflow/development-workflow/guardrails.md#mapping-product-paths-to-low` |
+| Low-ceiling hint | contains `uncategorized files default to medium` and the map pointer |
+
+Indicative wording (implementers may reword while keeping the meaning and the
+named flag or guardrail):
+
+- Exceeds advice with a flag ceiling: "A delegated merge of this change will
+  stop for a human at the merge gate: expected medium is above ceiling low. To
+  avoid that, re-run with `--max-risk medium`. Raising the ceiling widens what
+  the runner may merge without a human."
+- Exceeds advice with a guardrails or defaults ceiling: the same, naming
+  "raise `stages.implementation.max_merge_risk` to medium in
+  `.ai-dev-workflow.yaml`, or pass `--max-risk medium` for one run".
+- Floor note: "`<path>` is a floor path; the project path risk map cannot
+  lower it."
+- Within reminder: "The merge gate classifies the actual change at merge
+  time; the change can still grow."
+- Unknown reminder (rows 2 to 4, 6 to 8): "The merge gate will classify the
+  actual change." Row 7 adds "The merge gate rates a change with no
+  changed-file evidence as high."
+- Ceiling differs from the "Max risk" line (delegated merge on): "The
+  implementation merge uses ceiling medium, not the Max risk line (low)." With
+  no `--max-risk` flag it adds "The copy-paste equivalent pins
+  `--max-risk low`, which would become the ceiling if re-run; pass
+  `--max-risk medium` to keep the current implementation ceiling."
+
+### Delegated merge and ceiling inputs
+
+These are computed in the prelude after the policy stage, from values the
+prelude already holds (V4):
+
+- `delegatedMerge` is true when all of these hold:
+  `effectivePolicy.delegateReview` is true; `effectivePolicy.mayMerge` is
+  true; `guardrails.mode` is `delegated` or `autonomous` (an invocation flag
+  never grants merge that the mode forbids, `guardrails-enforcement.md` § 1,
+  V11); and either `--may-merge` was explicit (`may_merge_source` empty) or
+  `guardrails.stages.implementation.may_merge_pr` is true.
+- `ceiling`: the `--max-risk` value with source `invocation_flag` when the
+  flag was explicit (`max_risk_source` empty). Otherwise
+  `guardrails.stages.implementation.max_merge_risk` with source `guardrails`
+  when the section is present, or `low` with source `conservative_defaults`.
+- `maxRiskLine` is `effectivePolicy.maxRisk`. `maxRiskFlagGiven` is whether
+  `--max-risk` was explicit.
+
+---
+
+## Verification Log
+
+All commands run in the plan worktree at revision `91b4caf9` (V1) on
+2026-12-10.
+
+| ID | Check | Command / query | Result |
+| --- | --- | --- | --- |
+| V1 | Repo revision | `git rev-parse --short HEAD` | `91b4caf9`, equal to `origin/develop` |
+| V2 | Dependencies | `gh issue view 1949 --json state`; `gh issue view 1048 --json state` | both `CLOSED` |
+| V3 | Template flag and repository mode | `grep -n "is_template" .ai-dev-workflow.yaml`; `grep -n "^mode:" .ai-dev-workflow.yaml` | line 299 `is_template: true`; no top-level `mode:` (only `guardrails.mode: delegated` at line 338) |
+| V4 | Prelude anchors | `grep -n "guardrails_scope_max_risk\|guardrails_scope_may_merge\|\"Effective policy:\"\|\"Human checkpoints:\"" scripts/development-workflow/run-bounded-prelude.sh`; read lines 534-551, 643-791 | `guardrails_scope_may_merge` 324, `guardrails_scope_max_risk` 342; sources are blank for explicit flags (534-551, 644-651); summary assembly 693-779 with `invocationBinding` 763-774; text renderer prints `Effective policy:` 815 then `Human checkpoints:` 817 |
+| V5 | Supervisor and stderr contract | read `run-bounded-prelude.sh` lines 9-78 | single Python supervisor, `start_new_session=True`, TERM then KILL to the group; allowed stage names on line 65: `startup, configuration, guardrails, scope, artifacts, policy, output`; stage trace printed to stderr only on success |
+| V6 | Deadline value | `sed -n 22,26p scripts/development-workflow/run-bounded-prelude.sh` | `BOUNDED_PRELUDE_TIMEOUT_SECONDS` default `90`, range 1..3600 |
+| V7 | Existing single-item helpers in the library | `grep -n "^workflow_branch_pr_evidence_single_item\|^extract_github_issue_number\|^workflow_repository_mode\|^workflow_is_plan_document_path\|^gh_api_bounded\|^repo_slug" scripts/development-workflow/workflow-lib.sh` | `repo_slug` 313, `gh_api_bounded` 333, `workflow_repository_mode` 1848, `extract_github_issue_number` 4900, `workflow_branch_pr_evidence_single_item` 5117, `workflow_is_plan_document_path` 5153; the prelude calls `extract_github_issue_number` at line 609 |
+| V8 | Classifier path logic | read `run-epic-risk-classifier.sh` 339-456 and 724-739 | `ci_workflow_is_test_or_lint` 339, `protected_risk_path` 363, `changed_file_risk` 378 (sets `floor_reason` for protected paths and non-test/lint workflows, applies project matches, then floors); `--input` rebuilds matches via `workflow-risk-paths.py` (727-736); live mode reads files with `gh pr diff --name-only` (187) |
+| V9 | Test precedent for extracting a prelude function | `grep -n "awk '/^guardrails_scope_max_risk/" scripts/development-workflow/tests/test-run-bounded-prelude.sh` | line 263 |
+| V10 | Branch pattern constants | `grep -rn "HEAD_REF_TEAM_PREFIX_RE\|HEAD_REF_IMPL_KIND_RE\|HEAD_REF_KIND_RE" --include=*.sh --include=*.py scripts/development-workflow`; `grep -n "source.*workflow-lib" scripts/development-workflow/run-epic-scope-resolver.sh` | defined only in `run-epic-scope-resolver.sh` (379, 386, 387); used there at 428, 486, 594, 610, 758; `test-bounded-prelude-performance.py` line 96 sets its own copies in a function-extraction harness; the resolver sources the library at line 7 |
+| V11 | Mode bounds overrides | `sed -n 40,46p docs/workflow/development-workflow/guardrails-enforcement.md` | "An override may never grant authority that the mode forbids" (`assisted` plus `--may-merge` does not grant merge) |
+| V12 | Bounded child pattern | `grep -n "start_new_session" scripts/development-workflow/*.sh` | `resolve-reviewer-availability.sh` 121 and `run-bounded-prelude.sh` 36; no generic bounded-command helper in `workflow-lib.sh` (only the `gh api`-specific `gh_api_bounded`) |
+| V13 | No existing path-only mode, plan extractor or expected-risk code | `grep -rn -i "paths-only\|plan-paths\|expectedRisk\|expected merge risk\|expected_risk" scripts .claude .cursor .agents .codex docs/workflow AGENTS.md REVIEW.md`; `grep -rn -i "layer-by-layer\|files to modify" scripts/development-workflow/*.sh scripts/development-workflow/*.py`; `grep -rn "compare/\|refs(refPrefix\|matching-refs" scripts/development-workflow/*.sh scripts/development-workflow/*.py` | no matches for any of the three searches |
+| V14 | Plan heading coverage | `ls docs/specs/developments/*/2_*_implementation-plan.md \| wc -l`; count of those with `^## Layer-by-Layer Changes`; headings of the rest | 177 plans; 168 have the exact heading; of the other 9, 5 use `Files to Modify`, `Files to create`/`Files to modify`, `Design Contracts and Layer Changes` or `Design Decisions and Layer Changes` (all matched by D11 rule 1), 4 have none (yield `plan_names_no_files`) |
+| V15 | `/run-item` surfaces | `grep -rl "confirmationSummary" .claude .cursor .agents .codex docs/workflow \| sort`; `ls .agents/skills/run-item-work/` | `.agents/skills/run-item/SKILL.md`, `.agents/skills/run-item/agents/openai.yaml`, `.claude/agents/item-orchestrator.md`, `.claude/commands/run-item-work.md`, `.claude/commands/run-item.md`, `.codex/skills/workflow-item-orchestrator/SKILL.md`, `.codex/skills/workflow-item-orchestrator/agents/openai.yaml`, `.cursor/agents/item-orchestrator.md`, `.cursor/commands/run-item-work.md`, `.cursor/commands/run-item.md`, `docs/workflow/development-workflow/README.md`, `bounded-run-prelude.md`, Protocol 91 (line 394); `.agents/skills/run-item-work/SKILL.md` delegates to `.agents/skills/run-item/SKILL.md` and does not name the summary |
+| V16 | Frozen YAML corpus | `sed -n 1,5p scripts/development-workflow/tests/fixtures/1993-selected-yaml-parity.json` | `"base": "25e702d2..."` with a pinned-corpus oracle; it holds raw copies of the two `openai.yaml` files frozen at that base, not a live parity check |
+| V17 | Sync coverage for new files | `sed -n 106,112p sync-manifest.yaml`; `grep -c "path: docs/testing/" sync-manifest.yaml`; `ls docs/testing/workflow/*.md \| wc -l` | `scripts/development-workflow/` is synced with glob `**/*`; 6 manifest entries under `docs/testing/` against 183 runbooks in `docs/testing/workflow/`, so item runbooks are not listed by convention; `changelog.d/` has only `README.md` listed |
+| V18 | Expected implementation PR risk | `run-epic-risk-classifier.sh --input <scratch file listing the Layer-by-Layer files with clean CI and complete why-safe> --max-risk medium --json` | `risk: medium`, `merge_permitted: true`; medium paths: the four `.sh` files (workflow script), `workflow-risk-paths.py` and the two `openai.yaml` files (uncategorized); no floor path |
+| V19 | Open PRs (bounded) | `gh pr list --state open --json number,headRefName,baseRefName`; `gh pr view 2300 --json files` at 2026-12-10T17:43Z | one open PR, #2300 (`implementation-plan/2209-design-references-spec-plan` into `develop`), touching only its own plan and runbook |
+| V20 | Design assets | `gh issue view 1449 --json body` searched for `## Design assets`; `ls` of this development folder | no heading, no `assets/` folder; the runbook has no fidelity step |
+| V21 | Suite selection | `sed -n 11,30p scripts/development-workflow/select-test-suites.sh` | suites declare `# covers:` lines; a suite without them covers `scripts/development-workflow/<name>.sh` and `.py` |
+| V22 | Open Questions confirmed | `gh issue view 1449 --json comments` filtered on the comment title | comment by the maintainer at 2026-12-10T17:50:54Z, [issuecomment-7595191873](https://github.com/lhpaul/ai-dev-framework-template/issues/1449#issuecomment-7595191873): confirms no pause on exceeds, `/run-item` (and `/run-item-work`) only, and hub-mode Unknown "product repository not resolved" |
+
+---
+
+## Factual claim evidence
+
+**Rule 5 — consumers of changed units** (searches V8, V10, V15 and the
+consumer greps below at `91b4caf9`, across `scripts/`, `.github/`, `.claude/`,
+`.cursor/`, `.agents/`, `.codex/`, `docs/workflow/` and `AGENTS.md`):
+
+- `grep -rln "run-bounded-prelude.sh" scripts .github | grep -v /tests/` →
+  `run-bounded-prelude.sh`, `framework-mode-backlog-type-gate.sh` (comment
+  only).
+- `grep -rn "changed_file_risk" scripts | grep -v /tests/` →
+  `run-epic-risk-classifier.sh` 378 (definition) and 540 (`classify_state`).
+- `grep -rln "workflow-risk-paths.py" scripts .github .claude .cursor .agents .codex docs/workflow AGENTS.md`
+  → `run-epic-risk-classifier.sh`, `scripts/development-workflow/README.md`,
+  and tests `test-workflow-risk-paths.sh`, `test_config_error_diagnostics.py`,
+  `test_runner_diagnostic_emitters.py`, `test_pr_agent_runtime.py`.
+- `grep -rln "run-epic-risk-classifier.sh" ...` (same roots) → non-test
+  callers: `run-epic-delegated-gate.sh`, `security-advisory-classifier.sh`,
+  `guardrails-enforcement.md`, Protocols 91 and 95, `retro-metrics.md`,
+  `scripts/development-workflow/README.md`, and the `run-epic` and
+  `run-items` command, skill and orchestrator surfaces.
+
+| Changed unit | Consumer site | Path through the chain | Outcome after the change |
+| --- | --- | --- | --- |
+| `changed_file_risk` (adds `files`) | `classify_state` (540) | blockers first; only with no blockers → `changed_file_risk` → reads `.risk` and `.reasons` | unchanged: same risk, reasons, gate reason and output keys |
+| `changed_file_risk` | new `--paths-only` branch | `--input` → map matches → `changed_file_risk` → prints `risk`, `reasons`, `files` | new output used only by D4 |
+| classifier CLI (adds `--paths-only`) | `run-epic-delegated-gate.sh`, `security-advisory-classifier.sh`, Gate 5 (`--pr ... --why-safe-file`), Protocol 91 Step 8, Protocol 95, `run-epic`/`run-items` surfaces, `retro-metrics.md` | none passes `--paths-only` → existing argument parsing → existing mode | unchanged |
+| `workflow-risk-paths.py` (adds `--plan-paths`) | classifier 727 | stdin evidence plus `--repo-root` → `evaluate` | unchanged; `--plan-paths` absent selects the existing path |
+| `workflow-risk-paths.py` | `test_config_error_diagnostics.py` 191, `test_runner_diagnostic_emitters.py` 2011-2026 | `--repo-root` plus `{}` or `[]` on stdin | unchanged exit codes and diagnostics (`{}` → 0, `[]` → 2) |
+| prelude JSON (adds `expectedRisk`, `expectedRiskLines`) | `/run-item` surfaces (V15) reading `confirmationSummary` | agent prints the summary | the section appears; no existing field changes (D10) |
+| prelude text output | human operator | `jq -r` renderer 810-823 | one section between `Effective policy:` and `Human checkpoints:` for item scope only (D1) |
+| supervisor stage allowlist | timeout diagnostic, `test-bounded-prelude-performance.py` 155 and 171 | timeout → stage name read from the stage file | `expected_risk` is reported instead of `unknown` |
+| `HEAD_REF_TEAM_PREFIX_RE`, `HEAD_REF_IMPL_KIND_RE` (moved, D9) | resolver 428, 486, 594, 610, 758; performance test 96 (own copies) | resolver sources `workflow-lib.sh` at line 7 → constants defined before use | identical values, so resolver output is unchanged |
+
+No branch is removed or narrowed. Every change adds a field, a mode or a
+stage.
+
+**Rule 6 — scoped obligations**:
+
+- The section is present. Scope: prelude runs with scope mode `item`.
+  Discharged by D1 in the renderer and summary assembly. Checked by T3 (cases
+  for each outcome) and T4 e2e (`/run-epic` and `/run-items` fixtures show no
+  section).
+- The map pointer is shown. Scope: rows 9 (when no contributing path has
+  `floor: true`) and 8 (low-ceiling hint, ceiling `low` only). Discharged in
+  `expected_risk_section`. Checked by T3 cases for AC1, AC3, AC7 and AC16.
+- The floor note is shown. Scope: row 9 when at least one contributing path
+  has `floor: true`. Discharged in `expected_risk_section`. Checked by the T3
+  AC7 cases.
+- The copy-paste note is shown. Scope: `delegatedMerge` true,
+  `maxRiskFlagGiven` false, and `ceiling.value != maxRiskLine`. Discharged in
+  `expected_risk_section`. Checked by the T3 AC13 case.
+- The evidence lookup stays bounded. Scope: every item-scope prelude run.
+  Discharged by the D3 runner with the D2 share. Checked by T4 AC14.
+- Lookups stay read-only. Scope: every command D4 issues. Discharged by D4's
+  command list. Checked by T4 AC10 (gh call log and git ref snapshot).
+- `--paths-only` rejects unsupported flags. Scope: classifier invocations
+  that combine `--paths-only` with `--pr`, `--why-safe-file`,
+  `--merge-session`, or no `--json`. Discharged in argument validation. Checked
+  by T2.
+
+---
+
+## Cross-Cutting Operational Assumption Check
+
+### Applicable
+
+| Assumption surface | Recorded value | Authoritative source | Verified at | Bounded cross-check scope | Result |
+| --- | --- | --- | --- | --- | --- |
+| Approved artifact base | `develop` | Work Item Runner handoff; `origin/develop` equals worktree HEAD (V1) | 2026-12-10T17:43Z, `91b4caf9` | this invocation's single item; open PRs into `develop` (V19) | `Verified` |
+| Repository mode of this repository | `single_repo` | `.ai-dev-workflow.yaml` (V3) | 2026-12-10T17:43Z, `91b4caf9` | open PRs (V19): #2300 does not touch configuration | `Verified` |
+| Prelude deadline | `BOUNDED_PRELUDE_TIMEOUT_SECONDS`, default 90 | `run-bounded-prelude.sh` lines 22-26 (V6) | 2026-12-10T17:43Z, `91b4caf9` | open PRs (V19): none touches the prelude | `Verified` |
+| Implementation merge ceiling of this repository | `stages.implementation.max_merge_risk: medium`, `mode: delegated` | `.ai-dev-workflow.yaml` lines 338-358 | 2026-12-10T17:43Z, `91b4caf9` | open PRs (V19): none touches configuration | `Verified` |
+
+---
+
+## Layer-by-Layer Changes
+
+### Workflow scripts
+
+- [ ] `scripts/development-workflow/run-bounded-prelude.sh`: add
+      `expected_risk` to the supervisor's stage allowlist (D2); add the
+      `expected_risk` stage for item scope (D1); compute the share and run the
+      bounded child (D2, D3); compute `delegatedMerge`, `ceiling`,
+      `maxRiskLine` and `maxRiskFlagGiven` (Delegated merge and ceiling
+      inputs); add `expected_risk_section` (D7); attach `expectedRisk` and
+      `expectedRiskLines` (D8); render the section (Section wording). Update
+      `usage()` to mention the advisory section and its deadline share.
+- [ ] `scripts/development-workflow/workflow-lib.sh`: add
+      `workflow_expected_risk_evidence` (D4, D6) and receive the two moved
+      constants (D9).
+- [ ] `scripts/development-workflow/run-epic-risk-classifier.sh`: add
+      `--paths-only` and the additive `files` output of `changed_file_risk`
+      (D5); document the mode in `usage()`.
+- [ ] `scripts/development-workflow/run-epic-scope-resolver.sh`: remove the
+      two moved constant definitions and keep the comment that points to
+      their new home (D9).
+- [ ] `scripts/development-workflow/workflow-risk-paths.py`: add `--plan-paths`
+      (D11) and update the module docstring ("reads project-owned rules,
+      matches evidence, and extracts plan-named paths").
+
+### Tests
+
+- [ ] `scripts/development-workflow/tests/test-workflow-risk-paths.sh` (T1).
+- [ ] `scripts/development-workflow/tests/test-run-epic-risk-classifier.sh` (T2).
+- [ ] `scripts/development-workflow/tests/test-run-bounded-prelude.sh` (T3);
+      add `# covers:` lines for `run-epic-risk-classifier.sh` and
+      `workflow-risk-paths.py`.
+- [ ] `scripts/development-workflow/tests/test-bounded-prelude-performance.py`
+      (T4); update its module docstring to name #1449.
+
+### Workflow documentation and guidance surfaces
+
+- [ ] `docs/workflow/development-workflow/guardrails.md`: new subsection
+      `### Mapping product paths to low` at the end of "Project Path Risk
+      Maps" (AC9). It contains a `risk_paths` example mapping product source
+      paths to `low` and these cautions: floor paths stay `high` and cannot be
+      lowered; a `low` mapping widens what delegated merge may land without a
+      human; and the mapping applies to Gate 5 and the `/run-item` expected
+      risk alike. One sentence says the `/run-item` summary points here.
+- [ ] `docs/workflow/development-workflow/guardrails-enforcement.md` Gate 5:
+      one paragraph saying `/run-item` prints an advisory expected merge risk
+      before mutation, that Gate 5 classifies the real change and stays
+      authoritative, and pointing to the guardrails note (AC9).
+- [ ] `docs/workflow/development-workflow/bounded-run-prelude.md`: JSON output
+      bullets for `policyRecommendation.expectedRisk` and
+      `confirmationSummary.expectedRiskLines`; a new Contract item "Expected
+      merge risk (advisory, `/run-item` only)" naming evidence precedence,
+      outcomes, the deadline share, the read-only and no-fetch guarantee, and
+      the hub-mode reason (D12, C1).
+- [ ] `docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md`
+      "Bounded prelude (read-only gate)": the summary also contains the
+      "Expected merge risk" section; it is advisory, does not change the
+      confirmation rule or the binding, does not pause the run, and does not
+      waive Gate 5 (D10, D12).
+- [ ] One sentence each, pointing to Protocol 91 and `bounded-run-prelude.md`
+      (D12): `.claude/commands/run-item.md`, `.claude/commands/run-item-work.md`,
+      `.cursor/commands/run-item.md`, `.cursor/commands/run-item-work.md`,
+      `.agents/skills/run-item/SKILL.md`,
+      `.agents/skills/run-item/agents/openai.yaml` (`default_prompt` clause),
+      `.codex/skills/workflow-item-orchestrator/SKILL.md`,
+      `.codex/skills/workflow-item-orchestrator/agents/openai.yaml`
+      (`default_prompt` clause), `.claude/agents/item-orchestrator.md`,
+      `.cursor/agents/item-orchestrator.md`, plus the Gate 5 pointer named
+      above (AC9 asks the surfaces to point to the note).
+- [ ] `scripts/development-workflow/README.md` § `workflow-risk-paths.py`:
+      describe `--plan-paths` and the classifier's `--paths-only` mode.
+- [ ] `docs/testing/workflow/1449-expected-risk-confirmation.smoke-test.md`:
+      update only if implemented wording differs from the runbook.
+
+Not changed, with reason: `.agents/skills/run-item-work/SKILL.md` delegates
+to `.agents/skills/run-item/SKILL.md` (V15); `docs/workflow/development-workflow/README.md`
+line 285 and `AGENTS.md` describe the summary generically, and the section
+is part of it; the frozen corpus `fixtures/1993-selected-yaml-parity.json`
+is pinned to an older base (V16) and must not be regenerated; `/run-items`
+and `/run-epic` surfaces stay unchanged (AC12).
+
+### Release notes
+
+- [ ] `changelog.d/1449.added.expected-merge-risk-confirmation.md` (D13).
+
+### Infrastructure / Configuration
+
+None. No configuration key, environment variable or CI workflow is added.
+`.ai-dev-workflow.yaml` is not changed.
+
+### Forbidden-file and new-file flags
+
+- No change is needed to `REVIEW.md`, Protocols 01 or 02, `design-assets.md`,
+  `sync-manifest.yaml`, `template/design-scaffold/`, `design/`,
+  `checkpoint-policy.json`, or `.ai-dev-workflow.local.*`.
+- No new script or test file. New files are this plan, its runbook (this plan
+  PR) and the changelog fragment (implementation PR). Item runbooks and
+  changelog fragments are not listed in `sync-manifest.yaml` by convention
+  (V17), so no manifest change is needed.
+
+---
+
+## Testing Strategy
+
+**Test types**: unit (parser, classifier mode, decision table), integration
+(evidence step with a `gh` stub and real temporary git repositories), and
+end-to-end prelude runs (symlinked script tree with a stub scope resolver),
+plus the smoke runbook.
+
+**Suites**:
+
+- **T1 — `test-workflow-risk-paths.sh`**: a new `PlanPathsTests` class with
+  one test per parser edge case (parser-risk addendum).
+- **T2 — `test-run-epic-risk-classifier.sh`**: `--paths-only` cases: an
+  uncategorized file is `medium` with `floor: false`; `auth/x.py` stays
+  `high` with `floor: true` even with a project rule mapping it to `low`; a
+  test or lint workflow is `medium` and not a floor; a deploy workflow is
+  `high` and a floor; docs are `low`; a mixed set reports the highest risk
+  and one `files` entry per path; the flag rejections from Rule 6; and a
+  regression case: the default `--input --json` output for an existing
+  fixture has the same keys and values as before.
+- **T3 — `test-run-bounded-prelude.sh`**: extract `expected_risk_section` with
+  `awk` (V9) and table-test it. Cover every matrix row, every Binding wording
+  element, path sorting and the five-path cap with "and N more", the pointer,
+  floor and hint conditions, and the AC13 ceiling-differs notes. Also
+  extract and test the delegated-merge and ceiling computation for AC6 (flag
+  without delegated review, implementation stage without merge, `assisted`
+  mode with `--may-merge`) and AC13.
+- **T4 — `test-bounded-prelude-performance.py`**: (a) `workflow_expected_risk_evidence`
+  scenarios with a Python `gh` stub on `PATH` that logs every call, and real
+  temporary git repositories; (b) end-to-end prelude runs over a temporary
+  tree whose `scripts/development-workflow/` symlinks the real scripts and
+  replaces only `run-item-scope-resolver.sh` (and `run-epic-scope-resolver.sh`
+  for the `--epic`/`--items` cases) with stubs; (c) timeout and stage-list
+  checks.
+
+**Coverage intent**: T1 covers every parser rule in D11 and each negative
+lookalike class that would otherwise inflate the risk. T2 covers every
+built-in category class (uncategorized, workflow script, test or lint
+workflow, other workflow, protected path, docs and tests) once, plus the map
+and floor interaction. T3 covers each of the ten matrix rows at least once and
+each conditional line on both its shown and hidden side. T4 covers each D6
+step's decisive branch once on real git state, plus the cross-cutting
+guarantees: read-only, no fetch, deadline, unchanged epic/items output and
+policy invariance. The case lists below are indicative. An implementer may
+merge or split cases when the same classes stay covered. This volume is
+proportionate: the deliverable adds a ten-outcome decision, a parser and a
+bounded child process, and each test protects one of those classes (Gate B
+self-check: no prose-only deliverable gains a custom parser; the parser is
+part of the product behavior, not a validator for docs).
+
+### Acceptance criteria to tests
+
+| AC | Test | Assertion |
+| --- | --- | --- |
+| AC1 | T3 row 9 case; T4 e2e open-PR case (text output) | section after `Effective policy:` and before `Human checkpoints:`; `medium`; PR label; `ceiling low (invocation flag)`; `Exceeds max risk`; reason line for the file; `--max-risk medium`; map pointer |
+| AC2 | T3 row 10 case | `Within max risk`; merge-gate reminder; no exceeds advice |
+| AC3 | T3 row 8 cases at `low` and `medium`; T4 Backlog Fast Track scenario | reason `no implementation plan, branch or pull request yet`; hint and pointer only at `low`; `level` null |
+| AC4 | T4 plan scenarios | plan source label; level from plan paths; an open implementation PR wins over a plan |
+| AC5 | T4 scenarios for rows 3, 4, 6, 7 and 8; prelude exit 0 | each reason; no plan fallback for an empty PR; merged PR with its own head branch still present gives `already_merged` |
+| AC6 | T3 delegated-merge computation cases plus a row 1 case at `high` | `Not compared`; no exceeds or raise-ceiling wording |
+| AC7 | T3 floor-only, floor-plus-uncategorized, workflow-script-only, test-workflow-only cases | floor note and no pointer; pointer for mappable-only sets |
+| AC8 | T4 e2e invariance | `policyRecommendation` minus `expectedRisk` and `confirmationSummary.expectedRiskLines` is identical across exceeds, within, unknown and not-compared fixtures; `copyPasteCommand` equals a direct recommender call with the same flags; prelude exit 0 |
+| AC9 | T3 pointer string; runbook doc step | anchor `guardrails.md#mapping-product-paths-to-low` exists in `guardrails.md`; Gate 5 points to it |
+| AC10 | T4 read-only scenario | `gh` call log has only D4 verbs, GraphQL bodies contain no `mutation`, no `-X`/`--method` other than GET; `git for-each-ref` output and absence of `FETCH_HEAD` unchanged before and after |
+| AC11 | doc steps in the runbook | each D12 surface names the section and its advisory nature |
+| AC12 | T4 e2e `--epic` and `--items` fixtures | no `expectedRisk`, no `expectedRiskLines`, no section in text output |
+| AC13 | T3 ceiling-differs cases (`within` and `exceeds`) plus computation case | `ceiling medium (guardrails stages.implementation.max_merge_risk)`; differs-from-Max-risk note; copy-paste note naming `--max-risk low` and `--max-risk medium`; `copyPasteCommand` unchanged |
+| AC14 | T4 timeout scenario | `gh` stub sleeps past the share; `BOUNDED_PRELUDE_TIMEOUT_SECONDS=9`; prelude exits 0 in under 9 seconds; reason `evidence lookup timed out`; the stub's marker file written after its sleep does not appear |
+| AC15 | T4 hub scenarios (delegated on and off) | `product repository not resolved` with no hint; `Not compared` when off; `gh` call log has no evidence lookup |
+| AC16 | T3 rows 2 and 7 at `low` | no hint, no pointer |
+| AC17 | T4 follow-up scenario with two merged PRs | branch source; latest merge point used; both merged heads excluded |
+
+### Planted-proof expectations
+
+For each new check, the implementation PR description records one planted
+failure on a real input and its pass after revert, per the repository's
+planted-proof practice:
+
+- T1: change rule 5 to accept extension-less slash tokens → the branch-name
+  and slug cases fail.
+- T2: drop `floor` from the `files` entries → the protected-path case fails.
+- T3: show the map pointer regardless of floors → the AC7 floor cases fail;
+  compare ceiling against `maxRiskLine` instead of `ceiling.value` → the AC13
+  case fails.
+- T4: remove the follow-up exclusion of earlier merged heads → the AC17 case
+  fails; raise the share cap above the test budget → the AC14 case fails;
+  have the evidence step call `git fetch` → the AC10 case fails.
+
+**Smoke test runbook**: `docs/testing/workflow/1449-expected-risk-confirmation.smoke-test.md`.
+
+**Regression suite**: no separate regression suite exists beyond the workflow
+test suites selected by `select-test-suites.sh` (V21).
+
+### Parser-risk addendum
+
+Classification: parser-risk applies. D11 adds structured-text scanning of
+markdown (headings, fences, code spans) to `workflow-risk-paths.py`.
+
+**Edge-case enumeration and unit test mapping** (T1, `PlanPathsTests`; one
+test per row):
+
+| # | Input (inside a `## Layer-by-Layer Changes` section unless stated) | Expected paths |
+| --- | --- | --- |
+| E1 | `` `scripts/a.sh` and `docs/b.md` `` on one line | both, in order |
+| E2 | the same path twice | one entry |
+| E3 | `` `./scripts/a.sh` `` | `scripts/a.sh` |
+| E4 | `` `scripts/a.sh:12` ``, `` `docs/b.md#anchor` `` | none |
+| E5 | `` `docs/specs/developments/[timestamp]_x/1.md` ``, `` `changelog.d/<item>.md` ``, `` `scripts/*.sh` `` | none (placeholders and globs) |
+| E6 | `` `fix/1449-x` ``, `` `owner/repo` ``, `` `policyRecommendation.expectedRisk` `` | none |
+| E7 | `` `hooks/pre-commit` `` existing in the temp root; same token absent | accepted only when it exists |
+| E8 | `` `REVIEW.md` `` existing at the temp root; `` `NOTES.md` `` absent | only `REVIEW.md` |
+| E9 | `` `docs/workflow/` `` (trailing slash), `` `https://x/y.md` ``, `` `1.0.1` ``, `` `../x.md` `` | none |
+| E10 | ` `` `a/b.md` `` ` (double-backtick span) and an unmatched single backtick before `` `c/d.md` `` on one line | `a/b.md` and `c/d.md` |
+| E11 | paths inside a fenced block (backticks and tildes) and a `## Layer-by-Layer` line inside the fence | none from the fence; a 4-backtick fence closed by 5 backticks also counts as closed |
+| E12 | `### Files to modify ###` section, `## Affected Files` section, `## Design Decisions and Layer Changes` section | each section's paths |
+| E13 | path under `## Summary`; path under `#### Sub` nested in a Layer-by-Layer section; path after the next `##` heading | only the nested one |
+| E14 | a matching section with no code spans, or only placeholders | empty list |
+| E15 | `` `.ai-dev-workflow.yaml` `` (root dotfile with extension, existing) and `` `.gitignore` `` (absent) | only `.ai-dev-workflow.yaml` |
+
+**Suppression semantics**: not applicable. The extractor supports no inline
+suppression directives.
+
+### Concurrent-event-source addendum
+
+Classification: applies. D3 adds a deadline timer and a child process inside
+the existing supervised prelude, and teardown can race with the child's
+completion and with the outer supervisor's timeout.
+
+- **Shared mutable state guards**: the child writes only its own output file
+  under `tmp_dir`. The prelude reads it only after the runner returns. On exit
+  `124` the file is ignored, even if partly written, so a torn write is never
+  parsed.
+- **Re-entrancy / in-flight tracking**: not applicable. The stage runs once,
+  sequentially. No second lookup can start while the first runs.
+- **Event deduplication**: not applicable. There is one child and one result.
+- **Listener and resource cleanup**: on its deadline the runner sends TERM,
+  then KILL, to the child's session, then waits for it. On TERM or INT to the
+  runner it does the same before exiting. Temporary files are removed by the
+  prelude's existing `EXIT` trap.
+- **Race conditions at initialization**: not applicable. The child starts
+  after its inputs (scope file, base, root) are written, and it reads nothing
+  the prelude changes later.
+- **Race conditions at teardown**: the outer supervisor's timeout sends TERM
+  to the worker's group, which includes the runner but not the child's
+  session. The runner's TERM handler kills the child's session within the
+  supervisor's 0.1-second TERM-to-KILL gap. The D2 share also ends at least
+  `EXPECTED_RISK_OUTPUT_RESERVE_SECONDS` before the global deadline, so in
+  normal runs this race does not occur. T4 checks that a child stalled past
+  its share leaves no descendant behind (the stub's marker file).
+- **Error propagation across async boundaries**: the child's exit status is
+  the only signal. `0` with valid JSON is used. `124` maps to
+  `evidence_timeout`. Any other status, or invalid JSON, maps to
+  `evidence_unavailable` (internal). Child stderr is discarded by design (D3),
+  so the prelude's stderr contract holds.
+
+**New concurrent pattern**: this nests a bounded child inside the prelude's
+supervisor for the first time. It reuses the existing session-kill pattern
+(V12) and adds only the TERM/INT forwarding described above.
+
+### Complex workflow decision-gate matrix
+
+Classification: applies. The `/run-item` summary gains a ten-row advisory
+decision with four outcomes, mirrored across the D12 surfaces.
+
+| Field | Content |
+| --- | --- |
+| Gate inputs | scope mode; repository mode; map validity; PR evidence availability; open and merged implementation PRs; candidate branches; plan and its extracted paths; classifier result; `delegatedMerge`; ceiling value and source; Max risk line; whether `--max-risk` was explicit; lookup deadline |
+| Allowed outcomes | `within_max_risk`, `exceeds_max_risk`, `unknown`, `not_compared` (D8); no outcome stops the run (D10) |
+| Required next actions | none required. Exceeds: the operator may accept, raise the ceiling, or drop delegated merge (spec Use Case 1). Unknown at row 8 with `low`: the operator may map paths or raise the ceiling. The run continues per the existing confirmation rule in every case |
+| Mirror surfaces | Protocol 91, `bounded-run-prelude.md`, `guardrails.md`, `guardrails-enforcement.md` Gate 5, and the ten `/run-item` surfaces in Layer-by-Layer Changes; `/run-items` and `/run-epic` surfaces are not applicable (spec D5) |
+| Examples | the Binding wording table; the runbook's live steps for exceeds, within, unknown, not compared and timeout |
+
+### Matrix coherence preflight
+
+Six-check audit of the plan's own stateful contracts (D6 order, D7 rows):
+
+1. **Overlapping rows** — pass. D7 is first-match. D6 is first-decide, and it
+   states that undecided lookups never run, so row 3 "unreadable" applies only
+   to lookups a decision needs.
+2. **Missing states** — pass. Every D6 step ends in a selected source or a
+   named reason code. Unreadable mode, missing issue number, null base,
+   multiple plan pull requests or folders, and classifier failure each map to
+   `evidence_unavailable`.
+3. **Precedence / order ambiguity** — pass. Hub before map before PR
+   availability before PRs, branches and plan. Row 1 before all. Row 1 still
+   shows the evidence note.
+4. **Malformed / unknown input handling** — pass. Invalid child JSON, an
+   unknown reason code or a missing classification maps to
+   `evidence_unavailable`. The decision function treats any reason code
+   outside D8 as `evidence_unavailable` (internal).
+5. **Stale vs current evidence** — pass. Single snapshot (BR10): the PR head
+   at lookup, the remote tip from the hosting service, a local-only branch's
+   local ref, and the plan's latest revision (open plan PR head first).
+   Remote-tracking refs are never used. A stale local plan for a merged plan
+   PR maps to `evidence_unavailable`, not `no_evidence`.
+6. **Terminal vs waiting vs escalation** — pass. Every path ends in one of the
+   four outcomes. None waits or escalates, by design (D10). The prelude always
+   continues.
+
+---
+
+## Seed Data
+
+None. Tests build synthetic scopes, `gh` stub responses and temporary git
+repositories. No production data, tracker items or real pull requests are
+needed. The runbook's live steps use real items and are read-only.
+
+---
+
+## Documentation Updates
+
+The developer updates these after implementation (Layer-by-Layer Changes has
+what to change):
+
+- [ ] `docs/workflow/development-workflow/guardrails.md`
+- [ ] `docs/workflow/development-workflow/guardrails-enforcement.md`
+- [ ] `docs/workflow/development-workflow/bounded-run-prelude.md`
+- [ ] `docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md`
+- [ ] `scripts/development-workflow/README.md`
+- [ ] `AGENTS.md` and `docs/project/`: none. Their `/run-item` text stays
+      accurate, and the feature adds no command, convention or project fact.
+
+---
+
+## Risks & Mitigations
+
+| Risk | Likelihood | Impact | Mitigation |
+| --- | --- | --- | --- |
+| Extra remote reads slow every `/run-item` prelude | Medium | Low | D2 caps the share at 30 seconds by default, and D6 stops at the first decision (one GraphQL query for a fresh Backlog item) |
+| Plan extraction over-includes referenced but untouched files, so a prediction is too high | Medium | Low | D11 reads only change sections and rejects non-path tokens. The label says "prediction", an actual change always wins (BR2), and the outcome is advisory (D10) |
+| Linear-backed items always report Unknown | High for Linear users | Low | The resolver defers PR lookups for Linear (`prEvidenceUnavailable: true`), so D6 step 3 reports `pull request evidence unavailable`, as BR5 requires. Gate 5 is unchanged |
+| A stale local checkout misses a merged plan | Low | Low | D6 step 8 maps a merged plan PR without a local plan file to `evidence_unavailable` instead of `no_evidence` |
+| Teardown race leaves a child process | Low | Low | Concurrency addendum: TERM forwarding plus a share that ends before the global deadline; T4 checks it |
+| `changed_file_risk` change alters gate results | Low | High | The `files` field is additive and `classify_state` reads only `.risk`/`.reasons`. T2 has a regression case on the default output |
+
+---
+
+## Code Samples
+
+```bash
+# Illustrative — adapt during implementation. Share computation (D2).
+budget="${BOUNDED_PRELUDE_TIMEOUT_SECONDS:-90}"
+share=$(( budget / 3 ))
+[ "$share" -gt "$EXPECTED_RISK_SHARE_MAX_SECONDS" ] && share="$EXPECTED_RISK_SHARE_MAX_SECONDS"
+remaining=$(( budget - SECONDS - EXPECTED_RISK_OUTPUT_RESERVE_SECONDS ))
+[ "$remaining" -lt "$share" ] && share="$remaining"
+```
+
+```jq
+# Illustrative — adapt during implementation. Contributing paths and pointer (D7).
+def rank: {"low":1,"medium":2,"high":3}[.] // 3;
+($classification.files // [])
+| map(select((.risk | rank) > ($ceiling.value | rank)))
+| sort_by([-(.risk | rank), .path]) as $contrib
+| {contributing: $contrib[0:5],
+   more: ([($contrib | length) - 5, 0] | max),
+   mapPointer: (($contrib | length) > 0 and all($contrib[]; .floor | not))}
+```
+
+---
+
+## Implementation Order
+
+Commit after each numbered step that leaves the suites green.
+
+1. Move `HEAD_REF_TEAM_PREFIX_RE` and `HEAD_REF_IMPL_KIND_RE` to
+   `workflow-lib.sh` (D9). Run `test-run-epic-scope-resolver.sh` and
+   `test-bounded-prelude-performance.py`, and confirm they still pass.
+2. Add `--plan-paths` to `workflow-risk-paths.py` (D11) with T1. Run
+   `test-workflow-risk-paths.sh`, `test_config_error_diagnostics.py` and
+   `test_runner_diagnostic_emitters.py`, and confirm the existing cases are
+   unchanged.
+3. Add `--paths-only` and the `files` field to the classifier (D5) with T2.
+   Run `test-run-epic-risk-classifier.sh` and `test-run-epic-delegated-gate.sh`.
+4. Add `workflow_expected_risk_evidence` (D4, D6) with the T4 evidence
+   scenarios.
+5. Add the `expected_risk` stage, the bounded runner, the inputs, and
+   `expected_risk_section` to the prelude (D1 to D3, D7, D8, Section wording)
+   with T3 and the T4 end-to-end and timeout scenarios. Run
+   `test-run-bounded-prelude.sh`, which also runs the performance file.
+6. Update the guidance surfaces and documentation (Layer-by-Layer Changes,
+   D12). Run `test-may-merge-terminal-contract.sh`,
+   `test-cursor-dispatch-profile-pointers.sh` and
+   `test-check-sync-manifest-coverage.sh`, and confirm they still pass.
+7. Run `python3 scripts/lint/workflow-shell-snippet-lint.py --base-ref origin/develop`
+   and the Markdown lints from `AGENTS.md`.
+8. Walk the smoke runbook and update it only where implemented wording differs.
+9. Add `changelog.d/1449.added.expected-merge-risk-confirmation.md` with this
+   body:
+
+   ```markdown
+   - **Run item shows the expected merge risk before it starts** (#1449): the `/run-item` policy confirmation now has an "Expected merge risk" section. It predicts the risk of the item's implementation change from its open pull request, implementation branch, or plan, classifies those paths with the merge gate's own rules, and compares the result with the ceiling the merge gate will apply to that change. It reports "Within max risk", "Exceeds max risk" (naming the flag or guardrail that would raise the ceiling), "Unknown" with the reason, or "Not compared". The section is advisory and read-only: it never changes the policy, the copy-paste command or the confirmation, and the merge gate stays authoritative. `guardrails.md` gains a note on mapping product paths to `low` with the project path risk map. `/run-items` and `/run-epic` are unchanged.
+   ```
+
+10. Before readiness, record the residual verification evidence named below in
+    the implementation PR description.
+
+**Residual verification strategy**: this is not a sweep. The one
+pattern-completeness claim is the D12 surface list. Before readiness, re-run
+`grep -rl "confirmationSummary" .claude .cursor .agents .codex docs/workflow`
+and confirm that every listed file either names the new section or is on the
+"Not changed, with reason" list. Record the output and the per-file outcome
+in the implementation PR description.
