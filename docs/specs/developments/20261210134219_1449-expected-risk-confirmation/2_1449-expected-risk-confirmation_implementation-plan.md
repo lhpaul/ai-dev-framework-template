@@ -92,8 +92,44 @@ Each decision is stated here once. Every other section refers to it by label.
   child the leader of its own process group, waits up to the D2 share, and on
   expiry signals that process group with `os.killpg` (TERM, then KILL) and
   exits `124`. It also installs TERM and INT handlers that signal the child's
-  process group before exiting, so a global prelude timeout cannot leave the
-  child running (see the concurrency addendum). `os.killpg` reaches only
+  process group before exiting, as a first line of cleanup.
+  **The outer supervisor owns the child group.** The runner's handlers alone
+  are not the guarantee: the supervisor kills the worker group, runner
+  included, 0.1 seconds after TERM, and a delayed runner or a child that
+  ignores TERM would then be left running. So the supervisor itself also
+  kills every child group, using a registry file:
+  - The supervisor creates an empty registry file in its own
+    `TemporaryDirectory`, next to the stage file, and passes its path to the
+    worker as `_BOUNDED_PRELUDE_CHILD_GROUPS_FILE` (alongside
+    `_BOUNDED_PRELUDE_STAGE_FILE`).
+  - The runner starts the child with a `preexec_fn` that runs in the forked
+    child after `start_new_session` has made it a group leader and before
+    `exec`. It appends the child's own pid, which is its process group id,
+    as one line to the registry (`os.open` with `O_WRONLY|O_APPEND`). The
+    entry therefore exists before any evidence command runs. The runner is
+    single-threaded, so `preexec_fn` is safe here.
+  - The supervisor's `stop_tree()` sends TERM to the worker group and to
+    every group in the registry, pauses as it does today, re-reads the
+    registry (so an entry written during the pause is included), and sends
+    KILL to the worker group and to every recorded group. It ignores
+    `ProcessLookupError` and `PermissionError` for recorded groups, never
+    logs a group id or path, and keeps the stderr contract unchanged. The
+    `interrupted` TERM/INT handler calls the same `stop_tree()`, so an
+    interrupted prelude is covered too.
+  - Group id reuse: when the child exits normally, the runner sends KILL to
+    its group to sweep any leftover descendant (ignoring
+    `ProcessLookupError`), then rewrites the registry without that entry. A
+    group id cannot be reused while any member of the group is alive, and
+    the entry is removed right after the group is empty, so the supervisor
+    only ever signals groups this run created. The registry lives in the
+    run's own temporary directory and is deleted with it.
+  - Residual window: between `start_new_session` and the `preexec_fn`
+    write, the forked child has not yet run any evidence code and is not in
+    the registry. The outer deadline cannot fall in that window in practice:
+    the stage starts only with a share of at least 1 second, and the share
+    ends `EXPECTED_RISK_OUTPUT_RESERVE_SECONDS` (5 s) before the deadline
+    (D2).
+  `os.killpg` reaches only
   processes still in that group. The evidence step therefore calls `gh` and
   `git` directly and never through `gh_api_bounded`, `timeout` or `setsid`,
   because those can move a descendant into another process group or session
@@ -120,7 +156,9 @@ Each decision is stated here once. Every other section refers to it by label.
   `git diff --name-only`. `gh pr view` covers both reads of an open pull
   request's `headRefOid` in D6 steps 4 and 8 (before and after the diff),
   and `git for-each-ref` and `git rev-parse` cover the pinned local tips and
-  base; no other verb is added for the snapshot checks. It never runs `git fetch`, `git pull` or
+  base; no other verb is added for the snapshot checks. The child-group
+  registry (D3) is a local temporary file inside the prelude supervisor's
+  own temporary directory, not repository or tracker state. It never runs `git fetch`, `git pull` or
   `git remote update` (BR8, AC10).
 - **D5 — Reuse the classifier's path logic: `--paths-only` mode.**
   `run-epic-risk-classifier.sh` gains `--paths-only`, valid only with
@@ -316,9 +354,12 @@ Each decision is stated here once. Every other section refers to it by label.
   - Child output: `{"evidence": {"status": "selected"|"unknown"|"already_merged", "reasonCode": <code or null>, "reasonDetail": "pull_request"|"branch"|"plan"|"internal"|null, "moved": true|false, "source": {"kind": "pull_request"|"branch"|"plan"|"none", "number", "sha", "name", "path", "location"}, "paths": [...]}, "classification": {risk, files} | null}`.
   - Decision input: `{evidence, classification, delegatedMerge, ceiling: {value, source}, maxRiskLine, maxRiskFlagGiven}`.
   - Prelude output (additive): `policyRecommendation.expectedRisk` =
-    `{advisory: true, outcome, outcomeLabel, level, reasonCode, reason, evidenceReasonCode, evidenceReason, source: {kind, text, number, sha, name, path}, ceiling: {value, source, text}, maxRiskLine, delegatedMerge, contributingPaths: [{path, risk, reason, floor}], contributingPathsMore, mapPointer, floorNote, lowCeilingHint}`
+    `{advisory: true, outcome, outcomeLabel, level, reasonCode, reason, evidenceReasonCode, evidenceReasonDetail, evidenceMoved, evidenceReason, source: {kind, text, number, sha, name, path}, ceiling: {value, source, text}, maxRiskLine, delegatedMerge, contributingPaths: [{path, risk, reason, floor}], contributingPathsMore, mapPointer, floorNote, lowCeilingHint}`
     and `policyRecommendation.confirmationSummary.expectedRiskLines` (array of
-    strings). Neither field is added for `--epic` or `--items` (D1).
+    strings). `evidenceReasonDetail` copies the child's `reasonDetail`
+    (`pull_request`, `branch`, `plan`, `internal` or `null`) and
+    `evidenceMoved` copies its `moved` boolean, so a consumer can tell a
+    moved pull request from a moved plan. Neither field is added for `--epic` or `--items` (D1).
     `preludeVersion` stays `1` because the change is additive. The display
     strings live under the key `text`, never `label`: jq before 1.7 cannot
     read an unquoted `.label`, and `test-run-bounded-prelude.sh` already
@@ -349,7 +390,9 @@ Each decision is stated here once. Every other section refers to it by label.
   stage are guarded too. Each of them is wrapped in an `if !` guard: validating
   the child's JSON (object with `evidence` and `classification`, the D8
   value types, `classification.files` an array of objects with string
-  `path` and `risk`), computing the D7 inputs, running
+  `path` and `risk`, and `moved: true` only together with status `unknown`,
+  reason code `evidence_unavailable` and detail `pull_request` or `plan`;
+  any other combination fails validation and gets the fallback), computing the D7 inputs, running
   `expected_risk_section`, and attaching `expectedRisk` and
   `expectedRiskLines` to the policy file. On any failure the prelude does
   not call `error_exit`. It attaches a fixed fallback instead: outcome
@@ -660,6 +703,7 @@ consumer greps below at `91b4caf9`, across `scripts/`, `.github/`, `.claude/`,
 | prelude JSON (adds `expectedRisk`, `expectedRiskLines`) | `/run-item` surfaces (V15) reading `confirmationSummary` | agent prints the summary | the section appears; no existing field changes (D10) |
 | prelude text output | human operator | `jq -r` renderer 810-823 | one section between `Effective policy:` and `Human checkpoints:` for item scope only (D1) |
 | `read_guardrails_json` (emits internal `explicit_stage_keys`) | prelude guardrails stage; prelude `.guardrails` output for every scope mode; tests in `test-run-bounded-prelude.sh` reading `.guardrails.section`, `.mode`, `.stages.*` | Python block → JSON → flag copied to a shell variable → `del(.explicit_stage_keys)` → `json_get`, the D7 inputs and the output snapshot | `.guardrails` keys and values identical to today in item, epic and items runs; only the copied flag reaches the ceiling input. T4 asserts the epic and items `.guardrails` key sets equal today's |
+| supervisor `stop_tree()` (adds registry groups) and worker env (adds `_BOUNDED_PRELUDE_CHILD_GROUPS_FILE`) | supervisor timeout path; `interrupted` TERM/INT handler; worker (reads only the stage, trace and new registry variables); `test-bounded-prelude-performance.py` timeout cases | timeout or signal → `stop_tree()` → worker group plus recorded groups; an empty registry signals only the worker group | unchanged for epic, items and every run without an evidence child: the registry is empty, so only the worker group is signalled, exactly as today; no new stderr text |
 | supervisor stage allowlist | timeout diagnostic, `test-bounded-prelude-performance.py` 155 and 171 | timeout → stage name read from the stage file | `expected_risk` is reported instead of `unknown` |
 | `HEAD_REF_TEAM_PREFIX_RE`, `HEAD_REF_IMPL_KIND_RE` (moved, D9) | resolver 428, 486, 594, 610, 758; performance test 96 (own copies) | resolver sources `workflow-lib.sh` at line 7 → constants defined before use | identical values, so resolver output is unchanged |
 
@@ -719,7 +763,9 @@ stage.
 ### Workflow scripts
 
 - [ ] `scripts/development-workflow/run-bounded-prelude.sh`: add
-      `expected_risk` to the supervisor's stage allowlist (D2); add the
+      `expected_risk` to the supervisor's stage allowlist (D2); create the
+      child-group registry, export `_BOUNDED_PRELUDE_CHILD_GROUPS_FILE` and
+      extend `stop_tree()` to TERM and KILL every recorded group (D3); add the
       `expected_risk` stage for item scope (D1); compute the share and run the
       bounded child (D2, D3); compute `delegatedMerge`, `ceiling`,
       `maxRiskLine` and `maxRiskFlagGiven` (Delegated merge and ceiling
@@ -859,7 +905,22 @@ plus the smoke runbook.
   tree whose `scripts/development-workflow/` symlinks the real scripts and
   replaces only `run-item-scope-resolver.sh` (and `run-epic-scope-resolver.sh`
   for the `--epic`/`--items` cases) with stubs; (c) timeout and stage-list
-  checks. For the `--epic` and `--items` fixtures it also asserts that the
+  checks, including the outer-timeout race: extract the supervisor's
+  Python block (the `PY_BUDGET` heredoc, lines 10 to 78 at `91b4caf9`) from
+  `run-bounded-prelude.sh` with `awk`, following the function-extraction
+  precedent (V9), and run it as `python3 - <fake-worker>`, which is how the
+  prelude itself invokes it (its `sys.argv[1]` is the worker script) with
+  `BOUNDED_PRELUDE_TIMEOUT_SECONDS=2` over a fake worker script. The fake
+  worker starts a TERM-resistant descendant in its own session, as the
+  runner does (`trap '' TERM; sleep 30; touch <marker>`), registers it via
+  `_BOUNDED_PRELUDE_CHILD_GROUPS_FILE` the same way, and then itself ignores
+  TERM and sleeps past the budget. The outer supervisor therefore fires
+  first, with the descendant's own (share) deadline far beyond the budget.
+  Assertions: the supervisor exits `124`; no process of the recorded group
+  remains (`os.killpg(pgid, 0)` raises `ProcessLookupError`) right after
+  exit; the marker is absent when checked 32 seconds after the start;
+  stderr contains no group id or path. For the `--epic` and `--items`
+  fixtures it also asserts that the
   `.guardrails` key set (top level and per stage) equals today's, with no
   `explicit_stage_keys`. Added cases beyond the AC table: GraphQL refs with
   `hasNextPage: true` where the second page holds the only candidate
@@ -956,7 +1017,9 @@ planted-proof practice:
   plan pull request's head re-read, or read `contents` at the branch name →
   the plan A-then-B case fails; pass `<base>` by name to `git diff` → the
   local-only base case fails;
-  make the runner wait for the child without killing it on expiry → the AC14
+  remove the registry read from `stop_tree()` → the outer-timeout race case
+  fails (the TERM-resistant descendant survives, its group still exists and
+  the marker appears); make the runner wait for the child without killing it on expiry → the AC14
   case fails (elapsed time and marker file). Removing only one of the share
   bounds is not a valid plant, because with a 9-second budget
   `floor(9 / 3) = 3` already caps the share. Add `git fetch origin` to the
@@ -1028,19 +1091,26 @@ completion and with the outer supervisor's timeout.
   sequentially. No second lookup can start while the first runs.
 - **Event deduplication**: not applicable. There is one child and one result.
 - **Listener and resource cleanup**: on its deadline the runner sends TERM,
-  then KILL, to the child's process group (`os.killpg`), then waits for it. On TERM or INT to the
-  runner it does the same before exiting. Temporary files are removed by the
+  then KILL, to the child's process group (`os.killpg`), then waits for it.
+  On TERM or INT to the runner it does the same before exiting. On normal
+  completion it sweeps the child group with KILL and removes its registry
+  entry (D3). The outer supervisor's `stop_tree()` kills every recorded
+  child group as well as the worker group, so cleanup does not depend on
+  the runner surviving. Temporary files are removed by the
   prelude's existing `EXIT` trap.
 - **Race conditions at initialization**: not applicable. The child starts
   after its inputs (scope file, base, root) are written, and it reads nothing
   the prelude changes later.
-- **Race conditions at teardown**: the outer supervisor's timeout sends TERM
-  to the worker's process group, which includes the runner but not the
-  child's process group. The runner's TERM handler signals the child's
-  process group within the
-  supervisor's 0.1-second TERM-to-KILL gap. The D2 share also ends at least
-  `EXPECTED_RISK_OUTPUT_RESERVE_SECONDS` before the global deadline, so in
-  normal runs this race does not occur. Descendants stay in the child's
+- **Race conditions at teardown**: the outer supervisor's timeout or an
+  interrupt runs `stop_tree()`, which signals the worker group (runner
+  included) and every child group recorded in the registry, TERM then KILL,
+  re-reading the registry before KILL. The child is registered from its
+  `preexec_fn`, before any evidence command runs, so a runner that is slow,
+  blocked or killed first cannot leave the child behind, and a child that
+  ignores TERM still gets KILL from the supervisor. The runner's own TERM
+  forwarding remains as a first line only. The D2 share also ends at least
+  `EXPECTED_RISK_OUTPUT_RESERVE_SECONDS` before the global deadline, which
+  keeps the outer deadline away from the spawn window (D3). Descendants stay in the child's
   process group because the evidence step never uses `gh_api_bounded`,
   `timeout` or `setsid` (D3). T4 checks that a child stalled past its share
   leaves no descendant behind (the AC14 marker file).
@@ -1052,8 +1122,8 @@ completion and with the outer supervisor's timeout.
 
 **New concurrent pattern**: this nests a bounded child inside the prelude's
 supervisor for the first time. It reuses the existing process-group kill pattern
-(V12), which signals a process group, and adds only the TERM/INT forwarding
-described above.
+(V12), which signals a process group, and adds the TERM/INT forwarding and
+the supervisor-owned child-group registry described above.
 
 ### Complex workflow decision-gate matrix
 
@@ -1062,7 +1132,7 @@ decision with four outcomes, mirrored across the D12 surfaces.
 
 | Field | Content |
 | --- | --- |
-| Gate inputs | scope mode; repository mode; map validity; PR evidence availability; open and merged implementation PRs; the open PR's head before and after the diff (BR10); candidate branches; plan and its extracted paths; classifier result; `delegatedMerge`; ceiling value and source; Max risk line; whether `--max-risk` was explicit; lookup deadline |
+| Gate inputs | scope mode; repository mode; map validity; PR evidence availability; open and merged implementation PRs; the open implementation or plan PR's head before and after the diff (BR10); candidate branches; plan and its extracted paths; classifier result; `delegatedMerge`; ceiling value and source; Max risk line; whether `--max-risk` was explicit; lookup deadline |
 | Allowed outcomes | `within_max_risk`, `exceeds_max_risk`, `unknown`, `not_compared` (D8); no outcome stops the run (D10) |
 | Required next actions | none required. Exceeds: the operator may accept, raise the ceiling, or drop delegated merge (spec Use Case 1). Unknown at row 8 with `low`: the operator may map paths or raise the ceiling. The run continues per the existing confirmation rule in every case |
 | Mirror surfaces | Protocol 91, `bounded-run-prelude.md`, `guardrails.md`, `guardrails-enforcement.md` Gate 5, and the ten `/run-item` surfaces in Layer-by-Layer Changes; `/run-items` and `/run-epic` surfaces are not applicable (spec D5) |
@@ -1133,7 +1203,7 @@ what to change):
 | Plan extraction still drops a real path written in a form the syntactic filters reject | Low | Medium | Residual by design; this mirrors D11 "What can still be dropped", the complement of rules 1 to 5. Not extracted: text outside a matching section, inside a fence or outside an inline code span (including a code span that wraps across lines, which rule 3 does not recognize). Dropped spans: any containing a character from R (whitespace, backtick, `<`, `>`, `*`, `?`, `:`, `#`, `{`, `}`, `~`, `"`); `relative_path` failures (blank, backslash, control or line-break character, empty, `.` or `..` segment, so a leading or trailing `/`); digits-and-dots-only tokens; and absent root names without `/` that have no extension and are not a well-known root file name. Kept: brackets, `$`, parentheses and other characters outside R, absent slash paths with or without an extension, and absent root names with an extension or a well-known name (E5, E18, E19, E22 to E25). An actual change always wins over a plan (BR2), and the outcome is advisory (D10) |
 | Linear-backed items always report Unknown | High for Linear users | Low | The resolver defers PR lookups for Linear (`prEvidenceUnavailable: true`), so D6 step 3 reports `pull request evidence unavailable`, as BR5 requires. Gate 5 is unchanged |
 | A stale local checkout misses a merged plan | Low | Low | D6 step 8 maps a merged plan PR without a local plan file to `evidence_unavailable` instead of `no_evidence` |
-| Teardown race leaves a child process | Low | Low | Concurrency addendum: TERM forwarding plus a share that ends before the global deadline; T4 checks it |
+| Teardown race leaves a child process | Low | Low | D3 and the concurrency addendum: the supervisor's `stop_tree()` kills every child group recorded in the registry, so cleanup does not depend on the runner; T4 checks a TERM-resistant descendant under the outer timeout |
 | `changed_file_risk` change alters gate results | Low | High | The `files` field is additive and `classify_state` reads only `.risk`/`.reasons`. T2 has a regression case on the default output. `run-epic-risk-classifier.sh` is on the security-advisory enforcement-surface allowlist (`security-advisory-classifier.sh` line 155, V24), so a review finding on the implementation PR that touches it is treated as security-sensitive; expect that advisory and keep the change additive |
 
 ---
