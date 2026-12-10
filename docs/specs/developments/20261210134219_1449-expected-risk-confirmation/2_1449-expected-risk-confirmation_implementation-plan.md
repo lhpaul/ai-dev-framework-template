@@ -466,11 +466,25 @@ Each decision is stated here once. Every other section refers to it by label.
      are read, so a file the plan names in any of these formats is
      extracted unless it falls in the exhaustive drop list below (BR2 "the
      files the plan names").
-  2. **Fenced code blocks are read as plain text.** A fence opens with
-     three or more backticks or tildes, indented at most three spaces, and
-     closes with a run of the same character at least as long; an unclosed
-     fence runs to the end of the document, and its content is still read.
-     The fence lines themselves are not tokenized. Each content line is
+  2. **Fenced code blocks are read as plain text.** Fences follow the
+     CommonMark rules:
+     - an opener is a run of three or more backticks or three or more
+       tildes, indented at most three spaces, optionally followed by an
+       info string; a backtick opener's info string must not contain a
+       backtick, so a line such as ```` ```scripts/a.sh``` ```` is not a
+       fence (it is an inline code span, rule 3);
+     - a closer is a line holding only a run of the opener's character at
+       least as long as the opener, indented at most three spaces and
+       followed only by optional spaces; a line with any other text after
+       the run (for example ```` ```bash ```` inside a 3-backtick fence)
+       is content, not a closer;
+     - a tilde line never closes a backtick fence, and a backtick line
+       never closes a tilde fence;
+     - an unclosed fence runs to the end of the document, and its content
+       is still read.
+     Only the bare marker runs are not tokenized. An opener's info string
+     is read as plain text under rule 5b, so a path in it (for example
+     ```` ```bash scripts/a.sh ````) is kept. Each content line is
      read exactly as a plain-text line under rule 5b (link targets, then
      tokens, with the strict keep conditions (i) to (iv)); backticks inside
      a fence never open a code span, so the permissive code-span rule 5
@@ -532,8 +546,11 @@ Each decision is stated here once. Every other section refers to it by label.
      `scripts/auth` (`*/auth`).
      **What can still be dropped.** This list is the complement of rules 1
      to 5b, so it is exhaustive by construction. No text is excluded by its
-     position: every line, including fenced content, is read (rules 1 and
-     2); only the token-level rules below drop anything. A code span that wraps across lines is not recognized
+     position: every line is read, including fence info strings and fenced
+     content (rules 1 and 2); the only characters never tokenized are the
+     fence marker runs themselves (the opening and closing runs of
+     backticks or tildes). Otherwise only the token-level rules below drop
+     anything. A code span that wraps across lines is not recognized
      by rule 3; its unmatched backtick is literal, so its words are read as
      plain text under rule 5b. An inline code
      span outside a fence, after rule 4's normalization, is dropped
@@ -771,7 +788,7 @@ All commands run in the plan worktree at revision `91b4caf9` (V1) on
 | V11 | Mode bounds overrides | `sed -n 40,46p docs/workflow/development-workflow/guardrails-enforcement.md` | "An override may never grant authority that the mode forbids" (`assisted` plus `--may-merge` does not grant merge) |
 | V12 | Bounded child pattern | `grep -n "start_new_session" scripts/development-workflow/*.sh` | `resolve-reviewer-availability.sh` 121 and `run-bounded-prelude.sh` 36; no generic bounded-command helper in `workflow-lib.sh` (only the `gh api`-specific `gh_api_bounded`) |
 | V13 | No existing path-only mode, plan extractor or expected-risk code | `grep -rn -i "paths-only\|plan-paths\|expectedRisk\|expected merge risk\|expected_risk" scripts .claude .cursor .agents .codex docs/workflow AGENTS.md REVIEW.md`; `grep -rn -i "layer-by-layer\|files to modify" scripts/development-workflow/*.sh scripts/development-workflow/*.py`; `grep -rn "compare/\|refs(refPrefix\|matching-refs" scripts/development-workflow/*.sh scripts/development-workflow/*.py` | no matches for any of the three searches |
-| V14 | Plan heading coverage | `ls docs/specs/developments/*/2_*_implementation-plan.md \| wc -l`; count of those with `^## Layer-by-Layer Changes`; headings of the rest | 177 plans; 168 have the exact heading; of the other 9, 5 use `Files to Modify`, `Files to create`/`Files to modify`, `Design Contracts and Layer Changes` or `Design Decisions and Layer Changes` ; D11 now reads the whole document, so these headings no longer affect extraction (row kept for context) |
+| V14 | Plan heading coverage | `ls docs/specs/developments/*/2_*_implementation-plan.md \| wc -l`; count of those with `^## Layer-by-Layer Changes`; headings of the rest | 177 plans; 168 have the exact heading; of the other 9, 5 use `Files to Modify`, `Files to create`/`Files to modify`, `Design Contracts and Layer Changes` or `Design Decisions and Layer Changes`; D11 now reads the whole document, so these headings no longer affect extraction (row kept for context) |
 | V15 | `/run-item` surfaces | `grep -rl "confirmationSummary" .claude .cursor .agents .codex docs/workflow \| sort`; `ls .agents/skills/run-item-work/` | `.agents/skills/run-item/SKILL.md`, `.agents/skills/run-item/agents/openai.yaml`, `.claude/agents/item-orchestrator.md`, `.claude/commands/run-item-work.md`, `.claude/commands/run-item.md`, `.codex/skills/workflow-item-orchestrator/SKILL.md`, `.codex/skills/workflow-item-orchestrator/agents/openai.yaml`, `.cursor/agents/item-orchestrator.md`, `.cursor/commands/run-item-work.md`, `.cursor/commands/run-item.md`, `docs/workflow/development-workflow/README.md`, `bounded-run-prelude.md`, Protocol 91 (line 394); `.agents/skills/run-item-work/SKILL.md` delegates to `.agents/skills/run-item/SKILL.md` and does not name the summary |
 | V16 | Frozen YAML corpus | `sed -n 1,5p scripts/development-workflow/tests/fixtures/1993-selected-yaml-parity.json` | `"base": "25e702d2..."` with a pinned-corpus oracle; it holds raw copies of the two `openai.yaml` files frozen at that base, not a live parity check |
 | V17 | Sync coverage for new files | `sed -n 106,112p sync-manifest.yaml`; `grep -c "path: docs/testing/" sync-manifest.yaml`; `ls docs/testing/workflow/*.md \| wc -l` | `scripts/development-workflow/` is synced with glob `**/*`; 6 manifest entries under `docs/testing/` against 183 runbooks in `docs/testing/workflow/`, so item runbooks are not listed by convention; `changelog.d/` has only `README.md` listed |
@@ -1143,7 +1160,7 @@ part of the product behavior, not a validator for docs).
 | AC1 | T3 row 9 case; T4 e2e open-PR case (text output) | section after `Effective policy:` and before `Human checkpoints:`; `medium`; PR label; `ceiling low (invocation flag)`; `Exceeds max risk`; reason line for the file; `--max-risk medium`; map pointer |
 | AC2 | T3 row 10 case | `Within max risk`; merge-gate reminder; no exceeds advice |
 | AC3 | T3 row 8 cases at `low` and `medium`; T4 Backlog Fast Track scenario | reason `no implementation plan, branch or pull request yet`; hint and pointer only at `low`; `level` null |
-| AC4 | T4 plan scenarios; T1 E11 to E14, E27 to E41 | plan source label; level from every path the plan names anywhere in the document, including fenced content under the plain-text rule, plain text and link targets (BR2, BR4); a protected path outside the change sections raises the level (fourth plan scenario); an open implementation PR wins over a plan; the mixed code-span plus prose-floor plan reports the floor risk, not Within max risk |
+| AC4 | T4 plan scenarios; T1 E11 to E14, E27 to E45 | plan source label; level from every path the plan names anywhere in the document, including fenced content under the plain-text rule, plain text and link targets (BR2, BR4); a protected path outside the change sections raises the level (fourth plan scenario); an open implementation PR wins over a plan; the mixed code-span plus prose-floor plan reports the floor risk, not Within max risk |
 | AC5 | T4 scenarios for rows 3, 4, 6, 7 and 8; prelude exit 0 | each reason; no plan fallback for an empty PR; merged PR with its own head branch still present gives `already_merged` |
 | AC6 | T3 delegated-merge computation cases plus a row 1 case at `high` | `Not compared`; no exceeds or raise-ceiling wording |
 | AC7 | T3 floor-only, floor-plus-uncategorized, workflow-script-only, test-workflow-only cases | floor note and no pointer; pointer for mappable-only sets |
@@ -1173,7 +1190,12 @@ planted-proof practice:
   risk"). Restore section scoping → E12, E13 and the T4 fourth plan scenario fail
   (it reports `low` and "Within max risk"). Restore fence exclusion → E39,
   E41 and the fence half of E11 fail. Apply the code-span rule to fence
-  content → E40 fails (`$VAR/x` and `foo/bar` are emitted). Restore the checklist-only filter → E16 and E17 fail, and so does
+  content → E40 fails (`$VAR/x` and `foo/bar` are emitted). Allow text
+  after a closer → E43 fails (`foo/bar` becomes a code span and the later
+  bare run opens an unclosed fence, so `foo/baz` is lost). Allow a backtick
+  in a backtick opener's info string → E44 fails (the line opens an
+  unclosed fence and `foo/bar` is dropped). Let either marker close the
+  other's fence → E45 fails. Skip the info string → E42 fails. Restore the checklist-only filter → E16 and E17 fail, and so does
   the T4 plain-bullet scenario (it reports `low` and "Within max risk").
 - T2: drop `floor` from the `files` entries → the protected-path case fails.
 - T3: show the map pointer regardless of floors → the AC7 floor cases fail;
@@ -1266,6 +1288,10 @@ test per row):
 | E39 | a ```` ```bash ```` fence with `bash scripts/development-workflow/delete-branch.sh --dry-run` (absent) | `scripts/development-workflow/delete-branch.sh` (rule 5b (ii)) |
 | E40 | a fence with `<placeholder>`, `$VAR/x` and `foo/bar` (no `foo/` or `$VAR/` at the temp root) | none (plain-text rule; the code-span rule would keep `$VAR/x` and `foo/bar`) |
 | E41 | an unclosed ```` ``` ```` fence, followed to the end of the document by `scripts/b.sh` and `` `foo/bar` `` | `scripts/b.sh` only (the unclosed fence runs to the end and its content is read as plain text) |
+| E42 | an opener ```` ```bash scripts/a.sh ```` with content `echo` and a closer | `scripts/a.sh` (the info string is read as plain text) |
+| E43 | a 3-backtick fence whose content is a ```` ```bash ```` line and then `` `foo/bar` ``, closed by ```` ``` ```` followed by two spaces; then `` `foo/baz` `` outside | `foo/baz` only (the ```` ```bash ```` line has text after the run, so it does not close the fence; `foo/bar` is fence content under the plain-text rule; the closer with trailing spaces closes) |
+| E44 | the line ```` ```scripts/a.sh``` ````, then `` `foo/bar` `` on the next line | `scripts/a.sh` and `foo/bar` (a backtick in the info string means the line is not a fence: it is an inline code span, and the next line's span follows rule 5) |
+| E45 | a backtick fence containing a `~~~` line and `` `foo/bar` ``, closed by ```` ``` ````; then a tilde fence containing a ```` ``` ```` line and `` `foo/qux` ``, closed by `~~~`; then `` `foo/baz` `` outside | `foo/baz` only (a tilde line never closes a backtick fence and vice versa, so `foo/bar` and `foo/qux` stay fence content) |
 
 Rows E1 to E10, E15 and E18 to E26 place their tokens on plain lines
 outside fences; the heading and line format do not matter (rules 1 and 1a).
