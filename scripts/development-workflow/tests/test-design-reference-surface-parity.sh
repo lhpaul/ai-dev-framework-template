@@ -95,11 +95,11 @@ assert_tokens() {
   fi
 }
 
-for file in "${SPEC_SURFACES[@]}"; do
-  assert_tokens "spec surface carries the design reference rules" "$file" "${SPEC_TOKENS[@]}"
+for file in ${SPEC_SURFACES[@]+"${SPEC_SURFACES[@]}"}; do
+  assert_tokens "spec surface carries the design reference rules" "$file" ${SPEC_TOKENS[@]+"${SPEC_TOKENS[@]}"}
 done
-for file in "${PLAN_SURFACES[@]}"; do
-  assert_tokens "plan surface carries the design mapping rules" "$file" "${PLAN_TOKENS[@]}"
+for file in ${PLAN_SURFACES[@]+"${PLAN_SURFACES[@]}"}; do
+  assert_tokens "plan surface carries the design mapping rules" "$file" ${PLAN_TOKENS[@]+"${PLAN_TOKENS[@]}"}
 done
 
 # The surface paragraph reads the opt-in before it writes the section or runs
@@ -121,10 +121,10 @@ assert_order() {
     *) fail "reads the opt-in before running the check: $file names '$second' before '$first'" ;;
   esac
 }
-for file in "${SPEC_SURFACES[@]}"; do
+for file in ${SPEC_SURFACES[@]+"${SPEC_SURFACES[@]}"}; do
   assert_order "$file" 'workflow_design_opt_in' 'design-reference-check.sh spec'
 done
-for file in "${PLAN_SURFACES[@]}"; do
+for file in ${PLAN_SURFACES[@]+"${PLAN_SURFACES[@]}"}; do
   assert_order "$file" 'workflow_design_opt_in' 'design-reference-check.sh plan'
 done
 
