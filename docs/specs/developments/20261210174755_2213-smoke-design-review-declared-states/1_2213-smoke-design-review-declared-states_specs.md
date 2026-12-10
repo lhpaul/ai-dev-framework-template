@@ -361,19 +361,23 @@ does today.
 
 ### Smoke step and verdict table
 
-Applies to each declared-state step and viewport of a smoke run in an
-opted-in repository. Rows are evaluated in order; the first match decides.
+Applies to a smoke run in a repository with the design block. Rows 1 and 2
+apply to the run as a whole, even when it has no declared-state step; rows 3
+to 5 apply to each declared-state step and viewport. Rows are evaluated in
+order; the first match decides. An item that states no screen is affected,
+or a Fast Track item, has no declared-state step and, unless row 1 matches
+for an invalid configuration, is smoke tested as today (BR11).
 
 | # | Situation | Step result |
 | --- | --- | --- |
-| 1 | Invalid configuration, the declarations cannot be read or do not resolve, the reference check reports any other result than No screens affected or All references resolve, or it cannot run (BR1, BR3) | BLOCKED, naming each problem |
+| 1 | Invalid configuration (BR1); or, for an item with a spec or a plan, the declarations cannot be read or do not resolve, the reference check reports any other result than No screens affected or All references resolve, or it cannot run (BR3) | BLOCKED, naming each problem |
 | 2 | A declaration of the item has no runbook step, or its step lacks a declared viewport (BR10) | BLOCKED, runbook incomplete |
 | 3 | The mockup state is not reached (BR6) | BLOCKED, naming the address and what was wrong |
 | 4 | The implementation does not show what the declaration says changes, or cannot be brought to the declared state | FAIL, with expected versus actual |
 | 5 | The implementation shows what the declaration says changes | PASS |
 
-The run's verdict is FAILED when any step failed, otherwise BLOCKED when any
-step is blocked, otherwise PASSED. Every step is still run and reported
+The run's verdict is FAILED when any step failed, otherwise BLOCKED when row
+1 or 2 matched or any step is blocked, otherwise PASSED. Every step is still run and reported
 (Protocol 04 fail handling). A BLOCKED run is not a pass: like FAILED, it does
 not meet Protocol 04's pass criteria, and each blocked step names the action
 needed (Use Case 4); the run is repeated after the action. A step whose
