@@ -306,13 +306,11 @@ Each decision is stated here once. Every other section refers to it by label.
      `layer[- ]by[- ]layer|layer changes|files to (create|modify|change|touch|add|update)|affected files`.
      The section ends at the next ATX heading of the same or a higher level.
      Deeper headings stay inside. Setext headings are not recognized.
-  1a. **Checklist items only.** Inside those sections, only task-list items
-     count: a line whose first non-space text is `-`, `*` or `+`, a space,
-     then `[ ]`, `[x]` or `[X]`. Its continuation lines count too: following
-     lines indented deeper than the item's marker that are neither blank
-     nor start a new list item. Plain bullets, prose, tables and blockquotes
-     are skipped. This keeps "Not changed, with reason" lists and references
-     out of the prediction.
+  1a. **Every line in those sections counts.** Checklist items, plain
+     bullets, prose, table rows and blockquotes are all read; only fenced
+     blocks are skipped (rule 2). A plan that names a file in any of these
+     formats therefore never has that file dropped from the prediction (BR2
+     "the files the plan names").
   2. **Fenced code blocks are skipped**, including their content and any
      heading-like lines inside them. A fence opens with three or more
      backticks or tildes, indented at most three spaces, and closes with a
@@ -334,10 +332,19 @@ Each decision is stated here once. Every other section refers to it by label.
      paths (`policyRecommendation.expectedRisk`) out.
   6. **Order.** Keep the first occurrence of each path, in document order.
   Plans written before this change are read with these rules as they are.
-  Plans without a matching heading, or whose matching sections have no
-  checklist items naming paths, yield no paths (outcome
-  `plan_names_no_files`), which fails toward Unknown rather than a guessed
-  level (spec D3).
+  Plans without a matching heading, or whose matching sections name no path,
+  yield no paths (outcome `plan_names_no_files`), which fails toward Unknown
+  rather than a guessed level (spec D3).
+  **Conservative direction.** The extractor deliberately prefers including a
+  path a plan only mentions (for example in a "Not changed, with reason"
+  list) over dropping a path the plan will change. The expected risk is the
+  highest risk among the evidence paths (BR4), so an extra path can only
+  keep the level or raise it, never lower it. The section is advisory (D10):
+  a false "Exceeds max risk" costs the operator a look, while a false
+  "Within max risk" would hide a merge-gate stop. An earlier revision of this
+  plan read checklist items only; it was reverted because a plan mixing
+  checklist items with plain bullets or tables could then classify only the
+  checklist subset and report a misleading "Within max risk".
 - **D12 — Surfaces describe the section once.** Protocol 91's bounded-prelude
   section and `bounded-run-prelude.md` carry the normative description: what
   the section shows, that it is advisory, and that Gate 5 stays
@@ -370,7 +377,7 @@ spec quotes them):
 
 | Element | Text |
 | --- | --- |
-| First line | `- Expected risk: <level or unknown>; evidence: <source label>; ceiling <value> (<ceiling source label>); outcome: <outcome label>` |
+| First line (except the D10 fallback, whose two lines D10 pins) | `- Expected risk: <level or unknown>; evidence: <source label>; ceiling <value> (<ceiling source label>); outcome: <outcome label>` |
 | Source labels | `open pull request #<n> at <7-char head>`, `implementation branch <name> at <7-char tip>`, `implementation plan (prediction)`, `none` |
 | Ceiling source labels | `invocation flag`, `guardrails stages.implementation.max_merge_risk`, `default; stages.implementation.max_merge_risk not set`, `conservative defaults` |
 | Reason line | `- Reason: <reason>` |
@@ -484,10 +491,14 @@ consumer greps below at `91b4caf9`, across `scripts/`, `.github/`, `.claude/`,
   only).
 - `grep -rn "changed_file_risk" scripts | grep -v /tests/` →
   `run-epic-risk-classifier.sh` 378 (definition) and 540 (`classify_state`).
-- `grep -rln "workflow-risk-paths.py" scripts .github .claude .cursor .agents .codex docs/workflow AGENTS.md`
-  → `run-epic-risk-classifier.sh`, `scripts/development-workflow/README.md`,
-  and tests `test-workflow-risk-paths.sh`, `test_config_error_diagnostics.py`,
-  `test_runner_diagnostic_emitters.py`, `test_pr_agent_runtime.py`.
+- `git grep -l "workflow-risk-paths.py" 91b4caf9 -- scripts .github .claude .cursor .agents .codex docs/workflow AGENTS.md`
+  (no filter applied; every hit is listed) →
+  `scripts/development-workflow/README.md`,
+  `scripts/development-workflow/run-epic-risk-classifier.sh`, and the tests
+  `test-config-error-diagnostics.sh`, `test-runner-diagnostic-emitters.sh`,
+  `test-workflow-risk-paths.sh`, `test_config_error_diagnostics.py`,
+  `test_pr_agent_runtime.py`, `test_runner_diagnostic_emitters.py`. The two
+  `.sh` test wrappers run the `.py` suites of the same name.
 - `git grep -l "run-epic-risk-classifier.sh" 91b4caf9 -- scripts .github .claude .cursor .agents .codex docs/workflow AGENTS.md | grep -v /tests/`
   (filter: test files excluded; 21 test-file hits are not consumers of the
   CLI contract) → `.agents/skills/run-epic/SKILL.md`,
@@ -720,7 +731,11 @@ plus the smoke runbook.
   (`evidence_unavailable`, branch); a compare response with 300 `files` for
   the single candidate (`evidence_unavailable`, branch); and a child that
   prints well-formed JSON whose `classification.files` is a string, which
-  gives the fixed D10 fallback with prelude exit 0.
+  gives the fixed D10 fallback with prelude exit 0. A plan scenario whose
+  change section has a checklist item naming `docs/a.md` and a plain bullet
+  naming `auth/x.py`, with `--max-risk medium` and delegated merge on, must
+  report level `high` and `Exceeds max risk` with the floor note: a
+  high-risk path in a plain bullet raises the outcome.
 
 **Coverage intent**: T1 covers every parser rule in D11 and each negative
 lookalike class that would otherwise inflate the risk. T2 covers every
@@ -766,7 +781,9 @@ failure on a real input and its pass after revert, per the repository's
 planted-proof practice:
 
 - T1: change rule 5 to accept extension-less slash tokens → the branch-name
-  and slug cases fail.
+  and slug cases fail. Restore the checklist-only filter → E16 and E17 fail,
+  and so does the T4 plain-bullet scenario (it reports `low` and "Within max
+  risk").
 - T2: drop `floor` from the `files` entries → the protected-path case fails.
 - T3: show the map pointer regardless of floors → the AC7 floor cases fail;
   compare ceiling against `maxRiskLine` instead of `ceiling.value` → the AC13
@@ -813,11 +830,11 @@ test per row):
 | E13 | path under `## Summary`; path under `#### Sub` nested in a Layer-by-Layer section; path after the next `##` heading | only the nested one |
 | E14 | a matching section with no code spans, or only placeholders | empty list |
 | E15 | `` `.ai-dev-workflow.yaml` `` (root dotfile with extension, existing) and `` `.gitignore` `` (absent) | only `.ai-dev-workflow.yaml` |
-| E16 | in a matching section: a plain bullet, a prose line, a table row and a blockquote, each with `` `scripts/a.sh` `` | none (rule 1a) |
-| E17 | `- [ ] edit` followed by an indented continuation line with `` `docs/b.md` ``; `* [x]` and `+ [X]` items; a nested plain bullet under a checklist item | `docs/b.md` and the `[x]`/`[X]` items' paths; not the nested plain bullet's path |
+| E16 | in a matching section: a plain bullet with `` `scripts/a.sh` ``, a prose line with `` `scripts/b.sh` ``, a table row with `` `scripts/c.sh` `` and a blockquote with `` `scripts/d.sh` `` | all four, in order (rule 1a) |
+| E17 | a checklist item `- [ ] edit` with `` `docs/b.md` `` on its continuation line, followed by a nested plain bullet with `` `auth/x.py` `` | `docs/b.md` and `auth/x.py` |
 
-Rows E1 to E15 place their tokens on `- [ ]` checklist lines unless the row
-says otherwise.
+Rows E1 to E15 place their tokens on plain lines inside the section; the line
+format does not matter (rule 1a).
 
 **Suppression semantics**: not applicable. The extractor supports no inline
 suppression directives.
@@ -933,8 +950,7 @@ what to change):
 | Risk | Likelihood | Impact | Mitigation |
 | --- | --- | --- | --- |
 | Extra remote reads slow every `/run-item` prelude | Medium | Low | D2 caps the share at 30 seconds by default, and D6 stops at the first decision (one GraphQL query for a fresh Backlog item) |
-| Plan extraction over-includes referenced but untouched files, so a prediction is too high | Low | Low | D11 reads only checklist items inside change sections (rule 1a), so "Not changed" lists, prose and tables are skipped, and it rejects non-path tokens. The label says "prediction", an actual change always wins (BR2), and the outcome is advisory (D10) |
-| Plan extraction misses plans that list files as plain bullets or tables | Medium | Low | Those plans give `plan_names_no_files` (Unknown), never a guessed level; an actual branch or PR replaces the plan as evidence once work starts |
+| Plan extraction over-includes referenced but untouched files (for example a "Not changed" list), so a prediction is too high | Medium | Low | Accepted by design, in the conservative direction (D11): an extra path can only raise the level, so the error is a false "Exceeds max risk", never a false "Within max risk". D11 still rejects non-path tokens and fenced blocks, the label says "prediction", an actual change always wins (BR2), and the outcome is advisory (D10) |
 | Linear-backed items always report Unknown | High for Linear users | Low | The resolver defers PR lookups for Linear (`prEvidenceUnavailable: true`), so D6 step 3 reports `pull request evidence unavailable`, as BR5 requires. Gate 5 is unchanged |
 | A stale local checkout misses a merged plan | Low | Low | D6 step 8 maps a merged plan PR without a local plan file to `evidence_unavailable` instead of `no_evidence` |
 | Teardown race leaves a child process | Low | Low | Concurrency addendum: TERM forwarding plus a share that ends before the global deadline; T4 checks it |
