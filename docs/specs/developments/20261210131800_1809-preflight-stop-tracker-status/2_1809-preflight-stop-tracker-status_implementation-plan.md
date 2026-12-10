@@ -380,13 +380,13 @@ The change is a decision-gate change: the stop message's content depends on
 | --- | --- | --- | --- |
 | Any `BATCH_CONTEXT` value; outcome `passed`, `passed-unverified` or `no-review-remaining` | No stop, as today | Dispatch proceeds | Protocol 91 |
 | No `BATCH_CONTEXT=true`; D1 stop (`blocked`, `prerequisite-failed` or tooling failure) | Elements 1 to 3 only, as today | Human acts on element 3 | Protocol 91, § 5, agent mirrors |
-| `BATCH_CONTEXT=true`; D1 stop; `advanced <prior> -> <resulting>` (including `not-on-board`) | Elements 1 to 4, first D3 form | Human acts on element 3, then resets the Status or leaves it for a re-run | Protocol 91, § 5, Protocol 90, agent mirrors |
+| `BATCH_CONTEXT=true`; D1 stop; `advanced <prior> -> <resulting>` (including `not-on-board`); live Status equals `<resulting>` | Elements 1 to 4, first D3 form | Human acts on element 3, then resets the Status or leaves it for a re-run | Protocol 91, § 5, Protocol 90, agent mirrors |
 | `BATCH_CONTEXT=true`; D1 stop; `unchanged <status>` | Elements 1 to 4, second D3 form | Human acts on element 3; no tracker action | same |
-| `BATCH_CONTEXT=true`; D1 stop; `not-recorded`, absent or malformed | Elements 1 to 4, third D3 form | Human checks the Step 2.5 log, then as the first form | same |
+| `BATCH_CONTEXT=true`; D1 stop; `not-recorded`, absent or malformed; live read succeeds | Elements 1 to 4, third D3 form | Human acts on element 3 and reads the Step 2.5 log line: if it shows an advance, the first-form cases apply with its two Statuses; if it shows no change or has no line for the item, no tracker action | same |
 | First-form row with the live Status differing from `<resulting>` | Element 4 names `<prior>`, `<resulting>` and the live Status; no reset recommended | Human decides whether the newer Status is right | Protocol 91 |
 | First-form row with the live Status read failing | Element 4 says the Status could not be re-read and names `<resulting>` as last recorded | Reset only after the human confirms the board still shows `<resulting>` | Protocol 91 |
 | Second-form row with the live Status read failing | Element 4 says Step 2.5 left the Status at `<status>` and the Status could not be re-read | None for the tracker | Protocol 91 |
-| Third-form row with the live Status read failing | Element 4 says no Step 2.5 record was handed over and the Status could not be re-read; names no Status | Human reads the Step 2.5 log line and the board, then applies the first-form cases if the line shows an advance | Protocol 91 |
+| Third-form row with the live Status read failing | Element 4 says no Step 2.5 record was handed over and the Status could not be re-read; names no Status | Human reads the Step 2.5 log line and the board: if the line shows an advance, the first-form cases apply with its two Statuses; if it shows no change or has no line for the item, no tracker action | Protocol 91 |
 | `BATCH_CONTEXT=true`; non-D1 stop | Elements 1 to 3 only | Unchanged | § 5 |
 
 Examples: the stop messages in the runbook (steps 2 to 4) are the worked
