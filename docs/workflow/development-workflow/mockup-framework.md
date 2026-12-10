@@ -10,10 +10,11 @@ disagreement, how a project opts in, and what a mockup manifest contains.
 
 This page is the canonical contract for the layout, repository types, tokens,
 README sections, source-of-truth hierarchy and the `design` opt-in block
-(#2211), for the mockup manifest and its verify script (#2206), and for the
-viewer and shell (#2207). The vault standard `HTML Mockup Framework.md` keeps
-the rationale and history behind these rules and points here; when the two
-differ, this page wins. Later changes to the contract are made here first.
+(#2211), for the mockup manifest and its verify script (#2206), for the
+viewer and shell (#2207), and for how specs and plans cite screens and states
+(#2209). The vault standard `HTML Mockup Framework.md` keeps the rationale
+and history behind these rules and points here; when the two differ, this
+page wins. Later changes to the contract are made here first.
 
 The framework is opt-in. A repository that does not declare the `design` block
 is not affected by anything on this page.
@@ -512,6 +513,212 @@ manifest that does not conform never yields an inventory.
 
 Worked examples, valid and invalid, are the
 [verify script's fixtures](../../../scripts/development-workflow/tests/fixtures/mockup-manifest-verify/).
+
+## Citing designs from specs and plans
+
+In an opted-in repository, a spec declares every screen and state its work
+item affects, and a plan maps each one to the implementation paths and tasks
+that build it (#2209). Every declaration must resolve in its mockup's manifest
+before the stage opens or updates its pull request. A declaration that does
+not resolve stops the stage: the stage never substitutes a similar screen, a
+screenshot, a design-tool frame name or framework defaults for a missing
+design. A repository that is not opted in is not affected by this section.
+
+Protocol 01 ([Design references](protocols/01-generate-spec-protocol.md#design-references-opted-in-repositories))
+and Protocol 02 ([Design mapping](protocols/02-generate-implementation-plan-protocol.md#design-mapping-opted-in-repositories))
+describe the stage steps. This section is the single statement of the form,
+the outcomes and their order.
+
+### Declarations
+
+A spec's `## Design References` section holds one table:
+
+| Mockup | Screen id | State id | Link | What changes |
+| --- | --- | --- | --- | --- |
+| `mockups/web` | `login-email` | `invalid` | `[open](../../../../design/mockups/web/index.html#screen=login-email&state=invalid)` | Error copy under the email field |
+
+A plan's `## Design Mapping` section holds the same first four columns,
+followed by `Implementation paths` and `Tasks`. The header cells are exactly
+these words.
+
+- **Mockup** is the mockup folder relative to the design root:
+  `mockups/<app>` for Monorepo apps and Knowledge repo, `mockups` for Single
+  app.
+- **Screen id** is one screen id, spelled as the manifest spells it.
+- **State id** is one state id of that screen, or empty or `whole screen` for
+  the screen as a whole, which opens its initial state.
+- **Link** is one inline link `[text](target)` with no title. The target is
+  the path of the mockup folder's `index.html`, relative to the document,
+  followed by `#screen=<screen_id>&state=<state_id>`, or `#screen=<screen_id>`
+  for a whole screen. `screen` comes first, both ids are the declared ids, and
+  the link carries no other key (no `viewport` or `chrome`). This is the
+  `CITATION_LINK` that `mockup-manifest-verify.sh resolve` prints and the
+  order of the canonical address (see Address).
+- **What changes** is a one-line note in the document's language.
+- **Implementation paths** and **Tasks** (plan only) name the route, page or
+  component paths and the plan tasks that build the declaration. Neither may
+  be blank, `-`, `TBD` or `N/A`.
+
+A work item that changes no screen says so in the same section, with a line
+that starts `No screens affected`. A section holds declarations or that
+statement, never both and never neither. Ids are cited as the manifest spells
+them; a design-tool frame name, a file name or a screenshot is never a
+declaration. Use `mockup-manifest-verify.sh inventory <manifest>` to list the
+ids a mockup offers.
+
+Living mockups are cited, never copied: a declaration points at the design
+tree, and the stage does not copy a mockup into the development folder's
+`assets/`.
+
+A plan copies its spec's declarations and maps each one. It adds none: a
+screen or state the plan finds affected but the spec did not declare stops the
+plan for a spec amendment. A refactor plan has no spec, so it declares and maps
+its own screens under the same rules, or states that no screen is affected.
+
+### New screens and states
+
+A declaration is written only after its screen or state exists in the
+manifest.
+
+- **Knowledge repository home**: the spec pull request adds the screen or
+  state to the mockup and manifest itself. The documentation-stage check
+  accepts design tree files in that pull request (see Spec pull request
+  contents).
+- **Product repository home**: the mockup change is its own backlog item,
+  created through the normal backlog path before the spec stage continues.
+  With `<mockup-item-id>` for that item and `<issue-id>` for the item whose
+  spec declares the design:
+  - the branch is `feature/<mockup-item-id>-<slug>-mockups`, created from the
+    artifact base branch and merged into it;
+  - the pull request says `Refs #<issue-id>` and never uses a closing keyword
+    for `<issue-id>`; it may close `<mockup-item-id>`;
+  - it is an ordinary `feature/*` pull request, with its release-note
+    fragment, that changes only design tree files otherwise;
+  - the spec stage of `<issue-id>` waits until it is merged.
+
+  Never name the branch `feature/<issue-id>-<slug>-mockups`: post-merge
+  cleanup reads the issue from the branch name and would close the declaring
+  item before its spec exists.
+
+A design tree that lives in another repository cannot be cited; the opt-in and
+the manifests are read from the repository that owns the spec and plan.
+
+### Reference check
+
+`design-reference-check.sh` reads the opt-in, parses the section, and asks the
+verify script whether each declaration resolves:
+
+<!-- workflow-shell-contract: bash -->
+```bash
+bash scripts/development-workflow/design-reference-check.sh spec docs/specs/developments/<folder>/1_<slug>_specs.md
+bash scripts/development-workflow/design-reference-check.sh plan docs/specs/developments/<folder>/2_<slug>_implementation-plan.md
+```
+
+A plan's spec is the `1_<slug>_specs.md` file in the plan's own development
+folder; a plan without one is a refactor plan. The scripts README lists every
+output key.
+
+| Code value | Display label | Exit | Meaning |
+| --- | --- | --- | --- |
+| `not_applicable` | Not applicable | 0 | The repository is not opted in; nothing is checked. |
+| `no_screens` | No screens affected | 0 | Opted in, and the document says the item changes no screen. |
+| `resolved` | All references resolve | 0 | Every declaration resolves. |
+| `section_missing` | Section missing | 1 | Opted in, and the section is missing, duplicated, holds an unrecognized table, or has neither or both of declarations and the statement; the stage is not ready. |
+| `broken` | Broken references | 1 | One or more declarations are malformed, do not resolve or cannot be checked; the stage stops. |
+| `undeclared_reference` | Undeclared reference | 1 | Plan only: the plan maps a screen or state its spec did not declare; the stage stops for a spec amendment. |
+| `mapping_incomplete` | Mapping incomplete | 1 | Plan only: a declaration is not mapped, or has no path or no task; the stage is not ready. |
+| `invalid_configuration` | Invalid configuration | 1 | The design block is unusable; every block problem is named and the stage stops. |
+
+Exit 2, with nothing on stdout, is a caller or environment error: a usage
+error, a missing or non-UTF-8 document, a document outside the repository
+root, more than one spec beside a plan, a missing `python3`, a failed opt-in
+read, or a verify script that failed or timed out. It is never read as Not
+applicable; fix the call or the environment and run the check again.
+
+**Stage decision table.** Rows are evaluated in order and the first match
+decides. For a refactor plan the declared set is the plan's own declarations,
+so rows 5 and 6 compare its mapping with those declarations, and row 5's
+action is to add the screen or state to the plan's own declarations.
+
+| # | Opt-in outcome | Document | Check result | Stage outcome |
+| --- | --- | --- | --- | --- |
+| 1 | Not opted in | Any | Not run | Continues as today (Not applicable) |
+| 2 | Invalid configuration | Any | Not run | Stopped (Invalid configuration; names every block problem) |
+| 3 | Opted in | Section missing, present with neither a declaration nor a statement that no screen is affected, or present with both | Not run | Not ready (Section missing) |
+| 4 | Opted in | One or more declarations | Any declaration malformed, Does not resolve or Cannot check | Stopped (Broken references; names each broken declaration) |
+| 5 | Opted in | Plan only: the mapping lists, or the plan would change, a screen or state its spec did not declare | Any other | Stopped (Undeclared reference; asks for a spec amendment) |
+| 6 | Opted in | Plan only: a declaration of the spec is missing from the mapping, or is mapped with no path or no task | Any other | Not ready (Mapping incomplete) |
+| 7 | Opted in | Section states no screen is affected | Nothing to check | Continues (No screens affected) |
+| 8 | Opted in | One or more declarations | Every declaration Resolves | Continues (All references resolve) |
+
+Not ready means the author completes the document and runs the check again;
+the pull request is not opened or updated meanwhile. Stopped means the stage
+stops before opening or updating its pull request and reports the named
+action. Because row 4 comes before row 5, a plan entry that is both undeclared
+and unresolvable is reported as Broken references first. The check detects a
+mapping entry the spec did not declare; a screen the plan would change without
+mapping it is the plan author's judgement, recorded the same way.
+
+A declaration is malformed when it names no mockup or a mockup that is not
+`mockups` or `mockups/<folder>`, names no screen or more than one, names more
+than one state, or has no link, more than one link, or a link that does not
+open the declared mockup, screen and state in the form above (an absolute
+path, a URL scheme, a `?` query, keys out of order, a repeated or empty key,
+the legacy `#<screen_id>` form, percent-encoding or any extra key). A missing
+or unreadable manifest answers Cannot check, never an empty inventory.
+
+**Stop message.** Each item needing action is one line:
+
+```text
+ACTION=<document>: <mockup> <screen_id> <state_id or whole screen>: <what is wrong>; <label>; <action needed>
+```
+
+The label is the verify script's answer (Does not resolve, Cannot check), or
+Malformed, Undeclared reference or Mapping incomplete. The action is to fix
+the declaration or add the screen or state to the mockup and manifest, fix the
+manifest, correct the declaration, amend the spec to declare it (or, for a
+refactor plan, add it to the plan's own declarations), or map it with paths
+and tasks.
+
+**Head currency.** The check prints `CHECKED_HEAD`, the commit it ran on, and
+`CHECKED_CLEAN`, which is `true` only when Git reports no uncommitted change
+to the paths the result depends on: the document, its spec, the design root
+and `.ai-dev-workflow.yaml` (when not opted in, only the document and the
+configuration file apply). The check runs again whenever the declarations or
+the manifest change and before every push of the document. When
+`CHECKED_CLEAN=false`, commit or revert the document, spec or design tree
+changes; revert a `.ai-dev-workflow.yaml` edit or move it to its own pull
+request; then run the check again. An opted-in spec or plan pull request
+records one Document Quality Gate row:
+
+```text
+- Design references: <label> - <n> declarations checked at <CHECKED_HEAD short SHA>.
+```
+
+A row naming an older head is stale and decides nothing.
+
+### Spec pull request contents
+
+The documentation-stage check (`check-documentation-stage-alignment.sh`)
+applies this table to a spec pull request. A design tree file is the design
+README, the token file, or a file under the mockups folder, all under the
+configured design root.
+
+| # | Repository | Changed file | Accepted |
+| --- | --- | --- | --- |
+| 1 | Any | The spec document, or its development folder's assets | Yes |
+| 2 | Opted in, Knowledge repository home, spec document changed in the same pull request | A design tree file | Yes |
+| 3 | Not opted in, Product repository home, Invalid configuration, or no spec document changed | A design tree file | No (unexpected, as today) |
+| 4 | Any | Any other file, including any other file under the design root | No (unexpected, as today) |
+
+Rows are evaluated in order; the first match decides. The opt-in, home and
+design root are read from `.ai-dev-workflow.yaml` at the pull request's head,
+and only when a spec pull request that changes a spec document still has a
+file today's rules reject. A pull request that changes the configuration file
+itself is unexpected under row 4. When the configuration at the head cannot be
+read, the check keeps today's result and says so in its reason. With the
+design root at the repository root (`root: .`), the project `README.md` is the
+design README, so a spec pull request may change it.
 
 ## Viewer and shell
 

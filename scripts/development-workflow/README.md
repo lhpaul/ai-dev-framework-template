@@ -1450,6 +1450,84 @@ bash scripts/development-workflow/mockup-manifest-verify.sh manifest design/mock
 - Suite: `tests/test-mockup-manifest-verify.sh`, with fixtures in
   `tests/fixtures/mockup-manifest-verify/`.
 
+### `design-reference-check.sh`
+
+Checks that a spec's `## Design References` section or a plan's
+`## Design Mapping` section cites mockup screens and states that resolve
+(#2209), against the contract in
+[Citing designs from specs and plans](../../docs/workflow/development-workflow/mockup-framework.md#citing-designs-from-specs-and-plans).
+The Bash entry point validates arguments, reads the opt-in with
+`workflow_design_opt_in`, adds the design root prefix from
+`workflow_design_root_prefix`, and runs the standard-library module
+`design-reference-check.py` as `python3 -I -B`. Each declaration is resolved
+by `mockup-manifest-verify.sh resolve`. The check creates, changes and
+deletes nothing and uses no network.
+
+<!-- workflow-shell-contract: bash -->
+```bash
+bash scripts/development-workflow/design-reference-check.sh spec docs/specs/developments/<folder>/1_<slug>_specs.md
+bash scripts/development-workflow/design-reference-check.sh plan docs/specs/developments/<folder>/2_<slug>_implementation-plan.md
+```
+
+`--repo-root <dir>` defaults to the Git toplevel of the document's folder. A
+plan's spec is the single `1_<slug>_specs.md` or `1_<slug>_specs.doc.md` file
+in the plan's development folder; a plan without one is a refactor plan.
+
+| Key | When | Value |
+| --- | --- | --- |
+| `DESIGN_REFERENCES`, `DESIGN_REFERENCES_LABEL` | always | stage outcome code and display label |
+| `STAGE`, `DOCUMENT` | always | `spec` or `plan`; repository-relative path |
+| `SPEC_DOCUMENT` | plan, opted in | repository-relative path, or `none` for a refactor plan |
+| `DESIGN_PROBLEM_COUNT`, `DESIGN_PROBLEM` (repeated) | Invalid configuration | the `workflow_design_opt_in` lines, unchanged |
+| `DESIGN_ROOT`, `DESIGN_HOME` | opted in | from the opt-in |
+| `SECTION` | opted in | `present`, `missing`, `duplicate`, `empty`, `both` or `unrecognized_table` |
+| `DECLARATION_COUNT` | section present | number of declaration rows |
+| `DECLARATION_<n>`, `DECLARATION_<n>_RESULT`, `DECLARATION_<n>_RESULT_LABEL` | per row | `<mockup> <screen_id> <state_id or whole screen>`; `resolves`, `does_not_resolve`, `cannot_check` or `malformed` |
+| `DECLARATION_<n>_DETAIL` | per row that does not resolve | what is wrong, for example `unknown state` or `link keys out of order: expected #screen=<id>&state=<id>` |
+| `ACTION_COUNT`, `ACTION` (repeated) | any item needing action | `<document>: <declaration>: <what is wrong>; <label>; <action needed>` |
+| `CHECKED_HEAD` | always | `git rev-parse HEAD` of the root, or `unknown` |
+| `CHECKED_CLEAN` | always | `true` when Git reports no uncommitted change to the document, its spec, the design root and `.ai-dev-workflow.yaml` (only the document and the configuration file when not opted in); `false` or `unknown` otherwise |
+
+- Exit `0` is a continuing outcome (Not applicable, No screens affected, All
+  references resolve); `1` a not-ready or stopped outcome (Section missing,
+  Broken references, Undeclared reference, Mapping incomplete, Invalid
+  configuration); `2` a caller or environment error with stderr only and
+  empty stdout: a usage error, a missing or non-UTF-8 document, a document
+  outside the root, more than one spec beside a plan, a missing `python3`, a
+  failed opt-in read, or exit 2 or a timeout (60 s) from the verify script.
+- When the repository is not opted in, only the `always` keys are printed and
+  the document is not read. A non-UTF-8 document and more than one spec beside
+  a plan are caller errors only when the repository is opted in.
+- Git is run read-only with `GIT_OPTIONAL_LOCKS=0`.
+- Suites: `tests/test-design-reference-check.sh` (end to end, over disposable
+  repositories; it also runs the parser unit tests in
+  `tests/test-design-reference-check.py`) and
+  `tests/test-design-reference-surface-parity.sh` (spec and plan writer
+  surfaces).
+
+### `check-documentation-stage-alignment.sh`
+
+Checks that a `spec/*` or `implementation-plan/*` pull request contains only
+documentation-stage artifacts before `ready-for-human-review` (Protocol 91
+Step 8a). Exit `0` is aligned or not applicable, `8` a mismatch, `10` an
+infrastructure error, `64` a usage error and `1` an unreadable or malformed
+`--input` fixture.
+
+A spec pull request may carry design tree files (the design README, the token
+file and files under the mockups folder of the design root) when the same
+pull request changes a spec document and `.ai-dev-workflow.yaml` at the pull
+request head opts the repository in with the Knowledge repository home
+(#2209, BR12). The configuration is read only when such a spec pull request
+still has a file the other rules reject: in `--pr` mode through
+`gh api repos/<repo>/git/trees/<head-sha>` and `git/blobs/<sha>`, and in
+`--input` mode from the fixture's `head_config` text (`null` or absent for no
+file) or `head_config_error: true` for a failed read. A failed read keeps
+today's result and adds a note to the reason. When the configuration was
+consulted and the repository is not "Not opted in", the JSON result gains
+`design_opt_in` (and `design_home` when opted in) and the text output gains
+`DESIGN_OPT_IN=`. Suite: `tests/test-check-documentation-stage-alignment.sh`;
+`DOC_STAGE_CHECKER=<path>` runs it against another copy of the checker.
+
 ### `post-merge-cleanup.sh`
 
 Paired release operators use `prepare-release-post-merge-cleanup.sh

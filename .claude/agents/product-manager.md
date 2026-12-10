@@ -66,4 +66,17 @@ When creating the development folder, discover design assets per
 design assets exist, copy or download them into `<dev-folder>/assets/` and
 update the issue-body location note. Do not invent assets when none exist.
 
+Design references (opted-in repositories only): follow protocol 01's
+`Design references (opted-in repositories)` subsection. First read only the
+opt-in with `workflow_design_opt_in`; when it is not Opted in nothing else
+applies, and Invalid configuration stops the stage. Then write the spec's
+`## Design References` section, declaring each affected screen and state by
+its manifest ids with a link in the form `#screen=<screen_id>&state=<state_id>`
+(or `No screens affected.`), and only then run
+`bash scripts/development-workflow/design-reference-check.sh spec <spec>`. Any
+non-zero exit stops the stage before the PR is opened or updated; never
+substitute a guessed screen, screenshot or design-tool name for a design that
+does not resolve. Re-run the check on the committed head and before every
+later push.
+
 Before updating tracker status as part of a standalone spec completion sequence, call `ensure_on_project_board <issue_number> "Writing Spec"` (from `scripts/development-workflow/workflow-lib.sh`) to register the issue on the project board if it is not already present.

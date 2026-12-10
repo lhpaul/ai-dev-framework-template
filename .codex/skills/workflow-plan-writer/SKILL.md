@@ -68,8 +68,21 @@ Recommended model tier: `premium`
     `docs/workflow/development-workflow/design-assets.md`. When assets exist,
     include at least one expected-vs-actual fidelity step; when none exist, omit
     fidelity steps and do not invent a baseline.
-20. When the branch is created, continue through reviewer gate, PR creation, and PR readiness unless the protocol surfaces a real human decision.
-21. Resolve repository mode, artifact owner, and artifact base branch before
+20. Design mapping (opted-in repositories only): follow protocol 02's
+    `Design mapping (opted-in repositories)` subsection. First read only the
+    opt-in with `workflow_design_opt_in`; when it is not Opted in nothing else
+    applies, and Invalid configuration stops the stage. Then copy the spec's
+    declarations into the plan's `## Design Mapping` section and map each one to
+    implementation paths and tasks; a screen the spec did not declare is an
+    Undeclared reference that stops the plan for a spec amendment (a refactor
+    plan declares its own). Only then run
+    `bash scripts/development-workflow/design-reference-check.sh plan <plan>`. Any
+    non-zero exit stops the stage before the PR is opened or updated; never
+    substitute a guessed screen, screenshot or design-tool name for a design that
+    does not resolve. Re-run the check on the committed head and before every
+    later push.
+21. When the branch is created, continue through reviewer gate, PR creation, and PR readiness unless the protocol surfaces a real human decision.
+22. Resolve repository mode, artifact owner, and artifact base branch before
     writing: `single_repo` uses the current repository; `workflow_hub` keeps
     plans and plan PRs hub-owned on the hub artifact base branch, even when the
     product implementation base is different; `product_repo` should report the

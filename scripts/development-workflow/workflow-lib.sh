@@ -1625,6 +1625,43 @@ main()
   fi
 }
 
+# workflow_design_root_prefix <design_root>
+#
+# Prints the repository-relative path prefix of a design root that
+# workflow_design_opt_in reported as DESIGN_ROOT (#2209, plan P10), so every
+# caller normalizes the root in one place. It applies the normalization the
+# opt-in check uses when it validates a root: backslashes become "/", then
+# posixpath.normpath. The repository root (".", "./", "a/..") prints an empty
+# line; any other root prints the normalized root followed by "/" (so the
+# default "design/" prints "design/"). The argument is not re-validated: pass
+# only a DESIGN_ROOT from an Opted in outcome.
+#
+# Exit 0 on success; exit 2 with no stdout for an empty argument or when
+# python3 is missing or fails.
+workflow_design_root_prefix() {
+  local root="${1:-}"
+  local out
+
+  [ -n "$root" ] || return 2
+  have_cmd python3 || return 2
+  # The trailing "x" keeps command substitution from stripping a meaningful
+  # empty result; it is removed below.
+  if ! out="$(python3 -I -B -c '
+import posixpath
+import sys
+
+normal = posixpath.normpath(sys.argv[1].replace("\\", "/"))
+sys.stdout.write("x" if normal == "." else normal + "/x")
+' "$root" 2>/dev/null)"; then
+    return 2
+  fi
+  case "$out" in
+    *x) ;;
+    *) return 2 ;;
+  esac
+  printf '%s\n' "${out%x}"
+}
+
 # _workflow_config_review_scalar <config_file> <key>
 #
 # Internal helper shared by workflow_config_review_max_cycles and

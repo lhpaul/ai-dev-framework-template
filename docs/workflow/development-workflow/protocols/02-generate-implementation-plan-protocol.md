@@ -223,6 +223,82 @@ docs/specs/developments/[timestamp]_[feature-slug]/2_[feature-slug]_implementati
   If either is true, state why the scaffolding is proportionate or reduce
   it. This is advisory only; do not add a Document Quality Gate row for it.
 
+### Design mapping (opted-in repositories)
+
+This subsection applies only to a repository opted in to the HTML Mockup
+Framework. The mapping form, the stage outcomes and their order are defined
+once in
+[Citing designs from specs and plans](../mockup-framework.md#citing-designs-from-specs-and-plans).
+
+1. **Read the opt-in first**, before writing anything else of this section,
+   with the existing helper:
+
+   <!-- workflow-shell-contract: bash -->
+   ```bash
+   bash -c 'source scripts/development-workflow/workflow-lib.sh && workflow_design_opt_in "$PWD"'
+   ```
+
+   - **Not opted in**: nothing else in this subsection applies and nothing is
+     recorded; delete the template's `## Design Mapping` section.
+   - **Invalid configuration**: stop the stage and report every
+     `DESIGN_PROBLEM` line.
+   - **Opted in**: continue with the steps below.
+   - **The helper fails** (exit 2, no output): stop and fix the call; never
+     read a failure as Not opted in.
+
+2. **Write the Design mapping section** from the plan template's
+   `## Design Mapping` section. Copy every declaration of the spec's
+   `## Design References` section and map each one to its implementation
+   paths (route, page or component) and the plan tasks that build it. No path
+   or task cell may be empty. When the spec states that no screen is
+   affected, and the plan changes none, write `No screens affected.`
+   instead.
+
+3. **The spec's declarations are the declared set (D7).** A screen or state
+   the plan finds affected but the spec did not declare is a spec gap: stop
+   and ask for a spec amendment; never add it to the mapping silently. A spec
+   merged before the opt-in declares nothing, so a plan that would change a
+   screen stops the same way. The check reports a mapped screen the spec did
+   not declare as Undeclared reference; a screen the plan would change
+   without mapping it cannot be detected and stays the plan author's
+   judgement, recorded the same way.
+
+4. **Refactor plans declare for themselves.** A refactor plan has no spec,
+   so it declares and maps the screens it changes in its own mapping, under
+   the same rules, or states that no screen is affected.
+
+5. **Run the check** once the section is written:
+
+   <!-- workflow-shell-contract: bash -->
+   ```bash
+   bash scripts/development-workflow/design-reference-check.sh plan docs/specs/developments/<folder>/2_<slug>_implementation-plan.md
+   ```
+
+   It resolves every mapping row against the manifest in the working tree at
+   the plan head, so a screen or state removed after the spec merged is
+   reported as Broken references.
+
+**When the check runs.** Never run the check before the section exists: a
+plan without it answers Section missing. Run it in three places: inside the
+Document Quality Gate (Step 5 item 7), where a non-zero exit blocks the
+commit; again after the commit step (Step 5 item 10) on the committed head,
+which must print `CHECKED_CLEAN=true`; and before every later push of the
+plan, including review-fix pushes. Any non-zero exit stops the stage before
+the pull request is opened or updated. Exit 1 is handled as the framework's
+stage outcomes say: Section missing and Mapping incomplete are completed and
+re-run; Broken references means acting on every `ACTION` line; Undeclared
+reference means a spec amendment (or, for a refactor plan, adding the
+declaration to the plan's own mapping). Exit 2 is a caller or environment
+error to fix before the check runs again. Neither is read as Not applicable,
+and the stage must never substitute a similar screen, a screenshot, a
+design-tool frame name or framework defaults for a design that does not
+resolve.
+
+When the check prints `CHECKED_CLEAN=false`, commit or revert the uncommitted
+change to the plan, its spec or the design tree; revert a
+`.ai-dev-workflow.yaml` edit or move it to its own pull request; then run the
+check again.
+
 ### Executable workflow shell snippets
 
 When a plan adds executable shell guidance on a framework-owned surface, name
@@ -568,6 +644,14 @@ If no blocking human decision remains:
      present and mapped to tests.
    - CHANGELOG literal format: required implementation CHANGELOG entries appear
      exactly as they should be added later, including section and issue number.
+   - Design mapping (opted-in repositories only; see
+     [Design mapping](#design-mapping-opted-in-repositories)): run
+     `design-reference-check.sh plan` on the plan. A non-zero exit blocks the
+     commit. A continuing outcome is recorded as one row naming the label,
+     the number of declarations and the head it ran on, for example
+     `- Design references: All references resolve - 2 declarations checked at 1a2b3c4.`
+     A row naming an older head is stale. A repository that is not opted in
+     records no row.
    - Not-applicable rationale: any skipped checklist category has a brief
      rationale in the PR description log.
 
@@ -596,6 +680,10 @@ If no blocking human decision remains:
 
 9. **Do NOT update CHANGELOG**: `implementation-plan/*` branches are exempt from CHANGELOG entries. The changelog policy only applies to `feature/*`, `fix/*`, `refactor/*`, and `hotfix/*` branches. Do not create or modify `CHANGELOG.md` in this PR.
 10. Commit: `docs: add implementation plan for [feature-name]`
+    In an opted-in repository, run `design-reference-check.sh plan` again on
+    the committed head before pushing; it must answer a continuing outcome
+    with `CHECKED_CLEAN=true`, and it runs again before every later push of
+    the plan (see [Design mapping](#design-mapping-opted-in-repositories)).
 11. Push with an explicit refspec so the destination never depends on local
     `push.default`, then verify the remote head matches local before opening the
     PR (issue #1593):
