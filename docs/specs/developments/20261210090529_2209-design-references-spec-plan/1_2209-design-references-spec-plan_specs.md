@@ -280,7 +280,10 @@ compare its mapping with those declarations.
 Not ready means the author completes the document and runs the check again;
 the pull request is not opened or updated meanwhile. Stopped means the stage
 stops before opening or updating its pull request and reports the named
-action (BR7); row 5 routes back to a spec amendment. Because row 4 is evaluated before
+action (BR7); row 5 routes back to a spec amendment. In row 5, a mapping entry the spec
+did not declare is detected by the check; a screen the plan would change
+without mapping it is the plan author's judgement, recorded the same way.
+Because row 4 is evaluated before
 row 5, a plan entry that is both undeclared and unresolvable is reported as
 Broken references; once it resolves, the next run reports it as Undeclared
 reference. A result recorded for an
