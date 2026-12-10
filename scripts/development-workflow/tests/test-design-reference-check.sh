@@ -184,7 +184,7 @@ expect_exit2() {
 }
 
 has_line() {
-  printf '%s\n' "$OUT" | grep -Fqx -- "$1"
+  grep -Fqx -- "$1" <<< "$OUT"
 }
 
 # ── Parser unit tests ───────────────────────────────────────────────────────
