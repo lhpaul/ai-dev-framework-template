@@ -163,8 +163,9 @@ Each decision is stated here once. Every other section refers to it by label.
      `gh pr view --json headRefOid` (head B). `gh pr diff` cannot be pinned to
      a commit, so this re-read is the single-snapshot check (BR10): when head
      B differs from head A, the files may belong to either revision →
-     Unknown `evidence_unavailable` with detail `moved` (reason
-     "implementation change moved during lookup"). There is no retry. When
+     Unknown `evidence_unavailable` with `moved: true` and detail
+     `pull_request` (reason "evidence moved during lookup"). There is no
+     retry. When
      they match, head A is the source SHA. A failed read (any of the three)
      → Unknown `evidence_unavailable` (pull request). No changed files → Unknown `empty_change`. Otherwise the pull
      request is the selected source.
@@ -208,8 +209,8 @@ Each decision is stated here once. Every other section refers to it by label.
      `refs/heads/<base>`, to a SHA, and the merge commit is used only if
      `git cat-file -e` finds it locally. Candidacy uses
      `git rev-list --count <point SHA>..<tip SHA>` and the changed files use
-     `git diff --name-only <base SHA>...<tip SHA>`, so both read the same
-     two commits.
+     `git diff --name-only <base SHA>...<tip SHA>`, so each read uses
+     commits resolved once.
      The changed files and the source label's tip therefore always describe
      one commit, even if the branch or the base moves during the lookup
      (BR10). Any failed query, missing base or ref, or null effective base
@@ -227,8 +228,8 @@ Each decision is stated here once. Every other section refers to it by label.
      whose head starts with `implementation-plan/`, read with step 4's
      pattern: `headRefOid` with `gh pr view` (head A), the changed paths with
      `gh pr diff --name-only`, then `headRefOid` again (head B). When B
-     differs from A → Unknown `evidence_unavailable` with detail `moved`
-     (reason "implementation change moved during lookup"), no retry.
+     differs from A → Unknown `evidence_unavailable` with `moved: true` and
+     detail `plan` (reason "evidence moved during lookup"), no retry.
      Otherwise the plan path is the single changed path matching
      `workflow_is_plan_document_path`, and its content is read with the
      `contents` API at `ref=<A>`, so the path list and the content describe
@@ -258,16 +259,29 @@ Each decision is stated here once. Every other section refers to it by label.
     compare is commit-to-commit;
   - local-only branches (step 6): tips from one `for-each-ref` output, base
     resolved once to a SHA.
-  Three reads are not pinned, and each is stated as safe. The scope's pull
-  request lists come from the prelude's own scope resolution, one input
-  taken once; a pull request that closes after it still yields a consistent
-  head and diff through the A/B check. The GraphQL branch pages are separate
-  requests with no shared snapshot, so a branch created or deleted while
-  paging may be missed or listed; each listed branch is still pinned to its
-  own oid, so its files never mix revisions. The risk map is read by step 2
-  and again by the classifier; both are local reads of the operator's
-  checkout, and a map that breaks in between makes the classifier fail,
-  which maps to `evidence_unavailable` (internal), never to a mixed result.
+  The remaining reads are not pinned to one commit; each is accepted, with
+  the reason:
+  - The scope's pull request lists come from the prelude's own scope
+    resolution, one input taken once; a pull request that closes after it
+    still yields a consistent head and diff through the A/B check.
+  - The GraphQL branch pages are separate requests with no shared snapshot,
+    so a branch created or deleted while paging may be missed or listed;
+    each listed branch is still pinned to its own oid, so its files never
+    mix revisions.
+  - The local `for-each-ref` names and the remote GraphQL list are read at
+    different moments. A branch pushed in between may be treated as
+    local-only or as remote. Either way it is pinned to one commit (the
+    `objectname` or the `target.oid`), so its files never mix revisions.
+  - Plan content is read at commit A (or once from the local file), but
+    D11's existence checks (rule 5 steps 1 and 2) read the local working
+    tree. Only an absent root token with no `/`, no extension and no
+    well-known name depends on existence, so a mismatch can only move such a
+    token into or out of D11's documented drop list; it is a local read of
+    the operator's checkout.
+  - The risk map is read by step 2 and again by the classifier; both are
+    local reads of the operator's checkout, and a map that breaks in between
+    makes the classifier fail, which maps to `evidence_unavailable`
+    (internal), never to a mixed result.
   The local plan file is read once.
   When a source is selected, the function calls the classifier in
   `--paths-only` mode on the evidence paths (D5). A classifier failure →
@@ -299,7 +313,7 @@ Each decision is stated here once. Every other section refers to it by label.
   Rows 9 and 10 are reachable only with a selected source and a
   classification (D6 never selects a source without paths).
 - **D8 — Data shapes.**
-  - Child output: `{"evidence": {"status": "selected"|"unknown"|"already_merged", "reasonCode": <code or null>, "reasonDetail": "pull_request"|"branch"|"plan"|"internal"|"moved"|null, "source": {"kind": "pull_request"|"branch"|"plan"|"none", "number", "sha", "name", "path", "location"}, "paths": [...]}, "classification": {risk, files} | null}`.
+  - Child output: `{"evidence": {"status": "selected"|"unknown"|"already_merged", "reasonCode": <code or null>, "reasonDetail": "pull_request"|"branch"|"plan"|"internal"|null, "moved": true|false, "source": {"kind": "pull_request"|"branch"|"plan"|"none", "number", "sha", "name", "path", "location"}, "paths": [...]}, "classification": {risk, files} | null}`.
   - Decision input: `{evidence, classification, delegatedMerge, ceiling: {value, source}, maxRiskLine, maxRiskFlagGiven}`.
   - Prelude output (additive): `policyRecommendation.expectedRisk` =
     `{advisory: true, outcome, outcomeLabel, level, reasonCode, reason, evidenceReasonCode, evidenceReason, source: {kind, text, number, sha, name, path}, ceiling: {value, source, text}, maxRiskLine, delegatedMerge, contributingPaths: [{path, risk, reason, floor}], contributingPathsMore, mapPointer, floorNote, lowCeilingHint}`
@@ -503,7 +517,7 @@ spec quotes them):
 | Source labels | `open pull request #<n> at <7-char head>`, `implementation branch <name> at <7-char tip>`, `implementation plan (prediction)`, `none` |
 | Ceiling source labels | `invocation flag`, `guardrails stages.implementation.max_merge_risk`, `default; stages.implementation.max_merge_risk not set`, `conservative defaults` |
 | Reason line | `- Reason: <reason>` |
-| Reasons | `a human merges in this run`; `evidence lookup timed out`; `pull request evidence unavailable`; `implementation branch cannot be read`; `implementation plan cannot be read`; `evidence could not be read`; `implementation change moved during lookup` (detail `moved`); `product repository not resolved`; `path risk configuration cannot be read; the merge gate will stop on the same error until it is repaired`; `more than one open implementation pull request`; `implementation change already merged; no implementation merge remains`; `more than one implementation branch`; `implementation change has no changed files yet`; `no implementation plan, branch or pull request yet`; `plan does not name the files to change` |
+| Reasons | `a human merges in this run`; `evidence lookup timed out`; `pull request evidence unavailable`; `implementation branch cannot be read`; `implementation plan cannot be read`; `evidence could not be read`; `evidence moved during lookup` (when `moved` is true; detail `pull_request` or `plan` keeps which source moved); `product repository not resolved`; `path risk configuration cannot be read; the merge gate will stop on the same error until it is repaired`; `more than one open implementation pull request`; `implementation change already merged; no implementation merge remains`; `more than one implementation branch`; `implementation change has no changed files yet`; `no implementation plan, branch or pull request yet`; `plan does not name the files to change` |
 | Contributing path line | `  - <reason>` with the path's reason (its floor reason when `floor` is true, else its first reason), at most five, highest risk first then path ascending, then `  - and <N> more` |
 | Map pointer | contains `docs/workflow/development-workflow/guardrails.md#mapping-product-paths-to-low` |
 | Low-ceiling hint | contains `uncategorized files default to medium` and the map pointer |
@@ -854,17 +868,19 @@ plus the smoke runbook.
   the single candidate (`evidence_unavailable`, branch); single-snapshot
   cases (BR10): a `gh` stub whose `pr view --json headRefOid` answers head A
   on the first call and head B on the second, around a normal `pr diff`,
-  gives Unknown with reason "implementation change moved during lookup",
-  no classification and exactly one diff call (no retry), while the same
+  gives Unknown with reason "evidence moved during lookup", `moved: true`,
+  detail `pull_request`, no classification and exactly one diff call (no retry), while the same
   stub answering A twice selects the pull request at A; and a branch case
   whose compare stub logs its URLs, asserting every compare URL ends in the
   GraphQL `target.oid` and never in the branch name, and that a candidate
   without merged pull requests gets exactly one compare call; an open plan
   pull request whose `headRefOid` answers A then B around its diff, which
-  gives Unknown "implementation change moved during lookup" and makes no
+  gives Unknown "evidence moved during lookup" with `moved: true` and
+  detail `plan`, and makes no
   `contents` call, while A twice reads `contents` with `ref=<A>`; a
-  local-only branch case whose `git` wrapper log shows the same base SHA in
-  `rev-list` and `diff`; and a child that
+  local-only branch case without merged pull requests (the no-merge
+  scenario, so the comparison point is the base) whose `git` wrapper log
+  shows the same base SHA in `rev-list` and `diff`; and a child that
   prints well-formed JSON whose `classification.files` is a string, which
   gives the fixed D10 fallback with prelude exit 0. A plan scenario whose
   change section has a checklist item naming `docs/a.md` and a plain bullet
@@ -1062,7 +1078,7 @@ Six-check audit of the plan's own stateful contracts (D6 order, D7 rows):
 2. **Missing states** — pass. Every D6 step ends in a selected source or a
    named reason code. Unreadable mode, missing issue number, null base,
    multiple plan pull requests or folders, an open pull request head that
-   moved during the lookup (detail `moved`), and classifier failure each map
+   moved during the lookup (`moved: true`), and classifier failure each map
    to `evidence_unavailable`.
 3. **Precedence / order ambiguity** — pass. Hub before map before PR
    availability before PRs, branches and plan. Row 1 before all. Row 1 still
@@ -1073,7 +1089,7 @@ Six-check audit of the plan's own stateful contracts (D6 order, D7 rows):
    outside D8 as `evidence_unavailable` (internal).
 5. **Stale vs current evidence** — pass. Single snapshot (BR10): the PR head
    at lookup, re-read after the diff (a moved head → `evidence_unavailable`,
-   detail `moved`; D6 step 4), the remote tip pinned by oid in every compare
+   `moved: true`; D6 steps 4 and 8), the remote tip pinned by oid in every compare
    call (see the D6 snapshot scan, which also covers the plan pull request
    and local-only branches), the remote tip from the hosting service, a local-only branch's
    local ref, and the plan's latest revision (open plan PR head first).
