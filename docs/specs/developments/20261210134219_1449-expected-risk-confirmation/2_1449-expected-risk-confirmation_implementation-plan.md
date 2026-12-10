@@ -9,10 +9,11 @@
 
 **Approach**: The `/run-item` bounded prelude gains one read-only stage,
 `expected_risk`, that runs after the policy recommender and before the
-confirmation summary is assembled. A bounded child process gathers the item's
-implementation evidence (open pull request, implementation branch, or plan)
-and classifies the evidence paths with the merge gate's own classifier, called
-in a new path-only mode (D3, D4, D5). The prelude then decides the outcome with
+confirmation summary is assembled. It gathers the item's implementation
+evidence (open pull request, implementation branch, or plan) inside the
+prelude's own worker process group, with a deadline on every external command
+(D3), and classifies the evidence paths with the merge gate's own classifier,
+called in a new path-only mode (D4, D5). The prelude then decides the outcome with
 one jq function that implements the spec's decision matrix (D7) and adds an
 "Expected merge risk" section to `confirmationSummary`, plus a machine-readable
 `expectedRisk` object (D8). Nothing else in the policy output changes (D10).
@@ -22,8 +23,9 @@ Documentation gains the "map product paths to `low`" note, and every
 **Estimated complexity**: L
 
 **Rationale**: new evidence-gathering logic with ten matrix outcomes, a new
-path-only classifier mode, a plan path extractor (parser-risk), a bounded
-child process inside an already supervised prelude (concurrency), four
+path-only classifier mode, a plan path extractor (parser-risk), per-call
+deadlines on child commands inside an already supervised prelude
+(concurrency), four
 extended test suites, and about a dozen guidance surfaces.
 
 **Dependencies**: #1949 (project path risk maps) and #1048 (orchestration
@@ -77,7 +79,9 @@ Each decision is stated here once. Every other section refers to it by label.
 - **D2 — Stage placement and deadline share.** The stage runs after `policy`
   (it needs the effective policy and base) and before the summary is
   assembled. The supervisor's allowed stage names (`run-bounded-prelude.sh`
-  line 65, V5) gain `expected_risk`. The stage's share is
+  line 65, V5) gain `expected_risk`; that is the only change to the
+  supervisor block. The stage's share, computed by one prelude function
+  `expected_risk_share_seconds`, is
   `min(EXPECTED_RISK_SHARE_MAX_SECONDS, floor(budget / 3), budget - elapsed - EXPECTED_RISK_OUTPUT_RESERVE_SECONDS)`
   seconds, with `EXPECTED_RISK_SHARE_MAX_SECONDS=30`,
   `EXPECTED_RISK_OUTPUT_RESERVE_SECONDS=5`, `budget` from
@@ -85,294 +89,94 @@ Each decision is stated here once. Every other section refers to it by label.
   worker's `$SECONDS`. A share below 1 second skips the lookup and records
   "evidence lookup timed out" (row 2). With the default budget the share is
   30 seconds, which leaves the rest of the budget for the existing stages.
-- **D3 — Bounded child, never fetching.** The prelude runs the evidence step
-  as one child process under an inline Python runner (same pattern as the
-  prelude supervisor, V5, and `resolve-reviewer-availability.sh`, V12). The
-  runner is a quoted heredoc in `run-bounded-prelude.sh` with the marker
-  `PY_EXPECTED_RISK_RUNNER`. It starts the child as a small launcher,
-  `Popen([sys.executable, "-I", "-c", EXPECTED_RISK_LAUNCHER, <registry
-  path>, <evidence argv>...], start_new_session=False)`, with no
-  `preexec_fn` and the default `close_fds`. The launcher registers itself,
-  makes itself the leader of its own process group (`os.setsid()`) and
-  then `exec`s the evidence command (see the registration protocol below).
-  `Popen` therefore returns as soon as the launcher interpreter has been
-  `exec`ed, and the runner's share deadline, which starts before `Popen`,
-  covers process creation, registration and execution. On expiry the
-  runner sends TERM, then KILL, both to the pid (`os.kill(pid, ...)`) and
-  to the group (`os.killpg(pid, ...)`), ignoring `ProcessLookupError` and
-  `PermissionError`: before `setsid` the launcher is an ordinary member of
-  the worker group (its group id is not its pid), and after `setsid` the
-  group id equals the pid. It then applies the group id reuse ordering
-  below and exits `124`, which the prelude maps to Unknown
-  `evidence_timeout` within the share, so the prelude still completes
-  successfully (AC14). It also installs TERM and INT handlers that, like
-  share expiry, signal both the pid and the group before exiting, as a
-  first line of cleanup only.
-  **The outer supervisor owns the child group.** The runner's handlers are
-  not the guarantee, because the supervisor kills the worker group, runner
-  included, and a delayed runner or a child that ignores TERM would then be
-  left running. The supervisor therefore also kills every child group,
-  through a registry file and a lock protocol that does not depend on
-  timing:
-  - The supervisor creates an empty registry file in its own
-    `TemporaryDirectory`, next to the stage file, and passes its path to the
-    worker as `_BOUNDED_PRELUDE_CHILD_GROUPS_FILE` (alongside
-    `_BOUNDED_PRELUDE_STAGE_FILE`). The registry holds one line per child
-    (`<pid>\n`) and, once teardown starts, the sentinel line `closing\n`.
-  - **Child registration** (in the launcher, a separate interpreter after
-    `exec`, so no Python handler of the runner exists in it). The launcher
-    is the fixed Python source string `EXPECTED_RISK_LAUNCHER` in the runner
-    block, run with `python3 -I -c`. Its steps, in order:
-    1. reset SIGTERM and SIGINT to `SIG_DFL` and unblock them with
-       `signal.pthread_sigmask(SIG_UNBLOCK, ...)`, because a blocked mask
-       survives `exec` (V28);
-    2. `registry_lock`: open the registry (`O_RDWR | O_APPEND | O_CLOEXEC`)
-       and take `fcntl.flock(fd, LOCK_EX | LOCK_NB)`, retried every 10 ms
-       for at most `LOCK_WAIT_SECONDS` (0.5 s); on expiry,
-       `os._exit(EXPECTED_RISK_REGISTRY_CLOSED_EXIT)` (fixed code `97`);
-       the launcher never blocks on the lock;
-    3. `registry_is_closing`: if the registry has a `closing` line,
-       `os._exit(97)`;
-    4. `registry_append_pid`: write `<own pid>\n` in one `os.write`; the
-       pid becomes the group id at the next step;
-    5. `become_group_leader`: `os.setsid()`;
-    6. `registry_unlock`: release the lock and close the descriptor;
-    7. `os.execvp` the evidence command, which keeps the same pid and
-       group; an `OSError` from `execvp` is caught and ends the launcher
-       with `os._exit(1)`, which the runner maps to `evidence_unavailable`
-       (internal).
-    Every open of the registry, by the launcher, the runner or the
-    supervisor, uses `O_CLOEXEC`. The runner block defines its own helpers
-    at module level and runs its main logic only under
-    `if __name__ == "__main__":`; tests import the extracted block and
-    replace `EXPECTED_RISK_LAUNCHER` with a test-only launcher variant that
-    adds pause points between these steps, so no production test hook
-    exists. **Invariant:** at every instant the launcher is either still
-    in the worker group, or its pid is already in the registry, because the
-    write (step 4) precedes `setsid` (step 5). The critical section does no
-    I/O other than one local append, and `flock` is released by the kernel
-    if the launcher dies holding it. A launcher stopped or delayed inside
-    registration no longer holds up the runner: `Popen` has already
-    returned, the share deadline still runs, and the runner's KILL to the
-    pid ends it and releases the lock.
-  - **Supervisor teardown.** The supervisor block is restructured so its
-    body is `main(argv)` with module-level helpers, run under
-    `if __name__ == "__main__": main(sys.argv)`; the prelude's
-    `python3 - <script> ...` invocation runs it as `__main__`, so its
-    behavior is unchanged, and a test can import it and wrap the helpers.
-    `stop_tree()` first calls `registry_close_and_read(path)`, a bounded
-    teardown made of named steps: `registry_try_lock(path, seconds)` (open
-    with `O_RDWR | O_APPEND | O_CLOEXEC`, then `flock(LOCK_EX | LOCK_NB)`
-    retried every 10 ms for at most `seconds`; it never blocks),
-    `registry_mark_closing(fd)` (append `closing\n`),
-    `registry_read_entries(fd)`, `registry_read_unlocked(path)` and
-    `registry_unlock(fd)`, with `LOCK_WAIT_SECONDS = 0.5`:
-    1. `registry_try_lock(path, LOCK_WAIT_SECONDS)`.
-    2. **Acquired** (the normal case). The supervisor keeps the lock from
-       acquisition until every signal is sent: append `closing`, read the
-       entries, send TERM to every entry and then to the worker group,
-       pause as today, send KILL to every entry and then to the worker
-       group, and only then unlock. No child can register or call
-       `setsid` after the sentinel: a launcher that reaches registration
-       later sees `closing` (or cannot get the lock) and exits without
-       `exec`. **Reservation:** every signalled id stays reserved until its
-       KILL. A leader can be reaped only by its parent, the runner, which
-       reaps only inside its own locked section (see "Group id reuse"),
-       or by the system after the runner dies. The runner cannot take the
-       lock while the supervisor holds it, and it dies only from the
-       supervisor's KILL to the worker group, which comes after the KILL
-       to every entry (or from its own exit, which follows its locked
-       remove-and-reap).
-    3. **Not acquired** (the holder is stopped, for example by SIGSTOP, or
-       descheduled: a launcher inside registration, or the runner inside
-       its remove-and-reap section). The fallback always uses this order:
-       (0) send SIGSTOP to the worker group, which freezes the runner and
-       any launcher still in the worker group; (i) read the registry
-       without the lock (entries E0, complete lines only) and send KILL to
-       every entry in E0; (ii) send KILL to the worker group; (iii) read
-       again without the lock (E1) and send KILL to every entry in E1 but
-       not in E0.
-       **Reservation:** after (0) the runner can neither reap (it is
-       stopped) nor die before (ii) (SIGSTOP does not end it, so its
-       children are not handed to the system), so every leader named in
-       E0 is unreaped when (i) signals it. The runner rewrites the file
-       before it reaps, inside its locked section, so a leader it had
-       already reaped before (0) is no longer in the file; and it removes
-       an entry only after that child's group has exited and been killed,
-       so an entry missing from a read of a half-rewritten file belongs to
-       a group that is already dead.
-       **No escape:** a launcher writes its pid before `setsid`. At the
-       instant of (0) it is either still in the worker group, so it is
-       frozen (it can neither write nor call `setsid`) and dies at (ii),
-       or it has already called `setsid` after a completed write, so E0
-       contains it and (i) kills it. This also covers the (e3) escape
-       variant. (ii) kills the runner, so no new launcher can start after
-       it. E1 but not E0 is therefore expected to be empty; (iii) is a
-       defensive re-check, not a correctness step. SIGKILL also ends
-       stopped processes.
-       The kernel releases the `flock` when the holder dies, so
-       `stop_tree()` then retries `registry_try_lock` for up to another
-       `LOCK_WAIT_SECONDS`; this retry only serves to write `closing`. If
-       it succeeds, it appends `closing`, re-reads the entries, sends KILL
-       to any entry not yet signalled and unlocks. If the lock is still
-       unavailable after that bound, the final fallback repeats steps (0)
-       to (iii), skips `closing`, and continues.
-    4. Reap the worker as described below and exit.
-    Teardown time is bounded: at most about `0.5 + 0.1 + 0.5` seconds of
-    lock waits and pause, plus the reap of a worker that has received
-    KILL. Correctness depends neither on the pause length nor on the lock
-    holder making progress. Parsing accepts
-    only complete `\n`-terminated lines that are a decimal integer greater
-    than 1 and not the supervisor's own process group; the `closing` line
-    and malformed or partial lines are skipped. The registry read and
-    every signal to a recorded group are wrapped in `try` and ignore
-    `OSError` (including `ProcessLookupError` and `PermissionError`), so
-    `stop_tree()` never raises and the timeout path still exits `124`. It
-    never logs a group id or path, and the stderr contract is unchanged.
-    The `interrupted` TERM/INT handler calls the same `stop_tree()`.
-    **Re-entrancy.** A TERM or INT arriving while `stop_tree()` holds the
-    lock would re-enter `stop_tree()` through `interrupted`, and a second
-    `flock(LOCK_EX)` on a separate open in the same process blocks forever
-    (V27). So `stop_tree()` first blocks SIGTERM and SIGINT with
-    `signal.pthread_sigmask(SIG_BLOCK, ...)`, then sets a `stopping` flag,
-    runs the whole locked section (or the fallback) through the last
-    KILL and the unlock, stores the entries, and restores the previous
-    mask in a `finally`. A nested call (a signal delivered after the mask
-    is restored) sees `stopping` set, skips the lock and reuses the stored
-    entries; their KILLs have already been sent, so it only repeats
-    signals to the worker group. A signal that arrives before
-    the mask is set simply makes that handler the first `stop_tree()` call.
-    **Worker reaping without Popen's lock.** CPython's `Popen.wait()` and
-    `Popen.poll()` take a non-reentrant internal lock (`_waitpid_lock`), so
-    a nested `stop_tree()` that called them while the outer call was inside
-    one would block forever. The supervisor therefore never calls
-    `Popen.poll()`, `Popen.wait()` or `Popen.communicate()`:
-    - the main path waits for the worker by polling
-      `os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)`
-      every 50 ms until the budget expires, and on exit reaps it with
-      `os.waitpid(pid, 0)`. With `code = os.waitstatus_to_exitcode(status)`,
-      the supervisor exits `code if code >= 0 else 128 - code`, the same
-      mapping as today's `result if result >= 0 else 128 - result`, so a
-      worker killed by signal N (`code == -N`) still exits `128 + N`;
-    - inside `stop_tree()`, the existing reap between TERM and KILL (for
-      macOS's zombie-only group) uses `os.waitpid(pid, os.WNOHANG)`, and the
-      final reap is the named step `reap_worker(pid)`, which calls
-      `os.waitpid(pid, 0)`; both tolerate `ChildProcessError` and set a
-      `worker_reaped` flag, so a second reap is a no-op;
-    - a nested call (`stopping` already set) sends its signals and exits
-      without any wait; the system reaps the worker after the supervisor
-      exits.
-    **Guarantee.** Teardown completes in bounded time even if the lock
-    holder is stopped (SIGSTOP) or descheduled indefinitely, and it never
-    loses a child: the holder is always in the worker group or in the
-    registry, and both are sent KILL. A TERM or INT delivered at any point
-    in `stop_tree()` ends the supervisor after at most the nested call's
-    signals and the existing pause: no call path blocks on a lock the same process holds
-    (neither the registry `flock`, which is only ever tried without
-    blocking and never with TERM/INT unblocked, nor Popen's wait lock,
-    which is never taken), and the nested call performs no blocking wait.
-    **Unchanged contract.** `main()` sets `sys.excepthook` first, before
-    parsing the budget, exactly as the current block does at its top, so an
-    unexpected supervisor error still prints only
-    `bounded-prelude: result=error stage=supervisor`. The timeout line stays
-    `bounded-prelude: result=timeout stage=<stage> budget_seconds=<n>`, the
-    JSON timeout object and exit `124` stay, invalid budgets still exit
-    `64`, and a worker killed by signal N still maps to exit `128 + N`. T4
-    pins each of these (see "Supervisor contract" in the Testing Strategy).
-  - **Runner failures.** A `Popen` exception (the launcher interpreter
-    could not be started) or a child exit status of
-    `EXPECTED_RISK_REGISTRY_CLOSED_EXIT` (`97`: lock not acquired within
-    its bound, or `closing` present) makes the runner exit nonzero, which
-    maps to `evidence_unavailable` (internal). The runner still blocks
-    SIGTERM and SIGINT around the `Popen` call, restoring its mask in a
-    `try`/`finally`, for one reason only: the pid-known handoff, so a
-    runner TERM/INT handler never runs while the child's pid is unknown (a
-    signal sent in that interval stays pending and runs the handler, with
-    the pid, right after). It is not needed for the child's sake, because
-    no Python handler of the runner runs in the launcher; the launcher
-    unblocks the inherited mask itself (step 1). **Share bound:** the
-    share deadline covers creation, registration and execution, so a
-    launcher that is stopped or delayed at any of its steps (1 to 7) yields
-    Unknown within the share and the prelude still completes successfully.
-    **Residual window:** `Popen` itself blocks for microseconds of C code
-    between `fork` and the `exec` of the launcher interpreter, before the
-    runner can apply any deadline. Only an outside actor stopping a pid it
-    cannot know yet could hold the child there, and even then the outer
-    prelude budget still bounds the run through the supervisor's bounded
-    teardown.
-  - **Group id reuse.** The runner never reaps the child's leader before
-    its entry is removed. On every runner exit path (normal exit, share
-    timeout, and the runner's TERM/INT handlers) it uses one ordering:
-    1. detect that the leader has exited without reaping it, with
-       `os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)`
-       polled every 50 ms (on the timeout and signal paths, after sending
-       TERM, pausing and sending KILL to the pid and the group);
-    2. send KILL to the group to sweep any leftover descendant, ignoring
-       `ProcessLookupError` and `PermissionError` (macOS returns
-       `PermissionError` for a group whose only member is an unreaped
-       zombie, V25);
-    3. `registry_remove_and_reap(path, pid)`: with SIGTERM and SIGINT
-       blocked (as in `stop_tree()`), take `LOCK_EX` on an `O_RDWR |
-       O_APPEND | O_CLOEXEC` descriptor, waiting without a bound; read
-       every line; rewrite the file in place on that locked descriptor
-       (`os.ftruncate(fd, 0)` and one `os.write` of the remaining lines,
-       keeping every other line, including `closing`), never through a
-       temporary file and rename; then reap the leader with
-       `os.waitpid(pid, 0)` while still holding the lock; then unlock and
-       restore the mask (in a `try`/`finally`). The reap is idempotent: it
-       tolerates `ChildProcessError` and sets a `reaped` flag that later
-       paths check first, and a `deregistered` flag lets a runner handler
-       that runs afterwards skip the steps already done.
-       **Lock invariant:** while any process holds the registry lock, the
-       runner cannot reap a registered leader. The wait is unbounded on
-       purpose: at this point the runner's only child has already exited,
-       so the only process that can hold the lock is the supervisor, whose
-       normal-path hold ends after its signals and whose teardown kills
-       the runner anyway. A bound here would let the runner give up, exit
-       and hand its unreaped child to the system, which could then reap it
-       while the supervisor is still signalling.
-    The runner never calls `Popen.poll()`, `Popen.wait()` or
-    `Popen.communicate()` before step 3's reap, because each of those can
-    reap the leader. Until step 3 reaps it, the unreaped leader keeps its
-    pid, and with it the
-    group id, from being reused, so every id in the registry belongs to a
-    group this run created, and the supervisor's reads and signals happen
-    either under the lock or with the runner frozen (step 3 of the
-    supervisor teardown), so no id it signals can have been reaped in
-    between. If the runner is killed before step 3, the entry stays; the
-    runner is killed only by the supervisor's `stop_tree()`, after the KILL
-    to every entry it read, and the registry is deleted with the run's
-    temporary directory right after.
-  `os.killpg` reaches only
-  processes still in that group. The evidence step therefore calls `gh` and
-  `git` directly and never through `gh_api_bounded`, `timeout` or `setsid`,
-  because those can move a descendant into another process group or session
-  and out of reach of the kill. The AC14 marker check (T4) enforces this: a
-  stub that outlives the kill writes a marker file that the test asserts
-  never appears. The child's stdout goes to a file under the
-  prelude's existing `tmp_dir`. Its stderr goes to `/dev/null`, because the
-  prelude's success path prints only stage metadata on stderr (V5). Every
-  failure maps to an Unknown outcome. None fails the prelude (BR5, BR8).
+- **D3 — In-group evidence with per-call deadlines, never fetching.** The
+  evidence step runs inside the prelude's worker, in the worker's own process
+  group, and bounds every external command it runs by the D2 share.
+  - **Share deadline.** Before its first command, the stage computes one
+    absolute deadline in epoch seconds, `now + share` (D2), and passes it to
+    every call. A call that would start at or after the deadline does not
+    start and counts as a timeout.
+  - **Per-call helper.** Every external command of the evidence step (each
+    `gh` and `git` call, the classifier in `--paths-only` mode and
+    `workflow-risk-paths.py --plan-paths`) runs through one helper,
+    `workflow_expected_risk_call <deadline> <output-file> <argv>...`, in
+    `workflow-lib.sh`. It is a bash function that runs a short inline Python
+    block (quoted heredoc `PY_EXPECTED_RISK_CALL`) with `python3 -I` as an
+    ordinary child of the worker shell, with stdin, stdout and stderr all
+    redirected to `/dev/null`, so nothing it starts inherits the prelude's
+    own output. The Python block:
+    1. returns `124` without starting anything when
+       `deadline - time.time() <= 0`;
+    2. starts the command with `subprocess.Popen(argv, stdin=DEVNULL,
+       stdout=<output file>, stderr=DEVNULL, start_new_session=False)`: no
+       shell, no `preexec_fn`, default `close_fds`; the output file is a
+       regular file in the prelude's own `tmp_dir`, never a pipe;
+    3. waits with `proc.wait(timeout=deadline - time.time())`;
+    4. on `subprocess.TimeoutExpired` calls `proc.kill()` (SIGKILL by pid to
+       its own child, which it has not reaped, so the pid cannot have been
+       reused), then `proc.wait()`, and returns `124`;
+    5. otherwise returns the command's exit status, except that a command's
+       own `124`, or death by a signal, becomes `1`, so `124` means only
+       "the share expired"; a command that cannot start (`OSError`) gives
+       `127`.
+    It never calls `communicate()`, never signals a process group, and
+    installs no Python signal handlers, so the default action of SIGTERM
+    and SIGINT applies to it.
+  - **Mapping.** The evidence step reads an output file only after a zero
+    status. On the first `124` it stops, skips the remaining steps and
+    prints the Unknown `evidence_timeout` result (D8). Other statuses follow
+    D6 (for example a missing ref or a failed lookup). None fails the prelude
+    (BR5, BR8, AC14).
+  - **Why this bounds the stage.** Every external command shares the one
+    deadline, and the bash steps between commands only run `jq` over output
+    already read. SIGKILL also ends a stopped command (V26). Because output
+    goes to a regular file, a descendant that keeps the descriptor open
+    cannot delay the wait, which ends when the direct child exits; a pipe
+    read with `communicate()` would wait for end of file instead (V26).
+  - **The outer supervisor stays as it is.** The helper and its command
+    stay in the worker's process group: no new session, and the evidence
+    step never uses `setsid`, the `timeout` command or `gh_api_bounded`,
+    which could move a descendant out of that group. The supervisor's
+    existing kill of the worker group on its timeout or on an interrupt
+    (V5) therefore reaches them. `run-bounded-prelude.sh` gains only
+    `expected_risk` in the stage allowlist (D2); its supervisor block,
+    `stop_tree()` and worker environment are unchanged.
+  - **Accepted residual.** A helper process that `gh` itself spawns can
+    outlive a killed `gh` call. It stays in the worker group, so on an outer
+    timeout the supervisor's teardown reaches it; after a successful
+    prelude run it may finish after the prelude exits. It holds none of the
+    prelude's descriptors. To keep each call self-contained, every `gh pr`
+    call passes `-R <owner>/<repo>`, and every `gh api` call names the
+    repository explicitly (`repos/<owner>/<repo>/...` paths and GraphQL
+    `owner`/`name` variables, never the `{owner}`/`{repo}` placeholders).
+    The slug comes from `WORKFLOW_TARGET_GITHUB_REPO` when set and valid,
+    as in `repo_slug` (V7), otherwise from one
+    `gh repo view --json nameWithOwner` call made through the helper; an
+    unresolved slug maps to `evidence_unavailable`.
 - **D4 — Evidence step: `workflow_expected_risk_evidence`.** A new function in
   `workflow-lib.sh` (the prelude already sources it, and the existing
   single-item evidence helpers live there, V7). Arguments: the scope file, the
-  effective base branch, and the repository root. It applies the steps in D6
+  effective base branch, the repository root, the absolute share deadline
+  and a work directory inside the prelude's `tmp_dir` for the per-call output
+  files. Every external command goes through `workflow_expected_risk_call`
+  (D3). It applies the steps in D6
   in order, makes only the lookups the next step needs, and prints one JSON
   object `{evidence, classification}` (shape in D8). It uses only read-only
-  calls: `gh pr view`, `gh pr diff --name-only`, `gh api graphql` with a
+  calls: `gh repo view --json nameWithOwner` (only when the slug is not
+  configured, D3), `gh pr view`, `gh pr diff --name-only`, `gh api graphql` with a
   `query` (never a `mutation`) passed inline as `-f query=...`, so the query
   text (which contains `refPrefix` for the branch lookup) appears in the
   command's arguments, never through `--input` or a file, which the runbook's
   Step 7 shim relies on; `gh api` GET on
-  `repos/{owner}/{repo}/compare/<base>...<oid>` (always pinned to a commit
-  oid, D6 step 6) and `repos/{owner}/{repo}/contents/...?ref=<sha>`, and local `git for-each-ref`,
+  `repos/<owner>/<repo>/compare/<base>...<oid>` (always pinned to a commit
+  oid, D6 step 6) and `repos/<owner>/<repo>/contents/...?ref=<sha>`, and local `git for-each-ref`,
   `git rev-parse`, `git cat-file -e`, `git rev-list --count` and
   `git diff --name-only`. `gh pr view` covers both reads of an open pull
   request's `headRefOid` in D6 steps 4 and 8 (before and after the diff),
   and `git for-each-ref` and `git rev-parse` cover the pinned local tips and
-  base; no other verb is added for the snapshot checks. The child-group
-  registry (D3) is a local temporary file inside the prelude supervisor's
-  own temporary directory, not repository or tracker state. It never runs `git fetch`, `git pull` or
+  base; no other verb is added for the snapshot checks. The per-call output
+  files (D3) are local temporary files in the prelude's `tmp_dir`, not
+  repository or tracker state. It never runs `git fetch`, `git pull` or
   `git remote update` (BR8, AC10).
 - **D5 — Reuse the classifier's path logic: `--paths-only` mode.**
   `run-epic-risk-classifier.sh` gains `--paths-only`, valid only with
@@ -566,12 +370,12 @@ Each decision is stated here once. Every other section refers to it by label.
   Rows 9 and 10 are reachable only with a selected source and a
   classification (D6 never selects a source without paths).
 - **D8 — Data shapes.**
-  - Child output: `{"evidence": {"status": "selected"|"unknown"|"already_merged", "reasonCode": <code or null>, "reasonDetail": "pull_request"|"branch"|"plan"|"internal"|null, "moved": true|false, "source": {"kind": "pull_request"|"branch"|"plan"|"none", "number", "sha", "name", "path", "location"}, "paths": [...]}, "classification": {risk, files} | null}`.
+  - Evidence step output: `{"evidence": {"status": "selected"|"unknown"|"already_merged", "reasonCode": <code or null>, "reasonDetail": "pull_request"|"branch"|"plan"|"internal"|null, "moved": true|false, "source": {"kind": "pull_request"|"branch"|"plan"|"none", "number", "sha", "name", "path", "location"}, "paths": [...]}, "classification": {risk, files} | null}`.
   - Decision input: `{evidence, classification, delegatedMerge, ceiling: {value, source}, maxRiskLine, maxRiskFlagGiven}`.
   - Prelude output (additive): `policyRecommendation.expectedRisk` =
     `{advisory: true, outcome, outcomeLabel, level, reasonCode, reason, evidenceReasonCode, evidenceReasonDetail, evidenceMoved, evidenceReason, source: {kind, text, number, sha, name, path}, ceiling: {value, source, text}, maxRiskLine, delegatedMerge, contributingPaths: [{path, risk, reason, floor}], contributingPathsMore, mapPointer, floorNote, lowCeilingHint}`
     and `policyRecommendation.confirmationSummary.expectedRiskLines` (array of
-    strings). `evidenceReasonDetail` copies the child's `reasonDetail`
+    strings). `evidenceReasonDetail` copies the evidence step's `reasonDetail`
     (`pull_request`, `branch`, `plan`, `internal` or `null`) and
     `evidenceMoved` copies its `moved` boolean, so a consumer can tell a
     moved pull request from a moved plan. Neither field is added for `--epic` or `--items` (D1).
@@ -603,7 +407,7 @@ Each decision is stated here once. Every other section refers to it by label.
   summary does not waive a later Gate 5 risk stop.
   The prelude runs under `set -euo pipefail`, so its own steps for this
   stage are guarded too. Each of them is wrapped in an `if !` guard: validating
-  the child's JSON (object with `evidence` and `classification`, the D8
+  the evidence step's JSON (object with `evidence` and `classification`, the D8
   value types, `classification.files` an array of objects with string
   `path` and `risk`, and `moved: true` only together with status `unknown`,
   reason code `evidence_unavailable` and detail `pull_request` or `plan`;
@@ -623,7 +427,7 @@ Each decision is stated here once. Every other section refers to it by label.
   deliberate exception to the spec's UX rule that the section appears in
   every `/run-item` summary: a summary without the section is preferred over
   a failed prelude (BR5, BR8 "never makes the prelude fail"). T4 checks
-  this with well-formed child JSON whose `classification.files` has the
+  this with well-formed evidence JSON whose `classification.files` has the
   wrong type.
 - **D11 — Plan path extraction: `workflow-risk-paths.py --plan-paths`.** A new
   mode of the existing helper reads a plan document on stdin and prints
@@ -948,11 +752,8 @@ All commands run in the plan worktree at revision `91b4caf9` (V1) on
 | V22 | Open Questions confirmed | `gh issue view 1449 --json comments` filtered on the comment title | comment by the maintainer at 2026-12-10T17:50:54Z, [issuecomment-7595191873](https://github.com/lhpaul/ai-dev-framework-template/issues/1449#issuecomment-7595191873): confirms no pause on exceeds, `/run-item` (and `/run-item-work`) only, and hub-mode Unknown "product repository not resolved" |
 | V23 | Compare API file cap | GitHub REST documentation, "Compare two commits" (`https://docs.github.com/en/rest/commits/commits#compare-two-commits`), as cited in the Step 7a plan review; not re-inspected from this worktree | the changed-file list is limited to 300 files for the whole comparison and is not paged. The design does not depend on the exact number being current: any list at or above 300, or a missing list, maps to `evidence_unavailable` |
 | V24 | Enforcement-surface allowlist | `sed -n 145,160p scripts/development-workflow/security-advisory-classifier.sh` | `ENFORCEMENT_SURFACE_FILES` includes `scripts/development-workflow/run-epic-risk-classifier.sh` (line 155) |
-| V25 | `os.waitid` and zombie group signalling on macOS | a scratch `python3 -I` script on this machine (Darwin, Python 3.14.8): `Popen(['sleep','0.3'], start_new_session=True)`, then `os.waitid(P_PID, pid, WEXITED \| WNOHANG \| WNOWAIT)` before and after exit, `os.killpg(pid, SIGKILL)` on the unreaped group, `wait()`, then `os.killpg(pid, 0)` | `os.waitid`, `WNOWAIT` and `P_PID` exist; `waitid` returns `None` while running and a result after exit without reaping; `killpg` on the zombie-only group raises `PermissionError`; after reaping, `killpg(pid, 0)` raises `ProcessLookupError` |
-| V26 | `flock`, `setsid` in `preexec_fn` and the sentinel exit on macOS (recorded for an earlier revision that registered in `preexec_fn`; the `flock` and sentinel behavior still applies to the launcher, V28) | a scratch `python3 -I` script on this machine (Darwin, Python 3.14.8): a `preexec_fn` that opens a registry, takes `fcntl.flock(LOCK_EX)`, checks for `closing`, writes its pid, calls `os.setsid()` and unlocks; then the same after appending `closing` under the lock, with `Popen(['touch', 'marker'])` | first run: `os.getpgid(child) == child pid` and the registry holds that pid; sentinel run: the child exits `97` (the fixed code) and `marker` is never created, so `os._exit` in `preexec_fn` stops the child before `exec` and `Popen` returns normally |
-| V27 | Signal reset in `preexec_fn` and `flock` self-deadlock on macOS (the signal-reset part was recorded for the earlier `preexec_fn` design; the launcher's reset is V28; the self-deadlock part still applies) | a scratch `python3 -I` script on this machine (Darwin, Python 3.14.8): the parent installs a SIGTERM handler and blocks SIGTERM/SIGINT around `Popen(['sleep','5'], preexec_fn=...)`, whose `preexec_fn` sets both to `SIG_DFL`, unblocks them and calls `setsid`; the parent restores its mask and sends TERM to the group; then two separate `os.open` descriptors on one file in one process, `LOCK_EX` on the first and `LOCK_EX \| LOCK_NB` on the second | the child is killed by SIGTERM (so the reset and unblock reach the exec'd command); the second lock raises `BlockingIOError`, so a blocking second lock in the same process would deadlock, as the 7a review found |
-| V28 | Post-`exec` launcher on macOS | a scratch `python3 -I` script on this machine (Darwin, Python 3.14.8): the parent blocks SIGTERM/SIGINT, then runs `Popen([sys.executable, '-I', '-c', LAUNCHER, reg, 'sleep', '5'])`, where `LAUNCHER` resets TERM/INT to `SIG_DFL`, unblocks them, takes `flock(LOCK_EX \| LOCK_NB)` with a 0.5 s retry bound, checks for `closing`, writes its pid, calls `os.setsid()`, unlocks and calls `os.execvp`; the parent restores its mask and sends TERM to the group | `Popen` returned in about 1 ms; `os.getpgid(pid) == pid`; the registry holds exactly that pid; `ps` shows the process as `sleep` (the `exec` happened with the same pid); TERM to the group killed it, so the inherited blocked mask was unblocked after `exec` |
-| V29 | Performance suite fixture copies the prelude | `grep -n "shutil.copy(SCRIPTS / 'run-bounded-prelude.sh'" scripts/development-workflow/tests/test-bounded-prelude-performance.py` | line 111, in `fixture()`, which copies `run-bounded-prelude.sh` into the test's temporary tree and writes a fixture `workflow-lib.sh` next to it, so a test can edit the copy's text without touching the real script |
+| V25 | Performance suite fixture copies the prelude | `grep -n "shutil.copy(SCRIPTS / 'run-bounded-prelude.sh'" scripts/development-workflow/tests/test-bounded-prelude-performance.py` | line 111, in `fixture()`, which copies `run-bounded-prelude.sh` into the test's temporary tree and writes a fixture `workflow-lib.sh` next to it, so a test can edit the copy's text without touching the real script |
+| V26 | Per-call wait and kill on macOS | a scratch `python3 -I` script on this machine (Darwin 27.0.0, Python 3.14.8): `Popen(argv, stdin=DEVNULL, stdout=<regular file>, stderr=DEVNULL, start_new_session=False)`, then `wait(timeout=...)` and, on `TimeoutExpired`, `kill()` and `wait()`, for (a) a child that stops itself with SIGSTOP (timeout 1 s), (b) `sleep 30` (timeout 1 s), (c) a child that starts `sleep 5` and prints a line (timeout 3 s); (d) the same as (c) with `stdout=PIPE` and `communicate(timeout=3)` | (a) timed out after 1.01 s and `os.kill(pid, 0)` then raised `ProcessLookupError`; (b) timed out after 1.0 s, pid gone; (c) exit `0` after 0.02 s although the grandchild still held the output file; (d) `TimeoutExpired` after 3.0 s, because the grandchild held the pipe open |
 
 ---
 
@@ -1000,7 +801,6 @@ consumer greps below at `91b4caf9`, across `scripts/`, `.github/`, `.claude/`,
 | prelude JSON (adds `expectedRisk`, `expectedRiskLines`) | `/run-item` surfaces (V15) reading `confirmationSummary` | agent prints the summary | the section appears; no existing field changes (D10) |
 | prelude text output | human operator | `jq -r` renderer 810-823 | one section between `Effective policy:` and `Human checkpoints:` for item scope only (D1) |
 | `read_guardrails_json` (emits internal `explicit_stage_keys`) | prelude guardrails stage; prelude `.guardrails` output for every scope mode; tests in `test-run-bounded-prelude.sh` reading `.guardrails.section`, `.mode`, `.stages.*` | Python block → JSON → flag copied to a shell variable → `del(.explicit_stage_keys)` → `json_get`, the D7 inputs and the output snapshot | `.guardrails` keys and values identical to today in item, epic and items runs; only the copied flag reaches the ceiling input. T4 asserts the epic and items `.guardrails` key sets equal today's |
-| supervisor `stop_tree()` (adds registry groups) and worker env (adds `_BOUNDED_PRELUDE_CHILD_GROUPS_FILE`) | supervisor timeout path; `interrupted` TERM/INT handler; worker (reads only the stage, trace and new registry variables); `test-bounded-prelude-performance.py` timeout cases | `python3 - <script> ...` runs the block as `__main__` → `main(argv)`; timeout or signal → `stop_tree()` → signals blocked, `stopping` set → bounded `LOCK_NB` lock → append `closing`, read, TERM to the entries and the worker group, pause, KILL to the entries and the worker group, unlock (or, if the lock stays held: SIGSTOP to the worker group, unlocked read, KILL to every entry, KILL to the worker group, defensive re-read) → mask restored; an empty registry signals only the worker group | unchanged for epic, items and every run without an evidence child: the registry is empty, so only the worker group is signalled, as today; the one new step is an uncontended non-blocking lock on an empty local file before the signals; no new stderr text |
 | supervisor stage allowlist | timeout diagnostic, `test-bounded-prelude-performance.py` 155 and 171 | timeout → stage name read from the stage file | `expected_risk` is reported instead of `unknown` |
 | `HEAD_REF_TEAM_PREFIX_RE`, `HEAD_REF_IMPL_KIND_RE` (moved, D9) | resolver 428, 486, 594, 610, 758; performance test 96 (own copies) | resolver sources `workflow-lib.sh` at line 7 → constants defined before use | identical values, so resolver output is unchanged |
 
@@ -1023,7 +823,8 @@ stage.
   `maxRiskFlagGiven` false, and `ceiling.value != maxRiskLine`. Discharged in
   `expected_risk_section`. Checked by the T3 AC13 case.
 - The evidence lookup stays bounded. Scope: every item-scope prelude run.
-  Discharged by the D3 runner with the D2 share. Checked by T4 AC14.
+  Discharged by D3's per-call deadlines with the D2 share. Checked by T4
+  AC14 and cases (A) to (D).
 - Lookups stay read-only. Scope: every command D4 issues. Discharged by D4's
   command list. Checked by T4 AC10 (gh call log, git wrapper log, unfetched
   ref and `FETCH_HEAD`).
@@ -1031,7 +832,7 @@ stage.
   the compare `files` list in D6 step 6. Discharged in D6 step 6 (page to the
   end; a list at or above 300 files maps to `evidence_unavailable`). Checked
   by the T4 pagination and cap cases.
-- The prelude never fails on its own expected-risk steps. Scope: child JSON
+- The prelude never fails on its own expected-risk steps. Scope: evidence JSON
   validation, input computation, `expected_risk_section` and attachment in
   the prelude. Discharged by the D10 `if !` guards and fixed fallback.
   Checked by the T4 wrongly typed `classification.files` case.
@@ -1060,19 +861,12 @@ stage.
 ### Workflow scripts
 
 - [ ] `scripts/development-workflow/run-bounded-prelude.sh`: add
-      `expected_risk` to the supervisor's stage allowlist (D2); create the
-      child-group registry, export `_BOUNDED_PRELUDE_CHILD_GROUPS_FILE` and
-      extend `stop_tree()` with `registry_close_and_read()` and the signals to
-      every recorded group, with the signal mask and `stopping` guard,
-      replace `Popen.wait`/`poll` with `os.waitid`/`os.waitpid` and the named
-      `reap_worker` step, and
-      restructure the supervisor block as `main(argv)` with module-level
-      helpers (D3); add the `PY_EXPECTED_RISK_RUNNER` runner
-      block with the `EXPECTED_RISK_LAUNCHER` source string and its steps,
-      the pid-and-group share kill, `registry_remove_and_reap()`
-      and the reap ordering (D3); add the
-      `expected_risk` stage for item scope (D1); compute the share and run the
-      bounded child (D2, D3); compute `delegatedMerge`, `ceiling`,
+      `expected_risk` to the supervisor's stage allowlist (D2), the only
+      change to the supervisor block; add the `expected_risk` stage for item
+      scope (D1); add `expected_risk_share_seconds` and compute the absolute
+      share deadline before the first evidence command (D2, D3); call
+      `workflow_expected_risk_evidence` in the worker, with its output in
+      `tmp_dir` (D3, D4); compute `delegatedMerge`, `ceiling`,
       `maxRiskLine` and `maxRiskFlagGiven` (Delegated merge and ceiling
       inputs), including the internal `explicit_stage_keys` field in
       `read_guardrails_json`, removed from `guardrails_json` right after it is
@@ -1081,8 +875,9 @@ stage.
       fixed fallback (D8, D10); render the section (Section wording). Update
       `usage()` to mention the advisory section and its deadline share.
 - [ ] `scripts/development-workflow/workflow-lib.sh`: add
-      `workflow_expected_risk_evidence` (D4, D6) and receive the two moved
-      constants (D9).
+      `workflow_expected_risk_evidence` (D4, D6) and the per-call helper
+      `workflow_expected_risk_call` with its `PY_EXPECTED_RISK_CALL` block
+      (D3), and receive the two moved constants (D9).
 - [ ] `scripts/development-workflow/run-epic-risk-classifier.sh`: add
       `--paths-only` and the additive `files` output of `changed_file_risk`
       (D5); document the mode in `usage()`.
@@ -1209,194 +1004,43 @@ plus the smoke runbook.
   temporary git repositories; (b) end-to-end prelude runs over a temporary
   tree whose `scripts/development-workflow/` symlinks the real scripts and
   replaces only `run-item-scope-resolver.sh` (and `run-epic-scope-resolver.sh`
-  for the `--epic`/`--items` cases) with stubs; (c) timeout and stage-list
-  checks, including the outer-timeout race: extract the supervisor's
-  Python block from `run-bounded-prelude.sh` with `awk`, between the line
-  ending in `<<'PY_BUDGET'` and the line that is exactly `PY_BUDGET`, and
-  the runner block the same way between `<<'PY_EXPECTED_RISK_RUNNER'` and
-  `PY_EXPECTED_RISK_RUNNER` (following the function-extraction precedent,
-  V9). Run the supervisor as `python3 - <fake-worker>`, which is how the
-  prelude itself invokes it (its `sys.argv[1]` is the worker script), with
-  `BOUNDED_PRELUDE_TIMEOUT_SECONDS=2`. The fake worker runs the extracted
-  runner, whose child is a TERM-resistant descendant
-  (`trap '' TERM; sleep 5; touch <marker>`), and then itself ignores TERM
-  and sleeps past the budget, so the outer supervisor fires first.
-  Assertions: the supervisor exits `124`; the marker is absent when checked
-  about 8 seconds after the start (the primary assertion); polling
-  `os.killpg(pgid, 0)` for up to about 2 seconds after exit ends in
-  `ProcessLookupError` or `PermissionError` (macOS reaps orphaned zombies
-  asynchronously, V25); stderr contains no group id or path.
-  **Interruption inside registration.** Tests import the extracted runner
-  and supervisor blocks as modules. On the runner module they replace the
-  `EXPECTED_RISK_LAUNCHER` constant with a test-only launcher variant (the
-  same steps plus pause points between them); on the supervisor module
-  they wrap named steps. No production hook exists. Coordination uses
-  go-files, not timing, and no threads. In cases (a) and (e) the fake
-  worker passes the runner a share far above the supervisor's budget (for
-  example 30 seconds against 2), so the supervisor's teardown, not the
-  runner's share timeout, is what is tested; "the launcher" below is the
-  test variant:
-  (a) the supervisor runs with a 2-second budget over a fake worker that
-  runs the runner. The launcher takes the lock, writes a
-  `child-holds-lock` file and waits for a `go` file that the test never
-  creates, in two variants: at the point between `registry_lock` and
-  `registry_append_pid`, and between `registry_append_pid` and
-  `become_group_leader`. With the 0.5-second lock bound the supervisor no
-  longer waits for the holder; it kills it. Assertions: the supervisor
-  exits `124` within about 3 seconds of its deadline without `go` being
-  created; in the after-write variant, `registry_read_unlocked` returned
-  the child's pid; the registry ends with `closing` (the lock was acquired
-  on the retry after the holder died); the child's group is gone (polled,
-  accepting `ProcessLookupError` or `PermissionError`); and the marker
-  never appears;
-  (b) the launcher waits for a `go` file before `registry_lock`. A
-  separate test process calls the extracted `registry_close_and_read()` on
-  the test-owned registry (so the directory still exists) and then creates
-  `go`. Assertions: the child exits `97`
-  (`EXPECTED_RISK_REGISTRY_CLOSED_EXIT`) without `exec`, the marker never
-  appears, and the runner maps that exit to `evidence_unavailable`
-  (internal);
-  (c) re-entrancy: the supervisor's `registry_mark_closing` wrapper writes
-  an `in-lock` file and waits for a `go` file. The test waits for
-  `in-lock`, sends TERM to the supervisor, then creates `go`. Assertion:
-  the supervisor exits within 5 seconds of `go` (the TERM stays pending
-  while the lock is held, then the nested call runs without taking the
-  lock, so it does not block on its own registry lock);
-  (d) final-reap re-entrancy: the test wraps `os.waitpid` in the imported
-  supervisor module so that a blocking call (`options == 0`) on the
-  worker's pid writes an `in-reap` file and waits for a `go` file before
-  delegating. The fake worker ignores TERM (`trap '' TERM`), so it
-  survives the TERM and the pause, the non-blocking reap between TERM and
-  KILL finds it still running, and it dies only on KILL; the blocking
-  `os.waitpid` in `reap_worker` is therefore always reached. The test
-  waits for `in-reap` (the outer `stop_tree()` is inside `reap_worker`),
-  sends TERM to the supervisor, and asserts that `in-reap` appeared (so the
-  case cannot pass without reaching the blocking reap) and that the
-  supervisor exits within 5 seconds of the TERM, before `go` is created
-  (the nested call performs no wait).
-  (e) stopped or descheduled lock holder, in three variants:
-  (e1) the launcher takes the lock and stops itself with
-  `os.kill(os.getpid(), signal.SIGSTOP)` before `registry_append_pid`
-  (it is still in the worker group);
-  (e2) the launcher stops itself the same way after
-  `become_group_leader`, still holding the lock (it has left the worker
-  group and is in the registry);
-  (e3) escape attempt: the launcher first writes its own pid to a
-  `child-pid` file, takes the lock and waits, before
-  `registry_append_pid`, for a `read-done` file; the supervisor's
-  `registry_read_unlocked` wrapper calls the real read, writes
-  `read-done` and waits for a `go` file; once the child sees `read-done`
-  it appends its pid, calls `setsid`, writes `escaped`, and then keeps
-  holding the lock by waiting on a file that is never created. The test
-  reads `child-pid`, then polls `os.kill(pid, 0)` until it raises
-  `ProcessLookupError` (the child is gone) or `escaped` exists, and only
-  then creates `go`. With the correct order the worker-group SIGSTOP comes
-  before the read, so the launcher is frozen before it can see
-  `read-done`, dies at the worker-group KILL, and `escaped` is never
-  created. Extra assertion for (e3): `escaped` never
-  exists. The (e3) test's own teardown (a `finally`) sends KILL to the
-  pid from `child-pid` and to its group, ignoring errors, so a failing run
-  (for example under the planted proof) leaves no process behind.
-  The supervisor's timeout fires in each variant. Assertions: the
-  supervisor exits `124` within about 3 seconds of its deadline; the
-  child's group is gone (polled, accepting `ProcessLookupError` or
-  `PermissionError`); the registry ends with `closing` (the lock was
-  released by the holder's death and taken on the retry); and the marker
-  never appears.
-  (f) lock-bound expiry paths: (i) a separate test process holds the
-  registry lock for longer than 0.5 seconds while the runner starts its
-  child: the child exits `97` without `exec`, the marker never appears,
-  and the runner reports `evidence_unavailable` (internal); (ii) a
-  separate test process takes the lock while the runner deregisters,
-  coordinated by go-files: the test wraps the runner module's
-  `registry_remove_and_reap` so that it writes `remove-start` and waits
-  for `go` before calling the real step, and wraps `os.waitpid` to write
-  `reaped`; the test process waits for `remove-start`, takes the lock,
-  creates `go`, and holds the lock for 2 seconds. While the lock is held,
-  the runner is still alive, the child's entry is still in the registry
-  and `reaped` does not exist; after the test releases the lock, the
-  runner removes the entry, reaps, and exits with its normal result.
-  (g) launcher stopped inside registration, against the runner's own
-  share, end to end through the prelude with the AC14 setup:
-  `BOUNDED_PRELUDE_TIMEOUT_SECONDS=9`, which caps the share at 3 seconds
-  (D2). The launcher is substituted in the fixture copy of
-  `run-bounded-prelude.sh`, the way the suite's `fixture()` already copies
-  that script into a temporary tree (V29): the test edits the copy's text,
-  replacing only the `EXPECTED_RISK_LAUNCHER` assignment inside the
-  `PY_EXPECTED_RISK_RUNNER` heredoc with a variant that takes the lock
-  and stops itself with SIGSTOP, in two variants: before writing its pid
-  (still in the worker group, group id not equal to its pid) and after
-  `setsid`. The test variant first writes its pid to a `launcher-pid`
-  file. The replaced text is located by sentinel comment lines that the
-  production runner block carries around the literal,
-  `# BEGIN EXPECTED_RISK_LAUNCHER` and `# END EXPECTED_RISK_LAUNCHER`,
-  and the test asserts both sentinels occur exactly once. Fixture stubs:
-  the suite's existing `fixture()` tree with its stub
-  `run-item-scope-resolver.sh` (an item scope with an open implementation
-  pull request) and a logging `gh` stub on `PATH` whose `pr view` and
-  `pr diff` answer normally, so the evidence step reaches the launcher.
-  Assertions: the prelude exits `0` in under 9 seconds and prints the
-  section with Unknown and the timeout reason; the marker never appears;
-  in the after-`setsid` variant the launcher's group is gone (polled,
-  accepting `ProcessLookupError` or `PermissionError`); in the
-  before-pid variant, whose group id is not its pid, the test polls
-  `os.kill(<launcher-pid>, 0)` until it raises `ProcessLookupError` or
-  `PermissionError` instead.
-  (h) normal-path reservation race: the evidence child exits on TERM.
-  The supervisor module's pause step (between the TERM and the KILL
-  signals) is wrapped to write `in-pause` and wait for `go`, and its KILL
-  step to write `entries-killed` after the KILL to the entries; the
-  runner module's `registry_remove_and_reap` is wrapped to write
-  `remove-start` before taking the lock, and `os.waitpid` to write
-  `reaped`. The supervisor's timeout fires; it takes the lock, sends TERM
-  to the entry and the worker group, and pauses. The runner's TERM path
-  reaches `remove-start` and waits on the lock. The test waits for
-  `in-pause` and `remove-start`, asserts `reaped` does not exist and the
-  child's pid still exists (`os.kill(pid, 0)` succeeds on the unreaped
-  zombie), then creates `go`. Assertions: `reaped`, if it ever appears,
-  appears after `entries-killed`; the supervisor exits `124`; and the
-  marker never appears.
-  (i) fallback reservation race: the runner itself is the stuck holder.
-  The runner module's registry rewrite (inside its locked section) is
-  wrapped to wait for a `read-done` file, then do the real rewrite, and
-  `os.waitpid` is wrapped to write `reaped`. The runner holds the lock
-  while it waits, so the supervisor's `registry_try_lock` expires and
-  the fallback runs. The supervisor module's `registry_read_unlocked` is
-  wrapped to record the entries it read, write `read-done`, and then wait
-  up to 1 second for `reaped` before continuing. Assertions: the read
-  contains the child's pid; `reaped` never appears (the runner was frozen
-  by the SIGSTOP before the read, so it cannot see `read-done`); the
-  child's pid still exists when (i) signals it; the supervisor exits
-  `124`; and the marker never appears.
-  **Supervisor contract.** The performance suite asserts, on the
-  restructured `main(argv)`: the exact timeout stderr line
-  `bounded-prelude: result=timeout stage=<stage> budget_seconds=<n>` with
-  exit `124`; the exact line `bounded-prelude: result=error stage=supervisor`
-  when a supervisor helper raises (the test's wrapper raises from the first
-  helper `main()` calls after the hook, so the hook must already be set);
-  exit `64` for an invalid budget; and that a fake worker that kills itself
-  with SIGTERM gives exit `143` (`128 + 15`) when it is reaped through
-  `os.waitid` and `os.waitpid`.
-  **Real-runner registration.** The AC14 end-to-end case's slow `gh` stub
-  records whether its own process group id (`os.getpgid(0)`) appears as a
-  line in the file named by `_BOUNDED_PRELUDE_CHILD_GROUPS_FILE`, and the
-  test asserts it did.
-  **Registry parsing.** The registry holds a partial last line naming the
-  pid of a sacrificial live process group that the test started, plus a
-  non-integer line, `0`, `1`, `closing`, a `<pid>closing` line (a
-  `closing` appended after a partial pid line; it is one non-integer line
-  and is skipped) and the supervisor's own group id.
-  Assertions: `stop_tree()` signals none of them, the sacrificial group is
-  still alive after the run (it must survive), and the run still exits
-  `124`.
-  **Runner order.** The runner runs with a logging wrapper around its
-  `os.waitid`, `os.killpg`, `fcntl.flock` and `os.waitpid` calls and its
-  registry rewrite, on the normal, share-timeout and TERM paths, and the
-  test asserts the D3 order on each (`waitid` with `WNOWAIT`, `killpg`,
-  lock, rewrite, `waitpid`, unlock), and that `Popen.poll`, `Popen.wait` and `Popen.communicate`
-  are never called before `waitpid` (each is patched to record a call).
+  for the `--epic`/`--items` cases) with stubs; (c) the per-call deadline
+  cases (A) to (D) below. They use the suite's existing `fixture()` tree,
+  which copies `run-bounded-prelude.sh` into a temporary directory (V25),
+  with its stub `run-item-scope-resolver.sh` returning an item scope with an
+  open implementation pull request, its stub `workflow-lib.sh` extended with
+  `workflow_expected_risk_evidence`, `workflow_expected_risk_call` and the
+  functions they call (extracted from the real library with the suite's
+  `function()` helper), and a `gh` stub on `PATH` that writes its pid to a
+  pid file when it starts. "The stub is gone" means: the test reads the pid
+  file and polls `os.kill(pid, 0)` until it raises `ProcessLookupError`,
+  for at most 5 seconds. Each test's `finally` sends SIGKILL to every pid
+  it recorded, ignoring errors, so a failing run leaves no process behind.
+  (A) slow call: `BOUNDED_PRELUDE_TIMEOUT_SECONDS=9`, so the share is 3
+  seconds (D2); the stub sleeps 60 seconds on every call. Assertions: the
+  prelude exits `0` in under 9 seconds; the section is Unknown with reason
+  `evidence lookup timed out`; the stub is gone.
+  (B) stopped call: the same budget; the stub stops itself with
+  `os.kill(os.getpid(), signal.SIGSTOP)`. The same assertions as (A).
+  (C) descendant holds the output: the same budget; on its first
+  `pr view` call the stub starts a grandchild that inherits its stdout,
+  writes its own pid to a second pid file and sleeps 60 seconds; the stub
+  then prints a normal answer and exits, and answers later calls normally.
+  Assertions: the prelude exits `0` in under 9 seconds, and the section
+  names the open pull request as its source with a level, not
+  `evidence lookup timed out`. The grandchild outliving the run is the D3
+  accepted residual; the `finally` kills it.
+  (D) outer timeout during the stage: `BOUNDED_PRELUDE_TIMEOUT_SECONDS=4`.
+  The test edits the fixture copy of the prelude so that
+  `expected_risk_share_seconds` prints `60` (it replaces that function's
+  definition, located by its name, and asserts the definition occurs
+  exactly once), so the share outlasts the budget; the stub sleeps 60
+  seconds. Assertions: the prelude exits `124` with the exact stderr line
+  `bounded-prelude: result=timeout stage=expected_risk budget_seconds=4`,
+  and the stub is gone. This exercises today's supervisor teardown
+  unchanged.
   For the `--epic` and `--items`
-  fixtures it also asserts that the
+  fixtures T4 also asserts that the
   `.guardrails` key set (top level and per stage) equals today's, with no
   `explicit_stage_keys`. Added cases beyond the AC table: GraphQL refs with
   `hasNextPage: true` where the second page holds the only candidate
@@ -1417,8 +1061,8 @@ plus the smoke runbook.
   `contents` call, while A twice reads `contents` with `ref=<A>`; a
   local-only branch case without merged pull requests (the no-merge
   scenario, so the comparison point is the base) whose `git` wrapper log
-  shows the same base SHA in `rev-list` and `diff`; and a child that
-  prints well-formed JSON whose `classification.files` is a string, which
+  shows the same base SHA in `rev-list` and `diff`; and an evidence step
+  that prints well-formed JSON whose `classification.files` is a string, which
   gives the fixed D10 fallback with prelude exit 0. A plan scenario whose
   change section has a checklist item naming `docs/a.md` and a plain bullet
   naming `auth/x.py`, with `--max-risk medium` and delegated merge on, must
@@ -1446,7 +1090,7 @@ guarantees: read-only, no fetch, deadline, unchanged epic/items output and
 policy invariance. The case lists below are indicative. An implementer may
 merge or split cases when the same classes stay covered. This volume is
 proportionate: the deliverable adds a ten-outcome decision, a parser and a
-bounded child process, and each test protects one of those classes (Gate B
+per-call deadline, and each test protects one of those classes (Gate B
 self-check: no prose-only deliverable gains a custom parser; the parser is
 part of the product behavior, not a validator for docs).
 
@@ -1499,56 +1143,17 @@ planted-proof practice:
   plan pull request's head re-read, or read `contents` at the branch name →
   the plan A-then-B case fails; pass `<base>` by name to `git diff` → the
   local-only base case fails;
-  remove the registry read from `stop_tree()` → the outer-timeout race case
-  fails (the TERM-resistant descendant survives and the marker appears);
-  remove the launcher's registration steps → the AC14 registration
-  check fails (the stub's group id is not in the registry); send the
-  share-expiry TERM/KILL only to the group (`os.killpg`), not to the pid →
-  the before-`setsid` variant of case (g) fails (the stopped launcher is
-  not a group leader, so `killpg(pid)` misses it, the runner waits for it,
-  and the prelude ends by its outer timeout with `124` instead of `0`);
-  start the share deadline only after `Popen` returns and a registration
-  handshake (waiting for the pid in the registry) completes → case (g)
-  misses its bound (the stopped launcher never completes the handshake,
-  so the prelude ends with `124`); reap the leader
-  before deregistering → the runner-order case fails; remove the
-  `registry_is_closing` check → interruption case (b) fails (the child
-  execs and the marker appears); remove the signal mask and `stopping`
-  guard from `stop_tree()` → interruption case (c) hangs until the test's
-  own timeout and fails; make `registry_try_lock` blocking again →
-  case (e) hangs until the test's timeout and fails; unlock before
-  signalling in the normal path → case (h) fails (the runner takes the
-  lock during the pause, and `reaped` appears before `entries-killed`);
-  reap before taking the lock in `registry_remove_and_reap` → case (h)
-  fails (`reaped` appears during the pause, before `entries-killed`);
-  remove the fallback's SIGSTOP → case (i) fails (`reaped` appears
-  between the read and the KILL); make the launcher's
-  `registry_lock` blocking again → case (f)(i) times out and fails; put
-  a bound back on the runner's remove-and-reap lock → case (f)(ii) fails
-  (the runner exits while the lock is held, handing its unreaped child to
-  the system); reap before taking the lock → case (f)(ii) fails (`reaped`
-  appears while the test holds the lock); skip the KILL after
-  `registry_read_unlocked` → case (e2) fails (the stopped child has left
-  the worker group, so nothing kills it, it keeps the lock, `closing` is
-  never written and its group remains); remove the worker-group SIGSTOP
-  from the fallback → case (e3) fails: the read misses the child,
-  which then registers, calls `setsid` and writes `escaped`, so the
-  `escaped` assertion fails; because the escaped child keeps the lock,
-  the retry cannot take it, so `closing` is never written and the
-  `closing` assertion fails too (the final fallback's unlocked read then
-  finds and kills the child, so the group-gone assertion alone would not
-  catch this plant); replace `reap_worker` with `process.wait()` and
-  let the nested call wait too → interruption case (d) hangs on Popen's
-  wait lock until the test's timeout and fails; move `sys.excepthook`
-  below the budget parsing → the supervisor-contract error-line case
-  fails; skip the lock retry after the fallback KILL → interruption case
-  (a) fails on its `closing` assertion; move `registry_append_pid` after
-  `become_group_leader` → the before-write variant of case (a) fails
-  (the paused child has already called `setsid` but has not written its
-  pid, so neither KILL reaches it and the group-gone assertion fails); parse a partial
-  line as an entry → the registry-parsing case fails (the sacrificial
-  group is killed); make the runner wait for the child without killing it on expiry → the AC14
-  case fails (elapsed time and marker file). Removing only one of the share
+  wait without a timeout (`proc.wait()` before the deadline) → cases (A)
+  and (B) hang until the outer supervisor ends the prelude with `124`
+  instead of `0` within 9 seconds; read output through `stdout=PIPE` and
+  `communicate()` → case (C) fails (the grandchild holds the pipe open, so
+  the call runs to the share and the section reports `evidence lookup timed
+  out` instead of the pull request, or hangs to the outer `124` without a
+  timeout); start the command with `start_new_session=True` → case (D)
+  fails (the stub is outside the worker group, so the supervisor's kill
+  misses it and it stays alive); make the helper wait for the command
+  without killing it on expiry → the AC14 case fails (elapsed time and
+  marker file). Removing only one of the share
   bounds is not a valid plant, because with a 9-second budget
   `floor(9 / 3) = 3` already caps the share. Add `git fetch origin` to the
   evidence step → the AC10 case fails (wrapper log, new remote-tracking ref,
@@ -1619,68 +1224,38 @@ suppression directives.
 
 ### Concurrent-event-source addendum
 
-Classification: applies. D3 adds a deadline timer and a child process inside
-the existing supervised prelude, and teardown can race with the child's
-completion and with the outer supervisor's timeout.
+Classification: applies. D3 adds a deadline on each child command inside the
+existing supervised prelude, and the outer supervisor's timeout can fire
+while a command runs.
 
-- **Shared mutable state guards**: the child writes only its own output file
-  under `tmp_dir`. The prelude reads it only after the runner returns. On exit
-  `124` the file is ignored, even if partly written, so a torn write is never
-  parsed.
-- **Re-entrancy / in-flight tracking**: the stage runs once, sequentially,
-  so no second lookup can start while the first runs. Signal handlers can
-  re-enter teardown: the supervisor's `stop_tree()` and the runner's
-  `registry_remove_and_reap()` block SIGTERM and SIGINT while they hold the registry
-  lock, and the `stopping` and `deregistered` flags make a nested call skip
-  the lock and reuse what was already read or done (D3). T4 interruption
-  case (c) checks the supervisor side.
-- **Event deduplication**: not applicable. There is one child and one result.
-- **Listener and resource cleanup**: on its deadline the runner sends TERM,
-  then KILL, to the child's process group (`os.killpg`), then waits for it.
-  On TERM or INT to the runner it does the same before exiting. On every exit
-  path it follows D3's order: detect the leader's exit without reaping
-  (`waitid` with `WNOWAIT`), KILL the group, then take the registry lock,
-  remove the entry, reap and unlock, so the reap happens under the lock. The outer
-  supervisor's `stop_tree()` kills every recorded child group as well as the
-  worker group, so cleanup does not depend on the runner surviving. Temporary files are removed by the
-  prelude's existing `EXIT` trap.
-- **Race conditions at initialization**: not applicable. The child starts
-  after its inputs (scope file, base, root) are written, and it reads nothing
-  the prelude changes later.
+- **Shared mutable state guards**: each command writes only its own output
+  file under `tmp_dir`. The evidence step reads it only after the helper
+  returns `0`; on `124` or any other status the file is ignored, so a torn
+  write is never parsed.
+- **Re-entrancy / in-flight tracking**: the stage runs once and its commands
+  run one at a time, so no second lookup can start while one runs. The
+  helper installs no signal handlers, so nothing re-enters.
+- **Event deduplication**: not applicable. Each command has one result.
+- **Listener and resource cleanup**: on the deadline the helper sends
+  SIGKILL to its own unreaped child and then reaps it (D3). Temporary files
+  are removed by the prelude's existing `EXIT` trap.
+- **Race conditions at initialization**: not applicable. The stage starts
+  after its inputs (scope file, base, root, deadline) are written, and it
+  reads nothing the prelude changes later.
 - **Race conditions at teardown**: the outer supervisor's timeout or an
-  interrupt runs `stop_tree()`. It tries the registry lock without
-  blocking for up to 0.5 seconds. If it gets the lock, it appends the
-  `closing` sentinel, reads every entry, signals every entry and then the
-  worker group (runner included), TERM, pause, KILL, and unlocks only
-  after the KILLs, so the runner, which reaps only under the lock, cannot
-  reap a signalled leader in between. If it does not, the holder is
-  stuck: it sends SIGSTOP to the worker group (freezing the runner and
-  any launcher still in that group), reads the registry without the
-  lock, sends KILL to every entry, sends KILL to the worker group,
-  re-reads defensively, retries the lock for up to another 0.5 seconds
-  to add `closing`, and continues either way (D3). In both paths every
-  signalled id is reserved until its KILL. The child
-  registers under the same lock and writes its pid before `setsid`, so at
-  every instant it is either in the worker group or recorded (D3
-  invariant), which is why both paths reach it. A child that reaches
-  registration after the sentinel exits before `exec`. Teardown is
-  bounded even if the holder is stopped or descheduled, a runner that is
-  slow, blocked or killed first cannot leave the child behind, and a
-  child that ignores TERM still gets KILL from the supervisor. The
-  runner's own TERM forwarding remains as a first line only. Descendants stay in the child's
-  process group because the evidence step never uses `gh_api_bounded`,
-  `timeout` or `setsid` (D3). T4 checks that a child stalled past its share
-  leaves no descendant behind (the AC14 marker file).
-- **Error propagation across async boundaries**: the child's exit status is
-  the only signal. `0` with valid JSON is used. `124` maps to
-  `evidence_timeout`. Any other status, or invalid JSON, maps to
-  `evidence_unavailable` (internal). Child stderr is discarded by design (D3),
-  so the prelude's stderr contract holds.
+  interrupt kills the worker's process group with today's `stop_tree()`.
+  The helper and its command are in that group (no new session), so the
+  same kill reaches them, and the helper's default signal actions apply.
+  T4 case (D) checks this. A process that `gh` spawns and that outlives a
+  killed call stays in the group too; it is the accepted residual in D3.
+- **Error propagation across async boundaries**: the helper's exit status is
+  the only signal. `0` means the output file is complete; `124` maps to
+  `evidence_timeout`; other statuses follow D6. Command stderr is discarded
+  by design (D3), so the prelude's stderr contract holds.
 
-**New concurrent pattern**: this nests a bounded child inside the prelude's
-supervisor for the first time. It reuses the existing process-group kill pattern
-(V12), which signals a process group, and adds the TERM/INT forwarding and
-the supervisor-owned child-group registry described above.
+**New concurrent pattern**: none beyond a deadline-bounded `Popen.wait` on a
+child in the caller's own process group. The supervisor's existing
+process-group kill (V5, V12) is reused unchanged.
 
 ### Complex workflow decision-gate matrix
 
@@ -1760,7 +1335,7 @@ what to change):
 | Plan extraction still drops a real path written in a form the syntactic filters reject | Low | Medium | Residual by design; this mirrors D11 "What can still be dropped", the complement of rules 1 to 5b. Not extracted: text outside a matching section or inside a fence. Dropped spans: any containing a character from R (whitespace, backtick, `<`, `>`, `*`, `?`, `:`, `#`, `{`, `}`, `~`, `"`); `relative_path` failures (blank, backslash, control or line-break character, empty, `.` or `..` segment, so a leading or doubled `/`; one trailing `/` is stripped first); digits-and-dots-only tokens; and absent root names without `/` that have no extension and are not a well-known root file name. Kept: brackets, `$`, parentheses and other characters outside R, absent slash paths with or without an extension, and absent root names with an extension or a well-known name (E5, E18, E19, E22 to E25). In plain text (rule 5b), absent extension-less tokens with `/` whose first segment is not an existing top-level entry, absent root names other than the well-known ones, tokens with an unpaired emphasis marker, and link targets with a scheme, fragment-only, unresolved `./`/`../` or escaping the repository are also dropped; inline code remains the reliable way to name such paths. An actual change always wins over a plan (BR2), and the outcome is advisory (D10) |
 | Linear-backed items always report Unknown | High for Linear users | Low | The resolver defers PR lookups for Linear (`prEvidenceUnavailable: true`), so D6 step 3 reports `pull request evidence unavailable`, as BR5 requires. Gate 5 is unchanged |
 | A stale local checkout misses a merged plan | Low | Low | D6 step 8 maps a merged plan PR without a local plan file to `evidence_unavailable` instead of `no_evidence` |
-| Teardown race leaves a child process | Low | Low | D3 and the concurrency addendum: registration and teardown share one `flock`; the child writes its pid before `setsid`, and `stop_tree()` appends `closing`, reads entries and sends every signal while holding the lock, while the runner reaps only under the same lock, so no signalled id can be reaped and reused before its KILL; no timing assumption remains. A lock holder that never releases (stopped or descheduled) is handled by the bounded `LOCK_NB` teardown, which first freezes the worker group with SIGSTOP (so the runner can neither reap nor die) and then kills the holder through its registry entry or the worker group. T4 checks a TERM-resistant descendant under the outer timeout, interruptions inside the registration critical section, a stopped lock holder (case (e)), and both reservation races (cases (h) and (i)) |
+| A process that `gh` spawns outlives a killed `gh` call | Low | Low | Accepted residual (D3). It stays in the worker group, so on an outer timeout the supervisor's existing teardown kills it; after a successful run it may finish after the prelude exits. It holds none of the prelude's descriptors (helper and command output go to files or `/dev/null`), so it cannot hold the caller's pipe open. Every `gh` call names the repository explicitly. T4 cases (C) and (D) cover a lingering descendant and the outer-timeout kill |
 | `changed_file_risk` change alters gate results | Low | High | The `files` field is additive and `classify_state` reads only `.risk`/`.reasons`. T2 has a regression case on the default output. `run-epic-risk-classifier.sh` is on the security-advisory enforcement-surface allowlist (`security-advisory-classifier.sh` line 155, V24), so a review finding on the implementation PR that touches it is treated as security-sensitive; expect that advisory and keep the change additive |
 
 ---
@@ -1769,11 +1344,36 @@ what to change):
 
 ```bash
 # Illustrative — adapt during implementation. Share computation (D2).
-budget="${BOUNDED_PRELUDE_TIMEOUT_SECONDS:-90}"
-share=$(( budget / 3 ))
-[ "$share" -gt "$EXPECTED_RISK_SHARE_MAX_SECONDS" ] && share="$EXPECTED_RISK_SHARE_MAX_SECONDS"
-remaining=$(( budget - SECONDS - EXPECTED_RISK_OUTPUT_RESERVE_SECONDS ))
-[ "$remaining" -lt "$share" ] && share="$remaining"
+expected_risk_share_seconds() {
+  local budget="${BOUNDED_PRELUDE_TIMEOUT_SECONDS:-90}" share remaining
+  share=$(( budget / 3 ))
+  [ "$share" -gt "$EXPECTED_RISK_SHARE_MAX_SECONDS" ] && share="$EXPECTED_RISK_SHARE_MAX_SECONDS"
+  remaining=$(( budget - SECONDS - EXPECTED_RISK_OUTPUT_RESERVE_SECONDS ))
+  [ "$remaining" -lt "$share" ] && share="$remaining"
+  printf '%s\n' "$share"
+}
+```
+
+```python
+# Illustrative — adapt during implementation. PY_EXPECTED_RISK_CALL body (D3).
+# argv: <deadline epoch seconds> <output file> <command argv...>
+import subprocess, sys, time
+deadline, out, argv = float(sys.argv[1]), sys.argv[2], sys.argv[3:]
+if deadline - time.time() <= 0:
+    sys.exit(124)
+with open(out, "wb") as output:
+    try:
+        proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=output,
+                                stderr=subprocess.DEVNULL, start_new_session=False)
+    except OSError:
+        sys.exit(127)
+    try:
+        status = proc.wait(timeout=max(0, deadline - time.time()))
+    except subprocess.TimeoutExpired:
+        proc.kill()   # SIGKILL by pid; our own unreaped child
+        proc.wait()
+        sys.exit(124)
+sys.exit(1 if status < 0 or status == 124 else status)
 ```
 
 ```jq
@@ -1802,11 +1402,12 @@ Commit after each numbered step that leaves the suites green.
    unchanged.
 3. Add `--paths-only` and the `files` field to the classifier (D5) with T2.
    Run `test-run-epic-risk-classifier.sh` and `test-run-epic-delegated-gate.sh`.
-4. Add `workflow_expected_risk_evidence` (D4, D6) with the T4 evidence
+4. Add `workflow_expected_risk_call` (D3) and
+   `workflow_expected_risk_evidence` (D4, D6) with the T4 evidence
    scenarios.
-5. Add the `expected_risk` stage, the bounded runner, the inputs, and
+5. Add the `expected_risk` stage, the share deadline, the inputs, and
    `expected_risk_section` to the prelude (D1 to D3, D7, D8, Section wording)
-   with T3 and the T4 end-to-end and timeout scenarios. Run
+   with T3 and the T4 end-to-end and per-call deadline cases (A) to (D). Run
    `test-run-bounded-prelude.sh`, which also runs the performance file.
 6. Update the guidance surfaces and documentation (Layer-by-Layer Changes,
    D12). Run `test-may-merge-terminal-contract.sh`,

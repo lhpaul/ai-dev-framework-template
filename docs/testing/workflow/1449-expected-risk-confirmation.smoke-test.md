@@ -137,14 +137,17 @@ two merged pull requests, floor-path notes, and `workflow_hub` mode giving
 
    ```bash
    SHIM_DIR="$(mktemp -d)"
-   printf '#!/usr/bin/env bash\ncase "$*" in *refPrefix*|*compare/*|*" diff "*) sleep 60;; esac\nexec "%s" "$@"\n' "$(command -v gh)" > "$SHIM_DIR/gh"
+   printf '#!/usr/bin/env bash\ncase "$*" in *refPrefix*|*compare/*|*" diff "*) exec sleep 60;; esac\nexec "%s" "$@"\n' "$(command -v gh)" > "$SHIM_DIR/gh"
    chmod +x "$SHIM_DIR/gh"
    time env PATH="$SHIM_DIR:$PATH" BOUNDED_PRELUDE_TIMEOUT_SECONDS=20 "$P" --original-command "/run-item <BACKLOG_ITEM> --delegate-review --may-merge --may-start-backlog true --max-risk low" --issue <BACKLOG_ITEM> --delegate-review --may-merge --may-start-backlog true --max-risk low
    ```
 
 **Expected result**: the prelude exits 0 in under 20 seconds.
 The section shows `outcome: Unknown` and `Reason: evidence lookup timed out`
-without the low-ceiling hint. `ps` shows no leftover `sleep 60` from the shim.
+without the low-ceiling hint. `ps` shows no leftover `sleep 60` from the shim:
+the shim replaces itself with `sleep` (`exec`), so the per-call kill (plan D3)
+ends it. A shim that ran `sleep` as its own child would leave that child
+behind after the kill, which is the plan's accepted residual, not a defect.
 The shim stalls only evidence-step calls: the branch GraphQL query, compare
 API calls, and `gh pr diff`. It matches the GraphQL query by its text, so it
 relies on the evidence step passing the query inline as `-f query=...`, which
