@@ -300,7 +300,10 @@ Each decision is stated here once. Every other section refers to it by label.
      builds `repos/<owner>/<repo>/contents/<path>?ref=<A>`, the step checks
      that the path uses only `[A-Za-z0-9._/-]`; any other character (for
      example `?`, `&`, `#`, `%` or a space, which could change the request)
-     is a failed read, with no `contents` call. If no plan pull
+     is a failed read, with no `contents` call. This check is stricter
+     than `workflow_is_plan_document_path` and D11's accepted characters,
+     in the safe direction: an unusual but valid plan path gives Unknown,
+     never a request whose query the path could change. If no plan pull
      request is open, it comes from the local checkout: the development folder
      whose issue number matches (`extract_github_issue_number`, the same
      lookup the prelude's framework-mode gate uses, V7), file
@@ -453,23 +456,30 @@ Each decision is stated here once. Every other section refers to it by label.
   path validation (`relative_path`), so every emitted path is one the
   classifier accepts. Rules, applied in this order (parser-risk; edge cases
   in the Testing Strategy):
-  1. **Sections.** Only lines under an ATX heading of level 2 or 3 whose text,
-     case-insensitive and after stripping closing `#`s, matches
-     `layer[- ]by[- ]layer|layer changes|files to (create|modify|change|touch|add|update)|affected files`.
-     The section ends at the next ATX heading of the same or a higher level.
-     Deeper headings stay inside. Setext headings are not recognized.
-  1a. **Every line in those sections counts.** Checklist items, plain
-     bullets, prose, table rows and blockquotes are all read; only fenced
-     blocks are skipped (rule 2). Both inline code spans (rules 3 to 5) and
-     plain text (rule 5b) are read, so a file the plan names in any of these
-     formats is extracted unless it falls in the exhaustive drop list below
-     (BR2 "the files the plan names").
-  2. **Fenced code blocks are skipped**, including their content and any
-     heading-like lines inside them. A fence opens with three or more
-     backticks or tildes, indented at most three spaces, and closes with a
-     run of the same character at least as long. An unclosed fence runs to
-     the end of the document.
-  3. **Candidates are inline code spans**. A span opened by N backticks closes
+  1. **Scope: the whole document.** Every line of the plan is read, under
+     any heading or none. There is no section filter: a plan can name a
+     file anywhere (a change list, a context section, a shell example), and
+     the prediction must cover every file it names (BR2, BR4).
+  1a. **Every line counts.** Checklist items, plain bullets, prose, table
+     rows, blockquotes and fenced block content are all read. Outside
+     fences, both inline code spans (rules 3 to 5) and plain text (rule 5b)
+     are read, so a file the plan names in any of these formats is
+     extracted unless it falls in the exhaustive drop list below (BR2 "the
+     files the plan names").
+  2. **Fenced code blocks are read as plain text.** A fence opens with
+     three or more backticks or tildes, indented at most three spaces, and
+     closes with a run of the same character at least as long; an unclosed
+     fence runs to the end of the document, and its content is still read.
+     The fence lines themselves are not tokenized. Each content line is
+     read exactly as a plain-text line under rule 5b (link targets, then
+     tokens, with the strict keep conditions (i) to (iv)); backticks inside
+     a fence never open a code span, so the permissive code-span rule 5
+     never applies to fence content. Shell examples and placeholders such
+     as `<placeholder>`, `$VAR/x` or `foo/bar` therefore add nothing, while
+     a protected path in a shell example, such as
+     `scripts/development-workflow/delete-branch.sh` in a `bash` fence, is
+     kept.
+  3. **Candidates are inline code spans** (outside fences). A span opened by N backticks closes
      at the next run of exactly N backticks on the same line. An unmatched
      opener is literal. Every span on a line is a candidate.
   4. **Normalization.** Trim the span text. Strip one leading `./`. Strip
@@ -511,7 +521,7 @@ Each decision is stated here once. Every other section refers to it by label.
         classifier although the checkout does not have it yet (BR2).
      There are no semantic rejections. Branch names (`fix/1449-x`), git refs
      (`origin/develop`), repository slugs (`owner/repo`) and similar slash
-     tokens mentioned in a change section are kept and classified as
+     tokens mentioned anywhere in the plan are kept and classified as
      uncategorized paths (`medium`). So is a JSON field path whose last part
      looks like an extension (`confirmationSummary.text`); one whose last part
      is longer than ten characters (`policyRecommendation.expectedRisk`) is
@@ -521,12 +531,12 @@ Each decision is stated here once. Every other section refers to it by label.
      one trailing `/`) is also kept, because dropping it could drop a floor match such as
      `scripts/auth` (`*/auth`).
      **What can still be dropped.** This list is the complement of rules 1
-     to 5b, so it is exhaustive by construction. Text is never extracted
-     when it is outside a matching section (rule 1) or inside a fenced
-     block (rule 2). A code span that wraps across lines is not recognized
+     to 5b, so it is exhaustive by construction. No text is excluded by its
+     position: every line, including fenced content, is read (rules 1 and
+     2); only the token-level rules below drop anything. A code span that wraps across lines is not recognized
      by rule 3; its unmatched backtick is literal, so its words are read as
      plain text under rule 5b. An inline code
-     span in a matching section, after rule 4's normalization, is dropped
+     span outside a fence, after rule 4's normalization, is dropped
      exactly when one of these holds:
      - it contains a character from R (this covers `<...>` placeholders,
        globs with `*` or `?`, URLs with a scheme through `:`, anchors and
@@ -539,7 +549,8 @@ Each decision is stated here once. Every other section refers to it by label.
      - it has no `/`, is not an existing file, does not match
        `^.+\.[A-Za-z0-9]{1,10}$` and is not one of the six well-known root
        file names.
-     Every other span is kept. For plain text (rule 5b), a token is dropped
+     Every other span is kept. For plain text (rule 5b), including every
+     fenced content line, a token is dropped
      exactly when, after rule 5b's stripping, it fails the R,
      `relative_path` or digits-and-dots checks, or none of rule 5b's keep
      conditions holds: that is, it is not an existing file or (with `/`)
@@ -557,9 +568,9 @@ Each decision is stated here once. Every other section refers to it by label.
      resolves outside the repository. Inline
      code remains the reliable way to name such paths. The Risks table
      mirrors this list.
-  5b. **Plain-text candidates.** Text in a matching section that is outside
-     fences and outside inline code spans (spans are replaced by a space
-     before tokenizing) is also read, with stricter rules than code spans,
+  5b. **Plain-text candidates.** Text outside inline code spans (spans are
+     replaced by a space before tokenizing) and every fenced content line
+     (rule 2) are also read, with stricter rules than code spans,
      so that prose such as "and/or" or "client/server" does not become a
      path:
      - **Link targets.** Each Markdown link `[text](target)` (optionally
@@ -606,12 +617,20 @@ Each decision is stated here once. Every other section refers to it by label.
      de-duplication.
   6. **Order.** Keep the first occurrence of each path, in document order.
   Plans written before this change are read with these rules as they are.
-  Plans without a matching heading, or whose matching sections name no path,
-  yield no paths (outcome `plan_names_no_files`), which fails toward Unknown
+  A plan that names no path anywhere yields no paths (outcome
+  `plan_names_no_files`), which fails toward Unknown
   rather than a guessed level (spec D3).
   **Conservative direction.** The extractor deliberately prefers including a
   path a plan only mentions (for example in a "Not changed, with reason"
-  list) over dropping a path the plan will change. The expected risk is the
+  list) over dropping a path the plan will change. It reads the whole
+  document: an earlier revision read only change sections and skipped
+  fenced blocks, and was changed because a plan could name a low-risk file
+  in a change section and a protected file elsewhere (or in a shell
+  example) and receive a misleading low prediction. The prediction
+  therefore covers every file the plan names, including context files it
+  only reads, such as protocols, so it can predict higher than the actual
+  change. Once an implementation pull request exists, its actual diff
+  supersedes the plan (D6 order, BR2). The expected risk is the
   highest risk among the evidence paths (BR4), so an extra path can only
   keep the level or raise it, never lower it. The section is advisory (D10):
   a false "Exceeds max risk" costs the operator a look, while a false
@@ -752,7 +771,7 @@ All commands run in the plan worktree at revision `91b4caf9` (V1) on
 | V11 | Mode bounds overrides | `sed -n 40,46p docs/workflow/development-workflow/guardrails-enforcement.md` | "An override may never grant authority that the mode forbids" (`assisted` plus `--may-merge` does not grant merge) |
 | V12 | Bounded child pattern | `grep -n "start_new_session" scripts/development-workflow/*.sh` | `resolve-reviewer-availability.sh` 121 and `run-bounded-prelude.sh` 36; no generic bounded-command helper in `workflow-lib.sh` (only the `gh api`-specific `gh_api_bounded`) |
 | V13 | No existing path-only mode, plan extractor or expected-risk code | `grep -rn -i "paths-only\|plan-paths\|expectedRisk\|expected merge risk\|expected_risk" scripts .claude .cursor .agents .codex docs/workflow AGENTS.md REVIEW.md`; `grep -rn -i "layer-by-layer\|files to modify" scripts/development-workflow/*.sh scripts/development-workflow/*.py`; `grep -rn "compare/\|refs(refPrefix\|matching-refs" scripts/development-workflow/*.sh scripts/development-workflow/*.py` | no matches for any of the three searches |
-| V14 | Plan heading coverage | `ls docs/specs/developments/*/2_*_implementation-plan.md \| wc -l`; count of those with `^## Layer-by-Layer Changes`; headings of the rest | 177 plans; 168 have the exact heading; of the other 9, 5 use `Files to Modify`, `Files to create`/`Files to modify`, `Design Contracts and Layer Changes` or `Design Decisions and Layer Changes` (all matched by D11 rule 1), 4 have none (yield `plan_names_no_files`) |
+| V14 | Plan heading coverage | `ls docs/specs/developments/*/2_*_implementation-plan.md \| wc -l`; count of those with `^## Layer-by-Layer Changes`; headings of the rest | 177 plans; 168 have the exact heading; of the other 9, 5 use `Files to Modify`, `Files to create`/`Files to modify`, `Design Contracts and Layer Changes` or `Design Decisions and Layer Changes` ; D11 now reads the whole document, so these headings no longer affect extraction (row kept for context) |
 | V15 | `/run-item` surfaces | `grep -rl "confirmationSummary" .claude .cursor .agents .codex docs/workflow \| sort`; `ls .agents/skills/run-item-work/` | `.agents/skills/run-item/SKILL.md`, `.agents/skills/run-item/agents/openai.yaml`, `.claude/agents/item-orchestrator.md`, `.claude/commands/run-item-work.md`, `.claude/commands/run-item.md`, `.codex/skills/workflow-item-orchestrator/SKILL.md`, `.codex/skills/workflow-item-orchestrator/agents/openai.yaml`, `.cursor/agents/item-orchestrator.md`, `.cursor/commands/run-item-work.md`, `.cursor/commands/run-item.md`, `docs/workflow/development-workflow/README.md`, `bounded-run-prelude.md`, Protocol 91 (line 394); `.agents/skills/run-item-work/SKILL.md` delegates to `.agents/skills/run-item/SKILL.md` and does not name the summary |
 | V16 | Frozen YAML corpus | `sed -n 1,5p scripts/development-workflow/tests/fixtures/1993-selected-yaml-parity.json` | `"base": "25e702d2..."` with a pinned-corpus oracle; it holds raw copies of the two `openai.yaml` files frozen at that base, not a live parity check |
 | V17 | Sync coverage for new files | `sed -n 106,112p sync-manifest.yaml`; `grep -c "path: docs/testing/" sync-manifest.yaml`; `ls docs/testing/workflow/*.md \| wc -l` | `scripts/development-workflow/` is synced with glob `**/*`; 6 manifest entries under `docs/testing/` against 183 runbooks in `docs/testing/workflow/`, so item runbooks are not listed by convention; `changelog.d/` has only `README.md` listed |
@@ -1083,7 +1102,7 @@ plus the smoke runbook.
   shows the same base SHA in `rev-list` and `diff`; and an evidence step
   that prints well-formed JSON whose `classification.files` is a string, which
   gives the fixed D10 fallback with prelude exit 0. A plan scenario whose
-  change section has a checklist item naming `docs/a.md` and a plain bullet
+  `## Layer-by-Layer Changes` section has a checklist item naming `docs/a.md` and a plain bullet
   naming `auth/x.py`, with `--max-risk medium` and delegated merge on, must
   report level `high` and `Exceeds max risk` with the floor note: a
   high-risk path in a plain bullet raises the outcome. A second plan scenario
@@ -1097,6 +1116,10 @@ plus the smoke runbook.
   note (BR2, AC4). A variant names `app/auth/session` in prose instead,
   with an existing `app/` directory in the fixture checkout and the file
   absent: it must also report `high` with the floor note (rule 5b (iv)).
+  A fourth plan scenario names `docs/a.md` under `## Files to change` and
+  `scripts/development-workflow/delete-branch.sh` (absent) only in a code
+  span under `## Context`, with the same flags: it must report level
+  `high`, `Exceeds max risk` and the floor note (rule 1, BR2, BR4).
 
 **Coverage intent**: T1 covers every parser rule in D11 and each negative
 lookalike class that would otherwise inflate the risk. T2 covers every
@@ -1120,7 +1143,7 @@ part of the product behavior, not a validator for docs).
 | AC1 | T3 row 9 case; T4 e2e open-PR case (text output) | section after `Effective policy:` and before `Human checkpoints:`; `medium`; PR label; `ceiling low (invocation flag)`; `Exceeds max risk`; reason line for the file; `--max-risk medium`; map pointer |
 | AC2 | T3 row 10 case | `Within max risk`; merge-gate reminder; no exceeds advice |
 | AC3 | T3 row 8 cases at `low` and `medium`; T4 Backlog Fast Track scenario | reason `no implementation plan, branch or pull request yet`; hint and pointer only at `low`; `level` null |
-| AC4 | T4 plan scenarios; T1 E27 to E38 | plan source label; level from plan paths, including paths named in plain text and link targets (BR2); an open implementation PR wins over a plan; the mixed code-span plus prose-floor plan reports the floor risk, not Within max risk |
+| AC4 | T4 plan scenarios; T1 E11 to E14, E27 to E41 | plan source label; level from every path the plan names anywhere in the document, including fenced content under the plain-text rule, plain text and link targets (BR2, BR4); a protected path outside the change sections raises the level (fourth plan scenario); an open implementation PR wins over a plan; the mixed code-span plus prose-floor plan reports the floor risk, not Within max risk |
 | AC5 | T4 scenarios for rows 3, 4, 6, 7 and 8; prelude exit 0 | each reason; no plan fallback for an empty PR; merged PR with its own head branch still present gives `already_merged` |
 | AC6 | T3 delegated-merge computation cases plus a row 1 case at `high` | `Not compared`; no exceeds or raise-ceiling wording |
 | AC7 | T3 floor-only, floor-plus-uncategorized, workflow-script-only, test-workflow-only cases | floor note and no pointer; pointer for mappable-only sets |
@@ -1147,7 +1170,10 @@ planted-proof practice:
   in step 2 again → E8, E19 and E23 fail. Restore the existence check for
   extension-less slash tokens → the absent side of E7 and E18 fail, and so
   does the T4 `auth/session` scenario (it reports `low` and "Within max
-  risk"). Restore the checklist-only filter → E16 and E17 fail, and so does
+  risk"). Restore section scoping → E12, E13 and the T4 fourth plan scenario fail
+  (it reports `low` and "Within max risk"). Restore fence exclusion → E39,
+  E41 and the fence half of E11 fail. Apply the code-span rule to fence
+  content → E40 fails (`$VAR/x` and `foo/bar` are emitted). Restore the checklist-only filter → E16 and E17 fail, and so does
   the T4 plain-bullet scenario (it reports `low` and "Within max risk").
 - T2: drop `floor` from the `files` entries → the protected-path case fails.
 - T3: show the map pointer regardless of floors → the AC7 floor cases fail;
@@ -1191,12 +1217,13 @@ test suites selected by `select-test-suites.sh` (V21).
 ### Parser-risk addendum
 
 Classification: parser-risk applies. D11 adds structured-text scanning of
-markdown (headings, fences, code spans) to `workflow-risk-paths.py`.
+markdown (fences, code spans, link targets and prose, over the whole
+document) to `workflow-risk-paths.py`.
 
 **Edge-case enumeration and unit test mapping** (T1, `PlanPathsTests`; one
 test per row):
 
-| # | Input (inside a `## Layer-by-Layer Changes` section unless stated) | Expected paths |
+| # | Input (anywhere in the plan document, outside fences, unless stated) | Expected paths |
 | --- | --- | --- |
 | E1 | `` `scripts/a.sh` and `docs/b.md` `` on one line | both, in order |
 | E2 | the same path twice | one entry |
@@ -1208,12 +1235,12 @@ test per row):
 | E8 | `` `REVIEW.md` `` existing at the temp root; `` `NOTES.md` `` absent; `` `notes` `` absent | `REVIEW.md` and `NOTES.md` (step 2 keeps an absent root name with an extension); not `notes` |
 | E9 | `` `docs/workflow/` `` (one trailing slash), `` `docs//x.md` ``, `` `https://x/y.md` ``, `` `1.0.1` ``, `` `../x.md` `` | only `docs/workflow` (rule 4 strips one trailing `/`; the doubled `/` fails `relative_path`) |
 | E10 | ` `` `a/b.md` `` ` (double-backtick span) and an unmatched single backtick before `` `c/d.md` `` on one line | `a/b.md` and `c/d.md` |
-| E11 | paths inside a fenced block (backticks and tildes) and a `## Layer-by-Layer` line inside the fence | none from the fence; a 4-backtick fence closed by 5 backticks also counts as closed |
-| E12 | `### Files to modify ###` section, `## Affected Files` section, `## Design Decisions and Layer Changes` section | each section's paths |
-| E13 | path under `## Summary`; path under `#### Sub` nested in a Layer-by-Layer section; path after the next `##` heading | only the nested one |
-| E14 | a matching section with no code spans, or only placeholders | empty list |
+| E11 | a backtick fence and a tilde fence each holding the line ``cp `foo/bar` scripts/a.sh``; then a 4-backtick fence closed by 5 backticks, followed by the code span `` `foo/baz` `` outside it | `scripts/a.sh` (fence content follows the plain-text rule; the backticked `foo/bar` inside a fence is not a code span and its first segment does not exist) and `foo/baz` (the fence closed, so the span follows rule 5) |
+| E12 | code-span paths before any heading, under `## Summary`, under `### Not changed` and under `#### Sub` | all four, in document order (rule 1: no section filter) |
+| E13 | `` `docs/a.md` `` under `## Files to change` and `` `scripts/development-workflow/delete-branch.sh` `` (absent) under `## Context` | both, in order (the protected path outside the change section is kept; the T4 fourth plan scenario reports the floor) |
+| E14 | a document with no code spans and no path-like prose, or only placeholders | empty list |
 | E15 | `` `.ai-dev-workflow.yaml` `` (root dotfile with extension, existing) and `` `.gitignore` `` (absent) | only `.ai-dev-workflow.yaml` |
-| E16 | in a matching section: a plain bullet with `` `scripts/a.sh` ``, a prose line with `` `scripts/b.sh` ``, a table row with `` `scripts/c.sh` `` and a blockquote with `` `scripts/d.sh` `` | all four, in order (rule 1a) |
+| E16 | a plain bullet with `` `scripts/a.sh` ``, a prose line with `` `scripts/b.sh` ``, a table row with `` `scripts/c.sh` `` and a blockquote with `` `scripts/d.sh` `` | all four, in order (rule 1a) |
 | E17 | a checklist item `- [ ] edit` with `` `docs/b.md` `` on its continuation line, followed by a nested plain bullet with `` `auth/x.py` `` | `docs/b.md` and `auth/x.py` |
 | E18 | `` `docs/a.md` `` (low) plus `` `auth/session` `` and `` `.github/workflows/new` ``, all absent from the temp root | all three, in order (step 3: new extension-less floor paths are kept) |
 | E19 | `` `Makefile` `` existing at the temp root; `` `Dockerfile` `` and `` `Procfile` `` absent; `` `Buildfile` `` absent | `Makefile`, `Dockerfile` and `Procfile` (steps 1 and 2: well-known names are kept when absent); not `Buildfile` |
@@ -1236,9 +1263,12 @@ test per row):
 | E36 | prose "see a/b.md?", "a/c.md!", "a/d.md:12", "a/e.md#sec" | `a/b.md`, `a/c.md`, `a/d.md`, `a/e.md` |
 | E37 | code span `` `app/auth/` `` (absent); prose "app/auth/" with `app/` existing; link `[auth](app/auth/)` | `app/auth` from each source (one trailing `/` stripped; it matches the floor pattern `*/auth`) |
 | E38 | prose "a/d.md:12-20", "a/f.md:L12", "a/g.md:L12-L20", "a/h.md:L3-9" | `a/d.md`, `a/f.md`, `a/g.md`, `a/h.md` |
+| E39 | a ```` ```bash ```` fence with `bash scripts/development-workflow/delete-branch.sh --dry-run` (absent) | `scripts/development-workflow/delete-branch.sh` (rule 5b (ii)) |
+| E40 | a fence with `<placeholder>`, `$VAR/x` and `foo/bar` (no `foo/` or `$VAR/` at the temp root) | none (plain-text rule; the code-span rule would keep `$VAR/x` and `foo/bar`) |
+| E41 | an unclosed ```` ``` ```` fence, followed to the end of the document by `scripts/b.sh` and `` `foo/bar` `` | `scripts/b.sh` only (the unclosed fence runs to the end and its content is read as plain text) |
 
-Rows E1 to E15 and E18 to E26 place their tokens on plain lines inside the section; the line
-format does not matter (rule 1a).
+Rows E1 to E10, E15 and E18 to E26 place their tokens on plain lines
+outside fences; the heading and line format do not matter (rules 1 and 1a).
 
 **Suppression semantics**: not applicable. The extractor supports no inline
 suppression directives.
@@ -1352,8 +1382,8 @@ what to change):
 | Risk | Likelihood | Impact | Mitigation |
 | --- | --- | --- | --- |
 | Extra remote reads slow every `/run-item` prelude | Medium | Low | D2 caps the share at 30 seconds by default, and D6 stops at the first decision (one GraphQL query for a fresh Backlog item) |
-| Plan extraction over-includes referenced but untouched files (for example a "Not changed" list) or a token that is not a file (an existing directory named in prose such as `scripts/development-workflow`, a branch name, ref, slug, `text/plain`, or a JSON field path such as `confirmationSummary.text`), so a prediction is too high | Medium | Low | Accepted by design, in the conservative direction (D11): an extra path can only raise the level, so the error is a false "Exceeds max risk", never a false "Within max risk". D11 keeps only syntactic filters, the label says "prediction", an actual change always wins (BR2), and the outcome is advisory (D10) |
-| Plan extraction still drops a real path written in a form the syntactic filters reject | Low | Medium | Residual by design; this mirrors D11 "What can still be dropped", the complement of rules 1 to 5b. Not extracted: text outside a matching section or inside a fence. Dropped spans: any containing a character from R (whitespace, backtick, `<`, `>`, `*`, `?`, `:`, `#`, `{`, `}`, `~`, `"`); `relative_path` failures (blank, backslash, control or line-break character, empty, `.` or `..` segment, so a leading or doubled `/`; one trailing `/` is stripped first); digits-and-dots-only tokens; and absent root names without `/` that have no extension and are not a well-known root file name. Kept: brackets, `$`, parentheses and other characters outside R, absent slash paths with or without an extension, and absent root names with an extension or a well-known name (E5, E18, E19, E22 to E25). In plain text (rule 5b), absent extension-less tokens with `/` whose first segment is not an existing top-level entry, absent root names other than the well-known ones, tokens with an unpaired emphasis marker, and link targets with a scheme, fragment-only, unresolved `./`/`../` or escaping the repository are also dropped; inline code remains the reliable way to name such paths. An actual change always wins over a plan (BR2), and the outcome is advisory (D10) |
+| Plan extraction over-includes referenced but untouched files (for example a "Not changed" list, or context files such as protocols the plan only reads, anywhere in the document) or a token that is not a file (an existing directory named in prose such as `scripts/development-workflow`, a branch name, ref, slug, `text/plain`, or a JSON field path such as `confirmationSummary.text`), so a prediction is too high | Medium | Low | Accepted by design, in the conservative direction (D11): an extra path can only raise the level, so the error is a false "Exceeds max risk", never a false "Within max risk". The prediction covers every file the plan names (D11 rule 1), so it can be higher than the actual change; once an implementation pull request exists, its actual diff supersedes the plan (D6 order). D11 keeps only syntactic filters, the label says "prediction", and the outcome is advisory (D10) |
+| Plan extraction still drops a real path written in a form the syntactic filters reject | Low | Medium | Residual by design; this mirrors D11 "What can still be dropped", the complement of rules 1 to 5b. No text is excluded by position (the whole document, including fenced content under the plain-text rule, is read). Dropped spans: any containing a character from R (whitespace, backtick, `<`, `>`, `*`, `?`, `:`, `#`, `{`, `}`, `~`, `"`); `relative_path` failures (blank, backslash, control or line-break character, empty, `.` or `..` segment, so a leading or doubled `/`; one trailing `/` is stripped first); digits-and-dots-only tokens; and absent root names without `/` that have no extension and are not a well-known root file name. Kept: brackets, `$`, parentheses and other characters outside R, absent slash paths with or without an extension, and absent root names with an extension or a well-known name (E5, E18, E19, E22 to E25). In plain text and fenced content (rule 5b), absent extension-less tokens with `/` whose first segment is not an existing top-level entry, absent root names other than the well-known ones, tokens with an unpaired emphasis marker, and link targets with a scheme, fragment-only, unresolved `./`/`../` or escaping the repository are also dropped; inline code remains the reliable way to name such paths. An actual change always wins over a plan (BR2), and the outcome is advisory (D10) |
 | Linear-backed items always report Unknown | High for Linear users | Low | The resolver defers PR lookups for Linear (`prEvidenceUnavailable: true`), so D6 step 3 reports `pull request evidence unavailable`, as BR5 requires. Gate 5 is unchanged |
 | A stale local checkout misses a merged plan | Low | Low | D6 step 8 maps a merged plan PR without a local plan file to `evidence_unavailable` instead of `no_evidence` |
 | A descendant of a killed call (a helper `gh` spawns, the classifier's `python3` or `jq` children, `git` subprocesses) outlives the call | Low | Low | Accepted residual (D3). It stays in the worker group, so on an outer timeout the supervisor's existing teardown kills it; after a successful run it may finish after the prelude exits. It holds none of the prelude's descriptors (helper and command output go to files or `/dev/null`), so it cannot hold the caller's pipe open. Every `gh` call names the repository explicitly. T4 cases (C) and (D) cover a lingering descendant and the outer-timeout kill |
