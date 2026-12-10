@@ -392,9 +392,11 @@ configuration or checkpoint policy is needed.
   as resolved.
 - [ ] AC2: In the same repository, a spec that declares an unknown screen, an
   unknown state of a known screen, or a mockup whose manifest does not
-  conform is reported as Broken references, each declaration is named with
-  what is unknown, and the protocol says the stage stops before opening or
-  updating its pull request.
+  conform, or that has a malformed declaration (no mockup, no screen, more
+  than one state, no link, or a link naming a different mockup, screen or
+  state; BR2, BR3), is reported as Broken references, each declaration is
+  named with what is wrong, and the protocol says the stage stops before
+  opening or updating its pull request.
 - [ ] AC3: A spec in an opted-in repository with no design references
   section, or with one that has neither a declaration nor a statement that no
   screen is affected, or has both, is reported as Section missing (not
