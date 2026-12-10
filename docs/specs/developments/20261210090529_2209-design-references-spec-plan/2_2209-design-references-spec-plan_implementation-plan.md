@@ -77,7 +77,9 @@ Why there:
   entry is needed (all three facts: V12). D10 keeps citations in the spec's
   own repository.
 - It sits beside `mockup-manifest-verify.sh`, the script it calls. Its suite
-  is selected by the naming convention (V13).
+  declares `# covers:` lines (L9), and a suite with such a header is not also
+  selected by the naming convention, so the header names both files of the
+  pair (V13).
 
 The check calls the #2206 verify script through its documented CLI,
 `mockup-manifest-verify.sh resolve <manifest> --screen <id> [--state <id>]
@@ -447,7 +449,7 @@ Step 3:
   Product home: P11);
 - cite, never copy (BR15);
 - run the check;
-- stop on any exit 1 outcome.
+- stop on any non-zero exit (see "When the check runs" below).
 
 **Protocol 02** gains `### Design mapping (opted-in repositories)` under
 Step 3:
@@ -460,7 +462,9 @@ Step 3:
 
 **When the check runs.** It is the first action of each subsection, because it
 reads the opt-in. When it prints Not applicable, nothing else applies and
-nothing is recorded (BR13). Both protocols run it in three places, without
+nothing is recorded (BR13). Any non-zero exit (P3) stops the stage: exit 1 is
+handled as the Gate A matrix says, and exit 2 is a caller or environment error
+that is fixed before the check runs again. Neither is read as Not applicable. Both protocols run it in three places, without
 renumbering any step (other documents cite step numbers):
 
 - inside the Document Quality Gate step (Protocol 01 "Before opening the draft
@@ -562,6 +566,7 @@ Exit codes for each outcome are defined once, in P3.
 | Mapping incomplete | Not ready; map with paths and tasks, re-run |
 | No screens affected | Continue; record the Design references row |
 | All references resolve | Continue; record the Design references row |
+| Caller or environment error (exit 2, P3) | Stop; fix the call or the environment, re-run |
 
 Mirror surfaces:
 
@@ -617,7 +622,7 @@ start), on 2026-12-10.
 | V10 | Template is not opted in | `bash -c 'source scripts/development-workflow/workflow-lib.sh && workflow_design_opt_in "$PWD"'` | `DESIGN_OPT_IN=not_opted_in` |
 | V11 | Root `.` is a valid opt-in | the same helper on a scratch folder whose `.ai-dev-workflow.yaml` sets `root: .`, `home: knowledge`, `kind: design-intent` | `DESIGN_OPT_IN=opted_in`, `DESIGN_ROOT=.` |
 | V12 | Sync placement and role selection | `sed -n 109,112p sync-manifest.yaml`; `sed -n 21,25p scripts/development-workflow/select-sync-manifest-entries.py`; `grep -n "product_repo" docs/workflow/development-workflow/protocols/01-generate-spec-protocol.md docs/workflow/development-workflow/protocols/02-generate-implementation-plan-protocol.md` | The entry, under `always_sync`, is `path: scripts/development-workflow/`, `glob: "**/*"`, `mode_scope: hub_only`. `ROLE_SCOPE_SELECTION` gives `single_repo` every scope, `workflow_hub` `shared` and `hub_only`, and `product_repo` `shared` and `product_repo_injection`. Protocol 01 (line 51) and Protocol 02 (line 28) send `product_repo` mode to the hub owner instead of authoring specs or plans |
-| V13 | Suite selection by name | `sed -n 24,26p scripts/development-workflow/select-test-suites.sh`; `grep -n COVERS_HEADER_LINES= scripts/development-workflow/select-test-suites.sh` | `test-<name>.sh` covers `<name>.sh` and `<name>.py`; `# covers:` headers are read in the first 60 lines |
+| V13 | Suite selection by name | `sed -n 24,26p scripts/development-workflow/select-test-suites.sh`; `grep -n COVERS_HEADER_LINES= scripts/development-workflow/select-test-suites.sh`; `grep -n 'declared" -eq 0' scripts/development-workflow/select-test-suites.sh` | `test-<name>.sh` covers `<name>.sh` and `<name>.py` only when it has no `# covers:` header (line 24, and the `declared -eq 0` fallback at line 299 of `suite_patterns`); `# covers:` headers are read in the first 60 lines |
 | V14 | Live-mode mock argv | `grep -n 'pr\\ view\\ 42' scripts/development-workflow/tests/test-check-documentation-stage-alignment.sh` | line 254 matches `--json number,headRefName,baseRefName,title`; P9 changes this field list, so the mock must change with it |
 | V15 | Same-surface open PRs | `gh pr list --state open --limit 100 --json number,headRefName --jq length` at 2026-12-10T15:22:37Z | `0` |
 | V16 | Spec and plan template headings | `grep -n "^## " docs/workflow/development-workflow/templates/spec-template.md docs/workflow/development-workflow/templates/implementation-plan-template.md` | spec: `## UX Rules` is followed by `## Statuses / Enum Values`; plan: `## Cross-Cutting Operational Assumption Check` is followed by `## Layer-by-Layer Changes` |
@@ -682,7 +687,7 @@ today's reason.
 | Approved artifact base | `develop` | runner handoff; AGENTS.md branching | 2026-12-10T15:22Z, `87d5c837` | Current invocation; open PRs: none (V15) | `Verified` |
 | Template opt-in state | Not opted in (V10) | `workflow_design_opt_in` on `.ai-dev-workflow.yaml` | 2026-12-10T15:22Z, `87d5c837` | Open PRs changing `.ai-dev-workflow.yaml`: none (V15) | `Verified` |
 | Verify script citation contract | `resolve` answers and exit codes in V9 | `mockup-framework.md` Manifest section; scripts README | 2026-12-10T15:22Z, `87d5c837` | Open PRs touching `mockup-manifest-verify.*`: none (V15) | `Verified` |
-| Documentation-stage check contract | exit 0, 8, 10, 64; spec allowlist in V8 | the script; Protocol 91 Check 3.7 | 2026-12-10T15:22Z, `87d5c837` | Open PRs touching the script: none (V15) | `Verified` |
+| Documentation-stage check contract | exit codes as stated in P9 (last paragraph); spec allowlist in V8 | the script; Protocol 91 Check 3.7 | 2026-12-10T15:22Z, `87d5c837` | Open PRs touching the script: none (V15) | `Verified` |
 
 The implementation stage re-verifies these rows at its start (Protocol 03).
 
@@ -808,8 +813,12 @@ Verified and not changed:
 
 - [ ] `scripts/development-workflow/tests/test-design-reference-check.sh` (new).
   End-to-end suite over disposable repositories. Its `# covers:` lines name
-  `workflow-lib.sh`, `mockup-manifest-verify.sh` and `.py`, and
-  `tests/test-design-reference-check.py`. It runs the Python file below.
+  `design-reference-check.sh` and `.py`, `workflow-lib.sh`,
+  `mockup-manifest-verify.sh` and `.py`, the reused
+  `tests/fixtures/mockup-manifest-verify/**` tree, and
+  `tests/test-design-reference-check.py`. The header replaces the naming
+  convention (V13), so it must name the check pair itself. It runs the Python
+  file below.
 - [ ] `scripts/development-workflow/tests/test-design-reference-check.py` (new).
   Parser unit tests that load the module by path with `importlib`.
 - [ ] `scripts/development-workflow/tests/test-design-reference-surface-parity.sh`
