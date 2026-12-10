@@ -90,8 +90,8 @@ These are product constraints for this spec and are not reopened here:
   ceiling.
 - **Floor path**: a path the merge gate always rates `high` and the project
   path risk map cannot lower (authentication, secrets, credentials,
-  permissions, branch-deletion tooling, release tooling, and non-test or
-  non-lint CI workflows).
+  permissions, branch-deletion tooling, release tooling, and CI workflows
+  that are neither test nor lint workflows, by filename).
 - **Mappable path**: any evidence path that is not a floor path. This
   includes uncategorized implementation files and the built-in `medium`
   categories (workflow scripts and test or lint CI workflows).
@@ -182,8 +182,9 @@ actual change and that the change can still grow. No other wording changes.
 **Actor**: The human operator who invokes `/run-item`.
 
 **Preconditions**: Delegated merge is on, and no usable evidence names the
-paths of the implementation change (BR3, BR5, BR6). A typical case is a
-fresh Backlog or Fast Track item with no plan, branch or pull request.
+paths of the implementation change (BR3, BR5, BR6 (empty change)). A
+typical case is a fresh Backlog or Fast Track item with no plan, branch or
+pull request.
 
 **Steps**: Same as Use Case 1.
 
@@ -193,10 +194,15 @@ fresh Backlog or Fast Track item with no plan, branch or pull request.
   reason (for example "no implementation plan, branch or pull request yet"),
   and the ceiling with its source.
 - The section says that the merge gate will classify the actual change.
-- When the ceiling is `low`, the section adds a hint: uncategorized files
+- Only when the reason is that no evidence exists yet (no implementation
+  plan, branch or pull request) or the plan names no files (matrix row 8),
+  and the ceiling is `low`, the section adds a hint: uncategorized files
   default to `medium`, so a delegated merge may stop for a human unless the
   repository maps those paths in its project path risk map or the ceiling is
-  raised. The hint points to the documentation note (AC9).
+  raised. The hint points to the documentation note (AC9). Other Unknown
+  reasons (for example a timed-out lookup, unreadable or conflicting
+  evidence, an unresolved hub product, an invalid map, or an empty change)
+  never show the hint.
 
 **Considerations**:
 
@@ -207,7 +213,7 @@ fresh Backlog or Fast Track item with no plan, branch or pull request.
 **Actor**: The human operator who invokes `/run-item`.
 
 **Preconditions**: Delegated merge is off, or the item's implementation
-change is already merged (BR6).
+change is already merged and no follow-up branch exists (BR6).
 
 **Steps**: Same as Use Case 1.
 
@@ -249,13 +255,17 @@ classifications treat those paths as `low`. Floor paths stay `high`.
   1. **Open pull request**: the single open pull request of the item's
      implementation change, at its current head. Its changed files are the
      evidence.
-  2. **Implementation branch**: the single implementation branch for the
-     item with commits ahead of its base, when no implementation pull request
-     is open or merged. Its changes against the base are the evidence.
+  2. **Implementation branch**: the single candidate branch, when no
+     implementation pull request is open. A candidate branch is an
+     implementation branch for the item with commits ahead of its base. When
+     an implementation pull request for the item is already merged, only
+     follow-up branches are candidates: implementation branches other than
+     that pull request's head branch, with commits ahead of its merge point.
+     The candidate's changes against its base are the evidence.
   3. **Implementation plan**: the item's implementation plan, merged or in an
      open plan pull request (latest revision), when no implementation pull
-     request or branch exists and the plan names the files the change will
-     touch. The named files are the evidence, and the source is labeled as a
+     request is open or merged, no candidate branch exists, and the plan
+     names the files the change will touch. The named files are the evidence, and the source is labeled as a
      prediction.
   4. **None**: the expected risk is unknown.
   An actual change (sources 1 and 2) always wins over a plan, even when its
@@ -273,20 +283,23 @@ classifications treat those paths as `low`. Floor paths stay `high`.
     deadline ("evidence lookup timed out");
   - pull request evidence is unavailable, for example a failed or
     rate-limited lookup, or the branch or plan cannot be read;
-  - in `workflow_hub` mode, the product repository is not yet selected or is
-    ambiguous ("product repository not resolved");
+  - in `workflow_hub` mode, the implementation evidence or the path risk map
+    would come from a product repository, and the prelude has not selected
+    one ("product repository not resolved"). In this iteration the prelude
+    never selects a product, so this always applies in hub mode (BR9);
   - the project path risk map that applies is invalid; the reason also says
     that the merge gate will stop on the same error until the map is
     repaired;
   - more than one open implementation pull request exists for the item;
-  - no implementation pull request is open or merged and more than one
-    implementation branch exists for the item.
+  - no implementation pull request is open and more than one candidate
+    branch exists for the item (BR2 item 2).
   None of these fail the prelude.
 - **BR6 — Edge states of an actual change.**
-  - When no implementation pull request is open and one is already merged,
-    the outcome is "Not compared" with the reason "implementation change
-    already merged; no implementation merge remains". A leftover branch of
-    that merged pull request is not a new change.
+  - When no implementation pull request is open, one is already merged, and
+    no follow-up branch exists (BR2 item 2), the outcome is "Not compared"
+    with the reason "implementation change already merged; no implementation
+    merge remains". The merged pull request's own head branch is not a new
+    change. When a follow-up branch exists, it is branch evidence instead.
   - When the selected pull request or branch has no changed files, the
     outcome is Unknown with the reason "implementation change has no changed
     files yet". The runner does not fall back to the plan, because the actual
@@ -308,10 +321,16 @@ classifications treat those paths as `low`. Floor paths stay `high`.
 - **BR9 — Repository mode.** In `single_repo` and `product_repo` modes, the
   current repository supplies the pull request and branch evidence and its
   shared configuration supplies the path risk map. In `workflow_hub` mode,
-  the selected product repository supplies the pull request and branch
-  evidence, the hub supplies the plan, and the map is the selected product's
-  map. A product without its own map uses the built-in categories and never
-  inherits the hub map or a sibling's map, as at the merge gate.
+  the prelude does not select a product repository today: product selection
+  is deferred until after the prelude, and `/run-item` has no product
+  option. So in this iteration every hub-mode run with delegated merge on
+  reports Unknown with the reason "product repository not resolved",
+  including when a hub-owned plan names files. Once the prelude can select a
+  product (Open Question 3), these ownership rules apply: the selected
+  product repository supplies the pull request and branch evidence, the hub
+  supplies the plan, and the map is the selected product's map. A product
+  without its own map uses the built-in categories and never inherits the
+  hub map or a sibling's map, as at the merge gate.
 - **BR10 — Single snapshot.** The prediction reflects the evidence at the
   moment the summary is printed: the pull request's current head, the
   branch tip the hosting service reports (or the local ref for a branch that
@@ -335,10 +354,17 @@ classifications treat those paths as `low`. Floor paths stay `high`.
 - At most five contributing paths are listed, highest risk first, then
   "and N more".
 - The project path risk map pointer appears only when it can help: for
-  "Exceeds max risk" when every contributing path is mappable, and for
-  "Unknown" with a `low` ceiling. It never appears when any contributing
-  path is a floor path, because mapping the other paths would not bring the
-  change within the ceiling.
+  "Exceeds max risk" when every contributing path is mappable (matrix row
+  9), and as part of the low-ceiling hint for "Unknown" in matrix row 8
+  only. It never appears for any other Unknown reason, and never when any
+  contributing path is a floor path, because mapping the other paths would
+  not bring the change within the ceiling.
+- When delegated merge is on, no `--max-risk` flag was given, and the
+  ceiling differs from the summary's "Max risk" line, the section says that
+  the copy-paste equivalent pins `--max-risk <Max risk line value>`, which
+  would become the ceiling if that command were re-run, and names the
+  `--max-risk` value that keeps the current implementation ceiling. The
+  copy-paste command itself is unchanged (BR1).
 - The same section content is available in the prelude's machine-readable
   output, so every runner surface can show it without recomputing it.
 
@@ -366,14 +392,14 @@ Rows are evaluated in order; the first matching row decides.
 
 | # | Condition | Outcome | Summary adds |
 | - | --------- | ------- | ------------ |
-| 1 | Delegated merge off | Not compared | Expected risk (from rows 2–9's evidence rules) or unknown reason; "a human merges in this run" |
+| 1 | Delegated merge off | Not compared | Expected risk (from rows 2–8's evidence rules) or unknown reason; "a human merges in this run" |
 | 2 | Evidence lookup exceeded its share of the deadline | Unknown | "evidence lookup timed out"; merge gate classifies the actual change |
-| 3 | Evidence unreadable, product repository not resolved (hub mode), or applicable path risk map invalid | Unknown | Matching reason (BR5) |
+| 3 | Evidence unreadable, `workflow_hub` mode (product repository not resolved; always in this iteration, BR9), or applicable path risk map invalid | Unknown | Matching reason (BR5); no low-ceiling hint |
 | 4 | More than one open implementation pull request | Unknown | "more than one open implementation pull request" |
-| 5 | No open implementation pull request; one is merged | Not compared | "implementation change already merged; no implementation merge remains" |
-| 6 | No implementation pull request; more than one implementation branch | Unknown | "more than one implementation branch" |
+| 5 | No open implementation pull request; one is merged; no follow-up branch | Not compared | "implementation change already merged; no implementation merge remains" |
+| 6 | No open implementation pull request; more than one candidate branch (BR2 item 2) | Unknown | "more than one implementation branch" |
 | 7 | Selected pull request or branch has no changed files | Unknown | "implementation change has no changed files yet"; gate rates empty evidence `high` |
-| 8 | No actual change, and no plan or the plan names no files | Unknown | Reason; `low` ceiling adds the path risk map hint |
+| 8 | No open or merged implementation pull request, no candidate branch, and no plan or the plan names no files | Unknown | Reason; `low` ceiling adds the low-ceiling hint with the path risk map pointer (the only row that does) |
 | 9 | Expected risk ranks above the ceiling | Exceeds max risk | Contributing paths; human-merge or raise-ceiling choice naming the flag or guardrail; map pointer only when every contributing path is mappable; floor note otherwise |
 | 10 | Expected risk at or below the ceiling | Within max risk | Reminder that the merge gate classifies the actual change |
 
@@ -400,10 +426,12 @@ The `/run-item` surfaces, the bounded prelude and the guardrails
 documentation are synced to consumer repositories. Consumers gain the new
 summary section and the documentation note. No consumer configuration is
 required. A consumer without a project path risk map sees the built-in
-categories, as today. In `workflow_hub` mode, the section reads the selected
-product repository's evidence and map (BR9) and reports Unknown until the
-product repository is resolved; hub runs with no maps anywhere need no new
-selector. No merge decision changes for any consumer.
+categories, as today. In `workflow_hub` mode, the prelude does not select a
+product repository yet, so the section reports Unknown with the reason
+"product repository not resolved" whenever delegated merge is on (BR9); hub
+consumers gain no prediction until prelude-level product routing exists
+(Open Question 3), and need no new selector or configuration. No merge
+decision changes for any consumer.
 
 ---
 
@@ -433,12 +461,13 @@ selector. No merge decision changes for any consumer.
 - [ ] **AC5** — Each of these gives its own reason, and the prelude still
   completes: a plan that names no files (Unknown, row 8); unavailable pull
   request evidence (Unknown, row 3); an invalid applicable path risk map
-  (Unknown, row 3, noting the merge gate will stop on it); two open implementation pull requests (Unknown, row
-  4); no pull request and two implementation branches (Unknown, row 6); an
-  open pull request or branch with no changed files (Unknown, row 7, no
-  plan fallback even when a plan names files); and no open implementation
-  pull request with a merged one (Not compared, row 5, even when its branch
-  still exists).
+  (Unknown, row 3, noting the merge gate will stop on it); two open
+  implementation pull requests (Unknown, row 4); no pull request and two
+  candidate branches (Unknown, row 6); an open pull request or branch with no
+  changed files (Unknown, row 7, no plan fallback even when a plan names
+  files); and no open implementation pull request with a merged one and no
+  follow-up branch (Not compared, row 5, even when the merged pull request's
+  own head branch still exists).
 - [ ] **AC6** — With delegated merge off, the outcome is "Not compared" and
   no exceeds or raise-ceiling wording appears, even when the expected risk is
   `high` (row 1). This holds when `--may-merge` is given but delegated review
@@ -477,16 +506,28 @@ selector. No merge decision changes for any consumer.
   this differs from the summary's "Max risk" line (`low`). With the
   implementation stage set to `low` instead, the outcome is "Exceeds max
   risk" and the advice names `stages.implementation.max_merge_risk` as well
-  as the flag.
+  as the flag. In the first case, the section also says that the copy-paste
+  equivalent pins `--max-risk low` (the "Max risk" line value), which would
+  become the ceiling if re-run, and that `--max-risk medium` keeps the
+  current implementation ceiling; the copy-paste command itself is identical
+  to the one printed without this feature (BR1).
 - [ ] **AC14** — When the evidence lookup does not finish within its share
   of the prelude deadline, the outcome is "Unknown" with the reason
   "evidence lookup timed out", and the prelude completes successfully within
   its deadline (row 2).
-- [ ] **AC15** — In `workflow_hub` mode, with a selected product that has its
-  own path risk map, the pull request evidence comes from the product
-  repository and the product's map decides the level. With no product
-  selected, or an ambiguous one, the outcome is "Unknown" with the reason
-  "product repository not resolved" (BR9, row 3).
+- [ ] **AC15** — In `workflow_hub` mode with delegated merge on, the outcome
+  is "Unknown" with the reason "product repository not resolved", even when
+  a product has an open implementation pull request or the hub-owned plan
+  names files, and no low-ceiling hint is shown (BR9, row 3). With delegated
+  merge off, the outcome is "Not compared" (row 1).
+- [ ] **AC16** — With a `low` ceiling, the low-ceiling hint and path risk
+  map pointer are absent for every Unknown outcome outside row 8, for
+  example when the evidence lookup timed out (row 2) or the change has no
+  changed files (row 7).
+- [ ] **AC17** — When an implementation pull request is merged and a
+  different implementation branch has commits ahead of its merge point, with
+  no open implementation pull request, that branch is the evidence source
+  and the outcome is not "Not compared" (BR2 item 2, BR6).
 
 ---
 
@@ -513,7 +554,7 @@ Brief objective list:
 | 2 | Fast Track clean diffs as `low` | Out of Scope (option C) |
 | 3 | Document the `medium` requirement | AC1, AC3, AC13 (summary advice), AC9 |
 | 4 | Expand classifier categories | AC9 (project path risk map from #1949) |
-| 5 | Pre-classify and warn at confirmation | AC1–AC8, AC10–AC15 |
+| 5 | Pre-classify and warn at confirmation | AC1–AC8, AC10–AC17 |
 | 6 | Docs note on `risk_paths` | AC9 |
 
 **Deferral note (objective 2)**: treating bounded Fast Track diffs with a
@@ -530,6 +571,10 @@ weaken the delegated merge gate. The maintainer rejected it in the
   decision, or how the summary's existing "Max risk" line is resolved.
 - Stopping or pausing the run because of the expected risk (see Open
   Question 1).
+- Changing the copy-paste equivalent command; the section only explains how
+  it relates to the implementation ceiling.
+- Selecting a product repository in the prelude in `workflow_hub` mode (see
+  Open Question 3).
 - Expected risk for spec-only and plan-only pull requests; the merge gate
   classifies them as today.
 - The `/run-items` and `/run-epic` summaries (see Open Question 2).
@@ -546,3 +591,8 @@ weaken the delegated merge gate. The maintainer rejected it in the
    continuing? Default in this spec: no pause (D2, BR1). Non-blocking.
 2. Should `/run-items` and `/run-epic` show the same section per item?
    Default in this spec: `/run-item` only (D5). Non-blocking.
+3. Should the prelude select the product repository in `workflow_hub` mode
+   (for example through a product option on `/run-item` or earlier routing),
+   so the BR9 ownership rules can produce a prediction there? Default in
+   this spec: no prelude-level product routing; hub mode reports "product
+   repository not resolved". Non-blocking; a candidate follow-up item.
