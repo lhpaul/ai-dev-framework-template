@@ -464,12 +464,23 @@ Step 3:
 - run the check;
 - the judgement part of row 5 (P6).
 
-**When the check runs.** It is the first action of each subsection, because it
-reads the opt-in. When it prints Not applicable, nothing else applies and
-nothing is recorded (BR13). Any non-zero exit (P3) stops the stage: exit 1 is
+**Reading the opt-in first.** The first action of each subsection reads only
+the opt-in, with the existing `workflow_design_opt_in` (the V10 command),
+before any document is written. Not opted in: nothing else in the subsection
+applies and nothing is recorded (BR13). Invalid configuration: the stage stops
+and names every block problem (D11). Opted in: the author writes the design
+references section (spec) or the design mapping (plan) and only then runs the
+reference check. The full check is never the first action, because a document
+whose section is not written yet would answer Section missing and stop the
+stage before the author reaches the instructions that create the section.
+
+**When the check runs.** Any non-zero exit (P3) stops the stage: exit 1 is
 handled as the Gate A matrix says, and exit 2 is a caller or environment error
-that is fixed before the check runs again. Neither is read as Not applicable. Both protocols run it in three places, without
-renumbering any step (other documents cite step numbers):
+that is fixed before the check runs again. Neither is read as Not applicable.
+In a repository that is not opted in the check still answers Not applicable,
+so running it is harmless (AC9). Both protocols run it in three places, after
+the section is written and without renumbering any step (other documents cite
+step numbers):
 
 - inside the Document Quality Gate step (Protocol 01 "Before opening the draft
   PR"; Protocol 02 Step 5 item 7), where a non-zero exit blocks the commit;
@@ -672,7 +683,7 @@ today's reason.
 
 | Obligation | Governed scope | Discharge point |
 | --- | --- | --- |
-| Run the reference check, and act on any outcome other than Not applicable | Running: every spec and plan document, because the check is how the stage reads the opt-in (P13, BR1). Acting: every such document in a repository whose opt-in is not Not opted in | Protocol 01 and 02 Document Quality Gate step, and again after the commit step (P13) |
+| Read the opt-in, then run the reference check and act on its outcome | Reading: every spec and plan stage, as the first action of its subsection (`workflow_design_opt_in`, P13, BR1). Running and acting: every spec and plan document in a repository whose opt-in is Opted in, once its section is written | Opt-in read: start of the Protocol 01 and 02 Step 3 subsection. Check: the Document Quality Gate step, and again after the commit step (P13) |
 | Re-run before a later push | Every push of a spec or plan document branch after the first, including review-fix pushes | The pushing agent, before `git push`, per the P13 subsection text |
 | Read the configuration at the PR head | Spec-stage PRs with a spec document and at least one path still unexpected after today's rules | P9 step 2 inside `classify_state` |
 | Track the mockup change as its own item and reference, never close, the declaring item | Product-home mockup changes: their backlog item, `feature/<mockup-item-id>-<slug>-mockups` branch and `Refs #<issue-id>` PR | Protocol 01 Step 3 subsection, when the spec author finds a missing screen or state (P11) |
