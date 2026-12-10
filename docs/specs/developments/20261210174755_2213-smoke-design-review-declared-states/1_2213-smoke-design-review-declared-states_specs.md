@@ -272,8 +272,8 @@ review surface does nothing (D7).
   design section is missing, holds neither declarations nor the no-screen
   statement, or holds both, when any declaration is broken, when the reference
   check reports any result other than No screens affected or All references
-  resolve (for a refactor plan, also Undeclared reference or Mapping
-  incomplete), or when the reference check cannot run, the design review is
+  resolve (Undeclared reference and Mapping incomplete included), or when the
+  reference check cannot run, the design review is
   Blocked and the smoke run is BLOCKED, naming each problem.
 - **BR4: Every declaration is opened at every viewport its mockup declares.**
   A mockup that declares no viewports is opened once at full window. A
