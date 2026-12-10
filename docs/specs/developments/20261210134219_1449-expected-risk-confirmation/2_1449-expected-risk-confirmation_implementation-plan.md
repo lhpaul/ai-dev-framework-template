@@ -123,7 +123,9 @@ Each decision is stated here once. Every other section refers to it by label.
        own `124`, or death by a signal, becomes `1`, so `124` means only
        "the share expired"; a command that cannot start (`OSError`) gives
        `127`.
-    It never calls `communicate()`, never signals a process group, and
+    No evidence command reads stdin: every input is an argument or a file
+    (the plan reaches the extractor through `--plan-file`, D11). It never
+    calls `communicate()`, never signals a process group, and
     installs no Python signal handlers, so the default action of SIGTERM
     and SIGINT applies to it.
   - **Mapping.** The evidence step reads an output file only after a zero
@@ -178,7 +180,9 @@ Each decision is stated here once. Every other section refers to it by label.
   `repos/<owner>/<repo>/compare/<base>...<oid>` (always pinned to a commit
   oid, D6 step 6) and `repos/<owner>/<repo>/contents/...?ref=<sha>`, and local `git for-each-ref`,
   `git rev-parse`, `git cat-file -e`, `git rev-list --count` and
-  `git diff --name-only`. `gh pr view` covers both reads of an open pull
+  `git diff --name-only`, plus the fixed local `python3 -I -c` base64
+  decode of a remote plan (D6 step 8), which reads and writes only files
+  in the work directory. `gh pr view` covers both reads of an open pull
   request's `headRefOid` in D6 steps 4 and 8 (before and after the diff),
   and `git for-each-ref` and `git rev-parse` cover the pinned local tips and
   base; no other verb is added for the snapshot checks. The per-call output
@@ -296,7 +300,13 @@ Each decision is stated here once. Every other section refers to it by label.
      Otherwise the plan path is the single changed path matching
      `workflow_is_plan_document_path`, and its content is read with the
      `contents` API at `ref=<A>`, so the path list and the content describe
-     the same commit (a plan file missing at A is a failed read). Before it
+     the same commit (a plan file missing at A is a failed read). The
+     `contents` call runs through the helper with
+     `--jq 'if .encoding == "base64" then .content else error("encoding") end'`,
+     so its output file holds the base64 text (any other encoding is a
+     failed read); a second helper call runs a fixed
+     `python3 -I -c` decode (`base64.b64decode` of that file, written to
+     its own output file `plan.md` in the work directory). Before it
      builds `repos/<owner>/<repo>/contents/<path>?ref=<A>`, the step checks
      that the path uses only `[A-Za-z0-9._/-]`; any other character (for
      example `?`, `&`, `#`, `%` or a space, which could change the request)
@@ -308,9 +318,13 @@ Each decision is stated here once. Every other section refers to it by label.
      whose issue number matches (`extract_github_issue_number`, the same
      lookup the prelude's framework-mode gate uses, V7), file
      `2_*_implementation-plan.md`. The step extracts the plan's paths with
-     `workflow-risk-paths.py --plan-paths --repo-root <root> --plan-path
-     <repo-relative plan path>` (D11), a local read that makes no `gh` or
-     network call. More than one open plan pull
+     `workflow-risk-paths.py --plan-paths --repo-root <root> --plan-file
+     <file> --plan-path <repo-relative plan path>` (D11), a local read that
+     makes no `gh` or network call. `<file>` is the checkout path
+     `<root>/<repo-relative plan path>` for a local plan, and the decoded
+     `plan.md` in the work directory for a remote plan; `--plan-path` is
+     the repository-relative path in both cases, used only to resolve
+     relative links. More than one open plan pull
      request, more
      than one matching folder or plan file, a failed read, or a merged
      `implementation-plan/` pull request in scope with no local plan file (a
@@ -444,10 +458,17 @@ Each decision is stated here once. Every other section refers to it by label.
   this with well-formed evidence JSON whose `classification.files` has the
   wrong type.
 - **D11 — Plan path extraction: `workflow-risk-paths.py --plan-paths`.** A new
-  mode of the existing helper reads a plan document on stdin and prints
-  `{"paths": [...]}`. `--repo-root` stays required, because rule 5 checks
+  mode of the existing helper reads a plan document from the file named by
+  the required `--plan-file <path>` and prints `{"paths": [...]}`. It never
+  reads stdin. The file is opened read-only and decoded as UTF-8 with
+  `errors="replace"`; a missing or unreadable file (including a directory)
+  exits with the usage code `2`, which the evidence step maps to
+  `evidence_unavailable` (plan). `--plan-file` is accepted only with
+  `--plan-paths`. `--repo-root` stays required, because rule 5 checks
   file existence under it. The only other argument is the optional
-  `--plan-path <repo-relative path of the plan>`, used to resolve relative
+  `--plan-path <repo-relative path of the plan>`, which may differ from
+  `--plan-file` (a remote plan's content lives in the prelude's temporary
+  directory) and is used only to resolve relative
   Markdown link targets (rule 5b); `--plan-path` is accepted only with
   `--plan-paths`, and its value must pass `relative_path`; otherwise the
   helper exits with its usage code `2`, which the evidence step maps to
@@ -843,7 +864,7 @@ consumer greps below at `91b4caf9`, across `scripts/`, `.github/`, `.claude/`,
 | `changed_file_risk` (adds `files`) | `classify_state` (540) | blockers first; only with no blockers → `changed_file_risk` → reads `.risk` and `.reasons` | unchanged: same risk, reasons, gate reason and output keys |
 | `changed_file_risk` | new `--paths-only` branch | `--input` → map matches → `changed_file_risk` → prints `risk`, `reasons`, `files` | new output used only by D4 |
 | classifier CLI (adds `--paths-only`) | `run-epic-delegated-gate.sh`, `security-advisory-classifier.sh`, Gate 5 (`--pr ... --why-safe-file`), Protocol 91 Step 8, Protocol 95, `run-epic`/`run-items` surfaces, `retro-metrics.md` | none passes `--paths-only` → existing argument parsing → existing mode | unchanged |
-| `workflow-risk-paths.py` (adds `--plan-paths`) | classifier 727 | stdin evidence plus `--repo-root` → `evaluate` | unchanged; `--plan-paths` absent selects the existing path |
+| `workflow-risk-paths.py` (adds `--plan-paths`, `--plan-file`, `--plan-path`) | classifier 727 | stdin evidence plus `--repo-root` → `evaluate` | unchanged; `--plan-paths` absent selects the existing path, which still reads stdin; only `--plan-paths` reads `--plan-file` |
 | `workflow-risk-paths.py` | `test_config_error_diagnostics.py` 191, `test_runner_diagnostic_emitters.py` 2011-2026 | `--repo-root` plus `{}` or `[]` on stdin | unchanged exit codes and diagnostics (`{}` → 0, `[]` → 2) |
 | prelude JSON (adds `expectedRisk`, `expectedRiskLines`) | `/run-item` surfaces (V15) reading `confirmationSummary` | agent prints the summary | the section appears; no existing field changes (D10) |
 | prelude text output | human operator | `jq -r` renderer 810-823 | one section between `Effective policy:` and `Human checkpoints:` for item scope only (D1) |
@@ -932,7 +953,7 @@ stage.
       two moved constant definitions and keep the comment that points to
       their new home (D9).
 - [ ] `scripts/development-workflow/workflow-risk-paths.py`: add `--plan-paths`
-      and its optional `--plan-path` (D11) and update the module docstring ("reads project-owned rules,
+      with its required `--plan-file` and optional `--plan-path` (D11) and update the module docstring ("reads project-owned rules,
       matches evidence, and extracts plan-named paths").
 
 ### Tests
@@ -1137,6 +1158,13 @@ plus the smoke runbook.
   `scripts/development-workflow/delete-branch.sh` (absent) only in a code
   span under `## Context`, with the same flags: it must report level
   `high`, `Exceeds max risk` and the floor note (rule 1, BR2, BR4).
+  Plan-only source cases, one per source, each with no implementation pull
+  request or branch: (local) a development folder in the fixture checkout
+  whose plan names `auth/x.py`; (remote) one open plan pull request whose
+  `contents` stub returns `{"encoding": "base64", "content": <base64 of a
+  plan naming auth/x.py>}`, with no local plan. Each must select the plan
+  source, labeled as a prediction, with level `high`; the remote case's
+  `gh` log shows one `contents` call with `ref=<A>`.
 
 **Coverage intent**: T1 covers every parser rule in D11 and each negative
 lookalike class that would otherwise inflate the risk. T2 covers every
@@ -1208,7 +1236,9 @@ planted-proof practice:
   the branch name instead of the oid → the pinned-compare case fails; issue
   a second compare call for `files` → the one-call case fails; remove the
   plan pull request's head re-read, or read `contents` at the branch name →
-  the plan A-then-B case fails; remove the plan-path character check → the
+  the plan A-then-B case fails; read the plan from stdin again instead of
+  `--plan-file` → both plan-only source cases fail with empty extraction
+  (Unknown `plan_names_no_files`, because stdin is `/dev/null`); remove the plan-path character check → the
   `?ref=main` plan case fails (a `contents` call appears in the `gh` log and
   the injected `ref` decides what is read); pass `<base>` by name to `git diff` → the
   local-only base case fails;
@@ -1292,6 +1322,7 @@ test per row):
 | E43 | a 3-backtick fence whose content is a ```` ```bash ```` line and then `` `foo/bar` ``, closed by ```` ``` ```` followed by two spaces; then `` `foo/baz` `` outside | `foo/baz` only (the ```` ```bash ```` line has text after the run, so it does not close the fence; `foo/bar` is fence content under the plain-text rule; the closer with trailing spaces closes) |
 | E44 | the line ```` ```scripts/a.sh``` ````, then `` `foo/bar` `` on the next line | `scripts/a.sh` and `foo/bar` (a backtick in the info string means the line is not a fence: it is an inline code span, and the next line's span follows rule 5) |
 | E45 | a backtick fence containing a `~~~` line and `` `foo/bar` ``, closed by ```` ``` ````; then a tilde fence containing a ```` ``` ```` line and `` `foo/qux` ``, closed by `~~~`; then `` `foo/baz` `` outside | `foo/baz` only (a tilde line never closes a backtick fence and vice versa, so `foo/bar` and `foo/qux` stay fence content) |
+| E46 | `--plan-paths` with `--plan-file` naming a missing file, then a directory | exit `2` in both cases, no output |
 
 Rows E1 to E10, E15 and E18 to E26 place their tokens on plain lines
 outside fences; the heading and line format do not matter (rules 1 and 1a).
@@ -1451,6 +1482,18 @@ with open(out, "wb") as output:
         proc.wait()
         sys.exit(124)
 sys.exit(1 if status < 0 or status == 124 else status)
+```
+
+```bash
+# Illustrative — adapt during implementation. Remote plan to --plan-file (D6 step 8, D11).
+workflow_expected_risk_call "$deadline" "$work/plan.b64" gh api \
+  "repos/$slug/contents/$plan_path?ref=$head_a" \
+  --jq 'if .encoding == "base64" then .content else error("encoding") end' || status=$?
+workflow_expected_risk_call "$deadline" "$work/plan.md" python3 -I -c \
+  'import base64, sys; sys.stdout.buffer.write(base64.b64decode(open(sys.argv[1], "rb").read()))' \
+  "$work/plan.b64" || status=$?
+workflow_expected_risk_call "$deadline" "$work/plan-paths.json" python3 "$SCRIPT_DIR/workflow-risk-paths.py" \
+  --plan-paths --repo-root "$root" --plan-file "$work/plan.md" --plan-path "$plan_path" || status=$?
 ```
 
 ```jq
