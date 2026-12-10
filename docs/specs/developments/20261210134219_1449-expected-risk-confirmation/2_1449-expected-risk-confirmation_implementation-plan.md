@@ -105,30 +105,55 @@ Each decision is stated here once. Every other section refers to it by label.
   - The runner starts the child with a `preexec_fn` that runs in the forked
     child after `start_new_session` has made it a group leader and before
     `exec`. It appends the child's own pid, which is its process group id,
-    as one line to the registry (`os.open` with `O_WRONLY|O_APPEND`). The
-    entry therefore exists before any evidence command runs. The runner is
-    single-threaded, so `preexec_fn` is safe here.
+    as one `\n`-terminated decimal line to the registry (`os.open` with
+    `O_WRONLY|O_APPEND`). The entry therefore exists before any evidence
+    command runs. The runner is single-threaded, so `preexec_fn` is safe
+    here. If `Popen` raises (including a `preexec_fn` failure, which Python
+    reports as `SubprocessError` and which stops the child before `exec`),
+    the runner exits nonzero, which maps to `evidence_unavailable`
+    (internal).
   - The supervisor's `stop_tree()` sends TERM to the worker group and to
-    every group in the registry, pauses as it does today, re-reads the
-    registry (so an entry written during the pause is included), and sends
-    KILL to the worker group and to every recorded group. It ignores
-    `ProcessLookupError` and `PermissionError` for recorded groups, never
-    logs a group id or path, and keeps the stderr contract unchanged. The
-    `interrupted` TERM/INT handler calls the same `stop_tree()`, so an
-    interrupted prelude is covered too.
-  - Group id reuse: when the child exits normally, the runner sends KILL to
-    its group to sweep any leftover descendant (ignoring
-    `ProcessLookupError`), then rewrites the registry without that entry. A
-    group id cannot be reused while any member of the group is alive, and
-    the entry is removed right after the group is empty, so the supervisor
-    only ever signals groups this run created. The registry lives in the
-    run's own temporary directory and is deleted with it.
-  - Residual window: between `start_new_session` and the `preexec_fn`
-    write, the forked child has not yet run any evidence code and is not in
-    the registry. The outer deadline cannot fall in that window in practice:
-    the stage starts only with a share of at least 1 second, and the share
-    ends `EXPECTED_RISK_OUTPUT_RESERVE_SECONDS` (5 s) before the deadline
-    (D2).
+    every recorded group, pauses as it does today, re-reads the registry
+    (so an entry written during the pause is included), and sends KILL to
+    the worker group and to every recorded group. Registry parsing accepts
+    only complete `\n`-terminated lines that are a decimal integer greater
+    than 1 and not the supervisor's own process group; malformed or partial
+    lines are ignored. The registry read and every signal to a recorded
+    group are wrapped in `try` and ignore `OSError` (including
+    `ProcessLookupError` and `PermissionError`), so `stop_tree()` never
+    raises and the timeout path still exits `124`. It never logs a group id
+    or path, and the stderr contract is unchanged. The `interrupted` TERM/INT
+    handler calls the same `stop_tree()`, so an interrupted prelude is
+    covered too.
+  - **Group id reuse.** The runner never reaps the child's leader before
+    the entry is removed. On every runner exit path (normal exit, share
+    timeout, and the runner's TERM/INT handlers) it uses one ordering:
+    1. detect that the leader has exited without reaping it, with
+       `os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)`
+       polled every 50 ms (on the timeout and signal paths, after sending
+       TERM, pausing and sending KILL to the group);
+    2. send KILL to the group to sweep any leftover descendant, ignoring
+       `ProcessLookupError` and `PermissionError` (macOS returns
+       `PermissionError` for a group whose only member is an unreaped
+       zombie, V25);
+    3. rewrite the registry without the entry;
+    4. only then reap the leader (`waitpid`).
+    Until step 4 the unreaped leader keeps its pid, and with it the group
+    id, from being reused, so every id in the registry belongs to a group
+    this run created. If the runner itself is killed before step 3, the
+    leader is reparented and reaped by the system, and the entry stays; the
+    supervisor's `stop_tree()` runs in the same moment (it is what killed
+    the runner), so the stale entry is signalled within the same 0.1-second
+    teardown and the registry is deleted with the run's temporary
+    directory right after.
+  - **Spawn window.** Interrupts may arrive at any time, and no window
+    leaves a child running: before `start_new_session` the forked child is
+    still in the worker group, so the worker-group signals reach it; the
+    gap between `start_new_session` and the registry write is a few
+    instructions in the forked child, and the post-pause re-read in
+    `stop_tree()` (0.1 seconds later) sees the entry; and once the
+    supervisor's `TemporaryDirectory` is removed, the `preexec_fn`'s
+    `os.open` fails, so a child that reaches it afterwards never execs.
   `os.killpg` reaches only
   processes still in that group. The evidence step therefore calls `gh` and
   `git` directly and never through `gh_api_bounded`, `timeout` or `setsid`,
@@ -656,6 +681,7 @@ All commands run in the plan worktree at revision `91b4caf9` (V1) on
 | V22 | Open Questions confirmed | `gh issue view 1449 --json comments` filtered on the comment title | comment by the maintainer at 2026-12-10T17:50:54Z, [issuecomment-7595191873](https://github.com/lhpaul/ai-dev-framework-template/issues/1449#issuecomment-7595191873): confirms no pause on exceeds, `/run-item` (and `/run-item-work`) only, and hub-mode Unknown "product repository not resolved" |
 | V23 | Compare API file cap | GitHub REST documentation, "Compare two commits" (`https://docs.github.com/en/rest/commits/commits#compare-two-commits`), as cited in the Step 7a plan review; not re-inspected from this worktree | the changed-file list is limited to 300 files for the whole comparison and is not paged. The design does not depend on the exact number being current: any list at or above 300, or a missing list, maps to `evidence_unavailable` |
 | V24 | Enforcement-surface allowlist | `sed -n 145,160p scripts/development-workflow/security-advisory-classifier.sh` | `ENFORCEMENT_SURFACE_FILES` includes `scripts/development-workflow/run-epic-risk-classifier.sh` (line 155) |
+| V25 | `os.waitid` and zombie group signalling on macOS | a scratch `python3 -I` script on this machine (Darwin, Python 3.14.8): `Popen(['sleep','0.3'], start_new_session=True)`, then `os.waitid(P_PID, pid, WEXITED \| WNOHANG \| WNOWAIT)` before and after exit, `os.killpg(pid, SIGKILL)` on the unreaped group, `wait()`, then `os.killpg(pid, 0)` | `os.waitid`, `WNOWAIT` and `P_PID` exist; `waitid` returns `None` while running and a result after exit without reaping; `killpg` on the zombie-only group raises `PermissionError`; after reaping, `killpg(pid, 0)` raises `ProcessLookupError` |
 
 ---
 
@@ -906,20 +932,31 @@ plus the smoke runbook.
   replaces only `run-item-scope-resolver.sh` (and `run-epic-scope-resolver.sh`
   for the `--epic`/`--items` cases) with stubs; (c) timeout and stage-list
   checks, including the outer-timeout race: extract the supervisor's
-  Python block (the `PY_BUDGET` heredoc, lines 10 to 78 at `91b4caf9`) from
-  `run-bounded-prelude.sh` with `awk`, following the function-extraction
-  precedent (V9), and run it as `python3 - <fake-worker>`, which is how the
-  prelude itself invokes it (its `sys.argv[1]` is the worker script) with
-  `BOUNDED_PRELUDE_TIMEOUT_SECONDS=2` over a fake worker script. The fake
-  worker starts a TERM-resistant descendant in its own session, as the
-  runner does (`trap '' TERM; sleep 30; touch <marker>`), registers it via
-  `_BOUNDED_PRELUDE_CHILD_GROUPS_FILE` the same way, and then itself ignores
-  TERM and sleeps past the budget. The outer supervisor therefore fires
-  first, with the descendant's own (share) deadline far beyond the budget.
-  Assertions: the supervisor exits `124`; no process of the recorded group
-  remains (`os.killpg(pgid, 0)` raises `ProcessLookupError`) right after
-  exit; the marker is absent when checked 32 seconds after the start;
-  stderr contains no group id or path. For the `--epic` and `--items`
+  Python block from `run-bounded-prelude.sh` with `awk`, between the line
+  ending in `<<'PY_BUDGET'` and the line that is exactly `PY_BUDGET`
+  (following the function-extraction precedent, V9), and run it as
+  `python3 - <fake-worker>`, which is how the prelude itself invokes it
+  (its `sys.argv[1]` is the worker script), with
+  `BOUNDED_PRELUDE_TIMEOUT_SECONDS=2`. The fake worker starts a
+  TERM-resistant descendant in its own session, as the runner does
+  (`trap '' TERM; sleep 5; touch <marker>`), registers it via
+  `_BOUNDED_PRELUDE_CHILD_GROUPS_FILE` the same way, and then itself
+  ignores TERM and sleeps past the budget. The outer supervisor therefore
+  fires first. Assertions: the supervisor exits `124`; the marker is absent
+  when checked about 8 seconds after the start (the primary assertion);
+  polling `os.killpg(pgid, 0)` for up to about 2 seconds after exit ends in
+  `ProcessLookupError` or `PermissionError` (macOS reaps orphaned zombies
+  asynchronously, V25); stderr contains no group id or path. The AC14
+  end-to-end case also checks the real runner's registration: its slow `gh`
+  stub records whether its own process group id (`os.getpgid(0)`) appears
+  as a line in the file named by `_BOUNDED_PRELUDE_CHILD_GROUPS_FILE`, and
+  the test asserts it did. A registry-parsing case writes a partial last
+  line, a non-integer line, `0`, `1` and the supervisor's own group id and
+  asserts `stop_tree()` signals none of them and the run still exits `124`.
+  A runner-order case runs the runner with a logging wrapper around its
+  `os.waitid`, `os.killpg`, registry rewrite and reap calls, on the normal,
+  share-timeout and TERM paths, and asserts the D3 order on each.
+  For the `--epic` and `--items`
   fixtures it also asserts that the
   `.guardrails` key set (top level and per stage) equals today's, with no
   `explicit_stage_keys`. Added cases beyond the AC table: GraphQL refs with
@@ -1018,8 +1055,13 @@ planted-proof practice:
   the plan A-then-B case fails; pass `<base>` by name to `git diff` → the
   local-only base case fails;
   remove the registry read from `stop_tree()` → the outer-timeout race case
-  fails (the TERM-resistant descendant survives, its group still exists and
-  the marker appears); make the runner wait for the child without killing it on expiry → the AC14
+  fails (the TERM-resistant descendant survives and the marker appears);
+  remove the runner's `preexec_fn` registration → the AC14 registration
+  check fails (the stub's group id is not in the registry); reap the leader
+  before deregistering → a runner-order case fails, in which a logging
+  wrapper around the runner's `os` calls records the order `waitid`
+  (`WNOWAIT`), `killpg`, registry rewrite, reap on the normal, share-timeout
+  and TERM paths; make the runner wait for the child without killing it on expiry → the AC14
   case fails (elapsed time and marker file). Removing only one of the share
   bounds is not a valid plant, because with a 9-second budget
   `floor(9 / 3) = 3` already caps the share. Add `git fetch origin` to the
@@ -1092,9 +1134,10 @@ completion and with the outer supervisor's timeout.
 - **Event deduplication**: not applicable. There is one child and one result.
 - **Listener and resource cleanup**: on its deadline the runner sends TERM,
   then KILL, to the child's process group (`os.killpg`), then waits for it.
-  On TERM or INT to the runner it does the same before exiting. On normal
-  completion it sweeps the child group with KILL and removes its registry
-  entry (D3). The outer supervisor's `stop_tree()` kills every recorded
+  On TERM or INT to the runner it does the same before exiting. On every exit
+  path it follows D3's order: detect the leader's exit without reaping
+  (`waitid` with `WNOWAIT`), KILL the group, remove the registry entry, then
+  reap. The outer supervisor's `stop_tree()` kills every recorded
   child group as well as the worker group, so cleanup does not depend on
   the runner surviving. Temporary files are removed by the
   prelude's existing `EXIT` trap.
