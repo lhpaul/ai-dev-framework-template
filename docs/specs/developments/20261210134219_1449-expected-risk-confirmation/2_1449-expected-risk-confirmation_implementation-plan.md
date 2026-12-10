@@ -109,6 +109,11 @@ Each decision is stated here once. Every other section refers to it by label.
     (`<pid>\n`) and, once teardown starts, the sentinel line `closing\n`.
   - **Child registration** (in `preexec_fn`, so in the forked child before
     `exec`). The runner block defines it as named functions, in this order:
+    0. `reset_child_signals()`: set SIGTERM and SIGINT to `SIG_DFL`, then
+       unblock them with `signal.pthread_sigmask(SIG_UNBLOCK, ...)`. This is
+       the child's first act, so the runner's Python handlers never run
+       inside the child, and the mask the runner sets around `Popen` (see
+       "Runner failures") is not inherited by the evidence command.
     1. `registry_lock(path)`: open the registry (`O_RDWR | O_APPEND |
        O_CLOEXEC`) and take `fcntl.flock(fd, LOCK_EX)`, blocking.
     2. `registry_is_closing(fd)`: if the registry has a `closing` line,
@@ -118,8 +123,9 @@ Each decision is stated here once. Every other section refers to it by label.
        pid becomes the group id at the next step.
     4. `become_group_leader()`: `os.setsid()`.
     5. `registry_unlock(fd)`: release the lock and close the descriptor.
-    `register_child(path)` calls these five in order and is the
-    `preexec_fn`. The runner block defines these functions at module level
+    `register_child(path)` calls these six in order and is the
+    `preexec_fn`. Every open of the registry, by the child, the runner or
+    the supervisor, uses `O_CLOEXEC`. The runner block defines these functions at module level
     and runs its main logic only under `if __name__ == "__main__":`, so a
     test can import the extracted block and wrap the named steps without a
     production test hook. **Invariant:** at every instant the child is either still
@@ -129,10 +135,16 @@ Each decision is stated here once. Every other section refers to it by label.
     if the child dies holding it. The runner is single-threaded, so
     `preexec_fn` is safe here, and `Popen` returns only after the child has
     left the critical section and called `exec` (or exited).
-  - **Supervisor teardown.** `stop_tree()` first calls
-    `registry_close_and_read(path)`: open the registry, take
-    `LOCK_EX` (blocking), append `closing\n`, read all entries, and
-    release the lock. Only then does it send TERM, pause as it does today,
+  - **Supervisor teardown.** The supervisor block is restructured so its
+    body is `main(argv)` with module-level helpers, run under
+    `if __name__ == "__main__": main(sys.argv)`; the prelude's
+    `python3 - <script> ...` invocation runs it as `__main__`, so its
+    behavior is unchanged, and a test can import it and wrap the helpers.
+    `stop_tree()` first calls `registry_close_and_read(path)`, which is
+    made of named steps: `registry_lock(path)` (open with `O_RDWR |
+    O_APPEND | O_CLOEXEC`, `LOCK_EX`, blocking), `registry_mark_closing(fd)`
+    (append `closing\n`), `registry_read_entries(fd)` and
+    `registry_unlock(fd)`. Only then does it send TERM, pause as it does today,
     and send KILL, each to the worker group and to every entry read under
     the lock. No child can register or call `setsid` after the sentinel: a
     child that reaches step 1 later sees `closing` and exits without
@@ -147,14 +159,26 @@ Each decision is stated here once. Every other section refers to it by label.
     `stop_tree()` never raises and the timeout path still exits `124`. It
     never logs a group id or path, and the stderr contract is unchanged.
     The `interrupted` TERM/INT handler calls the same `stop_tree()`.
+    **Re-entrancy.** A TERM or INT arriving while `stop_tree()` holds the
+    lock would re-enter `stop_tree()` through `interrupted`, and a second
+    `flock(LOCK_EX)` on a separate open in the same process blocks forever
+    (V27). So `stop_tree()` first blocks SIGTERM and SIGINT with
+    `signal.pthread_sigmask(SIG_BLOCK, ...)`, then sets a `stopping` flag,
+    runs `registry_close_and_read()` and stores the entries, and restores
+    the previous mask in a `finally`. A nested call (a signal delivered
+    after the mask is restored) sees `stopping` set, skips the lock and
+    reuses the stored entries for its signals. A signal that arrives before
+    the mask is set simply makes that handler the first `stop_tree()` call.
   - **Runner failures.** A `Popen` exception (including a `preexec_fn`
     failure, which Python reports as `SubprocessError` and which stops the
     child before `exec`) or a child exit status of
     `EXPECTED_RISK_REGISTRY_CLOSED_EXIT` makes the runner exit nonzero,
-    which maps to `evidence_unavailable` (internal). If a runner TERM/INT
-    handler runs before `Popen` has returned, there is no child to signal
-    yet and the handler just exits; the invariant above still covers the
-    child.
+    which maps to `evidence_unavailable` (internal). The runner blocks
+    SIGTERM and SIGINT around the `Popen` call and restores its mask once
+    `Popen` has returned with the child's pid, so a runner TERM/INT handler
+    never runs while the child's pid is unknown: a signal sent in that
+    interval stays pending and runs the handler, with the pid, right after.
+    The child unblocks the signals for itself (step 0).
   - **Group id reuse.** The runner never reaps the child's leader before
     its entry is removed. On every runner exit path (normal exit, share
     timeout, and the runner's TERM/INT handlers) it uses one ordering:
@@ -166,9 +190,14 @@ Each decision is stated here once. Every other section refers to it by label.
        `ProcessLookupError` and `PermissionError` (macOS returns
        `PermissionError` for a group whose only member is an unreaped
        zombie, V25);
-    3. `registry_remove(path, pid)`: under the same `LOCK_EX`, rewrite the
-       registry without that pid's line, keeping every other line,
-       including `closing`;
+    3. `registry_remove(path, pid)`: with SIGTERM and SIGINT blocked (as in
+       `stop_tree()`), take `LOCK_EX` on an `O_RDWR | O_APPEND | O_CLOEXEC`
+       descriptor, read every line, and rewrite the file in place on that
+       locked descriptor (`os.ftruncate(fd, 0)` and one `os.write` of the
+       remaining lines, keeping every other line, including `closing`),
+       never through a temporary file and rename, then unlock and restore
+       the mask. A `deregistered` flag lets a runner handler that runs
+       afterwards skip the steps already done;
     4. only then reap the leader with `os.waitpid(pid, 0)`.
     The runner never calls `Popen.poll()`, `Popen.wait()` or
     `Popen.communicate()` before step 4, because each of those can reap the
@@ -708,6 +737,7 @@ All commands run in the plan worktree at revision `91b4caf9` (V1) on
 | V24 | Enforcement-surface allowlist | `sed -n 145,160p scripts/development-workflow/security-advisory-classifier.sh` | `ENFORCEMENT_SURFACE_FILES` includes `scripts/development-workflow/run-epic-risk-classifier.sh` (line 155) |
 | V25 | `os.waitid` and zombie group signalling on macOS | a scratch `python3 -I` script on this machine (Darwin, Python 3.14.8): `Popen(['sleep','0.3'], start_new_session=True)`, then `os.waitid(P_PID, pid, WEXITED \| WNOHANG \| WNOWAIT)` before and after exit, `os.killpg(pid, SIGKILL)` on the unreaped group, `wait()`, then `os.killpg(pid, 0)` | `os.waitid`, `WNOWAIT` and `P_PID` exist; `waitid` returns `None` while running and a result after exit without reaping; `killpg` on the zombie-only group raises `PermissionError`; after reaping, `killpg(pid, 0)` raises `ProcessLookupError` |
 | V26 | `flock`, `setsid` in `preexec_fn` and the sentinel exit on macOS | a scratch `python3 -I` script on this machine (Darwin, Python 3.14.8): a `preexec_fn` that opens a registry, takes `fcntl.flock(LOCK_EX)`, checks for `closing`, writes its pid, calls `os.setsid()` and unlocks; then the same after appending `closing` under the lock, with `Popen(['touch', 'marker'])` | first run: `os.getpgid(child) == child pid` and the registry holds that pid; sentinel run: the child exits `97` (the fixed code) and `marker` is never created, so `os._exit` in `preexec_fn` stops the child before `exec` and `Popen` returns normally |
+| V27 | Signal reset in `preexec_fn` and `flock` self-deadlock on macOS | a scratch `python3 -I` script on this machine (Darwin, Python 3.14.8): the parent installs a SIGTERM handler and blocks SIGTERM/SIGINT around `Popen(['sleep','5'], preexec_fn=...)`, whose `preexec_fn` sets both to `SIG_DFL`, unblocks them and calls `setsid`; the parent restores its mask and sends TERM to the group; then two separate `os.open` descriptors on one file in one process, `LOCK_EX` on the first and `LOCK_EX \| LOCK_NB` on the second | the child is killed by SIGTERM (so the reset and unblock reach the exec'd command); the second lock raises `BlockingIOError`, so a blocking second lock in the same process would deadlock, as the 7a review found |
 
 ---
 
@@ -755,7 +785,7 @@ consumer greps below at `91b4caf9`, across `scripts/`, `.github/`, `.claude/`,
 | prelude JSON (adds `expectedRisk`, `expectedRiskLines`) | `/run-item` surfaces (V15) reading `confirmationSummary` | agent prints the summary | the section appears; no existing field changes (D10) |
 | prelude text output | human operator | `jq -r` renderer 810-823 | one section between `Effective policy:` and `Human checkpoints:` for item scope only (D1) |
 | `read_guardrails_json` (emits internal `explicit_stage_keys`) | prelude guardrails stage; prelude `.guardrails` output for every scope mode; tests in `test-run-bounded-prelude.sh` reading `.guardrails.section`, `.mode`, `.stages.*` | Python block → JSON → flag copied to a shell variable → `del(.explicit_stage_keys)` → `json_get`, the D7 inputs and the output snapshot | `.guardrails` keys and values identical to today in item, epic and items runs; only the copied flag reaches the ceiling input. T4 asserts the epic and items `.guardrails` key sets equal today's |
-| supervisor `stop_tree()` (adds registry groups) and worker env (adds `_BOUNDED_PRELUDE_CHILD_GROUPS_FILE`) | supervisor timeout path; `interrupted` TERM/INT handler; worker (reads only the stage, trace and new registry variables); `test-bounded-prelude-performance.py` timeout cases | timeout or signal → `stop_tree()` → `registry_close_and_read()` (lock, append `closing`, read, unlock) → TERM, pause, KILL to the worker group plus the entries read; an empty registry signals only the worker group | unchanged for epic, items and every run without an evidence child: the registry is empty, so only the worker group is signalled, as today; the one new step is an uncontended lock on an empty local file before the signals; no new stderr text |
+| supervisor `stop_tree()` (adds registry groups) and worker env (adds `_BOUNDED_PRELUDE_CHILD_GROUPS_FILE`) | supervisor timeout path; `interrupted` TERM/INT handler; worker (reads only the stage, trace and new registry variables); `test-bounded-prelude-performance.py` timeout cases | `python3 - <script> ...` runs the block as `__main__` → `main(argv)`; timeout or signal → `stop_tree()` → signals blocked, `stopping` set → `registry_close_and_read()` (lock, append `closing`, read, unlock) → mask restored → TERM, pause, KILL to the worker group plus the entries read; an empty registry signals only the worker group | unchanged for epic, items and every run without an evidence child: the registry is empty, so only the worker group is signalled, as today; the one new step is an uncontended lock on an empty local file before the signals; no new stderr text |
 | supervisor stage allowlist | timeout diagnostic, `test-bounded-prelude-performance.py` 155 and 171 | timeout → stage name read from the stage file | `expected_risk` is reported instead of `unknown` |
 | `HEAD_REF_TEAM_PREFIX_RE`, `HEAD_REF_IMPL_KIND_RE` (moved, D9) | resolver 428, 486, 594, 610, 758; performance test 96 (own copies) | resolver sources `workflow-lib.sh` at line 7 → constants defined before use | identical values, so resolver output is unchanged |
 
@@ -818,7 +848,9 @@ stage.
       `expected_risk` to the supervisor's stage allowlist (D2); create the
       child-group registry, export `_BOUNDED_PRELUDE_CHILD_GROUPS_FILE` and
       extend `stop_tree()` with `registry_close_and_read()` and the signals to
-      every recorded group (D3); add the `PY_EXPECTED_RISK_RUNNER` runner
+      every recorded group, with the signal mask and `stopping` guard, and
+      restructure the supervisor block as `main(argv)` with module-level
+      helpers (D3); add the `PY_EXPECTED_RISK_RUNNER` runner
       block with `register_child()` and its named steps, `registry_remove()`
       and the reap ordering (D3); add the
       `expected_risk` stage for item scope (D1); compute the share and run the
@@ -976,29 +1008,42 @@ plus the smoke runbook.
   `os.killpg(pgid, 0)` for up to about 2 seconds after exit ends in
   `ProcessLookupError` or `PermissionError` (macOS reaps orphaned zombies
   asynchronously, V25); stderr contains no group id or path.
-  **Interruption inside registration.** A test wrapper (not a production
-  hook) imports the extracted runner block as a module and replaces the
-  named steps with wrappers that pause at a chosen point:
-  (a) the child pauses for 2 seconds while holding the lock, once between
-  `registry_lock` and `registry_append_pid` and once between
-  `registry_append_pid` and `become_group_leader`, while the supervisor's
-  timeout fires. Assertions: `stop_tree()` returns no earlier than the
-  pause ends (it blocked on the lock), the registry then contains the
-  child's pid before `closing`, the child's group is killed, and the marker
+  **Interruption inside registration.** Test wrappers (not production
+  hooks) import the extracted runner and supervisor blocks as modules and
+  replace named steps with wrappers that coordinate through go-files, not
+  timing; no threads are used:
+  (a) the supervisor runs with a 2-second budget over a fake worker that
+  runs the runner. The child's wrapper takes the lock, writes a
+  `child-holds-lock` file and waits for a `go` file, once at the point
+  between `registry_lock` and `registry_append_pid` and once between
+  `registry_append_pid` and `become_group_leader`. The supervisor's
+  `registry_lock` wrapper writes a `supervisor-waiting` file before calling
+  the real lock. The test creates `go` only after both files exist.
+  Assertions: the supervisor's `registry_read_entries` returns the child's
+  pid (it blocked until the child released the lock), the pid precedes
+  `closing` in the registry, the child's group is killed, and the marker
   never appears;
-  (b) the child pauses before `registry_lock` while the test runs the
-  extracted `registry_close_and_read()` on a test-owned registry (so the
-  directory still exists), then lets the child continue. Assertions: the
-  child exits `97` (`EXPECTED_RISK_REGISTRY_CLOSED_EXIT`) without `exec`,
-  the marker never appears, and the runner maps that exit to
-  `evidence_unavailable` (internal).
+  (b) the child's wrapper waits for a `go` file before `registry_lock`. A
+  separate test process calls the extracted `registry_close_and_read()` on
+  the test-owned registry (so the directory still exists) and then creates
+  `go`. Assertions: the child exits `97`
+  (`EXPECTED_RISK_REGISTRY_CLOSED_EXIT`) without `exec`, the marker never
+  appears, and the runner maps that exit to `evidence_unavailable`
+  (internal);
+  (c) re-entrancy: the supervisor's `registry_mark_closing` wrapper writes
+  an `in-lock` file and waits for a `go` file. The test waits for
+  `in-lock`, sends TERM to the supervisor, then creates `go`. Assertion:
+  the supervisor exits within 5 seconds of `go` (it neither deadlocks nor
+  hangs on its own lock).
   **Real-runner registration.** The AC14 end-to-end case's slow `gh` stub
   records whether its own process group id (`os.getpgid(0)`) appears as a
   line in the file named by `_BOUNDED_PRELUDE_CHILD_GROUPS_FILE`, and the
   test asserts it did.
   **Registry parsing.** The registry holds a partial last line naming the
   pid of a sacrificial live process group that the test started, plus a
-  non-integer line, `0`, `1`, `closing` and the supervisor's own group id.
+  non-integer line, `0`, `1`, `closing`, a `<pid>closing` line (a
+  `closing` appended after a partial pid line; it is one non-integer line
+  and is skipped) and the supervisor's own group id.
   Assertions: `stop_tree()` signals none of them, the sacrificial group is
   still alive after the run (it must survive), and the run still exits
   `124`.
@@ -1112,7 +1157,9 @@ planted-proof practice:
   check fails (the stub's group id is not in the registry); reap the leader
   before deregistering → the runner-order case fails; remove the
   `registry_is_closing` check → interruption case (b) fails (the child
-  execs and the marker appears); read the registry in `stop_tree()`
+  execs and the marker appears); remove the signal mask and `stopping`
+  guard from `stop_tree()` → interruption case (c) hangs until the test's
+  own timeout and fails; read the registry in `stop_tree()`
   without taking the lock, or move `registry_append_pid` after
   `become_group_leader` → interruption case (a) fails (the paused child's
   group is not read, survives, and the marker appears); parse a partial
@@ -1185,8 +1232,13 @@ completion and with the outer supervisor's timeout.
   under `tmp_dir`. The prelude reads it only after the runner returns. On exit
   `124` the file is ignored, even if partly written, so a torn write is never
   parsed.
-- **Re-entrancy / in-flight tracking**: not applicable. The stage runs once,
-  sequentially. No second lookup can start while the first runs.
+- **Re-entrancy / in-flight tracking**: the stage runs once, sequentially,
+  so no second lookup can start while the first runs. Signal handlers can
+  re-enter teardown: the supervisor's `stop_tree()` and the runner's
+  `registry_remove()` block SIGTERM and SIGINT while they hold the registry
+  lock, and the `stopping` and `deregistered` flags make a nested call skip
+  the lock and reuse what was already read or done (D3). T4 interruption
+  case (c) checks the supervisor side.
 - **Event deduplication**: not applicable. There is one child and one result.
 - **Listener and resource cleanup**: on its deadline the runner sends TERM,
   then KILL, to the child's process group (`os.killpg`), then waits for it.
