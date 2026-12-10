@@ -57,9 +57,10 @@ Derived by this spec from those sources, and open to override at spec review:
   opened.** A new screen or state is declared only after it exists in the
   manifest. With the Knowledge repository home, the spec pull request adds it
   to the mockup and manifest in the same pull request (the framework's home
-  rule). With the Product repository home, the mockup is added in the same
-  pull request when the design tree is in the spec's own repository, or merged
-  first otherwise.
+  rule). With the Product repository home, the mockup change is merged to the
+  base branch in its own pull request first, because a spec pull request
+  carries design-tree changes only for the Knowledge repository home (D9,
+  BR12). A design tree in another repository is out of scope (D10).
 - **D9: A spec pull request may carry design-tree changes only when the
   repository is opted in with the Knowledge repository home.** Today the
   documentation-stage check accepts only the spec document and its own
@@ -127,8 +128,7 @@ resolves at the spec pull request's head.
 
 **Actor**: The plan author (the tech lead agent or a human following
 Protocol 02).
-**Preconditions**: The repository is opted in. The spec is merged and has a
-design references section.
+**Preconditions**: The repository is opted in. The spec is merged.
 
 **Steps**:
 
@@ -150,6 +150,10 @@ implementation paths and tasks that deliver it.
   stage (D7).
 - The manifest can change between the spec merge and the plan. The plan's
   check runs against the manifest as it is at the plan pull request's head.
+- A spec merged before the repository opted in has no design references
+  section and declares nothing. A plan that would change a screen stops for a
+  spec amendment (D7); one that changes no screen says so in its design
+  mapping.
 
 ### Use Case 3: A declaration does not resolve
 
@@ -194,14 +198,21 @@ unchanged.
 
 - **BR1: The opt-in decides.** Each stage reads the opt-in outcome from the
   versioned configuration every time it runs. Not opted in: nothing in this
-  spec applies. Opted in: BR2 to BR12 apply. Invalid configuration: the stage
+  spec applies. Opted in: BR2 to BR12 and BR15 apply. Invalid configuration: the stage
   stops and names every block problem (D11).
 - **BR2: A declaration names one mockup, one screen and at most one state.**
-  The mockup is named by its folder under the design root. A declaration
-  without a state means the screen as a whole.
-- **BR3: Every declaration carries a link** that opens it in the mockup:
+  The mockup is named by its folder path relative to the design root, as the
+  repository type lays it out: `mockups/<app>` for Monorepo apps and Knowledge
+  repo, `mockups` for Single app. A declaration without a state means the
+  screen as a whole.
+- **BR3: Every declaration carries a link** that opens it in the mockup: the
+  repository path of the mockup folder's `index.html` followed by
   `#screen=<screen_id>&state=<state_id>`, or `#screen=<screen_id>` when no
-  state is declared, appended to the mockup page's path.
+  state is declared. `screen` is the declared screen id and `state` the
+  declared state id of that screen, both as the manifest spells them; the
+  link carries no other key (no `viewport` or `chrome`). A declaration with
+  no link, or whose link names a different mockup, screen or state, is
+  malformed and counts as broken (BR7).
 - **BR4: Ids are cited as the manifest spells them.** A design-tool frame
   name, a file name or a screenshot is never a declaration.
 - **BR5: Every declaration must resolve** in its mockup's manifest, with the
@@ -220,7 +231,8 @@ unchanged.
   lists declarations or states that the item changes no screen.
 - **BR10: An opted-in plan maps every declaration of its spec**, each to the
   implementation paths and the tasks that build it (never an empty mapping),
-  and adds none (D7).
+  and adds none (D7). When its spec declares no screen, the plan's design
+  mapping says so.
 - **BR11: Refactor plans declare for themselves.** A refactor has no spec, so
   in an opted-in repository a refactor plan that changes a screen declares
   and maps it in the plan under the same rules; one that changes no screen
@@ -240,24 +252,28 @@ unchanged.
 
 ### Stage decision table
 
-The opt-in outcome is evaluated first; the first matching row decides.
+Rows are evaluated in order and the first match decides, so the opt-in
+outcome is evaluated first, then the section, then the check result, then (for
+a plan) the mapping. The section is the design references section of a spec,
+or the design mapping section of a plan.
 
-| # | Opt-in outcome | Declarations in the document | Check result | Stage outcome |
+| # | Opt-in outcome | Document | Check result | Stage outcome |
 | --- | --- | --- | --- | --- |
-| 1 | Not opted in | Any | Not run | Continues as today |
-| 2 | Invalid configuration | Any | Not run | Stopped (names every block problem) |
-| 3 | Opted in | Section missing | Not run | Not ready: the section is required (BR9) |
-| 4 | Opted in | Section states no screen is affected | Nothing to check | Continues |
-| 5 | Opted in | One or more | Every declaration Resolves | Continues |
-| 6 | Opted in | One or more | Any declaration Does not resolve or Cannot check | Stopped (names each broken declaration) |
+| 1 | Not opted in | Any | Not run | Continues as today (Not applicable) |
+| 2 | Invalid configuration | Any | Not run | Stopped (Invalid configuration; names every block problem) |
+| 3 | Opted in | Section missing | Not run | Not ready (Section missing; BR9, BR10) |
+| 4 | Opted in | One or more declarations | Any declaration malformed (BR3), Does not resolve or Cannot check | Stopped (Broken references; names each broken declaration) |
+| 5 | Opted in | Plan only: the mapping lists, or the plan would change, a screen or state its spec did not declare | Any other | Stopped (Undeclared reference; asks for a spec amendment, D7) |
+| 6 | Opted in | Plan only: a declaration of the spec is missing from the mapping, or is mapped with no path or no task | Any other | Not ready (Mapping incomplete; BR10) |
+| 7 | Opted in | Section states no screen is affected | Nothing to check | Continues (No screens affected) |
+| 8 | Opted in | One or more declarations | Every declaration Resolves | Continues (All references resolve) |
 
-For a plan, rows 5 and 6 are followed by the mapping rule: a declaration with
-no path or no task, or an undeclared screen found by the plan, makes the plan
-not ready (row 5) or stops it (D7).
-
-A result recorded for an older head is stale and decides nothing (BR8). Every
-row ends in Continues, Not ready (fixable by the author) or Stopped (needs the
-named action).
+Not ready means the author completes the document and runs the check again;
+the pull request is not opened or updated meanwhile. Stopped means the stage
+stops before opening or updating its pull request and reports the named
+action (BR7); row 5 routes back to a spec amendment. A result recorded for an
+older head is stale and decides nothing (BR8). Every row ends in Continues,
+Not ready or Stopped.
 
 ### Spec pull request contents table
 
@@ -301,7 +317,10 @@ These rules cover what a spec or plan author sees.
 | `not_applicable` | Not applicable | The repository is not opted in; nothing is checked. |
 | `no_screens` | No screens affected | Opted in, and the document says the item changes no screen. |
 | `resolved` | All references resolve | Every declaration resolves. |
-| `broken` | Broken references | One or more declarations do not resolve or cannot be checked; the stage stops. |
+| `section_missing` | Section missing | Opted in, and the spec has no design references section or the plan has no design mapping section; the stage is not ready. |
+| `broken` | Broken references | One or more declarations are malformed, do not resolve or cannot be checked; the stage stops. |
+| `undeclared_reference` | Undeclared reference | Plan only: the plan maps or would change a screen or state its spec did not declare; the stage stops for a spec amendment. |
+| `mapping_incomplete` | Mapping incomplete | Plan only: a declaration of the spec is not mapped, or has no path or no task; the stage is not ready. |
 | `invalid_configuration` | Invalid configuration | The design block is unusable; the stage stops. |
 
 **Citation answers** (from #2206, unchanged): Resolves; Does not resolve;
@@ -325,7 +344,7 @@ plan stage runs the check again.
 | Protocols 01 and 02, spec and plan templates | Always synced (workflow docs tree) | New conditional guidance only; no step changes. |
 | Spec and plan agent and skill files (Claude, Cursor, Codex, DSH) | Always synced | Same conditional guidance; no behaviour change. |
 | Reference check mechanism | Placement decided in the plan; it must reach a synced consumer's stages | Runs only when called; answers Not applicable. |
-| Documentation-stage check | Synced as today | Unchanged outcome for every pull request (BR12, row 3). |
+| Documentation-stage check | Synced as today | Unchanged outcome for every pull request (BR12; spec pull request contents table, row 3). |
 | Fixtures and tests | Test material; placement decided in the plan | No design tree is created or changed. |
 
 No change to CI workflows, the repository's workflow configuration, reviewer
@@ -359,13 +378,15 @@ configuration or checkpoint policy is needed.
   what is unknown, and the protocol says the stage stops before opening or
   updating its pull request.
 - [ ] AC3: A spec in an opted-in repository with no design references section
-  is reported as not ready; one whose section states that no screen is
-  affected passes with No screens affected.
+  is reported as Section missing (not ready); one whose section states that no
+  screen is affected passes with No screens affected.
 - [ ] AC4: Protocol 01 and the spec template describe the design references
   section (mockup, screen id, state id or whole screen, link in the
   `#screen=...&state=...` form, what changes), the requirement to resolve
-  every declaration, and the Knowledge repository rule that the mockup
-  changes in the same pull request as the spec.
+  every declaration, the Knowledge repository rule that the mockup changes in
+  the same pull request as the spec, the Product repository rule that the
+  mockup change merges first (D8), and that a declaration cites the design
+  tree rather than copying the mockup into the development folder (BR15).
 
 ### Plan stage
 
@@ -373,8 +394,11 @@ configuration or checkpoint policy is needed.
   design mapping section, with each declared screen and state mapped to its
   implementation paths and its tasks, none left empty.
 - [ ] AC6: A plan in an opted-in repository whose mapping omits a declaration
-  of its spec, or adds an undeclared screen, is reported as not ready or
-  stopped as the stage decision table says; a complete mapping passes.
+  of its spec, or maps one with no path or no task, is reported as Mapping
+  incomplete (not ready); one whose mapping adds a screen or state its spec did
+  not declare is reported as Undeclared reference (stopped); a complete
+  mapping passes. A plan whose spec states no screen is affected, and whose
+  mapping says the same, passes with No screens affected.
 - [ ] AC7: A refactor plan in an opted-in repository declares and maps its
   own screens under the same check (BR11).
 - [ ] AC8: The plan's reference check uses the manifest at the plan pull
