@@ -63,23 +63,31 @@ Derived by this spec from those sources, and open to override at spec review:
   brief allows either. DSH already reviews through the skills Codex uses, so
   one shared design review skill serves both, as the spec, plan and code
   review skills do today. Excluding them would leave the declared-state
-  review, and its Blocked rule, missing on two of the four runners.
+  review, and its Blocked rule, missing on two of the four runners. One
+  consequence reaches repositories that are not opted in: a Codex or DSH
+  runner there gains today's frontend-file design review, which it had no
+  surface for. The review's trigger, page choice and verdicts are today's;
+  only the runner that can carry it out changes (BR14).
 - **D8: In an opted-in repository the declared set decides what the design
   review opens.** When the item declares one or more states, the review opens
   exactly those, whether or not the changed files look like frontend files.
-  When the item states that no screen is affected, or has no spec and no plan
-  declarations (Fast Track), the review behaves as today.
+  When the item states that no screen is affected, or has neither a spec nor
+  a plan (Fast Track), the review behaves as today.
 - **D9: A declared state counts as reached only when the mockup shows exactly
   what was asked.** The viewer silently falls back to the default screen or
   the initial state when an address does not match the manifest (#2207), so a
   page that loads is not enough: the screen, state, viewport and chrome mode
   the page reports must equal the requested ones, and the page must report
-  ready without an error.
+  ready without an error. For a whole-screen declaration the requested state
+  is the screen's initial state (none when the screen has no states); when the
+  mockup declares no viewports the requested viewport is none (full window).
 - **D10: Blocked is a result of its own, never folded into a pass or a
   skip.** The design review gains the verdict Blocked and the smoke report the
   step result and verdict BLOCKED. A Blocked design review keeps the pull
   request from being marked ready for human review, exactly as Needs Revision
-  does today; the runner never turns it into Approved.
+  does today: until a later review clears it or a human explicitly accepts it
+  (Protocol 91, BR-5). The runner never turns it into Approved and never
+  accepts it on a human's behalf.
 - **D11: A declared state that differs from its declaration is a review
   finding.** When the implementation does not show what a declaration says
   changes, the design review verdict is Needs Revision, and the smoke step
@@ -89,7 +97,9 @@ Derived by this spec from those sources, and open to override at spec review:
 - **D12: An unreachable implementation keeps today's rule.** When the running
   application cannot be reached (no preview, provider unavailable), the design
   review is Skipped as today and says which declarations it could not compare.
-  Only the design side being unreachable is Blocked.
+  With no browser provider the review can open neither side, so that case is
+  Skipped too, never Blocked. Only the design side being unreachable while the
+  review can open pages is Blocked.
 
 ## Use Cases
 
@@ -152,8 +162,11 @@ viewport, and its verdict follows the smoke verdict table.
 
 - When the mockup state cannot be reached, the step is BLOCKED with the
   reason; the tester does not compare against anything else.
-- A declaration of the spec that has no runbook step is reported BLOCKED as
+- A declaration of the item that has no runbook step is reported BLOCKED as
   runbook incomplete; the tester does not write the missing step.
+- Declared-state steps are carried out as visual comparisons whichever test
+  approach Protocol 04 selects; a committed automated suite does not replace
+  them (BR10).
 
 ### Use Case 3: Review the implementation against the declared states
 
@@ -232,18 +245,24 @@ its verdicts Approved, Needs Revision and Skipped.
 ## Business Rules
 
 - **BR1: The opt-in decides.** Both stages read the opt-in outcome from the
-  versioned configuration every time they run. Not opted in: nothing in this
-  spec applies (BR14). Opted in: BR2 to BR13 apply. Invalid configuration: the
-  design review is Blocked and the smoke run is BLOCKED, naming every block
-  problem, because the stage cannot tell whether the declarations apply.
+  versioned configuration of the item's artifact repository, the one that owns
+  its spec and plan (#2209 D10), every time they run. Not opted in: nothing in
+  this spec applies (BR14). Opted in: BR2 to BR13 apply. Invalid
+  configuration: the design review is Blocked and the smoke run is BLOCKED,
+  naming every block problem, because the stage cannot tell whether the
+  declarations apply.
 - **BR2: The declared set is read, never inferred.** It is the declarations of
   the item's spec, or of its plan when the item is a refactor (D2). The
-  stages read them at the pull request's head and check them with the
-  reference check; a result recorded for an older head decides nothing.
+  declarations and the mockups are read from the item's artifact repository:
+  at the implementation pull request's head when that repository holds the
+  pull request, otherwise at the current head of its artifact base branch.
+  The stages check them with the reference check at that commit; a result
+  recorded for an older commit decides nothing.
 - **BR3: Declarations that cannot be read block the stage.** When the item's
   design section is missing, holds neither declarations nor the no-screen
-  statement, or holds both, or when any declaration is broken, the design
-  review is Blocked and the smoke run is BLOCKED, naming each problem.
+  statement, or holds both, when any declaration is broken, or when the
+  reference check cannot run, the design review is Blocked and the smoke run
+  is BLOCKED, naming each problem.
 - **BR4: Every declaration is opened at every viewport its mockup declares.**
   A mockup that declares no viewports is opened once at full window. A
   whole-screen declaration opens the screen's initial state.
@@ -255,12 +274,14 @@ its verdicts Approved, Needs Revision and Skipped.
   controls-off mode.
 - **BR6: A declared state is reached only when the mockup reports it** (D9):
   the page reports ready, reports no error, and the screen, state, viewport
-  and chrome mode it reports equal the requested ones. Anything else is
+  and chrome mode it reports equal the requested ones (for a whole screen, its
+  initial state or none; with no declared viewport, none). Anything else is
   unreachable.
 - **BR7: The implementation is compared at the same size.** The
-  implementation is opened at the viewport's width and height, or at the same
-  full window size when no viewport is declared, and brought to the declared
-  state.
+  implementation is opened at the viewport's width and height, or, when no
+  viewport is declared, at the size the mockup shows: the same full window,
+  or the device frame's size for a `phone` frame. It is then brought to the
+  declared state.
 - **BR8: An unreachable design is Blocked, never Approved or PASS** (D4,
   D10). The stage reports each unreachable declaration with what was wrong and
   the action needed, and continues with the others.
@@ -271,21 +292,28 @@ its verdicts Approved, Needs Revision and Skipped.
   every declaration has one runbook step that names its mockup, screen id and
   state id and gives one mockup address per declared viewport. A declaration
   without a step is runbook incomplete: the plan is not ready, and a smoke run
-  reports it BLOCKED.
+  reports it BLOCKED. Declared-state steps are carried out as visual
+  comparisons whichever test approach Protocol 04 selects (committed suite or
+  ad-hoc script), as design fidelity steps are today.
 - **BR11: Opted-in items that affect no screen behave as today.** When the
-  item states that no screen is affected, or is a Fast Track item with no
-  spec or plan, the design review and smoke run work as they do today (D8).
+  item states that no screen is affected, or is a Fast Track item with
+  neither a spec nor a plan, the design review and smoke run work as they do
+  today (D8).
 - **BR12: Blocked holds readiness.** A design review whose latest verdict is
   Blocked or Needs Revision keeps the pull request from being marked ready
-  for human review; only a later review where every declaration is reached
-  and none differs clears it. The runner never changes a Blocked verdict.
+  for human review until a later review is Approved, or a human explicitly
+  accepts it, as Protocol 91 allows for Needs Revision today (D10). A later
+  Skipped review compared nothing, so it does not clear an earlier Blocked or
+  Needs Revision. The runner never changes a Blocked verdict and never
+  accepts one itself.
 - **BR13: The design review stays a visual review.** No pixel threshold, image
   diff, capture tool or comparison script is added (D5). Today's console-error
   and accessibility checks still apply to every implementation page opened.
 - **BR14: Repositories without the design block see no change** in the smoke
   protocol, the runbook template's required steps, the design review's
   trigger, page choice, verdicts or comment, or the Work Item Runner's
-  handling of it.
+  handling of it. The one addition they see is that a Codex or DSH runner can
+  now carry out that unchanged design review (D7).
 - **BR15: Every surface states the same rules.** The design review surfaces
   for Claude Code, Cursor, Codex and DSH, and the smoke tester surfaces for
   Claude Code and Cursor, state the same rules and point at the same protocol
@@ -301,18 +329,20 @@ decides. "Declared set" is the item's declarations read per BR2.
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | Not opted in | Not read | — | — | As today (Approved, Needs Revision or Skipped; no review when no frontend file changed) | As today |
 | 2 | Invalid configuration | Not read | — | — | Blocked | Fix the design block; rerun the review |
-| 3 | Opted in | Section missing, contradictory, or any declaration broken | — | — | Blocked | Fix the declarations or manifest through the authoring path; rerun |
-| 4 | Opted in | No screens affected, or no spec and no plan declarations | — | — | As today (row 1) | As today |
-| 5 | Opted in | One or more declarations | Any declaration unreachable at any viewport | Any | Blocked | Make each named declaration reachable; rerun |
-| 6 | Opted in | One or more declarations | All reached | Not reachable (no preview or provider unavailable) | Skipped, naming the declarations not compared | As today for Skipped |
+| 3 | Opted in | Section missing, contradictory, any declaration broken, or the reference check cannot run | — | — | Blocked | Fix the declarations or manifest through the authoring path; rerun |
+| 4 | Opted in | No screens affected, or the item has neither a spec nor a plan (Fast Track) | — | — | As today (row 1) | As today |
+| 5 | Opted in | One or more declarations | A browser provider is available, and any declaration is unreachable at any viewport | Any | Blocked | Make each named declaration reachable; rerun |
+| 6 | Opted in | One or more declarations | All reached, or not opened because no browser provider is available | Not reachable (no preview), or no browser provider is available | Skipped, naming the declarations not compared | As today for Skipped; does not clear an earlier Blocked or Needs Revision (BR12) |
 | 7 | Opted in | One or more declarations | All reached | Any declaration differs from what it says changes or cannot be brought to the declared state, or a console error, or a critical or serious accessibility finding | Needs Revision | Fix the implementation; rerun |
 | 8 | Opted in | One or more declarations | All reached | Every declaration matches and no blocking finding | Approved | Continue to the reviewer dispatch |
 
 Row 5 comes before rows 6 to 8, so a run where one design is unreachable is
 Blocked even when the application is also unreachable or another declaration
-differs; the comment still lists every result. Every row ends in a verdict
-with a next action; Blocked and Needs Revision keep the pull request from
-readiness (BR12), Skipped continues as it does today.
+differs; the comment still lists every result. Without a browser provider the
+review can open no mockup, so row 5 cannot match and row 6 reports Skipped
+(D12). Every row ends in a verdict with a next action; Blocked and Needs
+Revision keep the pull request from readiness (BR12), Skipped continues as it
+does today.
 
 ### Smoke step and verdict table
 
@@ -321,7 +351,7 @@ opted-in repository. Rows are evaluated in order; the first match decides.
 
 | # | Situation | Step result |
 | --- | --- | --- |
-| 1 | Invalid configuration, or the declarations cannot be read or do not resolve (BR1, BR3) | BLOCKED, naming each problem |
+| 1 | Invalid configuration, the declarations cannot be read or do not resolve, or the reference check cannot run (BR1, BR3) | BLOCKED, naming each problem |
 | 2 | A declaration of the item has no runbook step, or its step lacks a declared viewport (BR10) | BLOCKED, runbook incomplete |
 | 3 | The mockup state is not reached (BR6) | BLOCKED, naming the address and what was wrong |
 | 4 | The implementation does not show what the declaration says changes, or cannot be brought to the declared state | FAIL, with expected versus actual |
@@ -431,8 +461,10 @@ manifest, reviewer configuration or checkpoint policy is needed.
 - [ ] AC3: Following the protocol in a disposable opted-in repository with the
   scaffold's example mockup, a runbook step for `sign-in` / `invalid` opens
   the two declared viewports with addresses of the form
-  `index.html#screen=sign-in&state=invalid&viewport=<id>&chrome=off`, and the
-  mockup reports that screen, state, viewport and chrome mode as reached.
+  `index.html#screen=sign-in&state=invalid&viewport=desktop&chrome=off` and
+  `index.html#screen=sign-in&state=invalid&viewport=mobile&chrome=off`, and
+  for each the mockup reports that screen, state, viewport and chrome mode as
+  reached.
 - [ ] AC4: In the same repository, a declared state the manifest does not
   have, or an address the viewer corrects to another screen or state, is
   reported BLOCKED with the address and what was wrong, and is never reported
@@ -454,15 +486,16 @@ manifest, reviewer configuration or checkpoint policy is needed.
   different target, yields the verdict Blocked naming the declaration and the
   action; the review never yields Approved in that case.
 - [ ] AC8: An opted-in item that states no screen is affected, and a Fast
-  Track item with no spec, are reviewed as today: frontend-file detection,
+  Track item with neither a spec nor a plan, are reviewed as today: frontend-file detection,
   page choice and the three existing verdicts (BR11).
 
 ### Configuration outcomes
 
 - [ ] AC9: In a repository without the design block, Protocol 04, the runbook
   template's required steps, the design review trigger, page choice, verdicts
-  and comment, and Protocol 91's handling of them are unchanged (BR14), and
-  the template itself remains not opted in.
+  and comment, and Protocol 91's handling of them are unchanged apart from
+  the Codex and DSH surface of D7 (BR14), and the template itself remains not
+  opted in.
 - [ ] AC10: In a repository whose design block is invalid, the protocols say
   the design review is Blocked and the smoke run BLOCKED, naming every block
   problem (BR1).
