@@ -199,8 +199,9 @@ fi
 # ── Configuration outcomes (AC9, AC10, AC14) ────────────────────────────────
 
 if [ "$(bash -c 'source "$1"; workflow_template_is_template "$2"' _ "$LIB" "$REPO_ROOT/.ai-dev-workflow.yaml")" = "true" ]; then
-  template_spec="docs/specs/developments/20261210090529_2209-design-references-spec-plan/1_2209-design-references-spec-plan_specs.md"
-  OUT="$(bash "$CHECK" spec "$REPO_ROOT/$template_spec")" && RC=0 || RC=$?
+  # Any synced document will do: a repository that is not opted in never
+  # reads it.
+  OUT="$(bash "$CHECK" spec "$REPO_ROOT/docs/workflow/development-workflow/templates/spec-template.md")" && RC=0 || RC=$?
   expect "T-template the template repository answers Not applicable" not_applicable 0
 else
   skip "T-template: not the template repository (template.is_template is not true)"
