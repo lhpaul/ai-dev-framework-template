@@ -52,13 +52,18 @@ rows mentions it.
    - `advanced not-on-board -> Writing Plan`
    - `unchanged Writing Plan`
    - `not-recorded`, and the field missing entirely
-3. Repeat the first value with the live Status read printing nothing.
+3. Repeat the first value twice more: once with the live Status read
+   returning `Development in Review` (the Status changed after Step 2.5), and
+   once with the read printing nothing.
 
 **Expected result**: every message keeps elements 1 to 3 and adds element 4
 in the form D3 gives for that value: the Status Step 2.5 set (or that no
 usable record exists), the Status the item holds now (or that it could not be
-re-read, naming the last recorded Status), and the corrective action. The
-paragraph says the runner makes no tracker change itself.
+re-read, naming the last recorded Status), and the corrective action. A
+reset is recommended only when the live Status still equals the Status Step
+2.5 set; when it differs, the message names all three Statuses and asks the
+human to decide; when the read fails, the reset waits for the human to confirm
+the board. The paragraph says the runner makes no tracker change itself.
 
 ### Step 3: § 5 records the fourth element and keeps the three
 

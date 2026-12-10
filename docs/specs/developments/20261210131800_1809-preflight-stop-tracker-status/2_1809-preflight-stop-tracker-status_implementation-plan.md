@@ -112,17 +112,28 @@ Each decision is stated here once; every other section refers to it by label.
 
   | Handoff value | The stop message states | Corrective action named |
   | --- | --- | --- |
-  | `advanced <prior> -> <resulting>` | Step 2.5 moved the item from `<prior>` to `<resulting>` before this stop, and the Status it holds now | Either reset the Status to `<prior>` on the board (for `not-on-board`: remove the item from the board), or leave it at `<resulting>` when the item will be re-run after the unblock action |
+  | `advanced <prior> -> <resulting>` | Step 2.5 moved the item from `<prior>` to `<resulting>` before this stop, and the Status it holds now | Chosen by the live read (see the bullets below): when it still equals `<resulting>`, either reset the Status to `<prior>` on the board (for `not-on-board`: remove the item from the board), or leave it at `<resulting>` when the item will be re-run after the unblock action |
   | `unchanged <status>` | Step 2.5 left the Status at `<status>`, which predates this run, and the Status it holds now | None for the tracker |
   | `not-recorded`, field absent, or any other value | The handoff carried no usable Step 2.5 record, and the Status it holds now | Check the Portfolio Orchestrator's Step 2.5 log line for this item; if it shows an advance, reset or leave the Status as in the first row |
 
   Rules the paragraph also states:
 
   - "The Status it holds now" is read with the read-only
-    `get_tracker_status_for_issue` from `workflow-lib.sh` (V13). When the read
-    prints nothing or a `TRACKER_ACTION_REQUIRED=` line, the message says the
-    Status could not be re-read and, in the first row, names `<resulting>` as
-    last recorded. A failed read never delays or replaces the stop.
+    `get_tracker_status_for_issue` from `workflow-lib.sh` (V13). A failed read
+    never delays or replaces the stop. In the first row the live read decides
+    the corrective action, so a reset never overwrites later tracker progress:
+    - **Live Status equals `<resulting>`**: the reset-or-leave action in the
+      table.
+    - **Live Status differs from `<resulting>`**: no reset is recommended. The
+      message names `<prior>`, `<resulting>` and the live Status, says the
+      Status changed after Step 2.5, and asks the human to decide whether the
+      newer Status is right.
+    - **Read prints nothing or a `TRACKER_ACTION_REQUIRED=` line**: the message
+      says the Status could not be re-read, names `<resulting>` as last
+      recorded, and recommends a reset only after the human confirms the board
+      still shows `<resulting>`.
+
+    The third row's "as in the first row" applies these same three cases.
   - The runner performs neither corrective action. This stop forbids tracker
     mutation for the item (Protocol 91, paragraph after the outcome table),
     and the tracker helper never moves Status backward (V7, V13).
@@ -365,7 +376,8 @@ The change is a decision-gate change: the stop message's content depends on
 | `BATCH_CONTEXT=true`; D1 stop; `advanced <prior> -> <resulting>` (including `not-on-board`) | Elements 1 to 4, first D3 form | Human acts on element 3, then resets the Status or leaves it for a re-run | Protocol 91, § 5, Protocol 90, agent mirrors |
 | `BATCH_CONTEXT=true`; D1 stop; `unchanged <status>` | Elements 1 to 4, second D3 form | Human acts on element 3; no tracker action | same |
 | `BATCH_CONTEXT=true`; D1 stop; `not-recorded`, absent or malformed | Elements 1 to 4, third D3 form | Human checks the Step 2.5 log, then as the first form | same |
-| Any of the above with the live Status read failing | Element 4 says the Status could not be re-read | Same as the row it falls in | Protocol 91 |
+| First-form row with the live Status differing from `<resulting>` | Element 4 names `<prior>`, `<resulting>` and the live Status; no reset recommended | Human decides whether the newer Status is right | Protocol 91 |
+| Any stop row above with element 4 and the live Status read failing | Element 4 says the Status could not be re-read and names the last recorded Status | Reset only after the human confirms the board still shows `<resulting>` | Protocol 91 |
 | `BATCH_CONTEXT=true`; non-D1 stop | Elements 1 to 3 only | Unchanged | § 5 |
 
 Examples: the stop messages in the runbook (steps 2 to 4) are the worked
