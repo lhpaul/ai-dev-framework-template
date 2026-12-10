@@ -66,6 +66,28 @@
 
 ---
 
+## Design References
+
+<!-- Delete this section unless .ai-dev-workflow.yaml has a design block that
+workflow_design_opt_in reports as Opted in (Protocol 01, "Design references
+(opted-in repositories)"). List every screen and state this item affects, by
+the ids its manifest spells, one row each. State id is a state of that screen,
+or `whole screen`. The link opens the mockup's index.html, relative to this
+spec, followed by #screen=<screen_id>&state=<state_id>, or #screen=<screen_id>
+for a whole screen, for example
+[open](../../../../design/mockups/web/index.html#screen=login-email&state=invalid).
+Every row must resolve: run design-reference-check.sh spec on this file. Cite
+the mockup; never copy it into assets/. When the item changes no screen,
+delete the table and write the line "No screens affected." instead. -->
+
+| Mockup | Screen id | State id | Link | What changes |
+| --- | --- | --- | --- | --- |
+| [mockups/app] | [screen_id] | [state_id or whole screen] | `[open](<path>/index.html#screen=<screen_id>&state=<state_id>)` | [What changes on this screen or state] |
+
+<!-- No screens affected. -->
+
+---
+
 ## Statuses / Enum Values
 
 <!-- Delete this section if no statuses or enums are introduced -->

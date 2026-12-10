@@ -157,6 +157,76 @@ Use the current timestamp for `YYYYMMDDHHMMSS`.
 - Use **domain and user language** in use cases, business rules, and UX sections — do not embed API field names, JSON keys, method names, or other code identifiers (they belong in the implementation plan, not the product spec)
 - For multi-entity or high-edge-case briefs: keep **terminology consistent** across sections, keep acceptance criteria **verifiable in a test environment**, and use **Open Questions** (when present in the template) only for genuine product ambiguities — not as a dump for implementation unknowns (those belong in the plan or out-of-scope deferrals)
 
+### Design references (opted-in repositories)
+
+This subsection applies only to a repository opted in to the HTML Mockup
+Framework. The declaration form, the stage outcomes and their order are
+defined once in
+[Citing designs from specs and plans](../mockup-framework.md#citing-designs-from-specs-and-plans).
+
+1. **Read the opt-in first**, before writing anything else of this section,
+   with the existing helper:
+
+   <!-- workflow-shell-contract: bash -->
+   ```bash
+   bash -c 'source scripts/development-workflow/workflow-lib.sh && workflow_design_opt_in "$PWD"'
+   ```
+
+   - **Not opted in**: nothing else in this subsection applies and nothing is
+     recorded; delete the template's `## Design References` section.
+   - **Invalid configuration**: stop the stage and report every
+     `DESIGN_PROBLEM` line. The stage cannot tell whether these rules apply.
+   - **Opted in**: continue with the steps below.
+   - **The helper fails** (exit 2, no output): stop and fix the call; never
+     read a failure as Not opted in.
+
+2. **Write the Design references section** from the spec template's
+   `## Design References` section. List each affected screen, and each
+   affected state of it, by the ids its manifest spells
+   (`bash scripts/development-workflow/mockup-manifest-verify.sh inventory <manifest>`
+   lists them): mockup, screen id, state id or `whole screen`, a link in the
+   form `#screen=<screen_id>&state=<state_id>` (or `#screen=<screen_id>` for a
+   whole screen) relative to the spec, and what changes. When the item
+   changes no screen, write `No screens affected.` instead; never both.
+
+3. **New screens and states exist before they are declared.** With the
+   Knowledge repository home, add them to the mockup and manifest in this
+   spec pull request. With the Product repository home, the mockup change is
+   its own backlog item (Protocol 00) on a
+   `feature/<mockup-item-id>-<slug>-mockups` branch whose pull request says
+   `Refs #<issue-id>` and never closes `<issue-id>`; it merges into the
+   artifact base branch first, and this spec waits for it. Never name that
+   branch after `<issue-id>`.
+
+4. **Cite, never copy.** A declaration points at the design tree; do not
+   copy a mockup into `<dev-folder>/assets/`.
+
+5. **Run the check** once the section is written:
+
+   <!-- workflow-shell-contract: bash -->
+   ```bash
+   bash scripts/development-workflow/design-reference-check.sh spec docs/specs/developments/<folder>/1_<slug>_specs.md
+   ```
+
+**When the check runs.** Never run the check before the section exists: a
+spec without it answers Section missing. Run it in three places: inside the
+Document Quality Gate below, where a non-zero exit blocks the commit; again
+after the commit step on the committed head, which must print
+`CHECKED_CLEAN=true`; and before every later push of the spec, including
+review-fix pushes. Any non-zero exit stops the stage before the pull request
+is opened or updated. Exit 1 is handled as the framework's stage outcomes
+say: complete the section and re-run on Section missing; on Broken
+references, act on every `ACTION` line, by fixing the declaration, adding the
+screen or state to the mockup and manifest, or fixing the manifest. Exit 2 is
+a caller or environment error to fix before the check runs again. Neither is
+read as Not applicable, and the stage must never substitute a similar screen,
+a screenshot, a design-tool frame name or framework defaults for a design
+that does not resolve.
+
+When the check prints `CHECKED_CLEAN=false`, commit or revert the uncommitted
+change to the spec or the design tree; revert a `.ai-dev-workflow.yaml` edit
+or move it to its own pull request; then run the check again.
+
 ### Before opening the draft PR (Document Quality Gate)
 
 Run this gate after writing the spec and before opening the draft PR. This gate
@@ -237,6 +307,14 @@ Before the PR is opened, verify:
   consistency semantics, missing edge cases, vague actors/triggers, untestable
   ACs, hidden dependencies, accidental implementation design, and stale
   template content.
+- Design references (opted-in repositories only; see
+  [Design references](#design-references-opted-in-repositories)): run
+  `design-reference-check.sh spec` on the spec. A non-zero exit blocks the
+  commit. A continuing outcome is recorded as one row naming the label, the
+  number of declarations and the head it ran on, for example
+  `- Design references: All references resolve - 2 declarations checked at 1a2b3c4.`
+  A row naming an older head is stale. A repository that is not opted in
+  records no row.
 - Placeholder cleanup: the template-placeholder grep below returns no output.
 - Not-applicable rationale: any omitted optional section or checklist item has a
   brief rationale in the PR description log.
@@ -361,6 +439,10 @@ If no blocking human decision remains:
 5. **Board membership check (when a tracker issue ID is present)**: If an issue number is available (i.e., the workflow uses a configured issue tracker and an issue ID was provided or created), call `ensure_on_project_board <issue_number> "Writing Spec"` (sourcing `scripts/development-workflow/workflow-lib.sh`). If the issue is already on the project board, this is a no-op. If it is not, the function adds it and sets initial status to "Writing Spec". On any API failure, the function logs a warning and continues — this step must never block the commit or PR creation. Skip this step entirely when no issue ID is present (no-tracker workflows).
 6. **Do NOT update CHANGELOG**: `spec/*` branches are exempt from CHANGELOG entries. The changelog policy only applies to `feature/*`, `fix/*`, `refactor/*`, and `hotfix/*` branches. Do not create or modify `CHANGELOG.md` in this PR.
 7. Commit: `docs: add spec for [feature-name]`
+   In an opted-in repository, run `design-reference-check.sh spec` again on
+   the committed head before pushing; it must answer a continuing outcome
+   with `CHECKED_CLEAN=true`, and it runs again before every later push of
+   the spec (see [Design references](#design-references-opted-in-repositories)).
 8. Push with an explicit refspec so the destination never depends on local
    `push.default`, then verify the remote head matches local before opening the
    PR (issue #1593):
