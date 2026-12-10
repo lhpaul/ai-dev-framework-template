@@ -140,17 +140,39 @@ Each decision is stated here once. Every other section refers to it by label.
     `if __name__ == "__main__": main(sys.argv)`; the prelude's
     `python3 - <script> ...` invocation runs it as `__main__`, so its
     behavior is unchanged, and a test can import it and wrap the helpers.
-    `stop_tree()` first calls `registry_close_and_read(path)`, which is
-    made of named steps: `registry_lock(path)` (open with `O_RDWR |
-    O_APPEND | O_CLOEXEC`, `LOCK_EX`, blocking), `registry_mark_closing(fd)`
-    (append `closing\n`), `registry_read_entries(fd)` and
-    `registry_unlock(fd)`. Only then does it send TERM, pause as it does today,
-    and send KILL, each to the worker group and to every entry read under
-    the lock. No child can register or call `setsid` after the sentinel: a
-    child that reaches step 1 later sees `closing` and exits without
-    `exec`, and a child paused inside its critical section holds the lock,
-    so the supervisor waits for it and then reads its entry. Correctness no
-    longer depends on the pause length or on scheduling. Parsing accepts
+    `stop_tree()` first calls `registry_close_and_read(path)`, a bounded
+    teardown made of named steps: `registry_try_lock(path, seconds)` (open
+    with `O_RDWR | O_APPEND | O_CLOEXEC`, then `flock(LOCK_EX | LOCK_NB)`
+    retried every 10 ms for at most `seconds`; it never blocks),
+    `registry_mark_closing(fd)` (append `closing\n`),
+    `registry_read_entries(fd)`, `registry_read_unlocked(path)` and
+    `registry_unlock(fd)`, with `LOCK_WAIT_SECONDS = 0.5`:
+    1. `registry_try_lock(path, LOCK_WAIT_SECONDS)`.
+    2. **Acquired** (the normal case): append `closing`, read the entries,
+       unlock; then TERM, the existing pause, and KILL, each to the worker
+       group and every entry read. No child can register or call `setsid`
+       after the sentinel: a child that reaches step 1 of registration
+       later sees `closing` and exits without `exec`.
+    3. **Not acquired** (the holder is stopped, for example by SIGSTOP, or
+       descheduled): read the registry without the lock, keeping complete
+       lines only; then send KILL at once to the worker group and every
+       entry read. By the registration invariant the holder is either still
+       in the worker group or its pid is already in the registry, so this
+       KILL reaches it, and SIGKILL also ends a stopped process. A runner
+       holding the lock in `registry_remove` is in the worker group and is
+       killed the same way. The kernel releases the `flock` when the
+       holder dies, so `stop_tree()` retries `registry_try_lock` for up to
+       another `LOCK_WAIT_SECONDS`; if it succeeds it appends `closing`,
+       re-reads the entries, unlocks and sends KILL to any entry not yet
+       signalled. If the lock is still unavailable after that bound, it
+       skips `closing`, sends KILL once more to the worker group and every
+       entry read, and continues: any child still waiting for the lock is
+       in the worker group and is already dead.
+    4. Reap the worker as described below and exit.
+    Teardown time is bounded: at most about `0.5 + 0.1 + 0.5` seconds of
+    lock waits and pause, plus the reap of a worker that has received
+    KILL. Correctness depends neither on the pause length nor on the lock
+    holder making progress. Parsing accepts
     only complete `\n`-terminated lines that are a decimal integer greater
     than 1 and not the supervisor's own process group; the `closing` line
     and malformed or partial lines are skipped. The registry read and
@@ -189,12 +211,15 @@ Each decision is stated here once. Every other section refers to it by label.
     - a nested call (`stopping` already set) sends its signals and exits
       without any wait; the system reaps the worker after the supervisor
       exits.
-    **Guarantee.** A TERM or INT delivered at any point in `stop_tree()`
-    ends the supervisor after at most the nested call's signals and the
-    existing pause: no call path blocks on a lock the same process holds
-    (neither the registry `flock`, which is never taken with TERM/INT
-    unblocked, nor Popen's wait lock, which is never taken), and the nested
-    call performs no blocking wait.
+    **Guarantee.** Teardown completes in bounded time even if the lock
+    holder is stopped (SIGSTOP) or descheduled indefinitely, and it never
+    loses a child: the holder is always in the worker group or in the
+    registry, and both are sent KILL. A TERM or INT delivered at any point
+    in `stop_tree()` ends the supervisor after at most the nested call's
+    signals and the existing pause: no call path blocks on a lock the same process holds
+    (neither the registry `flock`, which is only ever tried without
+    blocking and never with TERM/INT unblocked, nor Popen's wait lock,
+    which is never taken), and the nested call performs no blocking wait.
     **Unchanged contract.** `main()` sets `sys.excepthook` first, before
     parsing the budget, exactly as the current block does at its top, so an
     unexpected supervisor error still prints only
@@ -823,7 +848,7 @@ consumer greps below at `91b4caf9`, across `scripts/`, `.github/`, `.claude/`,
 | prelude JSON (adds `expectedRisk`, `expectedRiskLines`) | `/run-item` surfaces (V15) reading `confirmationSummary` | agent prints the summary | the section appears; no existing field changes (D10) |
 | prelude text output | human operator | `jq -r` renderer 810-823 | one section between `Effective policy:` and `Human checkpoints:` for item scope only (D1) |
 | `read_guardrails_json` (emits internal `explicit_stage_keys`) | prelude guardrails stage; prelude `.guardrails` output for every scope mode; tests in `test-run-bounded-prelude.sh` reading `.guardrails.section`, `.mode`, `.stages.*` | Python block → JSON → flag copied to a shell variable → `del(.explicit_stage_keys)` → `json_get`, the D7 inputs and the output snapshot | `.guardrails` keys and values identical to today in item, epic and items runs; only the copied flag reaches the ceiling input. T4 asserts the epic and items `.guardrails` key sets equal today's |
-| supervisor `stop_tree()` (adds registry groups) and worker env (adds `_BOUNDED_PRELUDE_CHILD_GROUPS_FILE`) | supervisor timeout path; `interrupted` TERM/INT handler; worker (reads only the stage, trace and new registry variables); `test-bounded-prelude-performance.py` timeout cases | `python3 - <script> ...` runs the block as `__main__` → `main(argv)`; timeout or signal → `stop_tree()` → signals blocked, `stopping` set → `registry_close_and_read()` (lock, append `closing`, read, unlock) → mask restored → TERM, pause, KILL to the worker group plus the entries read; an empty registry signals only the worker group | unchanged for epic, items and every run without an evidence child: the registry is empty, so only the worker group is signalled, as today; the one new step is an uncontended lock on an empty local file before the signals; no new stderr text |
+| supervisor `stop_tree()` (adds registry groups) and worker env (adds `_BOUNDED_PRELUDE_CHILD_GROUPS_FILE`) | supervisor timeout path; `interrupted` TERM/INT handler; worker (reads only the stage, trace and new registry variables); `test-bounded-prelude-performance.py` timeout cases | `python3 - <script> ...` runs the block as `__main__` → `main(argv)`; timeout or signal → `stop_tree()` → signals blocked, `stopping` set → `registry_close_and_read()` (bounded `LOCK_NB` lock, append `closing`, read, unlock; or, if the lock stays held, unlocked read and immediate KILL) → mask restored → TERM, pause, KILL to the worker group plus the entries read; an empty registry signals only the worker group | unchanged for epic, items and every run without an evidence child: the registry is empty, so only the worker group is signalled, as today; the one new step is an uncontended non-blocking lock on an empty local file before the signals; no new stderr text |
 | supervisor stage allowlist | timeout diagnostic, `test-bounded-prelude-performance.py` 155 and 171 | timeout → stage name read from the stage file | `expected_risk` is reported instead of `unknown` |
 | `HEAD_REF_TEAM_PREFIX_RE`, `HEAD_REF_IMPL_KIND_RE` (moved, D9) | resolver 428, 486, 594, 610, 758; performance test 96 (own copies) | resolver sources `workflow-lib.sh` at line 7 → constants defined before use | identical values, so resolver output is unchanged |
 
@@ -1054,14 +1079,16 @@ plus the smoke runbook.
   timing; no threads are used:
   (a) the supervisor runs with a 2-second budget over a fake worker that
   runs the runner. The child's wrapper takes the lock, writes a
-  `child-holds-lock` file and waits for a `go` file, once at the point
-  between `registry_lock` and `registry_append_pid` and once between
-  `registry_append_pid` and `become_group_leader`. The supervisor's
-  `registry_lock` wrapper writes a `supervisor-waiting` file before calling
-  the real lock. The test creates `go` only after both files exist.
-  Assertions: the supervisor's `registry_read_entries` returns the child's
-  pid (it blocked until the child released the lock), the pid precedes
-  `closing` in the registry, the child's group is killed, and the marker
+  `child-holds-lock` file and waits for a `go` file that the test never
+  creates, in two variants: at the point between `registry_lock` and
+  `registry_append_pid`, and between `registry_append_pid` and
+  `become_group_leader`. With the 0.5-second lock bound the supervisor no
+  longer waits for the holder; it kills it. Assertions: the supervisor
+  exits `124` within about 3 seconds of its deadline without `go` being
+  created; in the after-write variant, `registry_read_unlocked` returned
+  the child's pid; the registry ends with `closing` (the lock was acquired
+  on the retry after the holder died); the child's group is gone (polled,
+  accepting `ProcessLookupError` or `PermissionError`); and the marker
   never appears;
   (b) the child's wrapper waits for a `go` file before `registry_lock`. A
   separate test process calls the extracted `registry_close_and_read()` on
@@ -1088,6 +1115,13 @@ plus the smoke runbook.
   case cannot pass without reaching the blocking reap) and that the
   supervisor exits within 5 seconds of the TERM, before `go` is created
   (the nested call performs no wait).
+  (e) stopped lock holder: the child's `preexec_fn` wrapper takes the lock
+  and stops itself with `os.kill(os.getpid(), signal.SIGSTOP)`, in two
+  variants: after `registry_append_pid` and before it. The supervisor's
+  timeout fires. Assertions: the supervisor exits `124` within about 3
+  seconds of its deadline; the child's group is gone (polled, accepting
+  `ProcessLookupError` or `PermissionError`); and the marker never
+  appears.
   **Supervisor contract.** The performance suite asserts, on the
   restructured `main(argv)`: the exact timeout stderr line
   `bounded-prelude: result=timeout stage=<stage> budget_seconds=<n>` with
@@ -1221,14 +1255,19 @@ planted-proof practice:
   `registry_is_closing` check → interruption case (b) fails (the child
   execs and the marker appears); remove the signal mask and `stopping`
   guard from `stop_tree()` → interruption case (c) hangs until the test's
-  own timeout and fails; replace `reap_worker` with `process.wait()` and
+  own timeout and fails; make `registry_try_lock` blocking again →
+  case (e) hangs until the test's timeout and fails; skip the KILL after
+  `registry_read_unlocked` → the after-write variant of case (e) fails
+  (the stopped child is not in the worker group, so nothing kills it and
+  its group remains); replace `reap_worker` with `process.wait()` and
   let the nested call wait too → interruption case (d) hangs on Popen's
   wait lock until the test's timeout and fails; move `sys.excepthook`
   below the budget parsing → the supervisor-contract error-line case
   fails; read the registry in `stop_tree()`
   without taking the lock, or move `registry_append_pid` after
-  `become_group_leader` → interruption case (a) fails (the paused child's
-  group is not read, survives, and the marker appears); parse a partial
+  `become_group_leader` → interruption case (a) fails (in the after-write
+  variant the paused child has left the worker group but is not in the
+  registry, so it survives and the marker appears); parse a partial
   line as an entry → the registry-parsing case fails (the sacrificial
   group is killed); make the runner wait for the child without killing it on expiry → the AC14
   case fails (elapsed time and marker file). Removing only one of the share
@@ -1319,18 +1358,21 @@ completion and with the outer supervisor's timeout.
   after its inputs (scope file, base, root) are written, and it reads nothing
   the prelude changes later.
 - **Race conditions at teardown**: the outer supervisor's timeout or an
-  interrupt runs `stop_tree()`. It first takes the registry lock, appends
-  the `closing` sentinel and reads every entry, then signals the worker
-  group (runner included) and every entry read, TERM then KILL. The child
+  interrupt runs `stop_tree()`. It tries the registry lock without
+  blocking for up to 0.5 seconds. If it gets the lock, it appends the
+  `closing` sentinel, reads every entry, and signals the worker group
+  (runner included) and every entry read, TERM then KILL. If it does not,
+  the holder is stuck: it reads the registry without the lock, sends KILL
+  to the worker group and every entry, retries the lock for up to another
+  0.5 seconds to add `closing`, and continues either way (D3). The child
   registers under the same lock and writes its pid before `setsid`, so at
   every instant it is either in the worker group or recorded (D3
-  invariant). A child paused inside its registration holds the lock, so
-  teardown waits for it; a child that reaches registration after the
-  sentinel exits before `exec`. No step depends on the 0.1-second pause or
-  on scheduling, a runner that is slow, blocked or killed first cannot
-  leave the child behind, and a child that ignores TERM still gets KILL
-  from the supervisor. The runner's own TERM forwarding remains as a first
-  line only. Descendants stay in the child's
+  invariant), which is why both paths reach it. A child that reaches
+  registration after the sentinel exits before `exec`. Teardown is
+  bounded even if the holder is stopped or descheduled, a runner that is
+  slow, blocked or killed first cannot leave the child behind, and a
+  child that ignores TERM still gets KILL from the supervisor. The
+  runner's own TERM forwarding remains as a first line only. Descendants stay in the child's
   process group because the evidence step never uses `gh_api_bounded`,
   `timeout` or `setsid` (D3). T4 checks that a child stalled past its share
   leaves no descendant behind (the AC14 marker file).
@@ -1423,8 +1465,7 @@ what to change):
 | Plan extraction still drops a real path written in a form the syntactic filters reject | Low | Medium | Residual by design; this mirrors D11 "What can still be dropped", the complement of rules 1 to 5. Not extracted: text outside a matching section, inside a fence or outside an inline code span (including a code span that wraps across lines, which rule 3 does not recognize). Dropped spans: any containing a character from R (whitespace, backtick, `<`, `>`, `*`, `?`, `:`, `#`, `{`, `}`, `~`, `"`); `relative_path` failures (blank, backslash, control or line-break character, empty, `.` or `..` segment, so a leading or trailing `/`); digits-and-dots-only tokens; and absent root names without `/` that have no extension and are not a well-known root file name. Kept: brackets, `$`, parentheses and other characters outside R, absent slash paths with or without an extension, and absent root names with an extension or a well-known name (E5, E18, E19, E22 to E25). An actual change always wins over a plan (BR2), and the outcome is advisory (D10) |
 | Linear-backed items always report Unknown | High for Linear users | Low | The resolver defers PR lookups for Linear (`prEvidenceUnavailable: true`), so D6 step 3 reports `pull request evidence unavailable`, as BR5 requires. Gate 5 is unchanged |
 | A stale local checkout misses a merged plan | Low | Low | D6 step 8 maps a merged plan PR without a local plan file to `evidence_unavailable` instead of `no_evidence` |
-| Teardown race leaves a child process | Low | Low | D3 and the concurrency addendum: registration and teardown share one `flock`; the child writes its pid before `setsid`, and `stop_tree()` appends `closing` and reads entries under the lock before signalling, so no timing assumption remains. T4 checks a TERM-resistant descendant under the outer timeout and interruptions inside the registration critical section |
-| Teardown blocks on the registry lock | Low | Low | The child's critical section is one local append plus `setsid`, and the kernel releases `flock` if the child dies holding it. A stopped child (SIGSTOP) holding the lock would block teardown; that requires an external actor and is out of scope |
+| Teardown race leaves a child process | Low | Low | D3 and the concurrency addendum: registration and teardown share one `flock`; the child writes its pid before `setsid`, and `stop_tree()` appends `closing` and reads entries under the lock before signalling, so no timing assumption remains. a lock holder that never releases (stopped or descheduled) is handled by the bounded `LOCK_NB` teardown, which kills it through the worker group or its registry entry. T4 checks a TERM-resistant descendant under the outer timeout, interruptions inside the registration critical section, and a stopped lock holder (case (e)) |
 | `changed_file_risk` change alters gate results | Low | High | The `files` field is additive and `classify_state` reads only `.risk`/`.reasons`. T2 has a regression case on the default output. `run-epic-risk-classifier.sh` is on the security-advisory enforcement-surface allowlist (`security-advisory-classifier.sh` line 155, V24), so a review finding on the implementation PR that touches it is treated as security-sensitive; expect that advisory and keep the change additive |
 
 ---
