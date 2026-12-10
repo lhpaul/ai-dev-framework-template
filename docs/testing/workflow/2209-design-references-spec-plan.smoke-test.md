@@ -199,7 +199,9 @@ applicable, exit 0.
   - the `#screen=<screen_id>&state=<state_id>` link with `screen` first;
   - that every declaration must resolve;
   - Knowledge home: the mockup changes in the spec PR;
-  - Product home: a `feature/<issue-id>-<slug>-mockups` PR merged first;
+  - Product home: the mockup change is its own backlog item, on a
+    `feature/<mockup-item-id>-<slug>-mockups` branch whose PR says
+    `Refs #<issue-id>` (no closing keyword), merged first;
   - cite, never copy;
   - the stop on a broken reference;
   - mapping to paths and tasks;

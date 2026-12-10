@@ -363,16 +363,26 @@ backslashes become `/`, then `posixpath.normpath`, run with
 Both the P9 check and the P2 entry point use it, so the root is normalized in
 one place. `workflow_design_opt_in` itself is unchanged.
 
-### P11 — Product repository home: the mockup branch and pull request (D8)
+### P11 — Product repository home: the mockup work item, branch and pull request (D8)
+
+**Disposition**: decided by Luis on 2026-12-10 (Step 7a escalation on PR
+#2300, option A). No spec change: D8 only requires the mockup change to merge
+first in its own pull request.
 
 With the Product repository home, a screen or state the spec needs but the
-manifest lacks is added first, on its own branch and pull request:
+manifest lacks is added first, as its own work item:
 
-- The branch is `feature/<issue-id>-<slug>-mockups`, created from the artifact
-  base branch (`develop` in the default workflow) and merged into it. This
-  follows the `feature/[slug]` row of `docs/best-practices/2-version-control.md`
-  and the AGENTS.md rule that tracker-backed branches use the bare issue
-  identifier.
+- The mockup change is its own backlog item, created through the normal
+  backlog path (Protocol 00) before the spec stage continues. Call its issue
+  identifier `<mockup-item-id>`; `<issue-id>` stays the item whose spec
+  declares the design.
+- The branch is `feature/<mockup-item-id>-<slug>-mockups`, created from the
+  artifact base branch (`develop` in the default workflow) and merged into it.
+  This follows the `feature/[slug]` row of
+  `docs/best-practices/2-version-control.md` and the AGENTS.md rule that
+  tracker-backed branches use the bare issue identifier.
+- The pull request says `Refs #<issue-id>` and never uses a closing keyword
+  for `<issue-id>`. It may close `<mockup-item-id>`, the item it carries.
 - The pull request changes only design-tree files. It is an ordinary
   `feature/*` pull request and follows the repository's rules for one,
   including its release-note fragment.
@@ -380,17 +390,25 @@ manifest lacks is added first, on its own branch and pull request:
   `feature/*` head (V8), so it accepts this PR.
   - A `spec/*` branch would be rejected unless the home is Knowledge (P9).
   - An `implementation-plan/*` branch rejects design-tree files always.
-- After it merges, the author runs post-merge cleanup. That deletes the local
-  and remote branch (V18). The nested-artifact guard treats every `feature/*`
-  branch carrying the issue number as an implementation artifact (V17), so a
-  leftover `-mockups` branch would block the item's later implementation
-  branch as a duplicate.
-- The spec stage waits until that PR is merged. In the meantime it declares
-  nothing that does not yet resolve, so it stops before opening its own PR
-  (BR7).
+- After it merges, the author runs post-merge cleanup as for any `feature/*`
+  PR. Cleanup derives the issue from the branch name, so it closes and moves
+  `<mockup-item-id>`, never `<issue-id>`. It also deletes the local and remote
+  branch (V18).
+- Because the branch carries `<mockup-item-id>`, the nested-artifact guard
+  (V17) does not count it as an artifact of `<issue-id>`, so it never blocks
+  that item's later implementation branch.
+- The spec stage of `<issue-id>` waits until that PR is merged. In the
+  meantime it declares nothing that does not yet resolve, so it stops before
+  opening its own PR (BR7).
+- A branch named `feature/<issue-id>-<slug>-mockups` is not used: cleanup
+  would read `<issue-id>` from it and close the declaring item, marking it
+  Merged before its spec exists.
 
-Protocol 01 states this branch type by name. With the Knowledge repository
-home, the mockup change stays in the spec PR (D8, P9).
+Protocol 01 states this convention by name: a separate backlog item, the
+`feature/<mockup-item-id>-<slug>-mockups` branch, and `Refs #<issue-id>`. With
+the Knowledge repository home, the mockup change stays in the spec PR (D8,
+P9). This item creates no backlog item itself; the convention applies to
+future work items.
 
 ### P12 — Agent and skill surfaces and the parity check (BR14, AC12)
 
@@ -606,6 +624,7 @@ start), on 2026-12-10.
 | V17 | Guard stage matching | `sed -n 127,142p scripts/development-workflow/run-nested-artifact-guard.sh` | `branch_matches_issue` matches `(feature\|fix\|refactor\|hotfix\|spec\|implementation-plan\|backport/hotfix)/(<key>-)?<issue>($\|-)`; `artifact_stage` maps `feature/*` to `implementation` |
 | V18 | Cleanup deletes the remote branch | `grep -n "push origin --delete" scripts/development-workflow/post-merge-cleanup.sh` | line 610 |
 | V19 | Template-not-opted-in assertion exists | `sed -n 462,472p scripts/development-workflow/tests/test-workflow-design-opt-in.sh` | case `T-template template repository is not opted in` |
+| V20 | Cleanup reads the issue from the branch name | `sed -n 1278,1283p scripts/development-workflow/post-merge-cleanup.sh` | `^(fix\|feature\|feat\|hotfix\|refactor)/([0-9]+)($\|-)` sets `ISSUE_NUMBER` and `BRANCH_TYPE=implementation`, so `feature/<N>-…-mockups` acts on issue N (P11) |
 
 Residual verification strategy (surface sweep, BR14): the implementation PR
 re-runs V1 and V2 at its head. Every path listed must either:
@@ -645,7 +664,7 @@ today's reason.
 | Run the reference check and act on its outcome | Every spec and plan document in a repository whose opt-in is not Not opted in | Protocol 01 and 02 Document Quality Gate step, and again after the commit step (P13) |
 | Re-run before a later push | Every push of a spec or plan document branch after the first, including review-fix pushes | The pushing agent, before `git push`, per the P13 subsection text |
 | Read the configuration at the PR head | Spec-stage PRs with a spec document and at least one path still unexpected after today's rules | P9 step 2 inside `classify_state` |
-| Delete the `-mockups` branch after merge | Product-home `feature/<issue-id>-<slug>-mockups` branches | Post-merge cleanup for that PR (P11) |
+| Track the mockup change as its own item and reference, never close, the declaring item | Product-home mockup changes: their backlog item, `feature/<mockup-item-id>-<slug>-mockups` branch and `Refs #<issue-id>` PR | Protocol 01 Step 3 subsection, when the spec author finds a missing screen or state (P11) |
 | Record fail-before and pass-after proofs | The three changed checks named in P14 | Implementation PR description, before `ready-for-human-review` |
 | Keep the parity tokens aligned | The eight L8 files, Protocols 01 and 02, both templates and `mockup-framework.md` | `test-design-reference-surface-parity.sh` in every run that selects it |
 
@@ -717,7 +736,9 @@ Shell contract: `bash`.
   - the link form, with `screen` before `state`;
   - the stage decision table, stage outcomes and stop-message form;
   - the spec pull request contents table;
-  - the Product-home branch rule (P11).
+  - the Product-home rule: a separate mockup work item, its
+    `feature/<mockup-item-id>-<slug>-mockups` branch and a `Refs #<issue-id>`
+    PR (P11).
 - [ ] Add #2209 to "Status and ownership".
 
 ### L6 — Protocols and templates (P13)
@@ -929,7 +950,7 @@ and inline documents.
 | A surface-only edit (for example to `.claude/agents/*`) does not start the workflow test harness on its PR, because CI path filters only cover `scripts/development-workflow/**` and the workflow file | Med | Med | The parity suite still runs in the nightly full run and on any PR touching scripts. This is the same exposure as `test-plan-authoring-rigor-mirror.sh`. Recorded, not changed here (out of this item's scope: CI configuration, spec Out of Scope) |
 | The PR head moves between `gh pr view` (oid) and `gh pr diff` | Low | Low | Pre-existing race. Protocol 91 runs Check 3.7 on every pass, so the next pass reads a consistent head |
 | With design root `.`, the project `README.md` counts as the design README, so a spec PR may change it | Low | Low | Spec-defined (BR12 with the root at the repository root, AC11). Stated in `mockup-framework.md` |
-| A leftover `feature/<issue-id>-<slug>-mockups` branch blocks the implementation branch in the nested-artifact guard | Med | Low | P11 requires post-merge cleanup; the guard's stop names the branch |
+| An author names the mockup branch after the declaring item, or writes a closing keyword for it, so cleanup or the merge closes that item early | Med | Med | P11 requires a separate backlog item, `feature/<mockup-item-id>-<slug>-mockups` and `Refs #<issue-id>`; Protocol 01 and `mockup-framework.md` state it; the closing-keyword sibling check warns on a wrong `Closes` |
 | Review-fix pushes skip the re-run | Med | Med | P13 text in both protocols and every surface paragraph; the stale-row rule (BR8) |
 | A fragment written in another key order is rejected although the viewer opens it | Med | Low | P5 detail text names the expected order; the templates show the form |
 
