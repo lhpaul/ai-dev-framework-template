@@ -105,8 +105,9 @@ Each decision is stated here once. Every other section refers to it by label.
   group id equals the pid. It then applies the group id reuse ordering
   below and exits `124`, which the prelude maps to Unknown
   `evidence_timeout` within the share, so the prelude still completes
-  successfully (AC14). It also installs TERM and INT handlers that signal the child's
-  process group before exiting, as a first line of cleanup only.
+  successfully (AC14). It also installs TERM and INT handlers that, like
+  share expiry, signal both the pid and the group before exiting, as a
+  first line of cleanup only.
   **The outer supervisor owns the child group.** The runner's handlers are
   not the guarantee, because the supervisor kills the worker group, runner
   included, and a delayed runner or a child that ignores TERM would then be
@@ -137,7 +138,9 @@ Each decision is stated here once. Every other section refers to it by label.
     5. `become_group_leader`: `os.setsid()`;
     6. `registry_unlock`: release the lock and close the descriptor;
     7. `os.execvp` the evidence command, which keeps the same pid and
-       group.
+       group; an `OSError` from `execvp` is caught and ends the launcher
+       with `os._exit(1)`, which the runner maps to `evidence_unavailable`
+       (internal).
     Every open of the registry, by the launcher, the runner or the
     supervisor, uses `O_CLOEXEC`. The runner block defines its own helpers
     at module level and runs its main logic only under
@@ -262,8 +265,14 @@ Each decision is stated here once. Every other section refers to it by label.
     no Python handler of the runner runs in the launcher; the launcher
     unblocks the inherited mask itself (step 1). **Share bound:** the
     share deadline covers creation, registration and execution, so a
-    launcher that is stopped or delayed at any step yields Unknown within
-    the share and the prelude still completes successfully.
+    launcher that is stopped or delayed at any of its steps (1 to 7) yields
+    Unknown within the share and the prelude still completes successfully.
+    **Residual window:** `Popen` itself blocks for microseconds of C code
+    between `fork` and the `exec` of the launcher interpreter, before the
+    runner can apply any deadline. Only an outside actor stopping a pid it
+    cannot know yet could hold the child there, and even then the outer
+    prelude budget still bounds the run through the supervisor's bounded
+    teardown.
   - **Group id reuse.** The runner never reaps the child's leader before
     its entry is removed. On every runner exit path (normal exit, share
     timeout, and the runner's TERM/INT handlers) it uses one ordering:
@@ -840,6 +849,7 @@ All commands run in the plan worktree at revision `91b4caf9` (V1) on
 | V26 | `flock`, `setsid` in `preexec_fn` and the sentinel exit on macOS (recorded for an earlier revision that registered in `preexec_fn`; the `flock` and sentinel behavior still applies to the launcher, V28) | a scratch `python3 -I` script on this machine (Darwin, Python 3.14.8): a `preexec_fn` that opens a registry, takes `fcntl.flock(LOCK_EX)`, checks for `closing`, writes its pid, calls `os.setsid()` and unlocks; then the same after appending `closing` under the lock, with `Popen(['touch', 'marker'])` | first run: `os.getpgid(child) == child pid` and the registry holds that pid; sentinel run: the child exits `97` (the fixed code) and `marker` is never created, so `os._exit` in `preexec_fn` stops the child before `exec` and `Popen` returns normally |
 | V27 | Signal reset in `preexec_fn` and `flock` self-deadlock on macOS (the signal-reset part was recorded for the earlier `preexec_fn` design; the launcher's reset is V28; the self-deadlock part still applies) | a scratch `python3 -I` script on this machine (Darwin, Python 3.14.8): the parent installs a SIGTERM handler and blocks SIGTERM/SIGINT around `Popen(['sleep','5'], preexec_fn=...)`, whose `preexec_fn` sets both to `SIG_DFL`, unblocks them and calls `setsid`; the parent restores its mask and sends TERM to the group; then two separate `os.open` descriptors on one file in one process, `LOCK_EX` on the first and `LOCK_EX \| LOCK_NB` on the second | the child is killed by SIGTERM (so the reset and unblock reach the exec'd command); the second lock raises `BlockingIOError`, so a blocking second lock in the same process would deadlock, as the 7a review found |
 | V28 | Post-`exec` launcher on macOS | a scratch `python3 -I` script on this machine (Darwin, Python 3.14.8): the parent blocks SIGTERM/SIGINT, then runs `Popen([sys.executable, '-I', '-c', LAUNCHER, reg, 'sleep', '5'])`, where `LAUNCHER` resets TERM/INT to `SIG_DFL`, unblocks them, takes `flock(LOCK_EX \| LOCK_NB)` with a 0.5 s retry bound, checks for `closing`, writes its pid, calls `os.setsid()`, unlocks and calls `os.execvp`; the parent restores its mask and sends TERM to the group | `Popen` returned in about 1 ms; `os.getpgid(pid) == pid`; the registry holds exactly that pid; `ps` shows the process as `sleep` (the `exec` happened with the same pid); TERM to the group killed it, so the inherited blocked mask was unblocked after `exec` |
+| V29 | Performance suite fixture copies the prelude | `grep -n "shutil.copy(SCRIPTS / 'run-bounded-prelude.sh'" scripts/development-workflow/tests/test-bounded-prelude-performance.py` | line 111, in `fixture()`, which copies `run-bounded-prelude.sh` into the test's temporary tree and writes a fixture `workflow-lib.sh` next to it, so a test can edit the copy's text without touching the real script |
 
 ---
 
@@ -1201,13 +1211,18 @@ plus the smoke runbook.
   runner exits nonzero (`evidence_unavailable`, internal) within about 1
   second of `go`, and the child's entry is still in the registry.
   (g) launcher stopped inside registration, against the runner's own
-  share: the test launcher takes the lock and stops itself with SIGSTOP
-  (before and after writing its pid), with a generous outer budget
-  (`BOUNDED_PRELUDE_TIMEOUT_SECONDS=30`) and a share of 1 to 2 seconds,
-  end to end through the prelude. Assertions: the runner returns within
-  the share plus about 1 second; the prelude exits `0` and prints the
-  section with Unknown and the timeout reason; the marker never appears;
-  and the launcher's group is gone (polled, accepting
+  share, end to end through the prelude with the AC14 setup:
+  `BOUNDED_PRELUDE_TIMEOUT_SECONDS=9`, which caps the share at 3 seconds
+  (D2). The launcher is substituted in the fixture copy of
+  `run-bounded-prelude.sh`, the way the suite's `fixture()` already copies
+  that script into a temporary tree (V29): the test edits the copy's text,
+  replacing only the `EXPECTED_RISK_LAUNCHER` assignment inside the
+  `PY_EXPECTED_RISK_RUNNER` heredoc with a variant that takes the lock
+  and stops itself with SIGSTOP, in two variants: before writing its pid
+  (still in the worker group, group id not equal to its pid) and after
+  `setsid`. Assertions: the prelude exits `0` in under 9 seconds and
+  prints the section with Unknown and the timeout reason; the marker never
+  appears; and the launcher's group is gone (polled, accepting
   `ProcessLookupError` or `PermissionError`).
   **Supervisor contract.** The performance suite asserts, on the
   restructured `main(argv)`: the exact timeout stderr line
@@ -1337,9 +1352,15 @@ planted-proof practice:
   remove the registry read from `stop_tree()` → the outer-timeout race case
   fails (the TERM-resistant descendant survives and the marker appears);
   remove the launcher's registration steps → the AC14 registration
-  check fails (the stub's group id is not in the registry); put
-  registration back in `preexec_fn` → case (g) hangs in `Popen` until the
-  outer budget and fails (the prelude exits `124`, not `0`); reap the leader
+  check fails (the stub's group id is not in the registry); send the
+  share-expiry TERM/KILL only to the group (`os.killpg`), not to the pid →
+  the before-`setsid` variant of case (g) fails (the stopped launcher is
+  not a group leader, so `killpg(pid)` misses it, the runner waits for it,
+  and the prelude ends by its outer timeout with `124` instead of `0`);
+  start the share deadline only after `Popen` returns and a registration
+  handshake (waiting for the pid in the registry) completes → case (g)
+  misses its bound (the stopped launcher never completes the handshake,
+  so the prelude ends with `124`); reap the leader
   before deregistering → the runner-order case fails; remove the
   `registry_is_closing` check → interruption case (b) fails (the child
   execs and the marker appears); remove the signal mask and `stopping`
