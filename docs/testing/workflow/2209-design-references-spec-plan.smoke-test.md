@@ -113,8 +113,10 @@ applicable, exit 0.
 
    Run `bash CHECK plan <plan>` after each.
 3. Remove `invalid` from the intent-app manifest. Run the plan check again.
-4. Restore `invalid` in the intent-app manifest. Move the plan into a folder
-   with no spec (a refactor plan) and run it with complete rows.
+4. Restore `invalid` in the intent-app manifest. Move the plan into a sibling
+   development folder with no spec (a refactor plan), such as
+   `docs/specs/developments/20260101000001_10-y/`, so its relative links
+   still resolve. Run it with complete rows.
 
 **Expected result**:
 

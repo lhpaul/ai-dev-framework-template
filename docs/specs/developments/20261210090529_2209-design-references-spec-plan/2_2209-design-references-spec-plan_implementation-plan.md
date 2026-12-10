@@ -383,9 +383,9 @@ manifest lacks is added first, as its own work item:
   tracker-backed branches use the bare issue identifier.
 - The pull request says `Refs #<issue-id>` and never uses a closing keyword
   for `<issue-id>`. It may close `<mockup-item-id>`, the item it carries.
-- The pull request changes only design-tree files. It is an ordinary
-  `feature/*` pull request and follows the repository's rules for one,
-  including its release-note fragment.
+- The pull request is an ordinary `feature/*` pull request and follows the
+  repository's rules for one, including its release-note fragment. Apart from
+  what those rules require, it changes only design-tree files.
 - `check-documentation-stage-alignment.sh` reports `not_applicable` for every
   `feature/*` head (V8), so it accepts this PR.
   - A `spec/*` branch would be rejected unless the home is Knowledge (P9).
@@ -432,7 +432,7 @@ following hold:
 
 The token list is indicative. The implementer may change a token if the
 protocol, every surface and the suite change together. Like
-`test-plan-authoring-rigor-mirror.sh`, the suite reads every path under an
+`test-plan-authoring-rigor-mirror.sh` (`PLAN_RIGOR_ROOT`, V21), the suite reads every path under an
 overridable root (`DESIGN_REFERENCE_PARITY_ROOT`), so a planted-removal run
 can prove that it fails.
 
@@ -625,6 +625,8 @@ start), on 2026-12-10.
 | V18 | Cleanup deletes the remote branch | `grep -n "push origin --delete" scripts/development-workflow/post-merge-cleanup.sh` | line 610 |
 | V19 | Template-not-opted-in assertion exists | `sed -n 462,472p scripts/development-workflow/tests/test-workflow-design-opt-in.sh` | case `T-template template repository is not opted in` |
 | V20 | Cleanup reads the issue from the branch name | `sed -n 1278,1283p scripts/development-workflow/post-merge-cleanup.sh` | `^(fix\|feature\|feat\|hotfix\|refactor)/([0-9]+)($\|-)` sets `ISSUE_NUMBER` and `BRANCH_TYPE=implementation`, so `feature/<N>-…-mockups` acts on issue N (P11) |
+| V21 | Workflow-test triggers and the mirror suite's root override | `sed -n 89,96p .github/workflows/workflow-tests.yml`; `grep -n "PLAN_RIGOR_ROOT" scripts/development-workflow/tests/test-plan-authoring-rigor-mirror.sh` | `pull_request` `paths:` lists only `scripts/development-workflow/**` and `.github/workflows/workflow-tests.yml`; `schedule` has the nightly full run, cron `17 4 * * *`. The mirror suite sets `ROOT="${PLAN_RIGOR_ROOT:-$REPO_ROOT}"` (line 33) |
+| V22 | Closing-keyword sibling check scope | `sed -n 243,246p scripts/development-workflow/validate-closing-keyword-scope.sh`; `sed -n 429,437p` of the same file | Siblings are read from `pulls?state=open` only, and `owners_of_issue` returns open PRs whose head branch names the issue. A wrong `Closes #<issue-id>` on the mockup PR therefore warns only while a PR of `<issue-id>` is open, and under P11 none is open yet (P11, Risks) |
 
 Residual verification strategy (surface sweep, BR14): the implementation PR
 re-runs V1 and V2 at its head. Every path listed must either:
@@ -947,10 +949,10 @@ and inline documents.
 
 | Risk | Likelihood | Impact | Mitigation |
 | --- | --- | --- | --- |
-| A surface-only edit (for example to `.claude/agents/*`) does not start the workflow test harness on its PR, because CI path filters only cover `scripts/development-workflow/**` and the workflow file | Med | Med | The parity suite still runs in the nightly full run and on any PR touching scripts. This is the same exposure as `test-plan-authoring-rigor-mirror.sh`. Recorded, not changed here (out of this item's scope: CI configuration, spec Out of Scope) |
+| A surface-only edit (for example to `.claude/agents/*`) does not start the workflow test harness on its PR, because CI path filters only cover `scripts/development-workflow/**` and the workflow file (V21) | Med | Med | The parity suite still runs in the nightly full run and on any PR touching scripts (V21). This is the same exposure as `test-plan-authoring-rigor-mirror.sh`. Recorded, not changed here (out of this item's scope: CI configuration, spec Out of Scope) |
 | The PR head moves between `gh pr view` (oid) and `gh pr diff` | Low | Low | Pre-existing race. Protocol 91 runs Check 3.7 on every pass, so the next pass reads a consistent head |
 | With design root `.`, the project `README.md` counts as the design README, so a spec PR may change it | Low | Low | Spec-defined (BR12 with the root at the repository root, AC11). Stated in `mockup-framework.md` |
-| An author names the mockup branch after the declaring item, or writes a closing keyword for it, so cleanup or the merge closes that item early | Med | Med | P11 requires a separate backlog item, `feature/<mockup-item-id>-<slug>-mockups` and `Refs #<issue-id>`; Protocol 01 and `mockup-framework.md` state it; the closing-keyword sibling check warns on a wrong `Closes` |
+| An author names the mockup branch after the declaring item, or writes a closing keyword for it, so cleanup or the merge closes that item early | Med | Med | P11 requires a separate backlog item, `feature/<mockup-item-id>-<slug>-mockups` and `Refs #<issue-id>`; Protocol 01 and `mockup-framework.md` state it. The closing-keyword sibling check is no backstop here, because the declaring item has no open PR while the mockup PR is open (V22) |
 | Review-fix pushes skip the re-run | Med | Med | P13 text in both protocols and every surface paragraph; the stale-row rule (BR8) |
 | A fragment written in another key order is rejected although the viewer opens it | Med | Low | P5 detail text names the expected order; the templates show the form |
 
