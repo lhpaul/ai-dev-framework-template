@@ -113,8 +113,8 @@ applicable, exit 0.
 
    Run `bash CHECK plan <plan>` after each.
 3. Remove `invalid` from the intent-app manifest. Run the plan check again.
-4. Move the plan into a folder with no spec (a refactor plan) and run it with
-   complete rows.
+4. Restore `invalid` in the intent-app manifest. Move the plan into a folder
+   with no spec (a refactor plan) and run it with complete rows.
 
 **Expected result**:
 
@@ -138,13 +138,17 @@ applicable, exit 0.
    - `changed_files`: from `git diff --name-only <base>...spec/9-x`;
    - `head_config`: the text of `git show spec/9-x:.ai-dev-workflow.yaml`.
 3. Run `bash DOCSTAGE --input <file> --json`.
-4. Repeat with these changes, one at a time:
-   - `home: product`;
-   - no `design` block;
-   - an invalid block;
-   - no spec document in the diff;
-   - an extra `design/notes.txt`;
-   - `root: .` with an extra `scripts/build.sh`.
+4. Repeat step 3 with one change at a time to the input file only, never to
+   a committed `.ai-dev-workflow.yaml` (a changed configuration file would
+   itself be unexpected):
+   - `head_config` with `home: product`;
+   - `head_config` with no `design` block;
+   - `head_config` with an invalid block;
+   - `changed_files` without the spec document;
+   - `changed_files` plus `design/notes.txt`;
+   - `head_config` with `root: .`, and `changed_files` with the design-tree
+     paths moved to the root (`README.md`, `tokens.json`,
+     `mockups/intent-app/…`) plus `scripts/build.sh`.
 5. Run step 3 with the develop copy of `DOCSTAGE`.
 
 **Expected result**:

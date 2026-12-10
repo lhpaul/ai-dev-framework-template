@@ -72,9 +72,10 @@ Why there:
 - A synced consumer gets it automatically. `sync-manifest.yaml` syncs
   `scripts/development-workflow/` with glob `**/*` (V12).
 - Specs and plans are owned by `single_repo` and `workflow_hub` repositories,
-  and both receive that entry. A `product_repo` never owns specs or plans
-  (Protocol 01 and 02 ownership rules), so no `product_repo_injection` entry
-  is needed. D10 keeps citations in the spec's own repository.
+  and both receive that `hub_only` entry. A `product_repo` never owns specs or
+  plans (Protocol 01 and 02 ownership rules), so no `product_repo_injection`
+  entry is needed (all three facts: V12). D10 keeps citations in the spec's
+  own repository.
 - It sits beside `mockup-manifest-verify.sh`, the script it calls. Its suite
   is selected by the naming convention (V13).
 
@@ -132,8 +133,9 @@ Exit codes:
 | 1 | A not-ready or stopped outcome: Section missing, Broken references, Undeclared reference, Mapping incomplete, Invalid configuration. |
 | 2 | A caller or environment error, stderr only, empty stdout: usage error, missing or non-UTF-8 document, document outside the root, more than one spec beside a plan, missing `python3`, a failed opt-in read, or exit 2 or a timeout from the verify script. |
 
-When the repository is not opted in, the module prints the four always-present
-keys and exits 0 without parsing the document (AC9).
+When the repository is not opted in, the module prints only the keys marked
+`always` (plus `SPEC_DOCUMENT` for a plan) and exits 0 without parsing the
+document (AC9).
 
 ### P4 — Section grammar (parser-risk)
 
@@ -178,6 +180,10 @@ line, `.`, `:`, a space or an em dash, is the no-screen statement.
 | A section with neither table rows nor the statement | `empty` |
 | A section with both | `both` |
 | A section with rows only, or with the statement only | `present` |
+
+Every `SECTION` value other than `present` (`missing`, `duplicate`, `empty`,
+`both`, `unrecognized_table`) decides stage decision table row 3: Section
+missing, not ready. Rows 4 to 8 apply only to `present`.
 
 ### P5 — Declaration validity (BR2, BR3, BR4), including link key order
 
@@ -582,12 +588,12 @@ start), on 2026-12-10.
 | V4 | DSH and repo-scoped skill paths | `git ls-files -s .agents/skills/workflow-spec-writer .agents/skills/workflow-plan-writer` | both mode `120000` (symlinks) to `../../.codex/skills/workflow-spec-writer` and `../../.codex/skills/workflow-plan-writer`; DSH dispatches these shared skills (`integrations/dsh.md`, "Subagent model selection") |
 | V5 | No reference check or section exists | `git grep -n -i "design references\|design mapping\|design-reference" -- scripts docs/workflow .claude .cursor .codex REVIEW.md AGENTS.md`; `git ls-files 'scripts/development-workflow/*design*'` | Only prose about graphical design assets: `design-assets.md`, `smoke-tester.md` (Claude and Cursor), workflow `README.md`, Protocol 00. No `Design References` or `Design Mapping` heading, and the `ls-files` listing returns only paths under `scripts/development-workflow/tests/` (the #2206 fixture files and `test-workflow-design-opt-in.sh`), so no design script exists beside the other helpers |
 | V6 | No protocol, template or surface cites `screen_id` | `git grep -l "screen_id" -- docs/workflow/development-workflow/protocols docs/workflow/development-workflow/templates .claude .cursor .codex` | no match (exit 1) |
-| V7 | Documentation-stage check consumers | `git grep -n "check-documentation-stage-alignment" -- ':!docs/specs/developments' ':!CHANGELOG.md' ':!scripts/development-workflow/tests/fixtures'` | Protocol 91 Check 3.7 (runs `--pr --json`, branches on exit 8 and non-zero); Protocol 92 readiness checklist and `needs-fixes` conditions; Protocol 03 step 4 (`--pr`); `.claude`, `.cursor` `automated-reviewer-loop.md`, `developer.md`, `tech-lead.md`; `.codex/skills/workflow-plan-writer` and `workflow-reviewer-loop` (prose pointers); two smoke runbooks (1206, 1312) running its suite; `sync-manifest.yaml` exemption reasons; its own test suite |
-| V8 | Today's stage selection and allowlist | `sed -n 118,196p scripts/development-workflow/check-documentation-stage-alignment.sh` | `stage_for_head` gives `spec`, `plan` or `not_applicable` (every other prefix, including `feature/*`). The spec allowlist is the spec document plus `<dev-folder>/assets/` with a same-folder spec (#1994). No configuration is read anywhere in the script (`grep -n -i "design\|ai-dev-workflow" …` matches only the #1994 asset comment and usage text) |
+| V7 | Documentation-stage check consumers | `git grep -n "check-documentation-stage-alignment" -- ':!docs/specs/developments' ':!CHANGELOG.md' ':!scripts/development-workflow/tests/fixtures'` | Protocol 91 Check 3.7 (runs `--pr --json`, branches on exit 8 and non-zero); Protocol 92 readiness checklist and `needs-fixes` conditions; Protocol 03 step 4 (`--pr`); `.claude`, `.cursor` `automated-reviewer-loop.md`, `developer.md`, `tech-lead.md`; `.codex/skills/workflow-plan-writer` and `workflow-reviewer-loop` (prose pointers); two smoke runbooks (1206, 1312) running its suite; `sync-manifest.yaml` exemption reasons; its own test suite; the script itself; `workflow-lib.sh` line 5152, a comment on a helper the check calls (not a consumer) |
+| V8 | Today's stage selection and allowlist | `sed -n 118,196p scripts/development-workflow/check-documentation-stage-alignment.sh` | `stage_for_head` gives `spec`, `plan` or `not_applicable` (every other prefix, including `feature/*`). The spec allowlist is the spec document plus `<dev-folder>/assets/` with a same-folder spec (#1994). No configuration is read anywhere in the script (`grep -n -i "design\|ai-dev-workflow" …` matches only the #1994 asset helper `spec_design_asset_allowed`, its comment and call, and the usage text) |
 | V9 | Verify script `resolve` answers | `bash scripts/development-workflow/mockup-manifest-verify.sh resolve <FX>/design/mockups/intent-app/mockup-manifest.js --screen <s> [--state <t>] --repo-root <FX>` with `FX=scripts/development-workflow/tests/fixtures/mockup-manifest-verify` | `login-email`/`invalid` gives `resolves`, `CITATION_LINK=#screen=login-email&state=invalid`, exit 0. `home` (no state) gives `resolves`, `#screen=home`. `login-email`/`nope` gives `does_not_resolve`, `unknown_state`, exit 1. Unknown screen gives `unknown_screen`, exit 1. A missing manifest gives `cannot_check`, `manifest_does_not_conform`, exit 1 |
 | V10 | Template is not opted in | `bash -c 'source scripts/development-workflow/workflow-lib.sh && workflow_design_opt_in "$PWD"'` | `DESIGN_OPT_IN=not_opted_in` |
 | V11 | Root `.` is a valid opt-in | the same helper on a scratch folder whose `.ai-dev-workflow.yaml` sets `root: .`, `home: knowledge`, `kind: design-intent` | `DESIGN_OPT_IN=opted_in`, `DESIGN_ROOT=.` |
-| V12 | Sync placement | `sed -n 109,112p sync-manifest.yaml` | `path: scripts/development-workflow/`, `glob: "**/*"`, `always_sync` |
+| V12 | Sync placement and role selection | `sed -n 109,112p sync-manifest.yaml`; `sed -n 21,25p scripts/development-workflow/select-sync-manifest-entries.py`; `grep -n "product_repo" docs/workflow/development-workflow/protocols/01-generate-spec-protocol.md docs/workflow/development-workflow/protocols/02-generate-implementation-plan-protocol.md` | The entry, under `always_sync`, is `path: scripts/development-workflow/`, `glob: "**/*"`, `mode_scope: hub_only`. `ROLE_SCOPE_SELECTION` gives `single_repo` every scope, `workflow_hub` `shared` and `hub_only`, and `product_repo` `shared` and `product_repo_injection`. Protocol 01 (line 51) and Protocol 02 (line 28) send `product_repo` mode to the hub owner instead of authoring specs or plans |
 | V13 | Suite selection by name | `sed -n 24,26p scripts/development-workflow/select-test-suites.sh`; `grep -n COVERS_HEADER_LINES= scripts/development-workflow/select-test-suites.sh` | `test-<name>.sh` covers `<name>.sh` and `<name>.py`; `# covers:` headers are read in the first 60 lines |
 | V14 | Live-mode mock argv | `grep -n 'pr\\ view\\ 42' scripts/development-workflow/tests/test-check-documentation-stage-alignment.sh` | line 254 matches `--json number,headRefName,baseRefName,title`; P9 changes this field list, so the mock must change with it |
 | V15 | Same-surface open PRs | `gh pr list --state open --limit 100 --json number,headRefName --jq length` at 2026-12-10T15:22:37Z | `0` |
