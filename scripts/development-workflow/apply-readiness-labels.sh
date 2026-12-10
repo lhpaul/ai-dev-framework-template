@@ -595,6 +595,28 @@ unchanged by either):
                               mutates (gh/jq failure, or no --branch on a
                               non-workflow checkout); fix gh/jq or pass --branch
 
+Human reviewer waiver (#2276): a codex-github reviewer that never ran for the
+head (no review and no verdict comment: reviewer-check-absent) does not refuse
+when a PR conversation comment whose FIRST line is
+  <!-- reviewer-waiver:v1 {"platform":"codex-github","head":"<40-hex head>","reason":"<why>"} -->
+(only spaces or tabs before it) is for the CURRENT head, was posted during the
+head's current occupancy, and its author is a GitHub User with live admin,
+maintain or write permission (optional "by" must equal the author). A blocking
+verdict, an open codex finding (blocking-findings), an unavailability notice in
+the current occupancy (reviewer-unavailable), another head or platform, an
+earlier occupancy of the head, a head with no recorded transition, a bot
+author, an author without that permission, or an unreadable comment/permission
+read keeps the refusal (fail closed; a 404 permission read only drops that
+author). The occupancy timeline read escalates
+codex-occupancy-timeline-fetch-failed (failed or empty read) or
+codex-occupancy-timeline-parse-failed (GraphQL errors, no pull request,
+non-list nodes, no pages, a comment or review node without an id) for every
+comment-only reviewer. The waiver is re-read in the pre-apply revalidation and
+grants no merge authority. The verdict then reports
+REVIEWER_REPORT=codex-github:waived plus REVIEWER_WAIVER_PLATFORM and
+REVIEWER_WAIVER_JSON (who, head, reason, comment) — with --json:
+reviewerWaiverPlatform, reviewerWaiver. Agents never post this marker.
+
 Prints RESULT=<labeled|would-label|refused|escalate> and REASON=<slug>.
 Exit codes: 0 labeled, 1 refused, 2 escalate (state could not be read).
 Refusal reasons: reviewer-check-absent, reviewer-check-not-completed,
@@ -701,6 +723,10 @@ failing_count=0
 # (e.g. the ownership guard, which runs before any label-presence capture) —
 # default "0" so an early refusal/escalation never attempts a removal.
 label_initially_present="0"
+# Human reviewer waiver state (#2276). Empty means no ready-phase reviewer was
+# waived on this run; emit_verdict then prints nothing extra.
+reviewer_waiver_platform=""
+reviewer_waiver_json='null'
 
 # configured_ready_reviewer_platforms — the platforms whose check run gates
 # readiness. Mirrors item-completion-self-check.sh's configured_review_platforms:
@@ -778,17 +804,24 @@ reviewer_check_name_for_platform() {
 # classifier (no fence guard): a false refusal is recoverable, a false clean
 # is not. Returns 0 when such a notice exists; an unreadable comment surface
 # escalates (fail closed).
+#
+# The optional 4th argument <occupancy_json> bounds the scan to a JSON array
+# of issue-comment database ids GitHub recorded after the current head last
+# became the PR head (codex_current_occupancy_comment_ids), so a notice from
+# an earlier head does not block a waiver for the current head. "null" (or no
+# argument) keeps the unbounded scan that the other callers rely on.
 codex_unavailability_notice_present() {
-  local bot_arg="$1" since_arg="$2" clean_arg="${3:-}" comments_json count
+  local bot_arg="$1" since_arg="$2" clean_arg="${3:-}" occ_arg="${4:-null}" comments_json count
   if ! comments_json="$(gh api "repos/$repo/issues/$pr_number/comments" --paginate --slurp 2>/dev/null)"; then
     escalate issue-comment-fetch-failed
   fi
-  if ! count="$(printf '%s\n' "${comments_json:-[]}" | jq -r --arg bot "$bot_arg" --arg plain "${bot_arg%\[bot\]}" --arg since "$since_arg" --arg clean "$clean_arg" '
+  if ! count="$(printf '%s\n' "${comments_json:-[]}" | jq -r --arg bot "$bot_arg" --arg plain "${bot_arg%\[bot\]}" --arg since "$since_arg" --arg clean "$clean_arg" --argjson occ "$occ_arg" '
         [ .[]?[]
           | select(
               (((.user.login // "") == $bot) or ((.user.login // "") == $plain) or ((.user.login // "") == ($bot + "[bot]")))
               and ((.created_at // "") >= $since)
               and (($clean == "") or ((.created_at // "") >= $clean))
+              and (($occ == null) or (((.id // 0) as $cid | $occ | index($cid)) != null))
               and ((.body // "") | contains("Reviewed commit") | not)
               and ((.body // "") | test("usage[[:space:]]+limits?|create[[:space:]]+an[[:space:]]+environment[[:space:]]+for[[:space:]]+this[[:space:]]+repo|create[[:space:]]+a[[:space:]]+codex[[:space:]]+account"; "i"))
             )
@@ -797,6 +830,17 @@ codex_unavailability_notice_present() {
     escalate issue-comment-parse-failed
   fi
   [ "${count:-0}" -gt 0 ]
+}
+
+# waiver_in_current_occupancy <waiver_json> — true only when GitHub recorded a
+# head transition for head_sha (_occupancy_boundary_found is 1, set by the
+# caller's codex_current_occupancy_comment_ids call) and the waiver's comment
+# id is one of the current occupancy's issue-comment ids. A missing boundary,
+# a missing comment id or unreadable JSON is false (fail closed).
+waiver_in_current_occupancy() {
+  [ "${_occupancy_boundary_found:-0}" = 1 ] || return 1
+  printf '%s\n' "$1" | jq -e --argjson occ "${_occupancy_out:-[]}" '
+    (.comment_id // -1) as $cid | ($occ | index($cid)) != null' >/dev/null 2>&1
 }
 
 # comment_only_reviewer_verdict <platform> <bot_login> — the verdict path for
@@ -839,6 +883,15 @@ codex_unavailability_notice_present() {
 comment_only_reviewer_verdict() {
   local platform_arg="$1" bot_login_arg="$2"
   local reviews_json latest_review
+  # A waiver is decided afresh on every call (main gate and revalidation):
+  # never carry one over from an earlier call for the SAME platform (#2276).
+  # A waiver recorded for codex-github is kept when a later comment-only
+  # platform in the same run enters this function, so the verdict still
+  # reports its author, reason and comment.
+  if [ "${reviewer_waiver_platform:-}" = "$platform_arg" ]; then
+    reviewer_waiver_platform=""
+    reviewer_waiver_json='null'
+  fi
   # Round 17 (PRRT_kwDORWAxaM6m260s): the coderabbit-cli / local-ai-reviewer
   # ledger adapter may have ALREADY resolved this platform's verdict before
   # this function was entered (the loop's persisted reviewer_loop_history.v1
@@ -915,6 +968,67 @@ comment_only_reviewer_verdict() {
       reason="blocking-findings"
       blocking_count=1
       refuse "blocking-findings"
+    fi
+    # Human waiver (#2276): codex-github left no review and no verdict
+    # comment on this head (a blocking verdict was refused above, a clean one
+    # returned). An unavailability notice is never waived: the reviewer is
+    # currently unavailable, which the waiver does not cover. Only a notice
+    # posted during the CURRENT head's occupancy counts, so an old notice
+    # from an earlier head does not block this head forever; when GitHub
+    # recorded no head transition for head_sha the scan stays unbounded
+    # (fail closed).
+    if [ "$platform_arg" = "codex-github" ]; then
+      _occupancy_out="[]"
+      _occupancy_reviews_out="[]"
+      codex_current_occupancy_comment_ids
+      if [ "$_occupancy_boundary_found" = 1 ]; then
+        _waiver_notice_occupancy="$_occupancy_out"
+      else
+        _waiver_notice_occupancy="null"
+      fi
+      if codex_unavailability_notice_present "$bot_login_arg" "" "" "$_waiver_notice_occupancy"; then
+        result="refused"
+        reason="reviewer-unavailable"
+        reviewer_report="${platform_arg}:review"
+        refuse "reviewer-unavailable"
+      fi
+    fi
+    # A waiver is bound to the head SHA AND to the current head occupancy:
+    # after A -> B -> A, a waiver recorded during A's first occupancy must
+    # not become valid again, so its comment must sit in the server-ordered
+    # occupancy set. No recorded head transition accepts no waiver. A failed
+    # comment or permission read inside the lookup grants no waiver.
+    if [ "$platform_arg" = "codex-github" ] &&
+        reviewer_waiver_json="$(workflow_reviewer_waiver_json "$repo" "$pr_number" "$head_sha" codex-github)"; then
+      if waiver_in_current_occupancy "$reviewer_waiver_json"; then
+        # A waiver covers a reviewer that never ran, not findings it already
+        # left. Count the bot's inline findings, reviews and unresolved
+        # non-outdated threads on this head exactly as every other evidence
+        # path does (persist=1, no time bound), and refuse on any, so a
+        # dismissed review cannot hide an open finding behind a waiver. A
+        # failed read escalates inside the scan.
+        count_reviewer_blocking_findings "$bot_login_arg" "" "" "$platform_arg" 1
+        if [ "$scan_blocking_count" -gt 0 ]; then
+          reviewer_waiver_json='null'
+          annotate_needs_fixes_best_effort
+          result="refused"
+          reason="blocking-findings"
+          blocking_count="$scan_blocking_count"
+          reviewer_report="${platform_arg}:review"
+          refuse "blocking-findings"
+        fi
+        reviewer_waiver_platform="$platform_arg"
+        reviewer_started_at=""
+        return
+      fi
+      reviewer_waiver_json='null'
+    fi
+    # Clear only this platform's own waiver: a later comment-only platform
+    # refusing here must not erase codex-github's waiver fields from the same
+    # run's verdict.
+    if [ "${reviewer_waiver_platform:-}" = "$platform_arg" ]; then
+      reviewer_waiver_platform=""
+      reviewer_waiver_json='null'
     fi
     result="refused"
     reason="reviewer-check-absent"
@@ -1744,6 +1858,11 @@ emit_verdict() {
     PENDING_CHECK_COUNT "$pending_count" \
     FAILING_CHECK_COUNT "$failing_count" \
     DRY_RUN "$dry_run"
+  if [ -n "${reviewer_waiver_platform:-}" ]; then
+    workflow_diagnostic_kvs \
+      REVIEWER_WAIVER_PLATFORM "$reviewer_waiver_platform" \
+      REVIEWER_WAIVER_JSON "${reviewer_waiver_json:-null}"
+  fi
   if [ -n "${_adapter_evidence_diff:-}" ]; then
     local evidence_recovery_command
     printf -v evidence_recovery_command \
@@ -1753,8 +1872,13 @@ emit_verdict() {
       EVIDENCE_RECOVERY "Inspect the named comment IDs at https://github.com/$repo/pull/$pr_number#issuecomment-ID (body means PR description). Keep readiness withheld. Restore unintended changes if possible; revision changes remain evidence changes. From the PR branch checkout, run the standard ready review: $evidence_recovery_command . Then retry readiness; do not edit evidence comments after review. Missing or inconsistent manifests cannot reliably identify changed sources and require a fresh standard review to establish a diagnosable baseline."
   fi
   if [ "$json_output" = "true" ]; then
-    python3 -c 'import json,sys; print(json.dumps(dict(result=sys.argv[1], reason=sys.argv[2], prNumber=sys.argv[3], repo=sys.argv[4], label=sys.argv[5], headSha=sys.argv[6], reviewerReport=sys.argv[7], blockingFindingCount=int(sys.argv[8]), pendingCheckCount=int(sys.argv[9]), failingCheckCount=int(sys.argv[10]), dryRun=(sys.argv[11] == "true"))))' \
-      "$result" "$reason" "$pr_number" "$repo" "$label" "$head_sha" "$reviewer_report" "$blocking_count" "$pending_count" "$failing_count" "$dry_run" | workflow_redact_json
+    python3 -c 'import json,sys
+d = dict(result=sys.argv[1], reason=sys.argv[2], prNumber=sys.argv[3], repo=sys.argv[4], label=sys.argv[5], headSha=sys.argv[6], reviewerReport=sys.argv[7], blockingFindingCount=int(sys.argv[8]), pendingCheckCount=int(sys.argv[9]), failingCheckCount=int(sys.argv[10]), dryRun=(sys.argv[11] == "true"))
+if sys.argv[12]:
+    d.update(reviewerWaiverPlatform=sys.argv[12], reviewerWaiver=json.loads(sys.argv[13]))
+print(json.dumps(d))' \
+      "$result" "$reason" "$pr_number" "$repo" "$label" "$head_sha" "$reviewer_report" "$blocking_count" "$pending_count" "$failing_count" "$dry_run" \
+      "${reviewer_waiver_platform:-}" "${reviewer_waiver_json:-null}" | workflow_redact_json
   fi
 }
 
@@ -2273,7 +2397,11 @@ while IFS= read -r platform; do
 }${platform}:${reviewer_started_at}"
     first_scan_bot_logins="${first_scan_bot_logins}${first_scan_bot_logins:+
 }${platform}:${bot_login}"
-    reviewer_names_seen="${reviewer_names_seen}${reviewer_names_seen:+,}${platform}:review"
+    if [ "$reviewer_waiver_platform" = "$platform" ]; then
+      reviewer_names_seen="${reviewer_names_seen}${reviewer_names_seen:+,}${platform}:waived"
+    else
+      reviewer_names_seen="${reviewer_names_seen}${reviewer_names_seen:+,}${platform}:review"
+    fi
     # Set here, not after the loop: the in-loop refusal paths below still emit
     # a verdict, and an empty REVIEWER_REPORT there would read as "no reviewer".
     reviewer_report="$reviewer_names_seen"

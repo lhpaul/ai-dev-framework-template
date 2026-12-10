@@ -1354,6 +1354,48 @@ run_test "coderabbit_major_finding_no_label" "0" "$(grep -c 'add-label ready-for
 MOCK_COMMENTS='[{"user":{"login":"coderabbitai"},"commit_id":"'"$HEAD"'","in_reply_to_id":null,"created_at":"2026-01-02T00:00:00Z","body":"🟠 Major: off-by-one\n\n✅ Addressed in commit abc123"}]'
 result="$(run_helper_platform "$_codex_config")"
 run_test "coderabbit_addressed_finding_not_blocking_result" "labeled" "$(field "$result" RESULT)"
+# A codex-github waiver recorded for this head survives a later comment-only
+# platform (coderabbit) in the same run: the verdict keeps the
+# waiver author, reason and comment instead of losing them to coderabbit's call.
+_waiver_head40='aaaa111000000000000000000000000000000000'
+_codex_rabbit_yaml='review:
+  on_ready:
+    github:
+      - codex-github
+      - coderabbit'
+MOCK_HEAD_CONFIG="$_codex_rabbit_yaml"
+MOCK_BASE_CONFIG="$_codex_rabbit_yaml"
+MOCK_PR_JSON="$(printf '{"headRefOid":"%s","headRefName":"%s","baseRefOid":"%s","labels":[],"statusCheckRollup":[]}' "$_waiver_head40" "$_BRANCH" "$BASE_SHA")"
+MOCK_PERMS='maintainer=admin'
+MOCK_REVIEWS='[{"id":77,"user":{"login":"coderabbitai"},"commit_id":"'"$_waiver_head40"'","state":"COMMENTED","body":"Ready for review","submitted_at":"2026-01-02T00:00:00Z"}]'
+MOCK_COMMENTS='[]'
+export MOCK_OCC_TIMELINE='[{"__typename":"PullRequestCommit","commit":{"oid":"'"$_waiver_head40"'"}},{"__typename":"PullRequestReview","databaseId":77},{"__typename":"IssueComment","databaseId":9101}]'
+MOCK_ISSUE_COMMENTS='[{"id":9101,"html_url":"https://github.com/acme/widgets/pull/42#issuecomment-9101","created_at":"2026-01-03T00:00:00Z","user":{"login":"maintainer","type":"User"},"body":"<!-- reviewer-waiver:v1 {\"platform\":\"codex-github\",\"head\":\"'"$_waiver_head40"'\",\"reason\":\"Local override excludes codex; claude approved\"} -->\nFree text."}]'
+result="$(run_helper_platform "$_codex_config")"
+run_test "waiver_survives_later_platform_exit" "0" "${result%%|*}"
+run_test "waiver_survives_later_platform_report" "codex-github:waived,coderabbit:review" "$(field "$result" REVIEWER_REPORT)"
+run_test "waiver_survives_later_platform_waiver_platform" "codex-github" "$(field "$result" REVIEWER_WAIVER_PLATFORM)"
+run_test "waiver_survives_later_platform_by" "maintainer" "$(field "$result" REVIEWER_WAIVER_JSON | jq -r '.by')"
+run_test "waiver_survives_later_platform_comment" "https://github.com/acme/widgets/pull/42#issuecomment-9101" "$(field "$result" REVIEWER_WAIVER_JSON | jq -r '.comment_url')"
+# The same codex waiver survives a later comment-only platform that refuses
+# (no coderabbit review on the head): the refusal stands, no label is applied,
+# and the waiver fields are still reported.
+MOCK_REVIEWS='[]'
+MOCK_COMMENTS='[]'
+result="$(run_helper_platform "$_codex_config")"
+run_test "waiver_survives_later_refusal_exit" "1" "${result%%|*}"
+run_test "waiver_survives_later_refusal_reason" "reviewer-check-absent" "$(field "$result" REASON)"
+run_test "waiver_survives_later_refusal_waiver_platform" "codex-github" "$(field "$result" REVIEWER_WAIVER_PLATFORM)"
+run_test "waiver_survives_later_refusal_no_label" "0" "$(grep -c 'add-label ready-for-human-review' "$_LABEL_LOG" || true)"
+MOCK_REVIEWS='[{"id":77,"user":{"login":"coderabbitai"},"commit_id":"'"$_waiver_head40"'","state":"COMMENTED","body":"Ready for review","submitted_at":"2026-01-02T00:00:00Z"}]'
+MOCK_OCC_TIMELINE=""
+MOCK_PR_JSON="$_empty_rollup"
+MOCK_PERMS=""
+MOCK_ISSUE_COMMENTS='[]'
+MOCK_REVIEWS='[]'
+MOCK_COMMENTS='[]'
+MOCK_HEAD_CONFIG="$_rabbit_platform_yaml"
+MOCK_BASE_CONFIG="$_rabbit_platform_yaml"
 # No coderabbit review at all → refuse.
 MOCK_COMMENTS='[]'
 MOCK_REVIEWS='[]'
