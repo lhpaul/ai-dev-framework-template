@@ -5255,6 +5255,130 @@ workflow_review_evidence_ledger_proof() {
   printf '%s' "$verified"
 }
 
+# Shared rules for human PR-comment markers (#2116 override, #2276 waiver;
+# #2264 can reuse helpers 1 and 2 for its readiness-check exception). A marker
+# is a PR conversation comment whose first line is
+#
+#   <!-- <name>:v<N> {json payload} -->
+#
+# and these helpers own every rule the markers share, so each marker keeps
+# only its own platform filter and output shape:
+#   - head binding: payload.head must equal the CURRENT PR head passed in;
+#   - reason: a string that is non-empty after trimming, sanitized for echo
+#     (flattened to one line, "<" / ">" become "‹" / "›", backticks become
+#     quotes, cut to 500 characters);
+#   - author: a GitHub User (not a Bot/App) with a non-empty login, and an
+#     optional payload.by must equal that login;
+#   - live permission: admin, maintain or write at read time.
+# Two mode parameters keep each marker's own outcome:
+#   - first_line_mode: allow-leading-blank-lines (the #2116 override; spaces,
+#     tabs and blank lines may precede the marker) or first-line-only (only
+#     spaces or tabs may precede it);
+#   - permission_failure_mode: skip-author (the #2116 override; a failed
+#     permission read only skips that author) or fail-closed-except-404 (an
+#     HTTP 404 "not a collaborator" read drops that author, any other failed
+#     read fails the whole lookup closed).
+# Agents never post these markers; they are human decisions.
+
+# workflow_human_marker_candidates <repo> <pr> <head> <marker> <first_line_mode>
+# Prints one compact JSON object per marker comment that passes the shared
+# payload, head, reason and author-type rules, newest first:
+# {head, by, reason, comment_id, comment_url, created_at, payload}. No
+# permission is read here. Returns 1 on invalid input or a failed or
+# unparseable comment read (printing nothing); an empty read prints nothing
+# and returns 0.
+workflow_human_marker_candidates() {
+  local repo="${1:-}" pr="${2:-}" head="${3:-}" marker="${4:-}" mode="${5:-}"
+  local lead out
+  [ -n "$repo" ] && [[ "$pr" =~ ^[1-9][0-9]*$ ]] || return 1
+  [[ "$head" =~ ^[0-9a-f]{40}$ ]] || return 1
+  [[ "$marker" =~ ^[a-z][a-z0-9-]*:v[1-9][0-9]*$ ]] || return 1
+  case "$mode" in
+    allow-leading-blank-lines) lead='[ \t\r\n]*' ;;
+    first-line-only) lead='[ \t]*' ;;
+    *) return 1 ;;
+  esac
+  out="$(set -o pipefail; gh api "repos/$repo/issues/$pr/comments" --paginate --slurp 2>/dev/null |
+    jq -c --arg head "$head" --arg re "\\A${lead}<!-- ${marker} (?<json>\\{[^\\n]*\\}) -->[ \\t]*(?:\\r?\\n|\\z)" '
+      def trim: gsub("^\\s+|\\s+$"; "");
+      [.[]? | if type == "array" then .[] else . end | select(type == "object")
+        | . as $c
+        | (($c.body // "") | capture($re)?) as $m
+        | select($m != null)
+        | ($m.json | try fromjson catch null) as $o
+        | select(($o | type) == "object")
+        | select(($o.head // "") == $head)
+        | select((($o.reason // null) | type) == "string" and ($o.reason | trim | length) > 0)
+        | select(($c.user.type // "") == "User" and (($c.user.login // "") | length) > 0)
+        | select((($o.by // $c.user.login) | tostring) == $c.user.login)
+        | {head: $head, by: $c.user.login,
+           reason: ($o.reason | trim | gsub("[\\r\\n\\t]+"; " ") | gsub("<"; "‹") | gsub(">"; "›") | gsub("`"; "\u0027") | .[0:500]),
+           comment_id: ($c.id // null), comment_url: ($c.html_url // ""),
+           created_at: ($c.created_at // ""), payload: $o}]
+      | sort_by(.created_at) | reverse | .[]')" || return 1
+  [ -z "$out" ] || printf '%s\n' "$out"
+  return 0
+}
+
+# workflow_human_marker_author_permission <repo> <login> <permission_failure_mode>
+# Reads the author's live repository permission. Returns 0 and prints it;
+# returns 1 when this author is dropped; returns 2 when the caller must fail
+# closed (fail-closed-except-404 only: any failed read whose stderr lacks
+# "HTTP 404", or a failed mktemp).
+workflow_human_marker_author_permission() {
+  local repo="${1:-}" login="${2:-}" mode="${3:-}" permission perm_err
+  [ -n "$repo" ] && [ -n "$login" ] || return 1
+  case "$mode" in
+    skip-author)
+      permission="$(gh api "repos/$repo/collaborators/$login/permission" --jq '.permission // ""' 2>/dev/null </dev/null)" || return 1
+      ;;
+    fail-closed-except-404)
+      perm_err="$(mktemp)" || return 2
+      if ! permission="$(gh api "repos/$repo/collaborators/$login/permission" --jq '.permission // ""' 2>"$perm_err" </dev/null)"; then
+        if grep -q 'HTTP 404' "$perm_err" 2>/dev/null; then
+          rm -f "$perm_err"
+          return 1
+        fi
+        rm -f "$perm_err"
+        return 2
+      fi
+      rm -f "$perm_err"
+      ;;
+    *) return 2 ;;
+  esac
+  printf '%s\n' "$permission"
+  return 0
+}
+
+# workflow_human_marker_newest_authorized <repo> <permission_failure_mode>
+# Reads candidate lines (newest first) on stdin and prints the first whose
+# author's live permission is admin, maintain or write, then returns 0.
+# Returns 1 when none qualifies, when a permission read must fail closed, or
+# (fail-closed-except-404 only) when a candidate's author cannot be read.
+workflow_human_marker_newest_authorized() {
+  local repo="${1:-}" mode="${2:-}" candidate login permission rc
+  case "$mode" in skip-author|fail-closed-except-404) ;; *) return 1 ;; esac
+  while IFS= read -r candidate; do
+    [ -n "$candidate" ] || continue
+    if ! login="$(printf '%s' "$candidate" | jq -r '.by // ""' 2>/dev/null)"; then
+      [ "$mode" = skip-author ] && continue
+      return 1
+    fi
+    [ -n "$login" ] || continue
+    rc=0
+    permission="$(workflow_human_marker_author_permission "$repo" "$login" "$mode")" || rc=$?
+    case "$rc" in
+      0) ;;
+      1) continue ;;
+      *) return 1 ;;
+    esac
+    case "$permission" in
+      admin|maintain|write) printf '%s\n' "$candidate"; return 0 ;;
+    esac
+  done
+  return 1
+}
+
 # Human override of a local-ai-reviewer verdict (#2116). A human records the
 # decision as a PR conversation comment whose FIRST line is exactly:
 #
@@ -5277,38 +5401,54 @@ workflow_review_evidence_ledger_proof() {
 # there is none or anything cannot be read (fail closed).
 workflow_reviewer_human_override_json() {
   local repo="${1:-}" pr="${2:-}" head="${3:-}" platform="${4:-}"
-  local candidates candidate login permission
+  local candidates matched
   [ -n "$repo" ] && [[ "$pr" =~ ^[1-9][0-9]*$ ]] || return 1
   [[ "$head" =~ ^[0-9a-f]{40}$ ]] || return 1
   [ "$platform" = local-ai-reviewer ] || return 1
-  candidates="$(set -o pipefail; gh api "repos/$repo/issues/$pr/comments" --paginate --slurp 2>/dev/null |
-    jq -c --arg head "$head" --arg platform "$platform" '
-      def trim: gsub("^\\s+|\\s+$"; "");
-      [.[]? | if type == "array" then .[] else . end | select(type == "object")
-        | . as $c
-        | (($c.body // "") | capture("\\A[ \\t\\r\\n]*<!-- reviewer-loop-human-override:v1 (?<json>\\{[^\\n]*\\}) -->[ \\t]*(?:\\r?\\n|\\z)")?) as $m
-        | select($m != null)
-        | ($m.json | try fromjson catch null) as $o
-        | select(($o | type) == "object")
-        | select(($o.platform // "") == $platform and ($o.head // "") == $head)
-        | select((($o.reason // null) | type) == "string" and ($o.reason | trim | length) > 0)
-        | select(($c.user.type // "") == "User" and (($c.user.login // "") | length) > 0)
-        | select((($o.by // $c.user.login) | tostring) == $c.user.login)
-        | {platform: $platform, head: $head, by: $c.user.login,
-           reason: ($o.reason | trim | gsub("[\\r\\n\\t]+"; " ") | gsub("<"; "‹") | gsub(">"; "›") | gsub("`"; "\u0027") | .[0:500]),
-           comment_id: ($c.id // null), comment_url: ($c.html_url // ""),
-           created_at: ($c.created_at // "")}]
-      | sort_by(.created_at) | reverse | .[]')" || return 1
-  while IFS= read -r candidate; do
-    [ -n "$candidate" ] || continue
-    login="$(printf '%s' "$candidate" | jq -r '.by // ""')" || continue
-    [ -n "$login" ] || continue
-    permission="$(gh api "repos/$repo/collaborators/$login/permission" --jq '.permission // ""' 2>/dev/null)" || continue
-    case "$permission" in
-      admin|maintain|write) printf '%s\n' "$candidate"; return 0 ;;
-    esac
-  done <<<"$candidates"
-  return 1
+  candidates="$(workflow_human_marker_candidates "$repo" "$pr" "$head" \
+    reviewer-loop-human-override:v1 allow-leading-blank-lines)" || return 1
+  matched="$(printf '%s\n' "$candidates" | jq -c --arg platform "$platform" '
+      select((.payload.platform // "") == $platform)
+      | {platform: $platform, head, by, reason, comment_id, comment_url, created_at}')" || return 1
+  workflow_human_marker_newest_authorized "$repo" skip-author <<<"$matched"
+}
+
+# Human waiver of a codex-github reviewer that never ran (#2276). A
+# machine-local `.ai-dev-workflow.local.yaml` can narrow the reviewers that
+# run on a machine, while the base policy still expects codex-github, so
+# readiness refuses reviewer-check-absent. A human records the waiver for ONE
+# head with a PR conversation comment whose FIRST line is exactly:
+#
+#   <!-- reviewer-waiver:v1 {"platform":"codex-github","head":"<40-hex sha>","reason":"<why>"} -->
+#
+# The waiver is valid only when all of these hold at read time:
+#   - platform is codex-github (the only platform this waiver covers);
+#   - head equals the CURRENT PR head passed by the caller (a push voids it,
+#     because the old marker names another head);
+#   - reason is a non-empty string, and an optional "by" equals the author;
+#   - the author is a GitHub User (not a Bot/App) whose live repository
+#     permission is admin, maintain or write. A 404 permission read (not a
+#     collaborator) only drops that author; any other failed read returns 1.
+# The marker must be on the comment's first line (only spaces or tabs before
+# it, no leading blank lines). These are the shared marker rules of the
+# #2116 override (workflow_human_marker_*), with the two stricter waiver
+# modes: first-line-only and fail-closed-except-404. Agents never post this
+# marker; it is a human decision. The reason is sanitized like the override's.
+# Prints one JSON object {platform, head, by, reason, comment_id, comment_url,
+# created_at} for the newest valid waiver and returns 0; returns 1 when there
+# is none or anything cannot be read (fail closed).
+workflow_reviewer_waiver_json() {
+  local repo="${1:-}" pr="${2:-}" head="${3:-}" platform="${4:-}"
+  local candidates matched
+  [ -n "$repo" ] && [[ "$pr" =~ ^[1-9][0-9]*$ ]] || return 1
+  [[ "$head" =~ ^[0-9a-f]{40}$ ]] || return 1
+  [ "$platform" = codex-github ] || return 1
+  candidates="$(workflow_human_marker_candidates "$repo" "$pr" "$head" \
+    reviewer-waiver:v1 first-line-only)" || return 1
+  matched="$(printf '%s\n' "$candidates" | jq -c --arg platform "$platform" '
+      select((.payload.platform // "") == $platform)
+      | {platform: $platform, head, by, reason, comment_id, comment_url, created_at}')" || return 1
+  workflow_human_marker_newest_authorized "$repo" fail-closed-except-404 <<<"$matched"
 }
 
 # Shared loop/readiness decision. The caller authenticates the request and

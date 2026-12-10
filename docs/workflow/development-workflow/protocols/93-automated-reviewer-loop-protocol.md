@@ -544,6 +544,107 @@ output could not be classified). This path is latent while
 `apply-readiness-labels.sh --inspect-pr-agent` reports
 `verification_only: false` (since #2069), and the override does not satisfy it.
 
+### Human waiver of a codex-github reviewer that never ran (#2276)
+
+A machine-local `.ai-dev-workflow.local.yaml` may narrow the reviewers that run
+on that machine, so `codex-github` never runs on a pull request while the base
+branch policy still requires it. `apply-readiness-labels.sh` then refuses
+`REASON=reviewer-check-absent`, and without a recorded exit a human adds the
+readiness labels by hand with no record of who accepted the missing review.
+A human with write access records the waiver for one head as a PR
+conversation comment whose **first line** is the marker:
+
+```text
+<!-- reviewer-waiver:v1 {"platform":"codex-github","head":"<full 40-character head SHA>","reason":"<why codex-github did not run>"} -->
+```
+
+Free text may follow on later lines. The waiver counts only when all of these
+hold when readiness reads it:
+
+- `platform` is `codex-github`. No other platform can be waived.
+- `head` equals the current PR head (lowercase, 40 characters). A new push
+  voids the waiver, because the marker names another head.
+- `reason` is a non-empty string. An optional `by` field must equal the comment
+  author.
+- The author is a GitHub user (not a bot or app) whose live repository
+  permission is `admin`, `maintain` or `write`. A permission read that returns
+  HTTP 404 (not a collaborator) drops only that author; any other failed
+  permission read, or an unreadable comment read, grants no waiver.
+
+The marker must be on the comment's first line, with nothing but spaces or tabs
+before it (no leading blank lines), so a summary or document that quotes it
+does not count. When several valid waivers name the head, the newest wins.
+These are the same shared marker rules as the #2116 override
+(`workflow_human_marker_*` in `workflow-lib.sh`), except for two stricter
+waiver outcomes: the override also accepts leading blank lines, and a failed
+permission read other than 404 only skips that override author.
+
+Agents never post this marker, even when they run on the owner's token. It is
+the human's decision, and readiness reads it without ever writing it.
+
+**Current occupancy.** The waiver comment must sit in the current head
+occupancy: its comment id must be one of the issue comments the server-ordered
+timeline records after the head last became the PR head (the last
+`PullRequestCommit` for the head, or `HeadRefForcePushedEvent` to it). A waiver
+written during an earlier occupancy of the same SHA (a force-push A, then B,
+then A) does not count again, and a head with no recorded transition accepts
+no waiver at all.
+
+**Scope.** The waiver stands in only for a reviewer that never ran: no
+counted codex-github review and no codex-github verdict comment on the head. A
+counted review keeps the existing review path, a blocking verdict keeps
+`REASON=blocking-findings`, and a clean verdict keeps the existing clean path;
+the waiver is not consulted in any of them. With a valid waiver the same
+finding scan as every other evidence path still runs: a Codex inline comment,
+an unresolved non-outdated review thread, or a finding left under a dismissed
+review refuses `REASON=blocking-findings` with no waiver reported, and a
+failed thread read escalates instead of granting the waiver. A Codex
+unavailability notice (usage limit, missing environment or account) posted
+during the current occupancy refuses `REASON=reviewer-unavailable` with or
+without a waiver; a notice from an earlier head does not block, and when the
+timeline records no head transition every notice counts. Every other reviewer
+platform keeps its existing behavior.
+
+**Timeline reads fail closed.** The occupancy timeline is read from GitHub
+GraphQL, and these conditions escalate (no label, exit 2) instead of reading
+as an empty timeline:
+
+- `codex-occupancy-timeline-fetch-failed`: the GraphQL call fails or returns
+  nothing.
+- `codex-occupancy-timeline-parse-failed`: the response carries GraphQL
+  `errors`, a null `pullRequest`, a page whose timeline nodes are not an array,
+  no pages at all, or an `IssueComment` / `PullRequestReview` node after the
+  head's last transition without a `databaseId`. A missing id is never
+  defaulted to 0.
+
+The same read backs every other occupancy-bounded check in
+`apply-readiness-labels.sh`: the current-head review binding of every
+comment-only reviewer platform, the codex-github completion evidence, and the
+greptile trigger. An unreadable timeline escalates there with the same two
+codes.
+
+**Changes without any marker.** A repository that never posts the marker sees
+two verdict changes: an unreadable or malformed occupancy timeline now
+escalates with the codes above for every comment-only reviewer that reads it,
+and a `codex-github` reviewer with no review and no verdict comment but an
+unavailability notice in the current occupancy now refuses
+`reviewer-unavailable` instead of `reviewer-check-absent`. Both still apply no
+label.
+
+**Output.** With a valid waiver the verdict reports
+`REVIEWER_REPORT=codex-github:waived` (instead of `codex-github:review`) plus
+`REVIEWER_WAIVER_PLATFORM` and `REVIEWER_WAIVER_JSON` (who, head, reason and
+comment). With `--json` the same data is in `reviewerWaiverPlatform` and
+`reviewerWaiver`. Nothing is added when no waiver was used. A later
+comment-only platform in the same run neither inherits nor erases the
+`codex-github` waiver.
+
+The pre-apply revalidation reads the waiver again, so a waiver removed or
+invalidated before the label write does not count. The waiver only affects
+readiness labels: it grants no merge authority, satisfies no human checkpoint,
+and branch protection and the delegated merge gates still decide on their own
+evidence.
+
 ### Published evidence and verification
 
 The local reviewer receives the complete PR body and every issue-comment page
