@@ -145,8 +145,10 @@ two merged pull requests, floor-path notes, and `workflow_hub` mode giving
 **Expected result**: the prelude exits 0 in under 20 seconds.
 The section shows `outcome: Unknown` and `Reason: evidence lookup timed out`
 without the low-ceiling hint. `ps` shows no leftover `sleep 60` from the shim.
-The shim stalls only evidence-step calls: the branch GraphQL query (its body
-contains `refPrefix`), compare API calls, and `gh pr diff`. Other `gh` calls,
+The shim stalls only evidence-step calls: the branch GraphQL query, compare
+API calls, and `gh pr diff`. It matches the GraphQL query by its text, so it
+relies on the evidence step passing the query inline as `-f query=...`, which
+puts `refPrefix` in the arguments (plan D4 pins this). Other `gh` calls,
 including the scope resolver's GraphQL Projects reads, pass straight to the
 real `gh`, so the scope stage is not slowed. If the prelude still times out
 globally (exit 124 with a stage other than `expected_risk`), record the stage

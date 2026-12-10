@@ -110,7 +110,10 @@ Each decision is stated here once. Every other section refers to it by label.
   in order, makes only the lookups the next step needs, and prints one JSON
   object `{evidence, classification}` (shape in D8). It uses only read-only
   calls: `gh pr view`, `gh pr diff --name-only`, `gh api graphql` with a
-  `query` (never a `mutation`), `gh api` GET on `repos/{owner}/{repo}/compare/...`
+  `query` (never a `mutation`) passed inline as `-f query=...`, so the query
+  text (which contains `refPrefix` for the branch lookup) appears in the
+  command's arguments, never through `--input` or a file, which the runbook's
+  Step 7 shim relies on; `gh api` GET on `repos/{owner}/{repo}/compare/...`
   and `repos/{owner}/{repo}/contents/...`, and local `git for-each-ref`,
   `git rev-parse`, `git cat-file -e`, `git rev-list --count` and
   `git diff --name-only`. It never runs `git fetch`, `git pull` or
@@ -278,10 +281,17 @@ Each decision is stated here once. Every other section refers to it by label.
   `expectedRiskLines` to the policy file. On any failure the prelude does
   not call `error_exit`. It attaches a fixed fallback instead: outcome
   `unknown`, reason code `evidence_unavailable`, detail `internal`, reason
-  `evidence could not be read`, and one first line plus that reason line.
+  `evidence could not be read`, and exactly these two lines:
+  `- Expected risk: unknown; evidence: none; ceiling unknown; outcome: Unknown`
+  and `- Reason: evidence could not be read`. The fallback does not read the
+  ceiling, because computing it is one of the guarded steps that may have
+  failed.
   The fallback is built with constant `jq -n` arguments only, so it cannot
   fail on bad input. If even attaching it fails, the stage leaves the policy
-  file as it was and the prelude continues without the section. T4 checks
+  file as it was and the prelude continues without the section. This is a
+  deliberate exception to the spec's UX rule that the section appears in
+  every `/run-item` summary: a summary without the section is preferred over
+  a failed prelude (BR5, BR8 "never makes the prelude fail"). T4 checks
   this with well-formed child JSON whose `classification.files` has the
   wrong type.
 - **D11 — Plan path extraction: `workflow-risk-paths.py --plan-paths`.** A new
@@ -362,7 +372,7 @@ spec quotes them):
 | --- | --- |
 | First line | `- Expected risk: <level or unknown>; evidence: <source label>; ceiling <value> (<ceiling source label>); outcome: <outcome label>` |
 | Source labels | `open pull request #<n> at <7-char head>`, `implementation branch <name> at <7-char tip>`, `implementation plan (prediction)`, `none` |
-| Ceiling source labels | `invocation flag`, `guardrails stages.implementation.max_merge_risk`, `default (stages.implementation.max_merge_risk not set)`, `conservative defaults` |
+| Ceiling source labels | `invocation flag`, `guardrails stages.implementation.max_merge_risk`, `default; stages.implementation.max_merge_risk not set`, `conservative defaults` |
 | Reason line | `- Reason: <reason>` |
 | Reasons | `a human merges in this run`; `evidence lookup timed out`; `pull request evidence unavailable`; `implementation branch cannot be read`; `implementation plan cannot be read`; `evidence could not be read`; `product repository not resolved`; `path risk configuration cannot be read; the merge gate will stop on the same error until it is repaired`; `more than one open implementation pull request`; `implementation change already merged; no implementation merge remains`; `more than one implementation branch`; `implementation change has no changed files yet`; `no implementation plan, branch or pull request yet`; `plan does not name the files to change` |
 | Contributing path line | `  - <reason>` with the path's reason (its floor reason when `floor` is true, else its first reason), at most five, highest risk first then path ascending, then `  - and <N> more` |
@@ -407,10 +417,19 @@ prelude already holds (V4):
   flag was explicit (`max_risk_source` empty). Otherwise
   `guardrails.stages.implementation.max_merge_risk`, whose source depends on
   whether the key is actually set. `read_guardrails_json` fills a missing
-  stage key with the default `low` (V4), so the resolved value alone cannot
-  tell. Its Python block therefore gains one additive output field,
-  `explicit_stage_keys` (for each stage, the list of keys present in the
-  configuration). The source is `guardrails` when
+  stage key from `DEFAULT_STAGE` (`max_merge_risk: "low"`), defined in the
+  Python block of `run-bounded-prelude.sh` at lines 201-206, so the resolved
+  value alone cannot tell. Its Python block therefore emits one internal
+  field, `explicit_stage_keys` (for each stage, the list of keys present in
+  the configuration). The field stays internal. Right after the guardrails
+  stage reads the snapshot, the prelude copies the one flag it needs
+  (`implementation` lists `max_merge_risk`) into a shell variable and
+  replaces `guardrails_json` with `jq -c 'del(.explicit_stage_keys)'` of
+  itself. Every later use of `guardrails_json`, including the prelude
+  output's `.guardrails`, therefore sees exactly today's keys for every scope
+  mode, so `--epic` and `--items` output stays byte-identical (D1). If the
+  `del` fails, the error path is the existing `guardrails_config_unreadable`
+  stop, unchanged. The source is `guardrails` when
   `implementation` lists `max_merge_risk`. It is `guardrails_default` when
   the `guardrails` section is present but the key is not set. It is
   `conservative_defaults` when the section is absent. The value is `low` in
@@ -469,11 +488,20 @@ consumer greps below at `91b4caf9`, across `scripts/`, `.github/`, `.claude/`,
   → `run-epic-risk-classifier.sh`, `scripts/development-workflow/README.md`,
   and tests `test-workflow-risk-paths.sh`, `test_config_error_diagnostics.py`,
   `test_runner_diagnostic_emitters.py`, `test_pr_agent_runtime.py`.
-- `grep -rln "run-epic-risk-classifier.sh" ...` (same roots) → non-test
-  callers: `run-epic-delegated-gate.sh`, `security-advisory-classifier.sh`,
-  `guardrails-enforcement.md`, Protocols 91 and 95, `retro-metrics.md`,
-  `scripts/development-workflow/README.md`, and the `run-epic` and
-  `run-items` command, skill and orchestrator surfaces.
+- `git grep -l "run-epic-risk-classifier.sh" 91b4caf9 -- scripts .github .claude .cursor .agents .codex docs/workflow AGENTS.md | grep -v /tests/`
+  (filter: test files excluded; 21 test-file hits are not consumers of the
+  CLI contract) → `.agents/skills/run-epic/SKILL.md`,
+  `.agents/skills/run-items/SKILL.md`, `.agents/skills/run-items/agents/openai.yaml`,
+  `.claude/agents/orchestrator.md`, `.claude/commands/run-epic.md`,
+  `.claude/commands/run-items.md`, `.cursor/agents/orchestrator.md`,
+  `.cursor/commands/run-epic.md`, `.cursor/commands/run-items.md`,
+  `docs/workflow/development-workflow/guardrails-enforcement.md`,
+  `docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md`,
+  `docs/workflow/development-workflow/protocols/95-run-epic-protocol.md`,
+  `docs/workflow/retro-metrics.md`, `scripts/development-workflow/README.md`,
+  `scripts/development-workflow/run-epic-delegated-gate.sh`,
+  `scripts/development-workflow/run-epic-risk-classifier.sh` (itself), and
+  `scripts/development-workflow/security-advisory-classifier.sh`.
 
 | Changed unit | Consumer site | Path through the chain | Outcome after the change |
 | --- | --- | --- | --- |
@@ -484,7 +512,7 @@ consumer greps below at `91b4caf9`, across `scripts/`, `.github/`, `.claude/`,
 | `workflow-risk-paths.py` | `test_config_error_diagnostics.py` 191, `test_runner_diagnostic_emitters.py` 2011-2026 | `--repo-root` plus `{}` or `[]` on stdin | unchanged exit codes and diagnostics (`{}` → 0, `[]` → 2) |
 | prelude JSON (adds `expectedRisk`, `expectedRiskLines`) | `/run-item` surfaces (V15) reading `confirmationSummary` | agent prints the summary | the section appears; no existing field changes (D10) |
 | prelude text output | human operator | `jq -r` renderer 810-823 | one section between `Effective policy:` and `Human checkpoints:` for item scope only (D1) |
-| `read_guardrails_json` (adds `explicit_stage_keys`) | prelude `.guardrails` output; tests in `test-run-bounded-prelude.sh` reading `.guardrails.section`, `.mode`, `.stages.*` | Python block → JSON → `json_get` and the snapshot | existing fields unchanged; the new field is read only by the ceiling input |
+| `read_guardrails_json` (emits internal `explicit_stage_keys`) | prelude guardrails stage; prelude `.guardrails` output for every scope mode; tests in `test-run-bounded-prelude.sh` reading `.guardrails.section`, `.mode`, `.stages.*` | Python block → JSON → flag copied to a shell variable → `del(.explicit_stage_keys)` → `json_get`, the D7 inputs and the output snapshot | `.guardrails` keys and values identical to today in item, epic and items runs; only the copied flag reaches the ceiling input. T4 asserts the epic and items `.guardrails` key sets equal today's |
 | supervisor stage allowlist | timeout diagnostic, `test-bounded-prelude-performance.py` 155 and 171 | timeout → stage name read from the stage file | `expected_risk` is reported instead of `unknown` |
 | `HEAD_REF_TEAM_PREFIX_RE`, `HEAD_REF_IMPL_KIND_RE` (moved, D9) | resolver 428, 486, 594, 610, 758; performance test 96 (own copies) | resolver sources `workflow-lib.sh` at line 7 → constants defined before use | identical values, so resolver output is unchanged |
 
@@ -548,8 +576,9 @@ stage.
       `expected_risk` stage for item scope (D1); compute the share and run the
       bounded child (D2, D3); compute `delegatedMerge`, `ceiling`,
       `maxRiskLine` and `maxRiskFlagGiven` (Delegated merge and ceiling
-      inputs), including the additive `explicit_stage_keys` field in
-      `read_guardrails_json`; add `expected_risk_section` (D7); attach
+      inputs), including the internal `explicit_stage_keys` field in
+      `read_guardrails_json`, removed from `guardrails_json` right after it is
+      read; add `expected_risk_section` (D7); attach
       `expectedRisk` and `expectedRiskLines` behind the D10 guards with the
       fixed fallback (D8, D10); render the section (Section wording). Update
       `usage()` to mention the advisory section and its deadline share.
@@ -683,7 +712,9 @@ plus the smoke runbook.
   tree whose `scripts/development-workflow/` symlinks the real scripts and
   replaces only `run-item-scope-resolver.sh` (and `run-epic-scope-resolver.sh`
   for the `--epic`/`--items` cases) with stubs; (c) timeout and stage-list
-  checks. Added cases beyond the AC table: GraphQL refs with
+  checks. For the `--epic` and `--items` fixtures it also asserts that the
+  `.guardrails` key set (top level and per stage) equals today's, with no
+  `explicit_stage_keys`. Added cases beyond the AC table: GraphQL refs with
   `hasNextPage: true` where the second page holds the only candidate
   (selected), and where the second page request fails
   (`evidence_unavailable`, branch); a compare response with 300 `files` for
@@ -723,7 +754,7 @@ part of the product behavior, not a validator for docs).
 | AC11 | doc steps in the runbook | each D12 surface names the section and its advisory nature |
 | AC12 | T4 e2e `--epic` and `--items` fixtures | no `expectedRisk`, no `expectedRiskLines`, no section in text output |
 | AC13 | T3 ceiling-differs cases (`within` and `exceeds`) plus computation case | `ceiling medium (guardrails stages.implementation.max_merge_risk)`; differs-from-Max-risk note; copy-paste note naming `--max-risk low` and `--max-risk medium`; `copyPasteCommand` unchanged |
-| AC14 | T4 timeout scenario | `BOUNDED_PRELUDE_TIMEOUT_SECONDS=9` (share 3 s); the `gh` stub logs its call for the evidence GraphQL query, sleeps 12 s, then writes a marker file; assertions: the call log shows the evidence query was made (so the sub-1-second skip cannot pass alone), the prelude exits 0 in under 9 seconds, reason `evidence lookup timed out`, and the marker file never appears (checked 13 s after start) |
+| AC14 | T4 timeout scenario | `BOUNDED_PRELUDE_TIMEOUT_SECONDS=9` (share at most 3 s); the `gh` stub logs its call for the evidence GraphQL query together with its own start time (`time.time()`), sleeps 12 s, then writes a marker file. Assertions: the call log shows the evidence query was made (so the sub-1-second skip cannot pass alone); the prelude exits 0 in under 9 seconds; the reason is `evidence lookup timed out`; and the marker file is absent when checked no earlier than the logged stub start + 12 s + a 3 s margin, and no earlier than 16 s after the prelude started |
 | AC15 | T4 hub scenarios (delegated on and off) | `product repository not resolved` with no hint; `Not compared` when off; `gh` call log has no evidence lookup |
 | AC16 | T3 rows 2 and 7 at `low` | no hint, no pointer |
 | AC17 | T4 follow-up scenario with two merged PRs | both merged PRs were squash-merged, so the earlier merged head is not an ancestor of the latest merge point, and the compare stub reports `ahead_by > 0` for it against that point; assertions: branch source is the follow-up branch, the latest merge point is used, both merged heads are excluded |
