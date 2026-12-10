@@ -215,8 +215,8 @@ unchanged.
   state is declared. `screen` is the declared screen id and `state` the
   declared state id of that screen, both as the manifest spells them; the
   link carries no other key (no `viewport` or `chrome`). A declaration with
-  no link, or whose link names a different mockup, screen or state, is
-  malformed and counts as broken (BR7).
+  no link, whose link names a different mockup, screen or state, or whose
+  link carries any other key, is malformed and counts as broken (BR7).
 - **BR4: Ids are cited as the manifest spells them.** A design-tool frame
   name, a file name or a screenshot is never a declaration.
 - **BR5: Every declaration must resolve** in its mockup's manifest, with the
@@ -264,7 +264,9 @@ outcome is evaluated first, then the section, then the check result, then (for
 a plan) the mapping. The section is the design references section of a spec,
 or the design mapping section of a plan. For a refactor plan (BR11), which has
 no spec, the declared set is the plan's own declarations, so rows 5 and 6
-compare its mapping with those declarations.
+compare its mapping with those declarations, and row 5's action is to add
+the screen or state to the plan's own declarations rather than a spec
+amendment.
 
 | # | Opt-in outcome | Document | Check result | Stage outcome |
 | --- | --- | --- | --- | --- |
@@ -393,8 +395,8 @@ configuration or checkpoint policy is needed.
 - [ ] AC2: In the same repository, a spec that declares an unknown screen, an
   unknown state of a known screen, or a mockup whose manifest does not
   conform, or that has a malformed declaration (no mockup, no screen, more
-  than one state, no link, or a link naming a different mockup, screen or
-  state; BR2, BR3), is reported as Broken references, each declaration is
+  than one state, no link, a link naming a different mockup, screen or
+  state, or a link carrying any other key; BR2, BR3), is reported as Broken references, each declaration is
   named with what is wrong, and the protocol says the stage stops before
   opening or updating its pull request.
 - [ ] AC3: A spec in an opted-in repository with no design references
@@ -415,7 +417,10 @@ configuration or checkpoint policy is needed.
 - [ ] AC5: Protocol 02 and the implementation plan template describe the
   design mapping section, with each declared screen and state mapped to its
   implementation paths and its tasks, none left empty.
-- [ ] AC6: A plan in an opted-in repository whose mapping omits a declaration
+- [ ] AC6: A plan in an opted-in repository with no design mapping section,
+  or with one that has neither a mapping entry nor a statement that no screen
+  is affected, or has both, is reported as Section missing (not ready). A
+  plan whose mapping omits a declaration
   of its spec, or maps one with no path or no task, is reported as Mapping
   incomplete (not ready); one whose mapping adds a screen or state its spec did
   not declare is reported as Undeclared reference (stopped); a complete
