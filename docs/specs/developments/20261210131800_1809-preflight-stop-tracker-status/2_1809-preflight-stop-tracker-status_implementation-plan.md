@@ -133,6 +133,10 @@ Each decision is stated here once; every other section refers to it by label.
       recorded, and recommends a reset only after the human confirms the board
       still shows `<resulting>`.
 
+    In the second row the live read never changes the action: the message
+    states the live Status, or that the read failed, and names no tracker
+    action, because Step 2.5 changed nothing.
+
     In the third row no Status is recorded, so the message names none: it
     states the live Status, or that the read failed, and points the human to
     the Step 2.5 log line, whose two Statuses then drive the same three cases
@@ -381,6 +385,7 @@ The change is a decision-gate change: the stop message's content depends on
 | `BATCH_CONTEXT=true`; D1 stop; `not-recorded`, absent or malformed | Elements 1 to 4, third D3 form | Human checks the Step 2.5 log, then as the first form | same |
 | First-form row with the live Status differing from `<resulting>` | Element 4 names `<prior>`, `<resulting>` and the live Status; no reset recommended | Human decides whether the newer Status is right | Protocol 91 |
 | First-form row with the live Status read failing | Element 4 says the Status could not be re-read and names `<resulting>` as last recorded | Reset only after the human confirms the board still shows `<resulting>` | Protocol 91 |
+| Second-form row with the live Status read failing | Element 4 says Step 2.5 left the Status at `<status>` and the Status could not be re-read | None for the tracker | Protocol 91 |
 | Third-form row with the live Status read failing | Element 4 says no Step 2.5 record was handed over and the Status could not be re-read; names no Status | Human reads the Step 2.5 log line and the board, then applies the first-form cases if the line shows an advance | Protocol 91 |
 | `BATCH_CONTEXT=true`; non-D1 stop | Elements 1 to 3 only | Unchanged | § 5 |
 
