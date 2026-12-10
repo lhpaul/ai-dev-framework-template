@@ -118,8 +118,9 @@ Each decision is stated here once. Every other section refers to it by label.
   oid, D6 step 6) and `repos/{owner}/{repo}/contents/...?ref=<sha>`, and local `git for-each-ref`,
   `git rev-parse`, `git cat-file -e`, `git rev-list --count` and
   `git diff --name-only`. `gh pr view` covers both reads of an open pull
-  request's `headRefOid` in D6 step 4 (before and after the diff); no other
-  verb is added for the snapshot checks. It never runs `git fetch`, `git pull` or
+  request's `headRefOid` in D6 steps 4 and 8 (before and after the diff),
+  and `git for-each-ref` and `git rev-parse` cover the pinned local tips and
+  base; no other verb is added for the snapshot checks. It never runs `git fetch`, `git pull` or
   `git remote update` (BR8, AC10).
 - **D5 — Reuse the classifier's path logic: `--paths-only` mode.**
   `run-epic-risk-classifier.sh` gains `--paths-only`, valid only with
@@ -180,45 +181,58 @@ Each decision is stated here once. Every other section refers to it by label.
      D2 share. A failed page, or a page response without `pageInfo`, →
      Unknown `evidence_unavailable` (branch). If the share expires while
      paging, the outcome is `evidence_timeout` (D3). A partial list is never
-     used. Local-only branches come from `refs/heads/` entries whose
-     name is not on the remote list. Remote-tracking refs are ignored, because
-     the hosting service reports the current remote state (BR10). A branch is
+     used. Each remote branch's tip is the `target.oid` its page returned.
+     Local-only branches come from one
+     `git for-each-ref --format='%(refname) %(objectname)' refs/heads/` read,
+     keeping entries whose name is not on the remote list; each one's tip is
+     the `objectname` from that same output (no separate `git rev-parse` of
+     the branch). Remote-tracking refs are ignored as candidates, because the
+     hosting service reports the current remote state (BR10). A branch is
      an implementation branch for the item when its name matches
      `^HEAD_REF_IMPL_KIND_RE/HEAD_REF_TEAM_PREFIX_RE<issue>(-|$)`. Remove the
      head branches of all merged implementation pull requests (C2). A
-     remaining branch is a candidate when it has commits ahead of the latest
-     merge point if step 5 found merged pull requests, and ahead of the
-     effective base otherwise. Every comparison is pinned to a commit, so no
-     re-read is needed: a remote branch's tip is the `target.oid` the
-     GraphQL page returned, and every compare call names that oid
-     (`compare/<base>...<oid>`), never the branch name; a local-only
-     branch's tip is resolved once with `git rev-parse refs/heads/<name>`
-     and that SHA is used for `git rev-list` and `git diff`. The changed
-     files and the source label's tip therefore always describe the same
-     commit, even if the branch moves during the lookup (BR10). Remote
-     branches use the compare API (`ahead_by`). Local-only branches use
-     `git rev-list --count`, with
-     `refs/remotes/origin/<base>` or `refs/heads/<base>` as the base ref and
-     the merge commit only if `git cat-file -e` finds it locally. Any failed
-     query, missing base or ref, or null effective base when a comparison is
-     needed → Unknown `evidence_unavailable` (branch). More than one
-     candidate → Unknown `multiple_branches`. Exactly one → its changed files
-     against the effective base (compare API `files[].filename` for
-     `<base>...<oid>`, or `git diff --name-only <base-ref>...<sha>` for a
-     local-only branch).
+     remaining branch is a candidate when it has commits ahead of its
+     comparison point: the latest merge point (a commit SHA from step 5) if
+     step 5 found merged pull requests, otherwise the effective base.
+     **Remote branches.** Without merged pull requests, each branch gets
+     exactly one compare call, `compare/<base>...<oid>`, and both `ahead_by`
+     (candidacy) and `files[].filename` (the changed files, if this branch
+     is selected) come from that same response. With merged pull requests,
+     candidacy uses `compare/<merge SHA>...<oid>`, which is pinned on both
+     sides to commits and so cannot change; only the single selected
+     candidate then gets one `compare/<base>...<oid>` call for its files.
+     The head side is always pinned to the oid, never the branch name; the
+     base side is read once, in the same response as the files.
+     **Local-only branches.** The base is resolved once with
+     `git rev-parse --verify` of `refs/remotes/origin/<base>`, else
+     `refs/heads/<base>`, to a SHA, and the merge commit is used only if
+     `git cat-file -e` finds it locally. Candidacy uses
+     `git rev-list --count <point SHA>..<tip SHA>` and the changed files use
+     `git diff --name-only <base SHA>...<tip SHA>`, so both read the same
+     two commits.
+     The changed files and the source label's tip therefore always describe
+     one commit, even if the branch or the base moves during the lookup
+     (BR10). Any failed query, missing base or ref, or null effective base
+     when a comparison is needed → Unknown `evidence_unavailable` (branch).
+     More than one candidate → Unknown `multiple_branches`.
      GitHub's compare response lists at most 300 changed files and does not
-     page them (V23). When `files` has 300 or more entries, or the field is
-     missing on a response that reports commits ahead, the list may be
-     truncated → Unknown `evidence_unavailable` (branch), never a
-     classification of a partial list. No changed files → Unknown
-     `empty_change`. Otherwise the branch is the selected source.
+     page them (V23). When the files response has 300 or more entries in
+     `files`, or the field is missing on a response that reports commits
+     ahead, the list may be truncated → Unknown `evidence_unavailable`
+     (branch), never a classification of a partial list. No changed files →
+     Unknown `empty_change`. Otherwise the branch is the selected source.
   7. **Already merged.** Step 5 found merged pull requests and step 6 found no
      candidate → `already_merged` (row 5).
   8. **Plan.** The plan document comes from exactly one open pull request
-     whose head starts with `implementation-plan/` (its latest revision: the
-     single changed path matching `workflow_is_plan_document_path`, read with
-     the `contents` API with `ref=<head SHA>`, so the content is pinned to one
-     commit; a plan file missing at that SHA is a failed read). If no plan pull
+     whose head starts with `implementation-plan/`, read with step 4's
+     pattern: `headRefOid` with `gh pr view` (head A), the changed paths with
+     `gh pr diff --name-only`, then `headRefOid` again (head B). When B
+     differs from A → Unknown `evidence_unavailable` with detail `moved`
+     (reason "implementation change moved during lookup"), no retry.
+     Otherwise the plan path is the single changed path matching
+     `workflow_is_plan_document_path`, and its content is read with the
+     `contents` API at `ref=<A>`, so the path list and the content describe
+     the same commit (a plan file missing at A is a failed read). If no plan pull
      request is open, it comes from the local checkout: the development folder
      whose issue number matches (`extract_github_issue_number`, the same
      lookup the prelude's framework-mode gate uses, V7), file
@@ -232,6 +246,29 @@ Each decision is stated here once. Every other section refers to it by label.
      `no_evidence`. A plan whose extracted paths (D11) are empty → Unknown
      `plan_names_no_files`. Otherwise the plan is the selected source, labeled
      as a prediction.
+  **Snapshot scan (BR10).** Every pair of reads that must describe one
+  revision is pinned or re-checked:
+  - open implementation pull request (step 4) and open plan pull request
+    (step 8): head read before and after the unpinnable diff; plan content
+    read at head A;
+  - merged pull requests (step 5): a merge commit SHA is immutable, so the
+    merge point cannot drift;
+  - remote branches (step 6): head side pinned to the page's oid; the
+    candidacy and files values come from one response, or the candidacy
+    compare is commit-to-commit;
+  - local-only branches (step 6): tips from one `for-each-ref` output, base
+    resolved once to a SHA.
+  Three reads are not pinned, and each is stated as safe. The scope's pull
+  request lists come from the prelude's own scope resolution, one input
+  taken once; a pull request that closes after it still yields a consistent
+  head and diff through the A/B check. The GraphQL branch pages are separate
+  requests with no shared snapshot, so a branch created or deleted while
+  paging may be missed or listed; each listed branch is still pinned to its
+  own oid, so its files never mix revisions. The risk map is read by step 2
+  and again by the classifier; both are local reads of the operator's
+  checkout, and a map that breaks in between makes the classifier fail,
+  which maps to `evidence_unavailable` (internal), never to a mixed result.
+  The local plan file is read once.
   When a source is selected, the function calls the classifier in
   `--paths-only` mode on the evidence paths (D5). A classifier failure →
   Unknown `evidence_unavailable` (internal). A lookup that a decided step does
@@ -821,7 +858,13 @@ plus the smoke runbook.
   no classification and exactly one diff call (no retry), while the same
   stub answering A twice selects the pull request at A; and a branch case
   whose compare stub logs its URLs, asserting every compare URL ends in the
-  GraphQL `target.oid` and never in the branch name; and a child that
+  GraphQL `target.oid` and never in the branch name, and that a candidate
+  without merged pull requests gets exactly one compare call; an open plan
+  pull request whose `headRefOid` answers A then B around its diff, which
+  gives Unknown "implementation change moved during lookup" and makes no
+  `contents` call, while A twice reads `contents` with `ref=<A>`; a
+  local-only branch case whose `git` wrapper log shows the same base SHA in
+  `rev-list` and `diff`; and a child that
   prints well-formed JSON whose `classification.files` is a string, which
   gives the fixed D10 fallback with prelude exit 0. A plan scenario whose
   change section has a checklist item naming `docs/a.md` and a plain bullet
@@ -892,7 +935,11 @@ planted-proof practice:
   case fails (the earlier squash-merged head becomes a second candidate);
   remove the post-diff `headRefOid` re-read → the A-then-B case fails (it
   selects a source instead of reporting the moved change); compare against
-  the branch name instead of the oid → the pinned-compare case fails;
+  the branch name instead of the oid → the pinned-compare case fails; issue
+  a second compare call for `files` → the one-call case fails; remove the
+  plan pull request's head re-read, or read `contents` at the branch name →
+  the plan A-then-B case fails; pass `<base>` by name to `git diff` → the
+  local-only base case fails;
   make the runner wait for the child without killing it on expiry → the AC14
   case fails (elapsed time and marker file). Removing only one of the share
   bounds is not a valid plant, because with a 9-second budget
@@ -1027,7 +1074,8 @@ Six-check audit of the plan's own stateful contracts (D6 order, D7 rows):
 5. **Stale vs current evidence** — pass. Single snapshot (BR10): the PR head
    at lookup, re-read after the diff (a moved head → `evidence_unavailable`,
    detail `moved`; D6 step 4), the remote tip pinned by oid in every compare
-   call, the remote tip from the hosting service, a local-only branch's
+   call (see the D6 snapshot scan, which also covers the plan pull request
+   and local-only branches), the remote tip from the hosting service, a local-only branch's
    local ref, and the plan's latest revision (open plan PR head first).
    Remote-tracking refs are never used. A stale local plan for a merged plan
    PR maps to `evidence_unavailable`, not `no_evidence`.
