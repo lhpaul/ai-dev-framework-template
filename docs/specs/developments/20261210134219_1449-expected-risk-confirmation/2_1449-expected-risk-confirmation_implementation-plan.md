@@ -635,7 +635,8 @@ Each decision is stated here once. Every other section refers to it by label.
   4. **Normalization.** Trim the span text. Strip one leading `./`. Strip
      one trailing `/` (a directory mention such as `app/auth/` becomes
      `app/auth`, which matches the floor pattern `*/auth`). The same
-     one-slash strip applies to plain-text tokens (rule 5b).
+     one-slash strip applies to all three sources: code spans, plain-text
+     tokens and Markdown link targets (rule 5b).
   5. **Acceptance (syntactic only).** The token is defined negatively. Let
      the rejected character set R be: any character for which Python's
      `str.isspace()` is true, the backtick, `<`, `>`, `*`, `?`, `:`, `#`,
@@ -724,7 +725,8 @@ Each decision is stated here once. Every other section refers to it by label.
      - **Link targets.** Each Markdown link `[text](target)` (optionally
        with a quoted title) contributes `target` as a candidate when it has
        no scheme (no `:` before the first `/`) and is not fragment-only
-       (does not start with `#`). Any `#anchor` is removed. A target that
+       (does not start with `#`). Any `#anchor` is removed, then one
+       trailing `/` is stripped (rule 4), before resolution. A target that
        starts with `./` or `../`, or contains `.` or `..` segments, is
        resolved against the directory of `--plan-path` with
        `posixpath.normpath`, and kept only if the result stays inside the
@@ -1424,7 +1426,7 @@ planted-proof practice:
 
 - T1: re-add a branch-kind rejection (`feature`, `fix`, ...) → E6 and the
   `feature/auth` side of E21 fail; re-add a slug or git-ref rejection → E6
-  fails. Reject `[` and `]` again → E5 and E22 fail. Narrow the token class back to `[A-Za-z0-9._@+\[\]-]` → E24 and E25 fail. Drop plain-text extraction (rule 5b) → E27, E29 to E33 and the T4 mixed prose scenario fail (the scenario reports `low` and "Within max risk"). Accept absent extension-less slash tokens in plain text → E28 fails. Strip a leading `.` in plain text → E33 fails. Remove keep condition (iv) → E34 and the T4 `app/auth/session` prose variant fail (it reports `low` and "Within max risk"). Remove both target-side checks, containment and `relative_path` on the resolved link target → E35's first half fails (it emits `../outside.md`); the two checks are deliberately redundant on the target, so removing only one does not fail E35. Remove the `relative_path` validation of `--plan-path` → E35's second half fails (the helper no longer exits `2`). Remove the one-trailing-slash strip → E9 and E37 fail. Remove the range and `L` line-suffix stripping → E38 fails. Keep existing directories without `/` in plain text → E31 fails (`docs` and `scripts` are emitted). Remove the `?`/`!` stripping or the line-suffix and anchor stripping → E36 fails. Drop absent root tokens
+  fails. Reject `[` and `]` again → E5 and E22 fail. Narrow the token class back to `[A-Za-z0-9._@+\[\]-]` → E24 and E25 fail. Drop plain-text extraction (rule 5b) → E27, E29 to E33 and the T4 mixed prose scenario fail (the scenario reports `low` and "Within max risk"). Accept absent extension-less slash tokens in plain text → E28 fails. Strip a leading `.` in plain text → E33 fails. Remove keep condition (iv) → E34 and the T4 `app/auth/session` prose variant fail (it reports `low` and "Within max risk"). Remove both target-side checks, containment and `relative_path` on the resolved link target → E35's first half fails (it emits `../outside.md`); the two checks are deliberately redundant on the target, so removing only one does not fail E35. Remove the `relative_path` validation of `--plan-path` → E35's second half fails (the helper no longer exits `2`). Remove the one-trailing-slash strip from any of the three sources → E9 or the matching part of E37 (code span, prose or link) fails. Remove the range and `L` line-suffix stripping → E38 fails. Keep existing directories without `/` in plain text → E31 fails (`docs` and `scripts` are emitted). Remove the `?`/`!` stripping or the line-suffix and anchor stripping → E36 fails. Drop absent root tokens
   in step 2 again → E8, E19 and E23 fail. Restore the existence check for
   extension-less slash tokens → the absent side of E7 and E18 fail, and so
   does the T4 `auth/session` scenario (it reports `low` and "Within max
@@ -1543,7 +1545,7 @@ test per row):
 | E34 | `` `docs/a.md` `` in a code span, then prose "add app/auth/session and hooks/pre-push" with `app/` and `hooks/` existing as temp-root directories (the two files absent) | `docs/a.md`, `app/auth/session` and `hooks/pre-push` (rule 5b (iv)) |
 | E35 | with `--plan-path docs/specs/developments/f/2_x.md`: `[x](../../../../../outside.md)`; and `--plan-path ../x.md` | nothing from the escaping link; with the invalid `--plan-path` the helper exits `2` |
 | E36 | prose "see a/b.md?", "a/c.md!", "a/d.md:12", "a/e.md#sec" | `a/b.md`, `a/c.md`, `a/d.md`, `a/e.md` |
-| E37 | code span `` `app/auth/` `` (absent); prose "app/auth/" with `app/` existing | `app/auth` in both modes (one trailing `/` stripped; it matches the floor pattern `*/auth`) |
+| E37 | code span `` `app/auth/` `` (absent); prose "app/auth/" with `app/` existing; link `[auth](app/auth/)` | `app/auth` from each source (one trailing `/` stripped; it matches the floor pattern `*/auth`) |
 | E38 | prose "a/d.md:12-20", "a/f.md:L12", "a/g.md:L12-L20", "a/h.md:L3-9" | `a/d.md`, `a/f.md`, `a/g.md`, `a/h.md` |
 
 Rows E1 to E15 and E18 to E26 place their tokens on plain lines inside the section; the line
