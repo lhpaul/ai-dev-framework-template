@@ -106,6 +106,20 @@ design assets per `docs/workflow/development-workflow/design-assets.md`. When
 assets exist, include at least one expected-vs-actual fidelity step naming the
 reference(s); when none exist, omit fidelity steps and do not invent a baseline.
 
+Design mapping (opted-in repositories only): follow protocol 02's
+`Design mapping (opted-in repositories)` subsection. First read only the
+opt-in with `workflow_design_opt_in`; when it is not Opted in nothing else
+applies, and Invalid configuration stops the stage. Then copy the spec's
+declarations into the plan's `## Design Mapping` section and map each one to
+implementation paths and tasks; a screen the spec did not declare is an
+Undeclared reference that stops the plan for a spec amendment (a refactor
+plan declares its own). Only then run
+`bash scripts/development-workflow/design-reference-check.sh plan <plan>`. Any
+non-zero exit stops the stage before the PR is opened or updated; never
+substitute a guessed screen, screenshot or design-tool name for a design that
+does not resolve. Re-run the check on the committed head and before every
+later push.
+
 Before updating tracker status as part of a standalone plan completion sequence, call `ensure_on_project_board <issue_number> "Writing Plan"` (from `scripts/development-workflow/workflow-lib.sh`) to register the issue on the project board if it is not already present.
 
 **Note**: This agent handles premium-tier reasoning tasks for architecture decisions. See [the canonical model override guidance](../../docs/workflow/development-workflow/agent-model-config.md).
