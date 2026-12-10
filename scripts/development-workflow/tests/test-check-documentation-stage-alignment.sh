@@ -1,13 +1,22 @@
 #!/usr/bin/env bash
 # test-check-documentation-stage-alignment.sh - Unit tests for documentation-stage PR alignment.
 #
+# The AC11 cases (#2209, BR12) build their --input fixtures from real inputs:
+# a disposable Git repository with a committed .ai-dev-workflow.yaml and a
+# spec/<n>-x branch, with changed_files from git diff and head_config from
+# git show (plan P14). DOC_STAGE_CHECKER=<path> runs every case against
+# another copy of the checker (the planted fail-before proof uses the develop
+# copy extracted with git archive, so it sources its own workflow-lib.sh).
+#
 # Usage: bash scripts/development-workflow/tests/test-check-documentation-stage-alignment.sh
+# covers: scripts/development-workflow/check-documentation-stage-alignment.sh
+# covers: scripts/development-workflow/workflow-lib.sh
 
 set -euo pipefail
 
 SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
 REPO_ROOT="$(CDPATH='' cd -- "$SCRIPT_DIR/../../.." && pwd)"
-CHECKER="$REPO_ROOT/scripts/development-workflow/check-documentation-stage-alignment.sh"
+CHECKER="${DOC_STAGE_CHECKER:-$REPO_ROOT/scripts/development-workflow/check-documentation-stage-alignment.sh}"
 
 TMP_ROOT="$(mktemp -d)"
 MOCK_BIN="$TMP_ROOT/bin"
@@ -238,6 +247,146 @@ plan_assets_fixture="$(write_fixture plan-assets '{
 plan_assets_output="$(run_checker_expect_status 8 "$CHECKER" --input "$plan_assets_fixture" --json)"
 run_test "plan_stage_still_rejects_assets" "docs/specs/developments/20261001120000_709-account-home/assets/home.html" "$(printf '%s\n' "$plan_assets_output" | jq -r '.unexpected_files[-1]')"
 
+# BR12 (#2209): a spec PR in a repository opted in with the Knowledge
+# repository home may carry design tree files. The fixtures are built from
+# real inputs (plan P14): a disposable Git repository whose base commit holds
+# a real .ai-dev-workflow.yaml, and a spec/9-x branch commit adding a real spec
+# document and design files; changed_files come from git diff base...head and
+# head_config from git show head:.ai-dev-workflow.yaml.
+export GIT_CONFIG_NOSYSTEM=1
+export GIT_AUTHOR_NAME="Doc Stage Test" GIT_AUTHOR_EMAIL="doc-stage@example.invalid"
+export GIT_COMMITTER_NAME="Doc Stage Test" GIT_COMMITTER_EMAIL="doc-stage@example.invalid"
+REAL_DEV="docs/specs/developments/20260101000000_9-x"
+REAL_SPEC="$REAL_DEV/1_9-x_specs.md"
+KNOWLEDGE_CONFIG='design:
+  home: knowledge
+  kind: design-intent'
+
+# real_input_fixture <name> <base-config> <head-config|-> <with-spec yes|no> <file>...
+# Prints the path of an --input fixture. <head-config> "-" keeps the base
+# configuration; any other text is committed on the branch (the PR changes
+# the configuration file). An empty <base-config> commits no file.
+real_input_fixture() {
+  local name="$1" base_config="$2" head_config="$3" with_spec="$4"
+  shift 4
+  local repo="$TMP_ROOT/real/$name" file head_text files_json fixture
+  mkdir -p "$repo"
+  git -C "$repo" init -q
+  if [ -n "$base_config" ]; then
+    printf '%s\n' "$base_config" > "$repo/.ai-dev-workflow.yaml"
+  fi
+  printf '# Project\n' > "$repo/README.md"
+  git -C "$repo" add -A
+  git -C "$repo" commit -q -m base
+  git -C "$repo" branch -q base
+  git -C "$repo" checkout -q -b spec/9-x
+  if [ "$with_spec" = "yes" ]; then
+    mkdir -p "$repo/$REAL_DEV"
+    printf '# Spec\n\n## Design References\n\nNo screens affected.\n' > "$repo/$REAL_SPEC"
+  fi
+  for file in "$@"; do
+    mkdir -p "$(dirname -- "$repo/$file")"
+    printf 'changed by %s\n' "$name" >> "$repo/$file"
+  done
+  if [ "$head_config" != "-" ]; then
+    printf '%s\n' "$head_config" > "$repo/.ai-dev-workflow.yaml"
+  fi
+  git -C "$repo" add -A
+  git -C "$repo" commit -q -m head
+  files_json="$(git -C "$repo" diff --name-only base...spec/9-x | jq -R -s -c 'split("\n") | map(select(length > 0))')"
+  if head_text="$(git -C "$repo" show spec/9-x:.ai-dev-workflow.yaml 2>/dev/null)"; then
+    fixture="$(jq -n --argjson files "$files_json" --arg config "$head_text" \
+      '{head: "spec/9-x", changed_files: $files, head_config: $config}')"
+  else
+    fixture="$(jq -n --argjson files "$files_json" '{head: "spec/9-x", changed_files: $files, head_config: null}')"
+  fi
+  write_fixture "real-$name" "$fixture"
+}
+
+DESIGN_FILES=(design/README.md design/tokens.json design/mockups/intent-app/index.html design/mockups/intent-app/mockup-manifest.js)
+
+# assert_ac11 <name> <fixture> <expected-result> <expected-status> <expected-unexpected-json> <expected-design-opt-in|absent>
+assert_ac11() {
+  local name="$1" fixture="$2" want_result="$3" want_status="$4" want_unexpected="$5" want_optin="$6"
+  local output status
+  set +e
+  output="$("$CHECKER" --input "$fixture" --json 2>&1)"
+  status=$?
+  set -e
+  run_test "$name" "$want_result exit $want_status" \
+    "$(printf '%s\n' "$output" | jq -r '.result' 2>/dev/null || echo unparsable) exit $status"
+  run_test "${name}_unexpected_files" "$want_unexpected" "$(printf '%s\n' "$output" | jq -c '.unexpected_files' 2>/dev/null || echo unparsable)"
+  run_test "${name}_design_opt_in" "$want_optin" "$(printf '%s\n' "$output" | jq -r 'if has("design_opt_in") then .design_opt_in else "absent" end' 2>/dev/null || echo unparsable)"
+}
+
+fixture="$(real_input_fixture knowledge "$KNOWLEDGE_CONFIG" - yes "${DESIGN_FILES[@]}")"
+assert_ac11 "ac11_knowledge_home_accepts_design_tree_files" "$fixture" aligned 0 '[]' opted_in
+run_test "ac11_knowledge_home_reports_design_home" "knowledge" "$("$CHECKER" --input "$fixture" --json | jq -r '.design_home')"
+run_test "ac11_text_output_reports_design_opt_in" "DESIGN_OPT_IN=opted_in" "$("$CHECKER" --input "$fixture" | grep '^DESIGN_OPT_IN=' || true)"
+
+fixture="$(real_input_fixture knowledge-notes "$KNOWLEDGE_CONFIG" - yes "${DESIGN_FILES[@]}" design/notes.txt)"
+assert_ac11 "ac11_other_file_under_design_root_stays_unexpected" "$fixture" mismatch 8 '["design/notes.txt"]' opted_in
+
+fixture="$(real_input_fixture root-dot "$KNOWLEDGE_CONFIG
+  root: ." - yes README.md tokens.json mockups/intent-app/index.html scripts/build.sh)"
+assert_ac11 "ac11_root_dot_keeps_script_unexpected" "$fixture" mismatch 8 '["scripts/build.sh"]' opted_in
+
+fixture="$(real_input_fixture product 'design:
+  home: product
+  kind: design-intent' - yes "${DESIGN_FILES[@]}")"
+assert_ac11 "ac11_product_home_rejects_design_tree_files" "$fixture" mismatch 8 \
+  '["design/README.md","design/mockups/intent-app/index.html","design/mockups/intent-app/mockup-manifest.js","design/tokens.json"]' opted_in
+run_test "ac11_product_home_reports_design_home" "product" "$("$CHECKER" --input "$fixture" --json | jq -r '.design_home' || true)"
+
+fixture="$(real_input_fixture not-opted-in 'workflow:
+  integration_branch: develop' - yes "${DESIGN_FILES[@]}")"
+assert_ac11 "ac11_not_opted_in_rejects_design_tree_files" "$fixture" mismatch 8 \
+  '["design/README.md","design/mockups/intent-app/index.html","design/mockups/intent-app/mockup-manifest.js","design/tokens.json"]' absent
+
+fixture="$(real_input_fixture no-config-file "" - yes "${DESIGN_FILES[@]}")"
+assert_ac11 "ac11_missing_config_file_rejects_design_tree_files" "$fixture" mismatch 8 \
+  '["design/README.md","design/mockups/intent-app/index.html","design/mockups/intent-app/mockup-manifest.js","design/tokens.json"]' absent
+
+fixture="$(real_input_fixture invalid 'design:
+  home: nowhere
+  kind: design-intent' - yes "${DESIGN_FILES[@]}")"
+assert_ac11 "ac11_invalid_block_rejects_design_tree_files" "$fixture" mismatch 8 \
+  '["design/README.md","design/mockups/intent-app/index.html","design/mockups/intent-app/mockup-manifest.js","design/tokens.json"]' invalid
+
+fixture="$(real_input_fixture no-spec "$KNOWLEDGE_CONFIG" - no "${DESIGN_FILES[@]}")"
+assert_ac11 "ac11_no_spec_document_rejects_design_tree_files" "$fixture" mismatch 8 \
+  '["design/README.md","design/mockups/intent-app/index.html","design/mockups/intent-app/mockup-manifest.js","design/tokens.json"]' absent
+
+fixture="$(real_input_fixture config-in-pr 'workflow:
+  integration_branch: develop' "$KNOWLEDGE_CONFIG" yes "${DESIGN_FILES[@]}")"
+assert_ac11 "ac11_configuration_file_in_the_pr_stays_unexpected" "$fixture" mismatch 8 '[".ai-dev-workflow.yaml"]' opted_in
+
+# Inline cases.
+inline_spec_fixture() {
+  local name="$1" extra="$2"
+  shift 2
+  local files_json
+  files_json="$(printf '%s\n' "$REAL_SPEC" "$@" | jq -R -s -c 'split("\n") | map(select(length > 0))')"
+  write_fixture "$name" "$(jq -n --argjson files "$files_json" --arg config "$KNOWLEDGE_CONFIG" --argjson extra "$extra" \
+    '{head: "spec/9-x", changed_files: $files, head_config: $config} + $extra')"
+}
+fixture="$(inline_spec_fixture inline-unsafe '{}' design/mockups/../../scripts/x.sh design/./README.md design//tokens.json)"
+assert_ac11 "ac11_unsafe_segments_stay_unexpected" "$fixture" mismatch 8 \
+  '["design/mockups/../../scripts/x.sh","design/./README.md","design//tokens.json"]' opted_in
+fixture="$(inline_spec_fixture inline-read-failed '{"head_config_error": true}' design/README.md)"
+assert_ac11 "ac11_failed_read_fails_closed" "$fixture" mismatch 8 '["design/README.md"]' unreadable
+run_test "ac11_failed_read_reason" "unexpected implementation or non-stage files changed; the design opt-in at the PR head could not be read, so design tree files were checked as today" \
+  "$("$CHECKER" --input "$fixture" --json | jq -r '.reason' || true)"
+fixture="$(inline_spec_fixture inline-bad-type '{"head_config": 7}' design/README.md)"
+run_fails_contains "ac11_non_string_head_config_is_a_fixture_error" "head_config must be a string or null" "$CHECKER" --input "$fixture"
+fixture="$(inline_spec_fixture inline-spec-only '{"head_config_error": true}')"
+assert_ac11 "ac11_accepted_spec_pr_reads_no_configuration" "$fixture" aligned 0 '[]' absent
+plan_design_fixture="$(write_fixture plan-design "$(jq -n --arg config "$KNOWLEDGE_CONFIG" '{
+  head: "implementation-plan/9-x",
+  changed_files: ["docs/specs/developments/20260101000000_9-x/2_9-x_implementation-plan.md", "design/README.md"],
+  head_config: $config}')")"
+assert_ac11 "ac11_plan_stage_rejects_design_tree_files" "$plan_design_fixture" mismatch 8 '["design/README.md"]' absent
+
 run_test "warning_comment_uses_stable_marker" "<!-- documentation-stage-alignment -->" "$(printf '%s\n' "$plan_bad_output" | jq -r '.warning_marker')"
 
 cat > "$MOCK_BIN/gh" <<'MOCK_GH'
@@ -251,10 +400,37 @@ case "$*" in
     fi
     exit 0
     ;;
-  pr\ view\ 42\ --repo\ example/repo\ --json\ number,headRefName,baseRefName,title)
+  pr\ view\ 42\ --repo\ example/repo\ --json\ number,headRefName,baseRefName,title,headRefOid)
     cat <<'JSON'
-{"number":42,"headRefName":"implementation-plan/1206-block-implementation-code-in-plan-prs","baseRefName":"develop","title":"Plan with code"}
+{"number":42,"headRefName":"implementation-plan/1206-block-implementation-code-in-plan-prs","baseRefName":"develop","title":"Plan with code","headRefOid":"4242424242424242424242424242424242424242"}
 JSON
+    ;;
+  pr\ view\ 43\ --repo\ example/repo\ --json\ number,headRefName,baseRefName,title,headRefOid)
+    cat <<'JSON'
+{"number":43,"headRefName":"spec/9-x","baseRefName":"develop","title":"Spec with design","headRefOid":"4343434343434343434343434343434343434343"}
+JSON
+    ;;
+  pr\ diff\ 43\ --repo\ example/repo\ --name-only)
+    printf '%s\n' \
+      'docs/specs/developments/20260101000000_9-x/1_9-x_specs.md' \
+      'design/README.md' \
+      'design/mockups/intent-app/index.html'
+    ;;
+  api\ repos/example/repo/git/trees/4343434343434343434343434343434343434343)
+    cat <<'JSON'
+{"sha":"4343434343434343434343434343434343434343","tree":[{"path":".ai-dev-workflow.yaml","mode":"100644","type":"blob","sha":"b10b000000000000000000000000000000000001"},{"path":"design","mode":"040000","type":"tree","sha":"7ee0000000000000000000000000000000000001"}],"truncated":false}
+JSON
+    ;;
+  api\ repos/example/repo/git/blobs/b10b000000000000000000000000000000000001)
+    cat "$MOCK_GH_BLOB_JSON"
+    ;;
+  pr\ view\ 44\ --repo\ example/repo\ --json\ number,headRefName,baseRefName,title,headRefOid)
+    cat <<'JSON'
+{"number":44,"headRefName":"spec/9-x","baseRefName":"develop","title":"Spec only","headRefOid":"4444444444444444444444444444444444444444"}
+JSON
+    ;;
+  pr\ diff\ 44\ --repo\ example/repo\ --name-only)
+    printf '%s\n' 'docs/specs/developments/20260101000000_9-x/1_9-x_specs.md'
     ;;
   pr\ diff\ 42\ --repo\ example/repo\ --name-only)
     printf '%s\n' \
@@ -301,6 +477,32 @@ unset MOCK_GH_MODE
 unset WORKFLOW_TARGET_GITHUB_REPO
 export PATH="$MOCK_PATH_ORIGINAL"
 run_test "live_auth_failure_exits_infrastructure_error" "true" "$(grep -Fq 'GitHub CLI authentication is required' <<< "$auth_fail_output" && echo true || echo false)"
+
+
+# Live mode BR12 (#2209): the configuration at the PR head is read through the
+# REST trees and blobs API only when today's rules leave a path unexpected.
+MOCK_GH_BLOB_JSON="$TMP_ROOT/blob.json"
+jq -n --arg content "$(printf '%s\n' "$KNOWLEDGE_CONFIG" | base64 | tr -d '\n' | fold -w 20)" \
+  '{sha: "b10b000000000000000000000000000000000001", encoding: "base64", content: $content}' > "$MOCK_GH_BLOB_JSON"
+export MOCK_GH_BLOB_JSON
+: > "$CALL_LOG"
+export PATH="$MOCK_BIN:$PATH"
+export WORKFLOW_TARGET_GITHUB_REPO="example/repo"
+live_design_output="$(run_checker_expect_status 0 "$CHECKER" --pr 43 --json || true)"
+export PATH="$MOCK_PATH_ORIGINAL"
+unset WORKFLOW_TARGET_GITHUB_REPO
+run_test "live_knowledge_spec_pr_accepts_design_tree_files" "aligned" "$(printf '%s\n' "$live_design_output" | jq -r '.result' 2>/dev/null || echo unparsable)"
+run_test "live_reads_head_tree_and_blob" "true" "$(grep -Fqx 'api repos/example/repo/git/trees/4343434343434343434343434343434343434343' "$CALL_LOG" && grep -Fqx 'api repos/example/repo/git/blobs/b10b000000000000000000000000000000000001' "$CALL_LOG" && echo true || echo false)"
+
+: > "$CALL_LOG"
+export PATH="$MOCK_BIN:$PATH"
+export WORKFLOW_TARGET_GITHUB_REPO="example/repo"
+live_lazy_output="$(run_checker_expect_status 0 "$CHECKER" --pr 44 --json || true)"
+export PATH="$MOCK_PATH_ORIGINAL"
+unset WORKFLOW_TARGET_GITHUB_REPO
+run_test "live_accepted_spec_pr_is_aligned" "aligned" "$(printf '%s\n' "$live_lazy_output" | jq -r '.result' 2>/dev/null || echo unparsable)"
+run_test "live_accepted_spec_pr_makes_no_tree_read" "false" "$(grep -Fq 'git/trees' "$CALL_LOG" && echo true || echo false)"
+run_test "live_accepted_spec_pr_output_unchanged" "absent" "$(printf '%s\n' "$live_lazy_output" | jq -r 'if has("design_opt_in") then .design_opt_in else "absent" end' 2>/dev/null || echo unparsable)"
 
 echo ""
 echo "Passed: $PASS_COUNT"
