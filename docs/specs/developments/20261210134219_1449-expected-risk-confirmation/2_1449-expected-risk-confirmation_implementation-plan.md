@@ -203,7 +203,10 @@ Each decision is stated here once. Every other section refers to it by label.
      request is open, it comes from the local checkout: the development folder
      whose issue number matches (`extract_github_issue_number`, the same
      lookup the prelude's framework-mode gate uses, V7), file
-     `2_*_implementation-plan.md`. More than one open plan pull request, more
+     `2_*_implementation-plan.md`. The step runs
+     `workflow-risk-paths.py --plan-paths --repo-root <root> --repo-slug <slug>`
+     on it (D11; `--repo-slug` comes from `repo_slug` and is omitted when that
+     fails). More than one open plan pull request, more
      than one matching folder or plan file, a failed read, or a merged
      `implementation-plan/` pull request in scope with no local plan file (a
      stale checkout) → Unknown `evidence_unavailable` (plan). No plan → Unknown
@@ -296,8 +299,10 @@ Each decision is stated here once. Every other section refers to it by label.
   wrong type.
 - **D11 — Plan path extraction: `workflow-risk-paths.py --plan-paths`.** A new
   mode of the existing helper reads a plan document on stdin and prints
-  `{"paths": [...]}`. `--repo-root` stays required, because it is used for
-  the root-file existence rule. The helper already owns repository-relative
+  `{"paths": [...]}`. `--repo-root` stays required, because rule 5 checks
+  file and directory existence under it. The optional `--repo-slug` is
+  accepted only together with `--plan-paths` (exit 2 otherwise, like other
+  usage errors). The helper already owns repository-relative
   path validation (`relative_path`), so every emitted path is one the
   classifier accepts. Rules, applied in this order (parser-risk; edge cases
   in the Testing Strategy):
@@ -320,16 +325,46 @@ Each decision is stated here once. Every other section refers to it by label.
      at the next run of exactly N backticks on the same line. An unmatched
      opener is literal. Every span on a line is a candidate.
   4. **Normalization.** Trim the span text. Strip one leading `./`.
-  5. **Acceptance.** Keep the token only when all of these hold: it matches
+  5. **Acceptance.** A token is a candidate only when it matches
      `^[A-Za-z0-9._@+-]+(/[A-Za-z0-9._@+-]+)*$`, so whitespace, `:`, `#`, `<`,
      `>`, `[`, `]`, `{`, `}`, `*`, `?`, `~`, a trailing `/` or `://` reject
-     it; it passes `relative_path` (no `.` or `..` segments); it does not
-     consist only of digits and dots; and either it contains `/` and its last
-     segment matches `^.+\.[A-Za-z0-9]{1,10}$`, or `<repo-root>/<token>` is an
-     existing file. The existence rule covers extension-less files such as
-     `hooks/pre-commit` and root files such as `REVIEW.md`, and keeps branch
-     names (`fix/1449-x`), repository slugs (`owner/repo`) and JSON field
-     paths (`policyRecommendation.expectedRisk`) out.
+     it (placeholders, globs and URLs with a scheme); it passes
+     `relative_path` (no `.` or `..` segments); and it does not consist only
+     of digits and dots. A candidate is kept by the first of these that
+     applies:
+     1. `<repo-root>/<token>` is an existing file → keep. This covers root
+        files such as `REVIEW.md` and `Makefile` and existing extension-less
+        files such as `hooks/pre-commit`.
+     2. The token has no `/` → drop. A root file must exist, which keeps JSON
+        field paths (`policyRecommendation.expectedRisk`) and bare words out.
+     3. The last segment matches `^.+\.[A-Za-z0-9]{1,10}$` (an extension) →
+        keep, whether or not the file exists.
+     4. The token is extension-less, contains `/` and does not exist → keep,
+        unless one of the non-path rejections below matches. This is how a
+        plan's new extension-less file (`auth/session`,
+        `.github/workflows/new`) reaches the classifier, so a new floor path
+        is never dropped because the checkout does not have it yet (BR2).
+     **Non-path rejections** (step 4 only; none applies when
+     `<repo-root>/<first segment>` is an existing directory):
+     - branch-name prefix: the first segment is `spec`, `implementation-plan`,
+       `feature`, `feat`, `fix`, `refactor`, `hotfix`, `backport` or
+       `release`, or matches `develop-.+` (`fix/1449-x`,
+       `implementation-plan/1449-x`; the validator's kinds, V25, plus the
+       `feat`, `release` and `develop-<slug>` branch families);
+     - git ref prefix: the first segment is `refs`, `origin`, `upstream` or
+       `remotes` (`origin/develop`, `refs/heads/main`);
+     - repository slug: exactly two segments, and the first is `owner`, `org`
+       or `user` (case-insensitive), or equals the owner part of the optional
+       `--repo-slug <owner>/<name>` argument, which the evidence step passes
+       from `repo_slug` (`owner/repo`, `lhpaul/ai-dev-framework-template`);
+     - host name: the first segment matches
+       `^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$` (`github.com/owner/repo`, a URL
+       without a scheme). A leading-dot segment such as `.github` does not
+       match.
+     Any other extension-less slash token is kept. Over-inclusion here is in
+     the safe direction (see "Conservative direction" below): an unlisted
+     non-path token such as `text/plain` is classified as an uncategorized
+     path (`medium`), never lowered.
   6. **Order.** Keep the first occurrence of each path, in document order.
   Plans written before this change are read with these rules as they are.
   Plans without a matching heading, or whose matching sections name no path,
@@ -344,7 +379,16 @@ Each decision is stated here once. Every other section refers to it by label.
   "Within max risk" would hide a merge-gate stop. An earlier revision of this
   plan read checklist items only; it was reverted because a plan mixing
   checklist items with plain bullets or tables could then classify only the
-  checklist subset and report a misleading "Within max risk".
+  checklist subset and report a misleading "Within max risk". For the same
+  reason, rule 5 step 4 keeps extension-less slash tokens that do not exist
+  yet: an earlier revision required them to exist, which dropped a plan's
+  new extension-less floor path and could report "Within max risk" from the
+  remaining low-risk files. A path the plan only mentions can also change the
+  section's advice text, not only its level. A mentioned floor path adds the
+  floor note and appears as a contributing path, and a mentioned mappable
+  path can add the map pointer (D7). That text is advisory (D10) and errs in
+  the same direction: it can only name more risk than the change carries,
+  never hide a floor.
 - **D12 — Surfaces describe the section once.** Protocol 91's bounded-prelude
   section and `bounded-run-prelude.md` carry the normative description: what
   the section shows, that it is advisory, and that Gate 5 stays
@@ -477,6 +521,7 @@ All commands run in the plan worktree at revision `91b4caf9` (V1) on
 | V22 | Open Questions confirmed | `gh issue view 1449 --json comments` filtered on the comment title | comment by the maintainer at 2026-12-10T17:50:54Z, [issuecomment-7595191873](https://github.com/lhpaul/ai-dev-framework-template/issues/1449#issuecomment-7595191873): confirms no pause on exceeds, `/run-item` (and `/run-item-work`) only, and hub-mode Unknown "product repository not resolved" |
 | V23 | Compare API file cap | GitHub REST documentation, "Compare two commits" (`https://docs.github.com/en/rest/commits/commits#compare-two-commits`), as cited in the Step 7a plan review; not re-inspected from this worktree | the changed-file list is limited to 300 files for the whole comparison and is not paged. The design does not depend on the exact number being current: any list at or above 300, or a missing list, maps to `evidence_unavailable` |
 | V24 | Enforcement-surface allowlist | `sed -n 145,160p scripts/development-workflow/security-advisory-classifier.sh` | `ENFORCEMENT_SURFACE_FILES` includes `scripts/development-workflow/run-epic-risk-classifier.sh` (line 155) |
+| V25 | Branch kinds and floor patterns for D11 rule 5 | `sed -n 30p validate-workflow-branch-name.sh`; `sed -n 363,375p scripts/development-workflow/run-epic-risk-classifier.sh`; `ls -a` at the repository root | the validator accepts `spec`, `implementation-plan`, `feature`, `fix`, `refactor`, `hotfix` and `backport/hotfix`; `protected_risk_path` floors `auth/*`, `*/auth`, `secrets/*` and similar extension-less forms, and the classifier floors every non-test `.github/workflows/*` path; no root directory is named after a branch kind or git ref prefix |
 
 ---
 
@@ -603,7 +648,7 @@ stage.
       two moved constant definitions and keep the comment that points to
       their new home (D9).
 - [ ] `scripts/development-workflow/workflow-risk-paths.py`: add `--plan-paths`
-      (D11) and update the module docstring ("reads project-owned rules,
+      and its optional `--repo-slug` (D11) and update the module docstring ("reads project-owned rules,
       matches evidence, and extracts plan-named paths").
 
 ### Tests
@@ -735,7 +780,11 @@ plus the smoke runbook.
   change section has a checklist item naming `docs/a.md` and a plain bullet
   naming `auth/x.py`, with `--max-risk medium` and delegated merge on, must
   report level `high` and `Exceeds max risk` with the floor note: a
-  high-risk path in a plain bullet raises the outcome.
+  high-risk path in a plain bullet raises the outcome. A second plan scenario
+  names `docs/a.md` and the new extension-less `auth/session`, which does not
+  exist in the fixture checkout, with the same flags: it must report level
+  `high`, `Exceeds max risk`, the floor note and `auth/session` as the
+  contributing path.
 
 **Coverage intent**: T1 covers every parser rule in D11 and each negative
 lookalike class that would otherwise inflate the risk. T2 covers every
@@ -780,8 +829,11 @@ For each new check, the implementation PR description records one planted
 failure on a real input and its pass after revert, per the repository's
 planted-proof practice:
 
-- T1: change rule 5 to accept extension-less slash tokens → the branch-name
-  and slug cases fail. Restore the checklist-only filter → E16 and E17 fail,
+- T1: drop the rule 5 non-path rejections → E6 fails (branch, ref, slug
+  and host tokens are emitted). Restore the existence check for
+  extension-less slash tokens (drop step 4) → the absent side of E7 and E18
+  fail, and so does the T4 new-floor-path scenario (it reports `low` and
+  "Within max risk"). Restore the checklist-only filter → E16 and E17 fail,
   and so does the T4 plain-bullet scenario (it reports `low` and "Within max
   risk").
 - T2: drop `floor` from the `files` entries → the protected-path case fails.
@@ -820,8 +872,8 @@ test per row):
 | E3 | `` `./scripts/a.sh` `` | `scripts/a.sh` |
 | E4 | `` `scripts/a.sh:12` ``, `` `docs/b.md#anchor` `` | none |
 | E5 | `` `docs/specs/developments/[timestamp]_x/1.md` ``, `` `changelog.d/<item>.md` ``, `` `scripts/*.sh` `` | none (placeholders and globs) |
-| E6 | `` `fix/1449-x` ``, `` `owner/repo` ``, `` `policyRecommendation.expectedRisk` `` | none |
-| E7 | `` `hooks/pre-commit` `` existing in the temp root; same token absent | accepted only when it exists |
+| E6 | `` `fix/1449-x` ``, `` `implementation-plan/1449-x` ``, `` `develop-epic/x` ``, `` `owner/repo` ``, `` `acme/tool` `` with `--repo-slug acme/tool`, `` `origin/develop` ``, `` `refs/heads/main` ``, `` `github.com/a/b` ``, `` `policyRecommendation.expectedRisk` `` (all absent) | none (rule 5 non-path rejections and step 2) |
+| E7 | `` `hooks/pre-commit` `` existing in the temp root; same token absent | accepted in both cases (step 1, then step 4) |
 | E8 | `` `REVIEW.md` `` existing at the temp root; `` `NOTES.md` `` absent | only `REVIEW.md` |
 | E9 | `` `docs/workflow/` `` (trailing slash), `` `https://x/y.md` ``, `` `1.0.1` ``, `` `../x.md` `` | none |
 | E10 | ` `` `a/b.md` `` ` (double-backtick span) and an unmatched single backtick before `` `c/d.md` `` on one line | `a/b.md` and `c/d.md` |
@@ -832,8 +884,12 @@ test per row):
 | E15 | `` `.ai-dev-workflow.yaml` `` (root dotfile with extension, existing) and `` `.gitignore` `` (absent) | only `.ai-dev-workflow.yaml` |
 | E16 | in a matching section: a plain bullet with `` `scripts/a.sh` ``, a prose line with `` `scripts/b.sh` ``, a table row with `` `scripts/c.sh` `` and a blockquote with `` `scripts/d.sh` `` | all four, in order (rule 1a) |
 | E17 | a checklist item `- [ ] edit` with `` `docs/b.md` `` on its continuation line, followed by a nested plain bullet with `` `auth/x.py` `` | `docs/b.md` and `auth/x.py` |
+| E18 | `` `docs/a.md` `` (low) plus `` `auth/session` `` and `` `.github/workflows/new` ``, all absent from the temp root | all three, in order (step 4: new extension-less floor paths are kept) |
+| E19 | `` `Makefile` `` existing at the temp root; `` `Dockerfile` `` absent | only `Makefile` (step 1 keeps it; step 2 drops the absent root token) |
+| E20 | `` `release/notes` `` and `` `origin/x` `` with `release/` and `origin/` existing as temp-root directories | both (no rejection applies under an existing first-segment directory) |
+| E21 | `` `text/plain` `` (absent, no rejection matches) | `text/plain` (accepted over-inclusion, safe direction) |
 
-Rows E1 to E15 place their tokens on plain lines inside the section; the line
+Rows E1 to E15 and E18 to E21 place their tokens on plain lines inside the section; the line
 format does not matter (rule 1a).
 
 **Suppression semantics**: not applicable. The extractor supports no inline
@@ -950,7 +1006,7 @@ what to change):
 | Risk | Likelihood | Impact | Mitigation |
 | --- | --- | --- | --- |
 | Extra remote reads slow every `/run-item` prelude | Medium | Low | D2 caps the share at 30 seconds by default, and D6 stops at the first decision (one GraphQL query for a fresh Backlog item) |
-| Plan extraction over-includes referenced but untouched files (for example a "Not changed" list), so a prediction is too high | Medium | Low | Accepted by design, in the conservative direction (D11): an extra path can only raise the level, so the error is a false "Exceeds max risk", never a false "Within max risk". D11 still rejects non-path tokens and fenced blocks, the label says "prediction", an actual change always wins (BR2), and the outcome is advisory (D10) |
+| Plan extraction over-includes referenced but untouched files (for example a "Not changed" list) or an extension-less non-path token that no rejection lists (for example `text/plain`), so a prediction is too high | Medium | Low | Accepted by design, in the conservative direction (D11): an extra path can only raise the level, so the error is a false "Exceeds max risk", never a false "Within max risk". D11 still rejects non-path tokens and fenced blocks, the label says "prediction", an actual change always wins (BR2), and the outcome is advisory (D10) |
 | Linear-backed items always report Unknown | High for Linear users | Low | The resolver defers PR lookups for Linear (`prEvidenceUnavailable: true`), so D6 step 3 reports `pull request evidence unavailable`, as BR5 requires. Gate 5 is unchanged |
 | A stale local checkout misses a merged plan | Low | Low | D6 step 8 maps a merged plan PR without a local plan file to `evidence_unavailable` instead of `no_evidence` |
 | Teardown race leaves a child process | Low | Low | Concurrency addendum: TERM forwarding plus a share that ends before the global deadline; T4 checks it |
