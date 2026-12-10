@@ -23,9 +23,9 @@ checks for every changed surface (D7).
 
 **Estimated complexity**: S
 
-**Rationale**: documentation-only workflow change across five prose files, one
-existing doc-surface test extended with substring checks, and one changelog
-fragment (D8). No script behavior changes.
+**Rationale**: documentation-only workflow change to the prose files in the
+D1 table, one existing doc-surface test extended with substring checks, and
+one changelog fragment (D8). No script behavior changes.
 
 **Dependencies**: None. #1743 (batch-level preflight before Step 2.5) is open
 with no branch or PR (V14); the brief states this disclosure stays necessary
@@ -95,7 +95,10 @@ Each decision is stated here once; every other section refers to it by label.
   | "no change (already in-flight)" at `<status>` | `unchanged <status>` |
   | Tracker warning (Step 2.5 item 4), or no line for the item | `not-recorded` |
 
-  Every redispatch of the item in the same run carries the same value,
+  When one log line matches two rows (an item added to the board whose line
+  also prints a Status change), the "added to the board" row wins, because
+  the item had no board Status before Step 2.5. Every redispatch of the item
+  in the same run carries the same value,
   because Step 2.5 does not run again. The field is prose handoff metadata;
   no script parses it.
 
@@ -146,8 +149,9 @@ Each decision is stated here once; every other section refers to it by label.
   defines its content; that it is omitted otherwise; and that when it applies
   the run summary's Stops / Blocked entry carries it too. It is written as a
   bold-labelled paragraph, not a list item numbered `4.`, so the existing
-  ordered list is untouched. It adds no `| \`name\` |` table row, so the
-  named-stop parser in `test-worktree-recipe.sh` (V11) reads the same set.
+  ordered list is untouched. It adds no row to the § 4 stop-condition table,
+  so the named-stop check in `test-worktree-recipe.sh` (V11) reads the same
+  set.
 
 - **D5 — Protocol 90 "Known limitation" (AC-4).** The paragraph keeps its
   heading, its statement that Step 2.5 runs before each item's preflight, and
@@ -225,7 +229,7 @@ scripts and `AGENTS.md`/`REVIEW.md`):
 | Protocol 91 `passed`, `passed-unverified`, `no-review-remaining` rows | Exit `0` → dispatch proceeds; no stop | Unchanged; no stop message, no element 4 |
 | `architecture-decision-escalation.md` (8, 205) | `architecture_decision` stop → § 5 element 3 shaping | Unchanged; D1 excludes this stop from element 4 |
 | `STOP: guardrail` emitters in Protocols 01, 02, 03, 93 and `run-bounded-prelude.sh` (V12) | Their own stop conditions → § 5 | Unchanged; none of them is a D1 stop |
-| `test-worktree-recipe.sh` named-stop check (305) | Reads § 4 `| \`name\` |` rows | Unchanged; D4 adds no table row |
+| `test-worktree-recipe.sh` named-stop check (305) | Reads the stop-condition names from § 4 table rows | Unchanged; D4 adds no table row |
 | `README.md` 697, `guardrails-enforcement.md` 17 | Index prose naming § 5 | Unchanged |
 
 No branch is removed or narrowed: the change only adds an element to three
@@ -438,8 +442,9 @@ Protocol 90 "Known limitation" (D5):
 6. Add the changelog fragment (D8). Commit.
 7. Walk the smoke runbook and record results.
 8. Run markdownlint and the heuristic lint on the changed Markdown files and
-   the fragment, and the suites `select-test-suites.sh` selects for the
-   changed files; confirm all pass.
+   the fragment. Run every suite that
+   `git diff --name-only origin/develop | bash scripts/development-workflow/select-test-suites.sh --changed-files -`
+   lists, and confirm all pass.
 9. Residual check before readiness: re-run the V8 and V10 searches on the
    implementation branch and confirm the only surfaces restating the
    preflight stop content are the D1 files.
