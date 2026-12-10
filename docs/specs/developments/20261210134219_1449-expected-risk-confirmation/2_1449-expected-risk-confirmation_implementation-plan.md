@@ -465,8 +465,9 @@ Each decision is stated here once. Every other section refers to it by label.
      whose issue number matches (`extract_github_issue_number`, the same
      lookup the prelude's framework-mode gate uses, V7), file
      `2_*_implementation-plan.md`. The step extracts the plan's paths with
-     `workflow-risk-paths.py --plan-paths --repo-root <root>` (D11), a local
-     read that makes no `gh` or network call. More than one open plan pull
+     `workflow-risk-paths.py --plan-paths --repo-root <root> --plan-path
+     <repo-relative plan path>` (D11), a local read that makes no `gh` or
+     network call. More than one open plan pull
      request, more
      than one matching folder or plan file, a failed read, or a merged
      `implementation-plan/` pull request in scope with no local plan file (a
@@ -602,7 +603,10 @@ Each decision is stated here once. Every other section refers to it by label.
 - **D11 — Plan path extraction: `workflow-risk-paths.py --plan-paths`.** A new
   mode of the existing helper reads a plan document on stdin and prints
   `{"paths": [...]}`. `--repo-root` stays required, because rule 5 checks
-  file existence under it. The mode takes no other argument. The helper
+  file existence under it. The only other argument is the optional
+  `--plan-path <repo-relative path of the plan>`, used to resolve relative
+  Markdown link targets (rule 5b); `--plan-path` is accepted only with
+  `--plan-paths`. The helper
   already owns repository-relative
   path validation (`relative_path`), so every emitted path is one the
   classifier accepts. Rules, applied in this order (parser-risk; edge cases
@@ -614,9 +618,10 @@ Each decision is stated here once. Every other section refers to it by label.
      Deeper headings stay inside. Setext headings are not recognized.
   1a. **Every line in those sections counts.** Checklist items, plain
      bullets, prose, table rows and blockquotes are all read; only fenced
-     blocks are skipped (rule 2). A plan that names a file in any of these
-     formats therefore never has that file dropped from the prediction (BR2
-     "the files the plan names").
+     blocks are skipped (rule 2). Both inline code spans (rules 3 to 5) and
+     plain text (rule 5b) are read, so a file the plan names in any of these
+     formats is extracted unless it falls in the exhaustive drop list below
+     (BR2 "the files the plan names").
   2. **Fenced code blocks are skipped**, including their content and any
      heading-like lines inside them. A fence opens with three or more
      backticks or tildes, indented at most three spaces, and closes with a
@@ -669,10 +674,11 @@ Each decision is stated here once. Every other section refers to it by label.
      also kept, because dropping it could drop a floor match such as
      `scripts/auth` (`*/auth`).
      **What can still be dropped.** This list is the complement of rules 1
-     to 5, so it is exhaustive by construction. Text is never extracted
-     when it is outside a matching section (rule 1), inside a fenced block
-     (rule 2) or not inside an inline code span (rule 3), including a code
-     span that wraps across lines, which rule 3 does not recognize. An inline code
+     to 5b, so it is exhaustive by construction. Text is never extracted
+     when it is outside a matching section (rule 1) or inside a fenced
+     block (rule 2). A code span that wraps across lines is not recognized
+     by rule 3; its unmatched backtick is literal, so its words are read as
+     plain text under rule 5b. An inline code
      span in a matching section, after rule 4's normalization, is dropped
      exactly when one of these holds:
      - it contains a character from R (this covers `<...>` placeholders,
@@ -685,7 +691,49 @@ Each decision is stated here once. Every other section refers to it by label.
      - it has no `/`, is not an existing file, does not match
        `^.+\.[A-Za-z0-9]{1,10}$` and is not one of the six well-known root
        file names.
-     Every other span is kept. The Risks table mirrors this list.
+     Every other span is kept. For plain text (rule 5b), a token is dropped
+     exactly when, after rule 5b's stripping, it fails the R,
+     `relative_path` or digits-and-dots checks, or none of rule 5b's keep
+     conditions holds: that is, it is not an existing file or (with `/`)
+     an existing directory, it has no `/` or its last segment has no
+     extension, and it is not a well-known root file name. In practice
+     plain text drops absent extension-less tokens with `/` that are not
+     existing directories (for example a new `app/auth/` folder mentioned
+     only in prose, or `app/auth/session`), absent root names other than
+     the well-known ones (for example a new `delete-branch.sh` named only
+     in prose), and Markdown link targets with a scheme, a fragment-only
+     target, or a `..` target when `--plan-path` is not given. Inline
+     code remains the reliable way to name such paths. The Risks table
+     mirrors this list.
+  5b. **Plain-text candidates.** Text in a matching section that is outside
+     fences and outside inline code spans (spans are replaced by a space
+     before tokenizing) is also read, with stricter rules than code spans,
+     so that prose such as "and/or" or "client/server" does not become a
+     path:
+     - **Link targets.** Each Markdown link `[text](target)` (optionally
+       with a quoted title) contributes `target` as a candidate when it has
+       no scheme (no `:` before the first `/`) and is not fragment-only
+       (does not start with `#`). Any `#anchor` is removed. A target
+       containing `.` or `..` segments is resolved against the directory of
+       `--plan-path` with `posixpath.normpath`, and kept only if the result
+       stays inside the repository; without `--plan-path`, such a target is
+       dropped. The link text itself is tokenized like other plain text.
+     - **Tokens.** The rest of the line is split on whitespace. From each
+       token, strip leading `(`, `[`, `<`, `'`, `"` and backticks, and
+       trailing `)`, `]`, `>`, `,`, `.`, `;`, `:`, `'`, `"`, `|` and
+       backticks, repeatedly; strip a pair of emphasis markers (`*`, `**`,
+       `_` or `__`) only when the same run appears at both ends; then strip
+       one leading `./`. A leading `.` is kept, so `.github/...` survives.
+     - **Keep** a plain-text candidate only when it passes the same R,
+       `relative_path` and digits-and-dots checks as a code span and one of
+       these holds: (i) it is an existing file, or it contains `/` and is
+       an existing directory; (ii) it contains `/` and its last segment
+       matches `^.+\.[A-Za-z0-9]{1,10}$`; (iii) it is one of the six
+       well-known root file names. An existing directory without `/` (for
+       example the bare word `docs`) is not kept, so common prose words
+       that happen to name root directories do not become paths.
+     Plain-text and code-span paths share rule 6's ordering and
+     de-duplication.
   6. **Order.** Keep the first occurrence of each path, in document order.
   Plans written before this change are read with these rules as they are.
   Plans without a matching heading, or whose matching sections name no path,
@@ -987,7 +1035,7 @@ stage.
       two moved constant definitions and keep the comment that points to
       their new home (D9).
 - [ ] `scripts/development-workflow/workflow-risk-paths.py`: add `--plan-paths`
-      (D11) and update the module docstring ("reads project-owned rules,
+      and its optional `--plan-path` (D11) and update the module docstring ("reads project-owned rules,
       matches evidence, and extracts plan-named paths").
 
 ### Tests
@@ -1220,10 +1268,22 @@ plus the smoke runbook.
   `PY_EXPECTED_RISK_RUNNER` heredoc with a variant that takes the lock
   and stops itself with SIGSTOP, in two variants: before writing its pid
   (still in the worker group, group id not equal to its pid) and after
-  `setsid`. Assertions: the prelude exits `0` in under 9 seconds and
-  prints the section with Unknown and the timeout reason; the marker never
-  appears; and the launcher's group is gone (polled, accepting
-  `ProcessLookupError` or `PermissionError`).
+  `setsid`. The test variant first writes its pid to a `launcher-pid`
+  file. The replaced text is located by sentinel comment lines that the
+  production runner block carries around the literal,
+  `# BEGIN EXPECTED_RISK_LAUNCHER` and `# END EXPECTED_RISK_LAUNCHER`,
+  and the test asserts both sentinels occur exactly once. Fixture stubs:
+  the suite's existing `fixture()` tree with its stub
+  `run-item-scope-resolver.sh` (an item scope with an open implementation
+  pull request) and a logging `gh` stub on `PATH` whose `pr view` and
+  `pr diff` answer normally, so the evidence step reaches the launcher.
+  Assertions: the prelude exits `0` in under 9 seconds and prints the
+  section with Unknown and the timeout reason; the marker never appears;
+  in the after-`setsid` variant the launcher's group is gone (polled,
+  accepting `ProcessLookupError` or `PermissionError`); in the
+  before-pid variant, whose group id is not its pid, the test polls
+  `os.kill(<launcher-pid>, 0)` until it raises `ProcessLookupError` or
+  `PermissionError` instead.
   **Supervisor contract.** The performance suite asserts, on the
   restructured `main(argv)`: the exact timeout stderr line
   `bounded-prelude: result=timeout stage=<stage> budget_seconds=<n>` with
@@ -1283,7 +1343,11 @@ plus the smoke runbook.
   names `docs/a.md` and the new extension-less `auth/session`, which does not
   exist in the fixture checkout, with the same flags: it must report level
   `high`, `Exceeds max risk`, the floor note and `auth/session` as the
-  contributing path.
+  contributing path. A third plan scenario has a code-span `docs/a.md`
+  and, in prose without backticks,
+  `scripts/development-workflow/delete-branch.sh` (absent), with the same
+  flags: it must report level `high`, `Exceeds max risk` and the floor
+  note (BR2, AC4).
 
 **Coverage intent**: T1 covers every parser rule in D11 and each negative
 lookalike class that would otherwise inflate the risk. T2 covers every
@@ -1307,7 +1371,7 @@ part of the product behavior, not a validator for docs).
 | AC1 | T3 row 9 case; T4 e2e open-PR case (text output) | section after `Effective policy:` and before `Human checkpoints:`; `medium`; PR label; `ceiling low (invocation flag)`; `Exceeds max risk`; reason line for the file; `--max-risk medium`; map pointer |
 | AC2 | T3 row 10 case | `Within max risk`; merge-gate reminder; no exceeds advice |
 | AC3 | T3 row 8 cases at `low` and `medium`; T4 Backlog Fast Track scenario | reason `no implementation plan, branch or pull request yet`; hint and pointer only at `low`; `level` null |
-| AC4 | T4 plan scenarios | plan source label; level from plan paths; an open implementation PR wins over a plan |
+| AC4 | T4 plan scenarios; T1 E27 to E33 | plan source label; level from plan paths, including paths named in plain text and link targets (BR2); an open implementation PR wins over a plan; the mixed code-span plus prose-floor plan reports the floor risk, not Within max risk |
 | AC5 | T4 scenarios for rows 3, 4, 6, 7 and 8; prelude exit 0 | each reason; no plan fallback for an empty PR; merged PR with its own head branch still present gives `already_merged` |
 | AC6 | T3 delegated-merge computation cases plus a row 1 case at `high` | `Not compared`; no exceeds or raise-ceiling wording |
 | AC7 | T3 floor-only, floor-plus-uncategorized, workflow-script-only, test-workflow-only cases | floor note and no pointer; pointer for mappable-only sets |
@@ -1330,7 +1394,7 @@ planted-proof practice:
 
 - T1: re-add a branch-kind rejection (`feature`, `fix`, ...) → E6 and the
   `feature/auth` side of E21 fail; re-add a slug or git-ref rejection → E6
-  fails. Reject `[` and `]` again → E5 and E22 fail. Narrow the token class back to `[A-Za-z0-9._@+\[\]-]` → E24 and E25 fail. Drop absent root tokens
+  fails. Reject `[` and `]` again → E5 and E22 fail. Narrow the token class back to `[A-Za-z0-9._@+\[\]-]` → E24 and E25 fail. Drop plain-text extraction (rule 5b) → E27, E29 to E33 and the T4 mixed prose scenario fail (the scenario reports `low` and "Within max risk"). Accept absent extension-less slash tokens in plain text → E28 fails. Strip a leading `.` in plain text → E33 fails. Drop absent root tokens
   in step 2 again → E8, E19 and E23 fail. Restore the existence check for
   extension-less slash tokens → the absent side of E7 and E18 fail, and so
   does the T4 `auth/session` scenario (it reports `low` and "Within max
@@ -1439,6 +1503,13 @@ test per row):
 | E24 | `` `app/routes/auth/$provider.tsx` `` (absent) | kept (`$` is outside R; a floor path under `*/auth/*`) |
 | E25 | `` `app/(marketing)/page.tsx` `` and `` `docs/café.md` `` (absent) | both (parentheses and non-ASCII letters are outside R) |
 | E26 | `` `a/b.md:3` ``, `` `"a/b.md"` ``, `` `/abs/x.md` ``, `` `a\b.md` `` | none (R, `relative_path`) |
+| E27 | `` `docs/a.md` `` in a code span, then prose: "also update scripts/development-workflow/delete-branch.sh as described" (absent) | `docs/a.md` and `scripts/development-workflow/delete-branch.sh` (rule 5b (ii)); the T4 mixed scenario then reports the floor risk |
+| E28 | prose "use and/or, client/server and e.g. TCP/IP" | none (no extension, not existing) |
+| E29 | with `--plan-path docs/specs/developments/f/2_x.md`: `[guide](../../../workflow/x.md#sec)`, `[ext](https://x/y.md)`, `[top](#anchor)`; and `[guide](../../../workflow/x.md)` without `--plan-path` | `docs/workflow/x.md` only for the first link; nothing from the others; nothing without `--plan-path` |
+| E30 | prose "see path/x.md." and "(path/y.md)" and "**path/z.md**" and "path/w.md," | `path/x.md`, `path/y.md`, `path/z.md`, `path/w.md` |
+| E31 | prose bare words `docs` and `scripts` (existing directories), `README.md` (existing file), `notes.md` (absent), `Dockerfile` (absent) | `README.md` and `Dockerfile` only |
+| E32 | prose "scripts/auth" (existing directory in the temp root) and "app/auth" (absent) | `scripts/auth` only (the absent extension-less slash token is the documented plain-text residual) |
+| E33 | prose ".github/workflows/x.yml," | `.github/workflows/x.yml` (leading `.` kept, trailing `,` stripped) |
 
 Rows E1 to E15 and E18 to E26 place their tokens on plain lines inside the section; the line
 format does not matter (rule 1a).
@@ -1580,8 +1651,8 @@ what to change):
 | Risk | Likelihood | Impact | Mitigation |
 | --- | --- | --- | --- |
 | Extra remote reads slow every `/run-item` prelude | Medium | Low | D2 caps the share at 30 seconds by default, and D6 stops at the first decision (one GraphQL query for a fresh Backlog item) |
-| Plan extraction over-includes referenced but untouched files (for example a "Not changed" list) or a token that is not a file (a branch name, ref, slug, `text/plain`, or a JSON field path such as `confirmationSummary.text`), so a prediction is too high | Medium | Low | Accepted by design, in the conservative direction (D11): an extra path can only raise the level, so the error is a false "Exceeds max risk", never a false "Within max risk". D11 keeps only syntactic filters, the label says "prediction", an actual change always wins (BR2), and the outcome is advisory (D10) |
-| Plan extraction still drops a real path written in a form the syntactic filters reject | Low | Medium | Residual by design; this mirrors D11 "What can still be dropped", the complement of rules 1 to 5. Not extracted: text outside a matching section, inside a fence or outside an inline code span (including a code span that wraps across lines, which rule 3 does not recognize). Dropped spans: any containing a character from R (whitespace, backtick, `<`, `>`, `*`, `?`, `:`, `#`, `{`, `}`, `~`, `"`); `relative_path` failures (blank, backslash, control or line-break character, empty, `.` or `..` segment, so a leading or trailing `/`); digits-and-dots-only tokens; and absent root names without `/` that have no extension and are not a well-known root file name. Kept: brackets, `$`, parentheses and other characters outside R, absent slash paths with or without an extension, and absent root names with an extension or a well-known name (E5, E18, E19, E22 to E25). An actual change always wins over a plan (BR2), and the outcome is advisory (D10) |
+| Plan extraction over-includes referenced but untouched files (for example a "Not changed" list) or a token that is not a file (an existing directory named in prose such as `scripts/development-workflow`, a branch name, ref, slug, `text/plain`, or a JSON field path such as `confirmationSummary.text`), so a prediction is too high | Medium | Low | Accepted by design, in the conservative direction (D11): an extra path can only raise the level, so the error is a false "Exceeds max risk", never a false "Within max risk". D11 keeps only syntactic filters, the label says "prediction", an actual change always wins (BR2), and the outcome is advisory (D10) |
+| Plan extraction still drops a real path written in a form the syntactic filters reject | Low | Medium | Residual by design; this mirrors D11 "What can still be dropped", the complement of rules 1 to 5. Not extracted: text outside a matching section, inside a fence or outside an inline code span (including a code span that wraps across lines, which rule 3 does not recognize). Dropped spans: any containing a character from R (whitespace, backtick, `<`, `>`, `*`, `?`, `:`, `#`, `{`, `}`, `~`, `"`); `relative_path` failures (blank, backslash, control or line-break character, empty, `.` or `..` segment, so a leading or trailing `/`); digits-and-dots-only tokens; and absent root names without `/` that have no extension and are not a well-known root file name. Kept: brackets, `$`, parentheses and other characters outside R, absent slash paths with or without an extension, and absent root names with an extension or a well-known name (E5, E18, E19, E22 to E25). In plain text (rule 5b), absent extension-less tokens with `/` that are not existing directories (a new `app/auth/` folder named only in prose), absent root names other than the well-known ones, and link targets with a scheme, fragment-only or unresolved `..` are also dropped; inline code remains the reliable way to name such paths. An actual change always wins over a plan (BR2), and the outcome is advisory (D10) |
 | Linear-backed items always report Unknown | High for Linear users | Low | The resolver defers PR lookups for Linear (`prEvidenceUnavailable: true`), so D6 step 3 reports `pull request evidence unavailable`, as BR5 requires. Gate 5 is unchanged |
 | A stale local checkout misses a merged plan | Low | Low | D6 step 8 maps a merged plan PR without a local plan file to `evidence_unavailable` instead of `no_evidence` |
 | Teardown race leaves a child process | Low | Low | D3 and the concurrency addendum: registration and teardown share one `flock`; the child writes its pid before `setsid`, and `stop_tree()` appends `closing` and reads entries under the lock before signalling, so no timing assumption remains. a lock holder that never releases (stopped or descheduled) is handled by the bounded `LOCK_NB` teardown, which kills it through the worker group or its registry entry. T4 checks a TERM-resistant descendant under the outer timeout, interruptions inside the registration critical section, and a stopped lock holder (case (e)) |
