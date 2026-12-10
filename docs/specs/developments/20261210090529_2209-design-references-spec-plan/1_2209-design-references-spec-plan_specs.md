@@ -206,7 +206,8 @@ unchanged.
   repository type lays it out: `mockups/<app>` for Monorepo apps and Knowledge
   repo, `mockups` for Single app. A declaration without a state means the
   screen as a whole; its link opens the screen's initial state, as the
-  framework's link rule says.
+  framework's link rule says. A declaration that names no mockup, no screen
+  or more than one state is malformed and counts as broken (BR7).
 - **BR3: Every declaration carries a link** that opens it in the mockup: the
   path of the mockup folder's `index.html`, relative to the document that
   declares it, followed by
@@ -231,7 +232,7 @@ unchanged.
   in the pull request belongs to the head it was run on; an older result is
   stale.
 - **BR9: An opted-in spec always has a design references section.** It either
-  lists declarations or states that the item changes no screen.
+  lists declarations or states that the item changes no screen, never both.
 - **BR10: An opted-in plan maps every declaration of its spec**, each to the
   implementation paths and the tasks that build it (never an empty mapping),
   and adds none (D7). When its spec declares no screen, the plan's design
@@ -269,8 +270,8 @@ compare its mapping with those declarations.
 | --- | --- | --- | --- | --- |
 | 1 | Not opted in | Any | Not run | Continues as today (Not applicable) |
 | 2 | Invalid configuration | Any | Not run | Stopped (Invalid configuration; names every block problem) |
-| 3 | Opted in | Section missing, or present with no declaration and no statement that no screen is affected | Not run | Not ready (Section missing; BR9, BR10) |
-| 4 | Opted in | One or more declarations | Any declaration malformed (BR3), Does not resolve or Cannot check | Stopped (Broken references; names each broken declaration) |
+| 3 | Opted in | Section missing, present with neither a declaration nor a statement that no screen is affected, or present with both | Not run | Not ready (Section missing; BR9, BR10) |
+| 4 | Opted in | One or more declarations | Any declaration malformed (BR2, BR3), Does not resolve or Cannot check | Stopped (Broken references; names each broken declaration) |
 | 5 | Opted in | Plan only: the mapping lists, or the plan would change, a screen or state its spec did not declare | Any other | Stopped (Undeclared reference; asks for a spec amendment, D7) |
 | 6 | Opted in | Plan only: a declaration of the spec is missing from the mapping, or is mapped with no path or no task | Any other | Not ready (Mapping incomplete; BR10) |
 | 7 | Opted in | Section states no screen is affected | Nothing to check | Continues (No screens affected) |
@@ -331,7 +332,7 @@ These rules cover what a spec or plan author sees.
 | `not_applicable` | Not applicable | The repository is not opted in; nothing is checked. |
 | `no_screens` | No screens affected | Opted in, and the document says the item changes no screen. |
 | `resolved` | All references resolve | Every declaration resolves. |
-| `section_missing` | Section missing | Opted in, and the spec has no design references section or the plan has no design mapping section, or the section has neither a declaration nor a statement that no screen is affected; the stage is not ready. |
+| `section_missing` | Section missing | Opted in, and the spec has no design references section or the plan has no design mapping section, or the section has neither a declaration nor a statement that no screen is affected, or has both; the stage is not ready. |
 | `broken` | Broken references | One or more declarations are malformed, do not resolve or cannot be checked; the stage stops. |
 | `undeclared_reference` | Undeclared reference | Plan only: the plan maps or would change a screen or state its spec did not declare; the stage stops for a spec amendment. |
 | `mapping_incomplete` | Mapping incomplete | Plan only: a declaration of the spec is not mapped, or has no path or no task; the stage is not ready. |
@@ -393,7 +394,8 @@ configuration or checkpoint policy is needed.
   updating its pull request.
 - [ ] AC3: A spec in an opted-in repository with no design references
   section, or with one that has neither a declaration nor a statement that no
-  screen is affected, is reported as Section missing (not ready); one whose
+  screen is affected, or has both, is reported as Section missing (not
+  ready); one whose
   section states that no screen is affected passes with No screens affected.
 - [ ] AC4: Protocol 01 and the spec template describe the design references
   section (mockup, screen id, state id or whole screen, link in the
