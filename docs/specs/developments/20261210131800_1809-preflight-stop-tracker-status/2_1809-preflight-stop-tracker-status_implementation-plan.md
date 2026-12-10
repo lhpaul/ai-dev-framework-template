@@ -228,7 +228,7 @@ scripts and `AGENTS.md`/`REVIEW.md`):
 | Protocol 91 tooling-failure row (894) | Preflight exit `3` → this row → § 5 | Same as the `blocked` row |
 | Protocol 91 `passed`, `passed-unverified`, `no-review-remaining` rows | Exit `0` → dispatch proceeds; no stop | Unchanged; no stop message, no element 4 |
 | `architecture-decision-escalation.md` (8, 205) | `architecture_decision` stop → § 5 element 3 shaping | Unchanged; D1 excludes this stop from element 4 |
-| `STOP: guardrail` emitters in Protocols 01, 02, 03, 93 and `run-bounded-prelude.sh` (V12) | Their own stop conditions → § 5 | Unchanged; none of them is a D1 stop |
+| `STOP: guardrail` emitters in Protocols 01, 02, 03, 93, Protocol 91's non-preflight stops, and `run-bounded-prelude.sh` (V12) | Their own stop conditions → § 5 | Unchanged; none of them is a D1 stop |
 | `test-worktree-recipe.sh` named-stop check (305) | Reads the stop-condition names from § 4 table rows | Unchanged; D4 adds no table row |
 | `README.md` 697, `guardrails-enforcement.md` 17 | Index prose naming § 5 | Unchanged |
 
@@ -259,7 +259,7 @@ existing stop paths.
 | Assumption surface | Recorded value | Authoritative source | Verified at | Bounded cross-check scope | Result |
 | --- | --- | --- | --- | --- | --- |
 | Approved artifact base | `develop` | Work Item Runner handoff; `origin/develop` equals worktree HEAD (V1) | 2026-12-10T13:18Z, `62c9316a` | this invocation's single item; open PRs into `develop` (V14) | `Verified` |
-| Step 2.5 runs before each item's reviewer preflight | Step 2.5 precedes Protocol 91's preflight in batch runs | Protocol 90 line 726, Protocol 91 line 686 (V5) | 2026-12-10T13:18Z, `62c9316a` | #1743 (the only tracked item that would move the preflight ahead of Step 2.5) and open PRs (V14): #1743 has no PR; #2296 touches only a 2209 spec file | `Verified` |
+| Step 2.5 runs before each item's reviewer preflight | Step 2.5 precedes Protocol 91's preflight in batch runs | Protocol 90 line 726, Protocol 91 line 686 (V5) | 2026-12-10T13:18Z, `62c9316a` | #1743 (named by Protocol 90 line 726 as the owner of a batch-level preflight before Step 2.5) and open PRs (V14): #1743 has no PR; #2296 touches only a 2209 spec file | `Verified` |
 
 ---
 
