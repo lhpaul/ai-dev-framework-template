@@ -66,8 +66,9 @@ Derived by this spec from those sources, and open to override at spec review:
   documentation-stage check accepts only the spec document and its own
   assets folder in a spec pull request, so the framework's home rule cannot
   be followed. This item extends the accepted set for that one case, and only
-  for files under the configured design root. Every other repository, and
-  every other path, is checked exactly as today. **Human confirmation
+  for the design tree's files under the configured design root (the design
+  README, the token file and the mockups folder, BR12). Every other
+  repository, and every other path, is checked exactly as today. **Human confirmation
   requested at spec review**, because it widens what a documentation-stage
   check accepts.
 - **D10: The citation source is the spec's own repository.** The opt-in and
@@ -206,7 +207,8 @@ unchanged.
   repo, `mockups` for Single app. A declaration without a state means the
   screen as a whole.
 - **BR3: Every declaration carries a link** that opens it in the mockup: the
-  repository path of the mockup folder's `index.html` followed by
+  path of the mockup folder's `index.html`, relative to the document that
+  declares it, followed by
   `#screen=<screen_id>&state=<state_id>`, or `#screen=<screen_id>` when no
   state is declared. `screen` is the declared screen id and `state` the
   declared state id of that screen, both as the manifest spells them; the
@@ -237,10 +239,13 @@ unchanged.
   in an opted-in repository a refactor plan that changes a screen declares
   and maps it in the plan under the same rules; one that changes no screen
   says so.
-- **BR12: A spec pull request may change files under the design root only
-  when the repository is opted in with the Knowledge repository home, and
-  only together with a spec document in the same pull request** (D9). Any
-  other non-documentation file is still unexpected in a spec pull request.
+- **BR12: A spec pull request may change design tree files only when the
+  repository is opted in with the Knowledge repository home, and only
+  together with a spec document in the same pull request** (D9). A design
+  tree file is the design README, the token file, or a file under the
+  mockups folder, all under the configured design root. Any other file,
+  including any other file under the design root, is still unexpected in a
+  spec pull request.
 - **BR13: Repositories without the design block see no change** in any
   protocol step, template section, agent or skill behaviour, or check.
 - **BR14: Every agent and skill surface behaves the same.** The Claude,
@@ -255,7 +260,9 @@ unchanged.
 Rows are evaluated in order and the first match decides, so the opt-in
 outcome is evaluated first, then the section, then the check result, then (for
 a plan) the mapping. The section is the design references section of a spec,
-or the design mapping section of a plan.
+or the design mapping section of a plan. For a refactor plan (BR11), which has
+no spec, the declared set is the plan's own declarations, so rows 5 and 6
+compare its mapping with those declarations.
 
 | # | Opt-in outcome | Document | Check result | Stage outcome |
 | --- | --- | --- | --- | --- |
@@ -282,11 +289,14 @@ Applies to the documentation-stage check of a spec pull request.
 | # | Repository | Changed file | Accepted |
 | --- | --- | --- | --- |
 | 1 | Any | The spec document, or its development folder's assets (today's rule) | Yes |
-| 2 | Opted in, Knowledge repository home, spec document changed in the same pull request | A file under the configured design root | Yes |
-| 3 | Not opted in, Product repository home, Invalid configuration, or no spec document changed | A file under the design root | No (unexpected, as today) |
-| 4 | Any | Any other file | No (unexpected, as today) |
+| 2 | Opted in, Knowledge repository home, spec document changed in the same pull request | A design tree file (BR12) | Yes |
+| 3 | Not opted in, Product repository home, Invalid configuration, or no spec document changed | A design tree file (BR12) | No (unexpected, as today) |
+| 4 | Any | Any other file, including any other file under the design root | No (unexpected, as today) |
 
-Rows are evaluated in order; the first match decides.
+Rows are evaluated in order; the first match decides. The opt-in outcome,
+home and design root are read from the versioned configuration at the pull
+request's head, so the result belongs to that head (BR8); a pull request that
+changes the configuration itself is unexpected under row 4.
 
 ## UX Rules
 
@@ -417,12 +427,15 @@ configuration or checkpoint policy is needed.
 
 ### Spec pull request contents
 
-- [ ] AC11: A spec pull request that changes the spec document and a file
-  under the design root is accepted by the documentation-stage check in an
+- [ ] AC11: A spec pull request that changes the spec document and a design
+  tree file (BR12) is accepted by the documentation-stage check in an
   opted-in repository with the Knowledge repository home, and is reported as
   unexpected, as today, in a repository that is not opted in, has the Product
   repository home, or has an invalid block, and when no spec document changes.
-  Proven with a failing case before the change and a passing case after.
+  In the accepted case, a file under the design root that is not a design
+  tree file (for example a script, with the design root set to the
+  repository root) is still reported as unexpected. Proven with a failing
+  case before the change and a passing case after.
 
 ### Parity and safety
 
