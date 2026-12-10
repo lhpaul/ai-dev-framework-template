@@ -888,10 +888,10 @@ Route the script's `OUTCOME` (exit code in parentheses) as follows:
 | --- | --- | --- |
 | `passed` (`0`) | Passed | Dispatch proceeds unchanged. No operator confirmation is collected. |
 | `passed-unverified` (`0`) | Passed, some unverified | Dispatch proceeds. Carry the unverified-platform list into the Work Item Runner summary so the operator can see which coverage was assumed rather than checked. |
-| `blocked` (`1`) | Blocked | Stop before this item's first mutation: no branch, no pull request, no tracker status change on this item's own account. Emit a stop message per `guardrails-enforcement.md` § Stop-Message Contract, naming the exact stop condition `reviewer_preflight_blocked` (see § Named Stop Conditions), this item's identifier (issue number, and the branch/PR the preflight was run against when one exists), and the concrete unblock action — the printed report's platform, disagreement reason, surface (file), setting, and remedy for every `Cannot review` platform. Print this before this item's own output, so it is never mistaken for this item's own later failure. |
-| `prerequisite-failed` (`2`) | Prerequisite not met | Stop before mutation. Emit a stop message per `guardrails-enforcement.md` § Stop-Message Contract, naming the exact stop condition `reviewer_preflight_prerequisite_failed`, this item's identifier, and the concrete unblock action — the specific failed input (base branch, remaining-stage set, or per-stage pull-request state) and how to resolve it before re-running; this is a run-input failure, not a reviewer-configuration verdict. |
+| `blocked` (`1`) | Blocked | Stop before this item's first mutation: no branch, no pull request, no tracker status change on this item's own account. Emit a stop message per `guardrails-enforcement.md` § Stop-Message Contract, naming the exact stop condition `reviewer_preflight_blocked` (see § Named Stop Conditions), this item's identifier (issue number, and the branch/PR the preflight was run against when one exists), and the concrete unblock action — the printed report's platform, disagreement reason, surface (file), setting, and remedy for every `Cannot review` platform. Print this before this item's own output, so it is never mistaken for this item's own later failure. When the handoff carries `BATCH_CONTEXT=true`, also include the fourth element defined in "Batch-dispatch tracker disclosure" below. |
+| `prerequisite-failed` (`2`) | Prerequisite not met | Stop before mutation. Emit a stop message per `guardrails-enforcement.md` § Stop-Message Contract, naming the exact stop condition `reviewer_preflight_prerequisite_failed`, this item's identifier, and the concrete unblock action — the specific failed input (base branch, remaining-stage set, or per-stage pull-request state) and how to resolve it before re-running; this is a run-input failure, not a reviewer-configuration verdict. When the handoff carries `BATCH_CONTEXT=true`, also include the fourth element defined in "Batch-dispatch tracker disclosure" below. |
 | `no-review-remaining` (`0`) | No review remaining | Dispatch proceeds. No per-platform verdict was computed because no lifecycle stage still ahead of this item invokes a reviewer (for example, a resume that only dispatches merge or post-merge cleanup). |
-| (tooling failure, exit `3`) | — | Treat as a stop; the script itself failed rather than reaching a verdict. Emit a stop message per `guardrails-enforcement.md` § Stop-Message Contract, naming the exact stop condition `reviewer_preflight_tooling_failed` (see § Named Stop Conditions — distinct from `reviewer_preflight_prerequisite_failed`, which is reserved for `OUTCOME=prerequisite-failed`), this item's identifier, and the concrete unblock action — fix the reported tooling problem and re-run. |
+| (tooling failure, exit `3`) | — | Treat as a stop; the script itself failed rather than reaching a verdict. Emit a stop message per `guardrails-enforcement.md` § Stop-Message Contract, naming the exact stop condition `reviewer_preflight_tooling_failed` (see § Named Stop Conditions — distinct from `reviewer_preflight_prerequisite_failed`, which is reserved for `OUTCOME=prerequisite-failed`), this item's identifier, and the concrete unblock action — fix the reported tooling problem and re-run. When the handoff carries `BATCH_CONTEXT=true`, also include the fourth element defined in "Batch-dispatch tracker disclosure" below. |
 
 A `Blocked` or `Prerequisite not met` preflight is a stop, exactly like a
 `blocked_duplicate` or `incompatible_reuse_blocked` guard result above: no
@@ -903,6 +903,61 @@ preflight requires. Record `preflight_passed`, `preflight_passed_unverified`,
 `preflight_blocked`, `preflight_prerequisite_failed`, or
 `preflight_no_review_remaining` in the Work Item Runner summary alongside the
 other resume-path records above.
+
+**Batch-dispatch tracker disclosure** (the conditional fourth stop-message
+element of `guardrails-enforcement.md` § 5): when the handoff carries
+`BATCH_CONTEXT=true` and this preflight stops the item as
+`reviewer_preflight_blocked`, `reviewer_preflight_prerequisite_failed`, or
+`reviewer_preflight_tooling_failed`, Protocol 90 Step 2.5 may already have set
+this item's tracker Status before the preflight ran, and this stop leaves that
+Status in place. The stop message then adds a fourth element, after element 3,
+naming the Status Step 2.5 set, the Status the item holds now, and the
+corrective action. Select its form from the handoff's
+`STEP_2_5_TRACKER_TRANSITION` value (Protocol 90 Step 3):
+
+| Handoff value | The stop message states | Corrective action named |
+| --- | --- | --- |
+| `advanced <prior> -> <resulting>` (including `advanced not-on-board -> <resulting>`) | Step 2.5 moved the item from `<prior>` to `<resulting>` before this stop, and the Status it holds now | Chosen by the live read below. When the live Status still equals `<resulting>`: either reset the Status to `<prior>` on the board (for `not-on-board`: remove the item from the board), or leave it at `<resulting>` when the item will be re-run after the unblock action |
+| `unchanged <status>` | Step 2.5 left the Status at `<status>`, which predates this run, and the Status it holds now | None for the tracker |
+| `not-recorded`, field absent, or any other value | The handoff carried no usable Step 2.5 record, and the Status it holds now (or that it could not be re-read) | Check the Portfolio Orchestrator's Step 2.5 log line for this item. If it shows an advance, its two Statuses act as `<prior>` and `<resulting>` (an `added to board` line means `<prior>` is `not-on-board`, whatever Status it prints first) and the first row's live-read cases apply; if it shows "no change", no tracker action; if there is no result line, or only a tracker warning, the Step 2.5 effect is unknown: the human checks the board's Status history for this item; when it shows Step 2.5 moved it, its two Statuses act as `<prior>` and `<resulting>` and the first row's live-read cases apply, so the reset is recommended only while the item still holds `<resulting>` |
+
+- Read "the Status it holds now" with the read-only
+  `get_tracker_status_for_issue` from
+  `scripts/development-workflow/workflow-lib.sh`. A failed read never delays
+  or replaces the stop. In the first row the live read decides the corrective
+  action, so a reset never overwrites later tracker progress:
+  - **Live Status equals `<resulting>`**: name the reset-or-leave action from
+    the table.
+  - **Live Status differs from `<resulting>`**: recommend no reset. Name
+    `<prior>`, `<resulting>` and the live Status, say the Status changed after
+    Step 2.5, and ask the human to decide whether the newer Status is right.
+  - **The read fails, prints nothing, or prints a `TRACKER_ACTION_REQUIRED=`
+    line**: say the Status could not be re-read, name `<resulting>` as the last
+    recorded Status, and recommend a reset only after the human confirms the
+    board still shows `<resulting>`.
+
+  In the second row the live read never changes the action: state the live
+  Status, or that the read failed, and name no tracker action, because Step
+  2.5 changed nothing. In the third row no Status is recorded, so name none:
+  state the live Status, or that the read failed, and point the human to the
+  Step 2.5 log line. When that line shows an advance, its two Statuses drive
+  the same three cases; when the line is missing, the human works from the
+  board's Status history, and a move found there drives the same three cases:
+  a later Status change means no reset is recommended.
+- The runner performs neither corrective action. This stop forbids tracker
+  mutation for the item (see the "A `Blocked` or `Prerequisite not met`
+  preflight is a stop" paragraph above), and the tracker helper
+  never moves Status backward. Leaving the Status is safe because
+  re-dispatching the same stage at its in-flight Status changes nothing
+  ([`tracker-status-mapping.md`](../tracker-status-mapping.md)).
+- Omit the element when the handoff does not carry `BATCH_CONTEXT=true`,
+  including every direct `/run-item` invocation: on the single-item path this
+  preflight runs before the runner's own tracker update ("Pre-dispatch tracker
+  status update (single-item path)" above), so no earlier step advanced the
+  Status. Every other stop condition is unchanged.
+- The element follows element 3. The `blocked` row's rule to print the stop
+  before this item's own output covers it too, and the run summary's Stops /
+  Blocked entry for the item carries the same element.
 
 This gate changes no reviewer gate's own behaviour after it passes: Step 7a
 and Step 7 run exactly as documented below, with the same reviewers, the same
