@@ -125,7 +125,7 @@ Output is `KEY=value` lines, escaped like `workflow_design_opt_in`:
 | `DECLARATION_<n>_DETAIL` | per row that is not Resolves | what is wrong, for example `unknown state` or `link keys out of order` |
 | `ACTION_COUNT`, `ACTION` (repeated) | any item needing action | one line per item (P6) |
 | `CHECKED_HEAD` | always | `git rev-parse HEAD` of the root, or `unknown` |
-| `CHECKED_CLEAN` | always | `true` when `GIT_OPTIONAL_LOCKS=0 git status --porcelain` reports nothing for the document, its spec and the design root; `false` or `unknown` otherwise |
+| `CHECKED_CLEAN` | always | `true` when `GIT_OPTIONAL_LOCKS=0 git status --porcelain` reports nothing for the document, its spec, the design root and `.ai-dev-workflow.yaml` at the root (the check reads the opt-in and design root from that file in the working tree); `false` or `unknown` otherwise |
 
 Exit codes:
 
@@ -871,6 +871,10 @@ manual smoke runbook.
   reversed key order.
 - **Configuration.** Not opted in (the document is not even parsed), invalid
   with several problems named, and the template repository itself.
+- **Head currency (BR8).** `CHECKED_CLEAN=false` when the only uncommitted
+  change is to `.ai-dev-workflow.yaml` (for example a changed `design.root` or
+  a removed design block), while the document, its spec and the design tree
+  are committed; and `true` once that change is committed or reverted.
 - **Safety (AC13).** A before-and-after snapshot of the disposable repository,
   including `.git/index`. Stub `gh`, `curl` and `wget` early in `PATH` that
   record any call, with none expected. An `ast` scan of the module's imports
