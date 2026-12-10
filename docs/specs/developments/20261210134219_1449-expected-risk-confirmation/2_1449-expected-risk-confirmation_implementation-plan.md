@@ -169,13 +169,47 @@ Each decision is stated here once. Every other section refers to it by label.
     after the mask is restored) sees `stopping` set, skips the lock and
     reuses the stored entries for its signals. A signal that arrives before
     the mask is set simply makes that handler the first `stop_tree()` call.
+    **Worker reaping without Popen's lock.** CPython's `Popen.wait()` and
+    `Popen.poll()` take a non-reentrant internal lock (`_waitpid_lock`), so
+    a nested `stop_tree()` that called them while the outer call was inside
+    one would block forever. The supervisor therefore never calls
+    `Popen.poll()`, `Popen.wait()` or `Popen.communicate()`:
+    - the main path waits for the worker by polling
+      `os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)`
+      every 50 ms until the budget expires, and on exit reaps it with
+      `os.waitpid(pid, 0)`; the exit code comes from
+      `os.waitstatus_to_exitcode`, so a worker killed by signal N still
+      exits `128 + N`, as today;
+    - inside `stop_tree()`, the existing reap between TERM and KILL (for
+      macOS's zombie-only group) uses `os.waitpid(pid, os.WNOHANG)`, and the
+      final reap is the named step `reap_worker(pid)`, which calls
+      `os.waitpid(pid, 0)`; both tolerate `ChildProcessError` and set a
+      `worker_reaped` flag, so a second reap is a no-op;
+    - a nested call (`stopping` already set) sends its signals and exits
+      without any wait; the system reaps the worker after the supervisor
+      exits.
+    **Guarantee.** A TERM or INT delivered at any point in `stop_tree()`
+    ends the supervisor after at most the nested call's signals and the
+    existing pause: no call path blocks on a lock the same process holds
+    (neither the registry `flock`, which is never taken with TERM/INT
+    unblocked, nor Popen's wait lock, which is never taken), and the nested
+    call performs no blocking wait.
+    **Unchanged contract.** `main()` sets `sys.excepthook` first, before
+    parsing the budget, exactly as the current block does at its top, so an
+    unexpected supervisor error still prints only
+    `bounded-prelude: result=error stage=supervisor`. The timeout line stays
+    `bounded-prelude: result=timeout stage=<stage> budget_seconds=<n>`, the
+    JSON timeout object and exit `124` stay, invalid budgets still exit
+    `64`, and a worker killed by signal N still maps to exit `128 + N`. T4
+    pins each of these (see "Supervisor contract" in the Testing Strategy).
   - **Runner failures.** A `Popen` exception (including a `preexec_fn`
     failure, which Python reports as `SubprocessError` and which stops the
     child before `exec`) or a child exit status of
     `EXPECTED_RISK_REGISTRY_CLOSED_EXIT` makes the runner exit nonzero,
     which maps to `evidence_unavailable` (internal). The runner blocks
-    SIGTERM and SIGINT around the `Popen` call and restores its mask once
-    `Popen` has returned with the child's pid, so a runner TERM/INT handler
+    SIGTERM and SIGINT around the `Popen` call and restores its mask in a
+    `try`/`finally`, so the mask is restored whether `Popen` returns with
+    the child's pid or raises, so a runner TERM/INT handler
     never runs while the child's pid is unknown: a signal sent in that
     interval stays pending and runs the handler, with the pid, right after.
     The child unblocks the signals for itself (step 0).
@@ -196,9 +230,12 @@ Each decision is stated here once. Every other section refers to it by label.
        locked descriptor (`os.ftruncate(fd, 0)` and one `os.write` of the
        remaining lines, keeping every other line, including `closing`),
        never through a temporary file and rename, then unlock and restore
-       the mask. A `deregistered` flag lets a runner handler that runs
+       the mask (in a `try`/`finally`, so the mask is restored even if a
+       step raises). A `deregistered` flag lets a runner handler that runs
        afterwards skip the steps already done;
-    4. only then reap the leader with `os.waitpid(pid, 0)`.
+    4. only then reap the leader with `os.waitpid(pid, 0)`. The reap is
+       idempotent: it tolerates `ChildProcessError` and sets a `reaped`
+       flag that later paths check first.
     The runner never calls `Popen.poll()`, `Popen.wait()` or
     `Popen.communicate()` before step 4, because each of those can reap the
     leader. Until step 4 the unreaped leader keeps its pid, and with it the
@@ -848,7 +885,9 @@ stage.
       `expected_risk` to the supervisor's stage allowlist (D2); create the
       child-group registry, export `_BOUNDED_PRELUDE_CHILD_GROUPS_FILE` and
       extend `stop_tree()` with `registry_close_and_read()` and the signals to
-      every recorded group, with the signal mask and `stopping` guard, and
+      every recorded group, with the signal mask and `stopping` guard,
+      replace `Popen.wait`/`poll` with `os.waitid`/`os.waitpid` and the named
+      `reap_worker` step, and
       restructure the supervisor block as `main(argv)` with module-level
       helpers (D3); add the `PY_EXPECTED_RISK_RUNNER` runner
       block with `register_child()` and its named steps, `registry_remove()`
@@ -1033,8 +1072,25 @@ plus the smoke runbook.
   (c) re-entrancy: the supervisor's `registry_mark_closing` wrapper writes
   an `in-lock` file and waits for a `go` file. The test waits for
   `in-lock`, sends TERM to the supervisor, then creates `go`. Assertion:
-  the supervisor exits within 5 seconds of `go` (it neither deadlocks nor
-  hangs on its own lock).
+  the supervisor exits within 5 seconds of `go` (the TERM stays pending
+  while the lock is held, then the nested call runs without taking the
+  lock, so it does not block on its own registry lock);
+  (d) final-reap re-entrancy: the test wraps `os.waitpid` in the imported
+  supervisor module so that a blocking call (`options == 0`) on the
+  worker's pid writes an `in-reap` file and waits for a `go` file before
+  delegating. The fake worker exits promptly when signalled. The test
+  waits for `in-reap` (the outer `stop_tree()` is inside `reap_worker`),
+  sends TERM to the supervisor, and asserts it exits within 5 seconds of
+  the TERM, before `go` is created (the nested call performs no wait).
+  **Supervisor contract.** The performance suite asserts, on the
+  restructured `main(argv)`: the exact timeout stderr line
+  `bounded-prelude: result=timeout stage=<stage> budget_seconds=<n>` with
+  exit `124`; the exact line `bounded-prelude: result=error stage=supervisor`
+  when a supervisor helper raises (the test's wrapper raises from the first
+  helper `main()` calls after the hook, so the hook must already be set);
+  exit `64` for an invalid budget; and that a fake worker that kills itself
+  with SIGTERM gives exit `143` (`128 + 15`) when it is reaped through
+  `os.waitid` and `os.waitpid`.
   **Real-runner registration.** The AC14 end-to-end case's slow `gh` stub
   records whether its own process group id (`os.getpgid(0)`) appears as a
   line in the file named by `_BOUNDED_PRELUDE_CHILD_GROUPS_FILE`, and the
@@ -1159,7 +1215,11 @@ planted-proof practice:
   `registry_is_closing` check → interruption case (b) fails (the child
   execs and the marker appears); remove the signal mask and `stopping`
   guard from `stop_tree()` → interruption case (c) hangs until the test's
-  own timeout and fails; read the registry in `stop_tree()`
+  own timeout and fails; replace `reap_worker` with `process.wait()` and
+  let the nested call wait too → interruption case (d) hangs on Popen's
+  wait lock until the test's timeout and fails; move `sys.excepthook`
+  below the budget parsing → the supervisor-contract error-line case
+  fails; read the registry in `stop_tree()`
   without taking the lock, or move `registry_append_pid` after
   `become_group_leader` → interruption case (a) fails (the paused child's
   group is not read, survives, and the marker appears); parse a partial
