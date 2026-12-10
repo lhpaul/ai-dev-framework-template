@@ -149,7 +149,11 @@ applicable, exit 0.
    - `head_config` with `root: .`, and `changed_files` with the design-tree
      paths moved to the root (`README.md`, `tokens.json`,
      `mockups/intent-app/…`) plus `scripts/build.sh`.
-5. Run step 3 with the develop copy of `DOCSTAGE`.
+5. Run step 3 with the develop copy of `DOCSTAGE`: extract it from this
+   repository's checkout (not `R`) with
+   `git archive origin/develop scripts/development-workflow | tar -x -C <tmp>`
+   into a fresh `mktemp -d` folder, so it sources its own `workflow-lib.sh`,
+   and run `<tmp>/scripts/development-workflow/check-documentation-stage-alignment.sh`.
 
 **Expected result**:
 
@@ -159,8 +163,9 @@ applicable, exit 0.
 - Step 4, `design/notes.txt`: `mismatch` listing only that file.
 - Step 4, root `.`: `mismatch` listing only `scripts/build.sh`.
 - With no `design` block, the JSON has no `design_opt_in` field.
-- Step 5: the develop copy reports `mismatch` for step 3's input, which is
-  the fail-before evidence.
+- Step 5: the develop copy reports `mismatch` (exit 8) for step 3's input,
+  which is the fail-before evidence. Any other exit is a setup error, not
+  evidence.
 
 ### Step 6: Not opted in and invalid configuration
 

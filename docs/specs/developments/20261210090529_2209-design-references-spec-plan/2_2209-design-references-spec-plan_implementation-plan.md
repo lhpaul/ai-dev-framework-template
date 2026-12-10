@@ -474,15 +474,20 @@ creates a disposable Git repository in `mktemp -d`:
 The suite honours `DOC_STAGE_CHECKER=<path>` (default: the repository
 script). The implementation PR records the planted proof in its description:
 
-- Run the AC11 cases with `DOC_STAGE_CHECKER` pointing at the develop copy
-  (`git show origin/develop:scripts/development-workflow/check-documentation-stage-alignment.sh`
-  written to a private temp file). The accepted case must FAIL there: the old
-  checker reports `mismatch`.
+- Extract the develop scripts folder into a private `mktemp -d` folder with
+  `git archive origin/develop scripts/development-workflow | tar -x -C <tmp>`.
+  The checker sources `workflow-lib.sh` from its own folder, so a lone copy of
+  the script exits 1 on the missing library instead of answering.
+- Run the AC11 cases with `DOC_STAGE_CHECKER` pointing at
+  `<tmp>/scripts/development-workflow/check-documentation-stage-alignment.sh`.
+  The accepted case must FAIL there because the old checker reports
+  `mismatch` (exit 8), not because of any other exit.
 - Run them against the changed script. They must PASS.
 
-Each Protocol 02 planted-proof obligation applies to exactly these changed
-checks, and the proofs are recorded in the implementation PR before
-readiness:
+Each planted-violation proof obligation (`REVIEW.md`, "Planted-violation
+proof"; `docs/best-practices/3-testing.md`, "Planted-Violation Proofs")
+applies to exactly these changed checks, and the proofs are recorded in the
+implementation PR before readiness:
 
 - the reference check, proved by the AC2 broken cases;
 - the parity suite, proved by planted removal;
@@ -507,7 +512,7 @@ readiness:
 | AC11 | P9, P14 | AC11 matrix with the planted fail-before proof; runbook Step 5 |
 | AC12 | P12 | parity suite and planted removal; runbook Step 8 |
 | AC13 | P1, P3 | snapshot, stub-network and import-allowlist cases |
-| AC14 | Implementation Order step 9 | full workflow suites; existing T-template case (V19) |
+| AC14 | Implementation Order step 9 | step 9 suites, plus the implementation PR's CI workflow-test run selected by `select-test-suites.sh` (V13); existing T-template case (V19) |
 
 ---
 
@@ -585,7 +590,7 @@ start), on 2026-12-10.
 | V1 | Spec-stage surfaces | `git grep -l "01-generate-spec-protocol" -- .claude .cursor .codex .agents` | `.claude/agents/product-manager.md`, `.codex/skills/workflow-spec-writer/SKILL.md`, `.cursor/agents/product-manager.md`, `.cursor/commands/generate-new-feature.md`, `.cursor/rules/workflow.mdc` |
 | V2 | Plan-stage surfaces | `git grep -l "02-generate-implementation-plan-protocol" -- .claude .cursor .codex .agents` | `.claude/agents/tech-lead.md`, `.codex/skills/workflow-plan-writer/SKILL.md`, `.cursor/agents/tech-lead.md`, `.cursor/commands/generate-implementation-plan.md`, `.cursor/rules/workflow.mdc` |
 | V3 | Protocol 02 cross-cutting live search | `grep -rl "02-generate-implementation-plan-protocol\|03-implement-development-protocol" .claude/agents/ .cursor/agents/ .codex/skills/` | `.claude/agents/tech-lead.md`, `.cursor/agents/developer.md`, `.cursor/agents/tech-lead.md`, `.codex/skills/workflow-plan-writer/SKILL.md`, `.claude/agents/developer.md`, `.codex/skills/workflow-implementer/SKILL.md` |
-| V4 | DSH and repo-scoped skill paths | `git ls-files -s .agents/skills/workflow-spec-writer .agents/skills/workflow-plan-writer` | both mode `120000` (symlinks) to `../../.codex/skills/workflow-spec-writer` and `../../.codex/skills/workflow-plan-writer`; DSH dispatches these shared skills (`integrations/dsh.md`, "Subagent model selection") |
+| V4 | DSH and repo-scoped skill paths | `git ls-files -s .agents/skills/workflow-spec-writer .agents/skills/workflow-plan-writer` | both mode `120000` (symlinks) to `../../.codex/skills/workflow-spec-writer` and `../../.codex/skills/workflow-plan-writer`; the DSH column of the AGENTS.md Workflow Commands table names the `workflow-spec-writer` and `workflow-plan-writer` skills for Write Spec and Write Plan (`grep -n -e "Write Spec" -e "Write Plan" AGENTS.md`, lines 73 and 74) |
 | V5 | No reference check or section exists | `git grep -n -i "design references\|design mapping\|design-reference" -- scripts docs/workflow .claude .cursor .codex REVIEW.md AGENTS.md`; `git ls-files 'scripts/development-workflow/*design*'` | Only prose about graphical design assets: `design-assets.md`, `smoke-tester.md` (Claude and Cursor), workflow `README.md`, Protocol 00. No `Design References` or `Design Mapping` heading, and the `ls-files` listing returns only paths under `scripts/development-workflow/tests/` (the #2206 fixture files and `test-workflow-design-opt-in.sh`), so no design script exists beside the other helpers |
 | V6 | No protocol, template or surface cites `screen_id` | `git grep -l "screen_id" -- docs/workflow/development-workflow/protocols docs/workflow/development-workflow/templates .claude .cursor .codex` | no match (exit 1) |
 | V7 | Documentation-stage check consumers | `git grep -n "check-documentation-stage-alignment" -- ':!docs/specs/developments' ':!CHANGELOG.md' ':!scripts/development-workflow/tests/fixtures'` | Protocol 91 Check 3.7 (runs `--pr --json`, branches on exit 8 and non-zero); Protocol 92 readiness checklist and `needs-fixes` conditions; Protocol 03 step 4 (`--pr`); `.claude`, `.cursor` `automated-reviewer-loop.md`, `developer.md`, `tech-lead.md`; `.codex/skills/workflow-plan-writer` and `workflow-reviewer-loop` (prose pointers); two smoke runbooks (1206, 1312) running its suite; `sync-manifest.yaml` exemption reasons; its own test suite; the script itself; `workflow-lib.sh` line 5152, a comment on a helper the check calls (not a consumer) |
@@ -624,7 +629,7 @@ each consumer after P9:
 | --- | --- | --- |
 | Protocol 91 Check 3.7 | `--pr --json`, then branch on exit 8, then other non-zero | Opted-in Knowledge spec PR whose only extra files are design-tree files: exit 0, so Step 8a continues to the next check. Before the change it was exit 8, then `needs-fixes`. Every other PR keeps its exit code. A failed configuration read stays exit 8 (P9 step 6) and is never a new exit 10. |
 | Protocol 92 readiness checklist and `needs-fixes` conditions | reads Protocol 91's result | Same as the Protocol 91 row; text unchanged |
-| Protocol 03 step 4 | `--pr` text mode | Same exit codes. Text output gains `DESIGN_OPT_IN=` only for opted-in or invalid spec PRs that reached P9 step 2 |
+| Protocol 03 step 4 | `--pr` text mode | Same exit codes. Text output gains `DESIGN_OPT_IN=` only in the cases P9 step 7 names |
 | Agent and skill prose pointers (V7) | no invocation | Unchanged |
 | Smoke runbooks 1206 and 1312 | run the suite | The suite still passes. Existing cases are unchanged; one live mock argv changes (V14) |
 
@@ -738,9 +743,9 @@ Shell contract: `bash`.
 
 - [ ] `scripts/development-workflow/README.md`: a `design-reference-check.sh`
   section after `mockup-manifest-verify.sh`, with arguments, keys, exit codes
-  and suite. Add one sentence on the BR12 exception where the readiness
-  helpers are described, or a new short section for the documentation-stage
-  check if none exists.
+  and suite. Add a new short `check-documentation-stage-alignment.sh` section
+  stating the BR12 exception. The README has no section for that check today
+  (V7 lists no README match).
 - [ ] `docs/workflow/development-workflow/README.md`: extend the
   `mockup-framework.md` bullet with "and how specs and plans cite screens and
   states".
