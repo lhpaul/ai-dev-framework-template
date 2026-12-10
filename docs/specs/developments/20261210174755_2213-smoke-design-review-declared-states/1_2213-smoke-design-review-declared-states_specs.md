@@ -104,9 +104,11 @@ Derived by this spec from those sources, and open to override at spec review
 - **D12: An unreachable implementation keeps today's rule.** When the running
   application cannot be reached (no preview, provider unavailable), the design
   review is Skipped as today and says which declarations it could not compare.
-  With no browser provider the review can open neither side, so that case is
-  Skipped too, never Blocked. Only the design side being unreachable while the
-  review can open pages is Blocked.
+  An invalid design block or declarations that cannot be read are Blocked
+  first, with or without a browser provider (BR1, BR3). Once the declarations
+  resolve, with no browser provider the review can open neither side, so that
+  case is Skipped too, never Blocked; only the design side being unreachable
+  while the review can open pages is Blocked.
 
 ## Use Cases
 
