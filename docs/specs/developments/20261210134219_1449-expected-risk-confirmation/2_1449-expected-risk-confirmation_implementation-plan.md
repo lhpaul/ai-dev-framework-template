@@ -325,33 +325,47 @@ Each decision is stated here once. Every other section refers to it by label.
      opener is literal. Every span on a line is a candidate.
   4. **Normalization.** Trim the span text. Strip one leading `./`.
   5. **Acceptance (syntactic only).** A token is a candidate only when it
-     matches `^[A-Za-z0-9._@+-]+(/[A-Za-z0-9._@+-]+)*$`, so whitespace, `:`,
-     `#`, `<`, `>`, `[`, `]`, `{`, `}`, `*`, `?`, `~`, a trailing `/` or `://`
-     reject it (placeholders, globs, URLs with a scheme, and directory
-     mentions written with a trailing `/`); it passes `relative_path` (no `.`
-     or `..` segments); and it does not consist only of digits and dots. A
-     candidate is then:
+     matches `^[A-Za-z0-9._@+\[\]-]+(/[A-Za-z0-9._@+\[\]-]+)*$`, so
+     whitespace, `:`, `#`, `<`, `>`, `{`, `}`, `*`, `?`, `~`, a trailing `/`
+     or `://` reject it (`<...>` placeholders, globs, URLs with a scheme, and
+     directory mentions written with a trailing `/`); it passes
+     `relative_path` (no `.` or `..` segments); and it does not consist only
+     of digits and dots. Square brackets are allowed, so framework route
+     files such as `app/api/auth/[...nextauth]/route.ts` (floor `*/auth/*`)
+     are kept; a bracket placeholder such as
+     `docs/specs/developments/[timestamp]_x/1.md` is then classified by its
+     directory, which is harmless. A candidate is then:
      1. kept when `<repo-root>/<token>` is an existing file. This covers root
-        files such as `REVIEW.md` and `Makefile` and existing extension-less
-        files such as `hooks/pre-commit`;
-     2. dropped when it has no `/` and is not an existing file. This keeps
-        JSON field paths (`policyRecommendation.expectedRisk`) and bare words
-        out;
+        files such as `REVIEW.md` and existing extension-less files such as
+        `hooks/pre-commit`;
+     2. for a token without `/` that is not an existing file: kept when its
+        name has an extension (matches `^.+\.[A-Za-z0-9]{1,10}$`, for example
+        a new `delete-branch.sh` or `NOTES.md`) or is one of the well-known
+        extension-less root file names `Dockerfile`, `Makefile`, `Procfile`,
+        `Gemfile`, `Jenkinsfile` and `LICENSE`; dropped otherwise (bare
+        words, `.gitignore`-style dotfiles without an extension);
      3. kept in every other case: any token with a `/`, with or without an
         extension, whether or not it exists. A plan's new extension-less file
         (`auth/session`, `.github/workflows/new`) therefore reaches the
         classifier although the checkout does not have it yet (BR2).
      There are no semantic rejections. Branch names (`fix/1449-x`), git refs
-     (`origin/develop`), repository slugs (`owner/repo`) and similar
-     slash tokens mentioned in a change section are kept and classified as
-     uncategorized paths (`medium`). That over-inclusion is accepted: it is
-     advisory (D10) and in the safe direction (see "Conservative direction"
-     below). The result: no file path that a change section names in an
-     inline code span outside a fence can be dropped, so no floor path written
-     that way is missed. A token that names an existing directory (no
-     trailing `/`) is also kept. Dropping it would be simpler for the
-     classifier input but could drop a floor match such as `scripts/auth`
-     (`*/auth`), so it stays.
+     (`origin/develop`), repository slugs (`owner/repo`) and similar slash
+     tokens mentioned in a change section are kept and classified as
+     uncategorized paths (`medium`). So is a JSON field path whose last part
+     looks like an extension (`confirmationSummary.text`); one whose last part
+     is longer than ten characters or contains `_`
+     (`policyRecommendation.expectedRisk`) is still dropped by step 2. That
+     over-inclusion is accepted: it is advisory (D10) and in the safe
+     direction (see "Conservative direction" below). A token that names an
+     existing directory (no trailing `/`) is also kept, because dropping it
+     could drop a floor match such as `scripts/auth` (`*/auth`).
+     **What can still be dropped.** Only these: fenced content; `<...>`
+     placeholders; globs (`*`, `?`); URLs with a scheme; directory mentions
+     with a trailing `/`; tokens with whitespace or `:`, `#`, `{`, `}` or `~`;
+     and absent root tokens without `/` that have no extension and are not a
+     well-known root file name. Any other file path that a change section
+     names in an inline code span is kept. The Risks table lists these
+     residual cases.
   6. **Order.** Keep the first occurrence of each path, in document order.
   Plans written before this change are read with these rules as they are.
   Plans without a matching heading, or whose matching sections name no path,
@@ -818,13 +832,14 @@ For each new check, the implementation PR description records one planted
 failure on a real input and its pass after revert, per the repository's
 planted-proof practice:
 
-- T1: re-add any semantic rejection (for example a branch-kind prefix such
-  as `feature`/`fix`, or a slug rule) → E6 and the `feature/auth` side of
-  E21 fail. Restore the existence check for extension-less slash tokens →
-  the absent side of E7 and E18 fail, and so does the T4 `auth/session`
-  scenario (it reports `low` and "Within max risk"). Restore the
-  checklist-only filter → E16 and E17 fail, and so does the T4 plain-bullet
-  scenario (it reports `low` and "Within max risk").
+- T1: re-add a branch-kind rejection (`feature`, `fix`, ...) → E6 and the
+  `feature/auth` side of E21 fail; re-add a slug or git-ref rejection → E6
+  fails. Reject `[` and `]` again → E5 and E22 fail. Drop absent root tokens
+  in step 2 again → E8, E19 and E23 fail. Restore the existence check for
+  extension-less slash tokens → the absent side of E7 and E18 fail, and so
+  does the T4 `auth/session` scenario (it reports `low` and "Within max
+  risk"). Restore the checklist-only filter → E16 and E17 fail, and so does
+  the T4 plain-bullet scenario (it reports `low` and "Within max risk").
 - T2: drop `floor` from the `files` entries → the protected-path case fails.
 - T3: show the map pointer regardless of floors → the AC7 floor cases fail;
   compare ceiling against `maxRiskLine` instead of `ceiling.value` → the AC13
@@ -860,10 +875,10 @@ test per row):
 | E2 | the same path twice | one entry |
 | E3 | `` `./scripts/a.sh` `` | `scripts/a.sh` |
 | E4 | `` `scripts/a.sh:12` ``, `` `docs/b.md#anchor` `` | none |
-| E5 | `` `docs/specs/developments/[timestamp]_x/1.md` ``, `` `changelog.d/<item>.md` ``, `` `scripts/*.sh` `` | none (placeholders and globs) |
-| E6 | `` `fix/1449-x` ``, `` `implementation-plan/1449-x` ``, `` `owner/repo` ``, `` `origin/develop` ``, `` `refs/heads/main` ``, `` `github.com/a/b` `` (all absent) and `` `policyRecommendation.expectedRisk` `` | every slash token, in order (kept as uncategorized over-inclusion, rule 5 step 3); not `policyRecommendation.expectedRisk` (step 2) |
+| E5 | `` `docs/specs/developments/[timestamp]_x/1.md` ``, `` `changelog.d/<item>.md` ``, `` `scripts/*.sh` `` | only the bracket path (brackets allowed; `<...>` placeholders and globs rejected) |
+| E6 | `` `fix/1449-x` ``, `` `implementation-plan/1449-x` ``, `` `owner/repo` ``, `` `origin/develop` ``, `` `refs/heads/main` ``, `` `github.com/a/b` `` (all absent), `` `confirmationSummary.text` `` and `` `policyRecommendation.expectedRisk` `` | every slash token and `confirmationSummary.text`, in order (kept as uncategorized over-inclusion, rule 5 steps 2 and 3); not `policyRecommendation.expectedRisk` (its last part is longer than ten characters, step 2) |
 | E7 | `` `hooks/pre-commit` `` existing in the temp root; same token absent | accepted in both cases (step 1, then step 3) |
-| E8 | `` `REVIEW.md` `` existing at the temp root; `` `NOTES.md` `` absent | only `REVIEW.md` |
+| E8 | `` `REVIEW.md` `` existing at the temp root; `` `NOTES.md` `` absent; `` `notes` `` absent | `REVIEW.md` and `NOTES.md` (step 2 keeps an absent root name with an extension); not `notes` |
 | E9 | `` `docs/workflow/` `` (trailing slash), `` `https://x/y.md` ``, `` `1.0.1` ``, `` `../x.md` `` | none |
 | E10 | ` `` `a/b.md` `` ` (double-backtick span) and an unmatched single backtick before `` `c/d.md` `` on one line | `a/b.md` and `c/d.md` |
 | E11 | paths inside a fenced block (backticks and tildes) and a `## Layer-by-Layer` line inside the fence | none from the fence; a 4-backtick fence closed by 5 backticks also counts as closed |
@@ -874,11 +889,13 @@ test per row):
 | E16 | in a matching section: a plain bullet with `` `scripts/a.sh` ``, a prose line with `` `scripts/b.sh` ``, a table row with `` `scripts/c.sh` `` and a blockquote with `` `scripts/d.sh` `` | all four, in order (rule 1a) |
 | E17 | a checklist item `- [ ] edit` with `` `docs/b.md` `` on its continuation line, followed by a nested plain bullet with `` `auth/x.py` `` | `docs/b.md` and `auth/x.py` |
 | E18 | `` `docs/a.md` `` (low) plus `` `auth/session` `` and `` `.github/workflows/new` ``, all absent from the temp root | all three, in order (step 3: new extension-less floor paths are kept) |
-| E19 | `` `Makefile` `` existing at the temp root; `` `Dockerfile` `` absent | only `Makefile` (step 1 keeps it; step 2 drops the absent root token) |
+| E19 | `` `Makefile` `` existing at the temp root; `` `Dockerfile` `` and `` `Procfile` `` absent; `` `Buildfile` `` absent | `Makefile`, `Dockerfile` and `Procfile` (steps 1 and 2: well-known names are kept when absent); not `Buildfile` |
 | E20 | `` `scripts/auth` `` where `scripts/auth/` is an existing temp-root directory | `scripts/auth` (an existing directory without a trailing `/` is kept, rule 5) |
 | E21 | `` `feature/auth` `` and `` `text/plain` `` (both absent) | both (no semantic rejection; `feature/auth` is a floor path) |
+| E22 | `` `app/api/auth/[...nextauth]/route.ts` `` (absent) | kept (brackets allowed; a floor path under `*/auth/*`) |
+| E23 | `` `delete-branch.sh` `` and `` `Dockerfile` `` absent at the temp root, with `` `docs/a.md` `` | all three (step 2); `delete-branch.sh` is a floor path (`*delete-branch*`) and `Dockerfile` is uncategorized `medium` |
 
-Rows E1 to E15 and E18 to E21 place their tokens on plain lines inside the section; the line
+Rows E1 to E15 and E18 to E23 place their tokens on plain lines inside the section; the line
 format does not matter (rule 1a).
 
 **Suppression semantics**: not applicable. The extractor supports no inline
@@ -995,7 +1012,8 @@ what to change):
 | Risk | Likelihood | Impact | Mitigation |
 | --- | --- | --- | --- |
 | Extra remote reads slow every `/run-item` prelude | Medium | Low | D2 caps the share at 30 seconds by default, and D6 stops at the first decision (one GraphQL query for a fresh Backlog item) |
-| Plan extraction over-includes referenced but untouched files (for example a "Not changed" list) or a slash token that is not a file (a branch name, ref, slug or `text/plain`), so a prediction is too high | Medium | Low | Accepted by design, in the conservative direction (D11): an extra path can only raise the level, so the error is a false "Exceeds max risk", never a false "Within max risk". D11 keeps only syntactic filters (fences, placeholders, globs, URLs with a scheme, absent tokens without `/`), the label says "prediction", an actual change always wins (BR2), and the outcome is advisory (D10) |
+| Plan extraction over-includes referenced but untouched files (for example a "Not changed" list) or a token that is not a file (a branch name, ref, slug, `text/plain`, or a JSON field path such as `confirmationSummary.text`), so a prediction is too high | Medium | Low | Accepted by design, in the conservative direction (D11): an extra path can only raise the level, so the error is a false "Exceeds max risk", never a false "Within max risk". D11 keeps only syntactic filters, the label says "prediction", an actual change always wins (BR2), and the outcome is advisory (D10) |
+| Plan extraction still drops a real path written in a form the syntactic filters reject | Low | Medium | Residual by design (D11 "What can still be dropped"): fenced content; `<...>` placeholders; globs (`*`, `?`); URLs with a scheme; trailing-`/` directory mentions; tokens with whitespace, `:`, `#`, `{`, `}` or `~`; and absent root tokens without `/` that have no extension and are not a well-known root file name. Square brackets, absent extension-less slash paths and absent root names with an extension or a well-known name are kept (E5, E18, E19, E22, E23). An actual change always wins over a plan (BR2), and the outcome is advisory (D10) |
 | Linear-backed items always report Unknown | High for Linear users | Low | The resolver defers PR lookups for Linear (`prEvidenceUnavailable: true`), so D6 step 3 reports `pull request evidence unavailable`, as BR5 requires. Gate 5 is unchanged |
 | A stale local checkout misses a merged plan | Low | Low | D6 step 8 maps a merged plan PR without a local plan file to `evidence_unavailable` instead of `no_evidence` |
 | Teardown race leaves a child process | Low | Low | Concurrency addendum: TERM forwarding plus a share that ends before the global deadline; T4 checks it |
