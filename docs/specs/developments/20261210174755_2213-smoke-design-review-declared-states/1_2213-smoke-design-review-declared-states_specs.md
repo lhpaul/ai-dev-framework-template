@@ -57,17 +57,21 @@ reopened:
 - **D6: The review gate in `REVIEW.md` is #2212**, and the design-assets
   convention is #2210. This item edits neither.
 
-Derived by this spec from those sources, and open to override at spec review:
+Derived by this spec from those sources, and open to override at spec review
+(D7 and D10 were decided by Luis on 2026-12-10):
 
 - **D7: Codex and DSH get the design review surface, not an exclusion.** The
   brief allows either. DSH already reviews through the skills Codex uses, so
   one shared design review skill serves both, as the spec, plan and code
   review skills do today. Excluding them would leave the declared-state
-  review, and its Blocked rule, missing on two of the four runners. One
-  consequence reaches repositories that are not opted in: a Codex or DSH
-  runner there gains today's frontend-file design review, which it had no
-  surface for. The review's trigger, page choice and verdicts are today's;
-  only the runner that can carry it out changes (BR14).
+  review, and its Blocked rule, missing on two of the four runners. The new
+  Codex and DSH surface acts only in a repository that has the design block:
+  opted in, where it carries out the whole design review of this spec, or
+  invalid configuration, which it reports Blocked (BR1). In a repository
+  without the design block it does nothing, so a Codex or DSH runner there
+  keeps today's behaviour, and nothing changes on any surface (BR14).
+  **Aprobada por Luis el 2026-12-10** (option A: the new surface applies only
+  to repositories with the design block).
 - **D8: In an opted-in repository the declared set decides what the design
   review opens.** When the item declares one or more states, the review opens
   exactly those, whether or not the changed files look like frontend files.
@@ -87,7 +91,9 @@ Derived by this spec from those sources, and open to override at spec review:
   request from being marked ready for human review, exactly as Needs Revision
   does today: until a later review clears it or a human explicitly accepts it
   (Protocol 91, BR-5). The runner never turns it into Approved and never
-  accepts it on a human's behalf.
+  accepts it on a human's behalf, and a later Skipped review does not clear
+  it. **Aprobada por Luis el 2026-12-10** (option A: Blocked follows the same
+  release rule as Needs Revision).
 - **D11: A declared state that differs from its declaration is a review
   finding.** When the implementation does not show what a declaration says
   changes, the design review verdict is Needs Revision, and the smoke step
@@ -305,15 +311,15 @@ its verdicts Approved, Needs Revision and Skipped.
   accepts it, as Protocol 91 allows for Needs Revision today (D10). A later
   Skipped review compared nothing, so it does not clear an earlier Blocked or
   Needs Revision. The runner never changes a Blocked verdict and never
-  accepts one itself.
+  accepts one itself. Aprobada por Luis el 2026-12-10 (D10, option A).
 - **BR13: The design review stays a visual review.** No pixel threshold, image
   diff, capture tool or comparison script is added (D5). Today's console-error
   and accessibility checks still apply to every implementation page opened.
 - **BR14: Repositories without the design block see no change** in the smoke
   protocol, the runbook template's required steps, the design review's
   trigger, page choice, verdicts or comment, or the Work Item Runner's
-  handling of it. The one addition they see is that a Codex or DSH runner can
-  now carry out that unchanged design review (D7).
+  handling of it, on any surface: the new Codex and DSH design review surface
+  does nothing in them (D7, aprobada por Luis el 2026-12-10).
 - **BR15: Every surface states the same rules.** The design review surfaces
   for Claude Code, Cursor, Codex and DSH, and the smoke tester surfaces for
   Claude Code and Cursor, state the same rules and point at the same protocol
@@ -493,9 +499,9 @@ manifest, reviewer configuration or checkpoint policy is needed.
 
 - [ ] AC9: In a repository without the design block, Protocol 04, the runbook
   template's required steps, the design review trigger, page choice, verdicts
-  and comment, and Protocol 91's handling of them are unchanged apart from
-  the Codex and DSH surface of D7 (BR14), and the template itself remains not
-  opted in.
+  and comment, and Protocol 91's handling of them are unchanged on every
+  surface, and the Codex and DSH design review surface does nothing there
+  (BR14, D7), and the template itself remains not opted in.
 - [ ] AC10: In a repository whose design block is invalid, the protocols say
   the design review is Blocked and the smoke run BLOCKED, naming every block
   problem (BR1).
@@ -503,7 +509,8 @@ manifest, reviewer configuration or checkpoint policy is needed.
 ### Parity and safety
 
 - [ ] AC11: Claude Code, Cursor, Codex and DSH each have a design review
-  surface; all four, and the Claude Code and Cursor smoke tester surfaces,
+  surface (for Codex and DSH, acting only when the design block is present,
+  D7); all four, and the Claude Code and Cursor smoke tester surfaces,
   carry the declared-state rules and point to the protocol text, and an
   automated check fails when one surface drops them (BR15, D7).
 - [ ] AC12: No capture, image comparison or pixel tooling is added, and the
