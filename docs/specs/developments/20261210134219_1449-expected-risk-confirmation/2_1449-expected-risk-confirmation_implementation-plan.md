@@ -101,10 +101,14 @@ Each decision is stated here once. Every other section refers to it by label.
     `workflow-risk-paths.py --plan-paths`) runs through one helper,
     `workflow_expected_risk_call <deadline> <output-file> <argv>...`, in
     `workflow-lib.sh`. It is a bash function that runs a short inline Python
-    block (quoted heredoc `PY_EXPECTED_RISK_CALL`) with `python3 -I` as an
-    ordinary child of the worker shell, with stdin, stdout and stderr all
-    redirected to `/dev/null`, so nothing it starts inherits the prelude's
-    own output. The Python block:
+    block as an ordinary child of the worker shell. It reads the quoted
+    heredoc `PY_EXPECTED_RISK_CALL` into a local variable (`src`) and runs
+    `python3 -I -c "$src" "$deadline" "$out" "$@" </dev/null >/dev/null 2>&1 || status=$?`
+    after `status=0`, so a nonzero status never trips `set -e` and nothing
+    the helper starts inherits the prelude's own output. The deadline is
+    computed once by the stage as `$(( $(date +%s) + share ))` (bash 3.2 has
+    no `EPOCHSECONDS`; the whole-second floor can only shorten the share by
+    under a second, the safe direction). The Python block:
     1. returns `124` without starting anything when
        `deadline - time.time() <= 0`;
     2. starts the command with `subprocess.Popen(argv, stdin=DEVNULL,
@@ -141,11 +145,14 @@ Each decision is stated here once. Every other section refers to it by label.
     (V5) therefore reaches them. `run-bounded-prelude.sh` gains only
     `expected_risk` in the stage allowlist (D2); its supervisor block,
     `stop_tree()` and worker environment are unchanged.
-  - **Accepted residual.** A helper process that `gh` itself spawns can
-    outlive a killed `gh` call. It stays in the worker group, so on an outer
-    timeout the supervisor's teardown reaches it; after a successful
+  - **Accepted residual.** Any descendant of a killed call can outlive it,
+    because the SIGKILL goes to the direct child only: for example a helper
+    that `gh` spawns, or the `python3` and `jq` children of the classifier
+    or `git`'s own subprocesses. Each stays in the worker group, so on an
+    outer timeout the supervisor's teardown reaches it; after a successful
     prelude run it may finish after the prelude exits. It holds none of the
-    prelude's descriptors. To keep each call self-contained, every `gh pr`
+    prelude's descriptors (it inherits only `/dev/null` and the call's
+    output file). To keep each call self-contained, every `gh pr`
     call passes `-R <owner>/<repo>`, and every `gh api` call names the
     repository explicitly (`repos/<owner>/<repo>/...` paths and GraphQL
     `owner`/`name` variables, never the `{owner}`/`{repo}` placeholders).
@@ -289,7 +296,11 @@ Each decision is stated here once. Every other section refers to it by label.
      Otherwise the plan path is the single changed path matching
      `workflow_is_plan_document_path`, and its content is read with the
      `contents` API at `ref=<A>`, so the path list and the content describe
-     the same commit (a plan file missing at A is a failed read). If no plan pull
+     the same commit (a plan file missing at A is a failed read). Before it
+     builds `repos/<owner>/<repo>/contents/<path>?ref=<A>`, the step checks
+     that the path uses only `[A-Za-z0-9._/-]`; any other character (for
+     example `?`, `&`, `#`, `%` or a space, which could change the request)
+     is a failed read, with no `contents` call. If no plan pull
      request is open, it comes from the local checkout: the development folder
      whose issue number matches (`extract_github_issue_number`, the same
      lookup the prelude's framework-mode gate uses, V7), file
@@ -752,7 +763,7 @@ All commands run in the plan worktree at revision `91b4caf9` (V1) on
 | V22 | Open Questions confirmed | `gh issue view 1449 --json comments` filtered on the comment title | comment by the maintainer at 2026-12-10T17:50:54Z, [issuecomment-7595191873](https://github.com/lhpaul/ai-dev-framework-template/issues/1449#issuecomment-7595191873): confirms no pause on exceeds, `/run-item` (and `/run-item-work`) only, and hub-mode Unknown "product repository not resolved" |
 | V23 | Compare API file cap | GitHub REST documentation, "Compare two commits" (`https://docs.github.com/en/rest/commits/commits#compare-two-commits`), as cited in the Step 7a plan review; not re-inspected from this worktree | the changed-file list is limited to 300 files for the whole comparison and is not paged. The design does not depend on the exact number being current: any list at or above 300, or a missing list, maps to `evidence_unavailable` |
 | V24 | Enforcement-surface allowlist | `sed -n 145,160p scripts/development-workflow/security-advisory-classifier.sh` | `ENFORCEMENT_SURFACE_FILES` includes `scripts/development-workflow/run-epic-risk-classifier.sh` (line 155) |
-| V25 | Performance suite fixture copies the prelude | `grep -n "shutil.copy(SCRIPTS / 'run-bounded-prelude.sh'" scripts/development-workflow/tests/test-bounded-prelude-performance.py` | line 111, in `fixture()`, which copies `run-bounded-prelude.sh` into the test's temporary tree and writes a fixture `workflow-lib.sh` next to it, so a test can edit the copy's text without touching the real script |
+| V25 | A copied prelude finds symlinked siblings | `grep -n 'SCRIPT_DIR' scripts/development-workflow/run-bounded-prelude.sh`; `grep -n 'SCRIPT_DIR=\|workflow-risk-paths.py' scripts/development-workflow/run-epic-risk-classifier.sh` | the prelude sets `SCRIPT_DIR` from `dirname "$0"` (line 5), sources `$SCRIPT_DIR/workflow-lib.sh` (87) and calls the resolvers, gate and recommender through `$SCRIPT_DIR` (560-665); the classifier does the same (5) and runs `$SCRIPT_DIR/workflow-risk-paths.py` (727). A prelude copied into a tree whose other scripts are symlinks therefore uses that tree's siblings |
 | V26 | Per-call wait and kill on macOS | a scratch `python3 -I` script on this machine (Darwin 27.0.0, Python 3.14.8): `Popen(argv, stdin=DEVNULL, stdout=<regular file>, stderr=DEVNULL, start_new_session=False)`, then `wait(timeout=...)` and, on `TimeoutExpired`, `kill()` and `wait()`, for (a) a child that stops itself with SIGSTOP (timeout 1 s), (b) `sleep 30` (timeout 1 s), (c) a child that starts `sleep 5` and prints a line (timeout 3 s); (d) the same as (c) with `stdout=PIPE` and `communicate(timeout=3)` | (a) timed out after 1.01 s and `os.kill(pid, 0)` then raised `ProcessLookupError`; (b) timed out after 1.0 s, pid gone; (c) exit `0` after 0.02 s although the grandchild still held the output file; (d) `TimeoutExpired` after 3.0 s, because the grandchild held the pipe open |
 
 ---
@@ -1005,17 +1016,21 @@ plus the smoke runbook.
   tree whose `scripts/development-workflow/` symlinks the real scripts and
   replaces only `run-item-scope-resolver.sh` (and `run-epic-scope-resolver.sh`
   for the `--epic`/`--items` cases) with stubs; (c) the per-call deadline
-  cases (A) to (D) below. They use the suite's existing `fixture()` tree,
-  which copies `run-bounded-prelude.sh` into a temporary directory (V25),
-  with its stub `run-item-scope-resolver.sh` returning an item scope with an
-  open implementation pull request, its stub `workflow-lib.sh` extended with
-  `workflow_expected_risk_evidence`, `workflow_expected_risk_call` and the
-  functions they call (extracted from the real library with the suite's
-  `function()` helper), and a `gh` stub on `PATH` that writes its pid to a
-  pid file when it starts. "The stub is gone" means: the test reads the pid
-  file and polls `os.kill(pid, 0)` until it raises `ProcessLookupError`,
-  for at most 5 seconds. Each test's `finally` sends SIGKILL to every pid
-  it recorded, ignoring errors, so a failing run leaves no process behind.
+  cases (A) to (D) below. They run on the (b) tree, because the evidence
+  step needs the real library (with the moved `HEAD_REF_*` constants), the
+  classifier and `workflow-risk-paths.py`; the suite's existing `fixture()`
+  tree has only a prelude copy and a stub `workflow-lib.sh`, so it cannot
+  reach the evidence calls. In that tree `run-bounded-prelude.sh` is a
+  copy, not a symlink, so case (D) can edit its own copy; the copy finds
+  its symlinked siblings because the prelude resolves `SCRIPT_DIR` from
+  its own path and calls every sibling through it (V25). The stub
+  `run-item-scope-resolver.sh` returns an item scope with an open
+  implementation pull request, and a `gh` stub on `PATH` writes its pid to
+  a pid file when it starts. "The stub is gone" means: the test reads the
+  pid file and polls `os.kill(pid, 0)` until it raises
+  `ProcessLookupError`, for at most 5 seconds. Each test's `finally` sends
+  SIGKILL to every pid it recorded, ignoring errors, so a failing run
+  leaves no process behind.
   (A) slow call: `BOUNDED_PRELUDE_TIMEOUT_SECONDS=9`, so the share is 3
   seconds (D2); the stub sleeps 60 seconds on every call. Assertions: the
   prelude exits `0` in under 9 seconds; the section is Unknown with reason
@@ -1031,7 +1046,7 @@ plus the smoke runbook.
   `evidence lookup timed out`. The grandchild outliving the run is the D3
   accepted residual; the `finally` kills it.
   (D) outer timeout during the stage: `BOUNDED_PRELUDE_TIMEOUT_SECONDS=4`.
-  The test edits the fixture copy of the prelude so that
+  The test edits the tree's copy of the prelude so that
   `expected_risk_share_seconds` prints `60` (it replaces that function's
   definition, located by its name, and asserts the definition occurs
   exactly once), so the share outlasts the budget; the stub sleeps 60
@@ -1058,7 +1073,11 @@ plus the smoke runbook.
   pull request whose `headRefOid` answers A then B around its diff, which
   gives Unknown "evidence moved during lookup" with `moved: true` and
   detail `plan`, and makes no
-  `contents` call, while A twice reads `contents` with `ref=<A>`; a
+  `contents` call, while A twice reads `contents` with `ref=<A>`; an open
+  plan pull request whose plan path is
+  `docs/specs/developments/x?ref=main/2_x_implementation-plan.md`, which
+  gives Unknown `evidence_unavailable` with detail `plan` and makes no
+  `contents` call; a
   local-only branch case without merged pull requests (the no-merge
   scenario, so the comparison point is the base) whose `git` wrapper log
   shows the same base SHA in `rev-list` and `diff`; and an evidence step
@@ -1141,7 +1160,9 @@ planted-proof practice:
   the branch name instead of the oid → the pinned-compare case fails; issue
   a second compare call for `files` → the one-call case fails; remove the
   plan pull request's head re-read, or read `contents` at the branch name →
-  the plan A-then-B case fails; pass `<base>` by name to `git diff` → the
+  the plan A-then-B case fails; remove the plan-path character check → the
+  `?ref=main` plan case fails (a `contents` call appears in the `gh` log and
+  the injected `ref` decides what is read); pass `<base>` by name to `git diff` → the
   local-only base case fails;
   wait without a timeout (`proc.wait()` before the deadline) → cases (A)
   and (B) hang until the outer supervisor ends the prelude with `124`
@@ -1246,8 +1267,8 @@ while a command runs.
   interrupt kills the worker's process group with today's `stop_tree()`.
   The helper and its command are in that group (no new session), so the
   same kill reaches them, and the helper's default signal actions apply.
-  T4 case (D) checks this. A process that `gh` spawns and that outlives a
-  killed call stays in the group too; it is the accepted residual in D3.
+  T4 case (D) checks this. Any descendant of a killed call that outlives it
+  stays in the group too; it is the accepted residual in D3.
 - **Error propagation across async boundaries**: the helper's exit status is
   the only signal. `0` means the output file is complete; `124` maps to
   `evidence_timeout`; other statuses follow D6. Command stderr is discarded
@@ -1335,7 +1356,7 @@ what to change):
 | Plan extraction still drops a real path written in a form the syntactic filters reject | Low | Medium | Residual by design; this mirrors D11 "What can still be dropped", the complement of rules 1 to 5b. Not extracted: text outside a matching section or inside a fence. Dropped spans: any containing a character from R (whitespace, backtick, `<`, `>`, `*`, `?`, `:`, `#`, `{`, `}`, `~`, `"`); `relative_path` failures (blank, backslash, control or line-break character, empty, `.` or `..` segment, so a leading or doubled `/`; one trailing `/` is stripped first); digits-and-dots-only tokens; and absent root names without `/` that have no extension and are not a well-known root file name. Kept: brackets, `$`, parentheses and other characters outside R, absent slash paths with or without an extension, and absent root names with an extension or a well-known name (E5, E18, E19, E22 to E25). In plain text (rule 5b), absent extension-less tokens with `/` whose first segment is not an existing top-level entry, absent root names other than the well-known ones, tokens with an unpaired emphasis marker, and link targets with a scheme, fragment-only, unresolved `./`/`../` or escaping the repository are also dropped; inline code remains the reliable way to name such paths. An actual change always wins over a plan (BR2), and the outcome is advisory (D10) |
 | Linear-backed items always report Unknown | High for Linear users | Low | The resolver defers PR lookups for Linear (`prEvidenceUnavailable: true`), so D6 step 3 reports `pull request evidence unavailable`, as BR5 requires. Gate 5 is unchanged |
 | A stale local checkout misses a merged plan | Low | Low | D6 step 8 maps a merged plan PR without a local plan file to `evidence_unavailable` instead of `no_evidence` |
-| A process that `gh` spawns outlives a killed `gh` call | Low | Low | Accepted residual (D3). It stays in the worker group, so on an outer timeout the supervisor's existing teardown kills it; after a successful run it may finish after the prelude exits. It holds none of the prelude's descriptors (helper and command output go to files or `/dev/null`), so it cannot hold the caller's pipe open. Every `gh` call names the repository explicitly. T4 cases (C) and (D) cover a lingering descendant and the outer-timeout kill |
+| A descendant of a killed call (a helper `gh` spawns, the classifier's `python3` or `jq` children, `git` subprocesses) outlives the call | Low | Low | Accepted residual (D3). It stays in the worker group, so on an outer timeout the supervisor's existing teardown kills it; after a successful run it may finish after the prelude exits. It holds none of the prelude's descriptors (helper and command output go to files or `/dev/null`), so it cannot hold the caller's pipe open. Every `gh` call names the repository explicitly. T4 cases (C) and (D) cover a lingering descendant and the outer-timeout kill |
 | `changed_file_risk` change alters gate results | Low | High | The `files` field is additive and `classify_state` reads only `.risk`/`.reasons`. T2 has a regression case on the default output. `run-epic-risk-classifier.sh` is on the security-advisory enforcement-surface allowlist (`security-advisory-classifier.sh` line 155, V24), so a review finding on the implementation PR that touches it is treated as security-sensitive; expect that advisory and keep the change additive |
 
 ---
