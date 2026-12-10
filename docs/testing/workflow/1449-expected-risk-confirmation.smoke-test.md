@@ -84,8 +84,9 @@ lines match Step 1.
 
 **Expected result**: both show `Expected risk: unknown`, `evidence: none`,
 `outcome: Unknown` and `Reason: no implementation plan, branch or pull
-request yet`. Only the `low` run adds the hint that uncategorized files
-default to medium, with the map pointer. No level is shown.
+request yet`. Only the `low` run adds the hint containing the plain text
+`uncategorized files default to medium` (no backticks anywhere in the
+section), with the map pointer. No level is shown.
 
 ### Step 4: Not compared when delegated merge is off
 
@@ -136,7 +137,7 @@ two merged pull requests, floor-path notes, and `workflow_hub` mode giving
 
    ```bash
    SHIM_DIR="$(mktemp -d)"
-   printf '#!/usr/bin/env bash\ncase "$1 $2" in "auth status") exit 0;; esac\ncase "$*" in *graphql*|*" diff "*|*compare*) sleep 60;; esac\nexec "%s" "$@"\n' "$(command -v gh)" > "$SHIM_DIR/gh"
+   printf '#!/usr/bin/env bash\ncase "$*" in *refPrefix*|*compare/*|*" diff "*) sleep 60;; esac\nexec "%s" "$@"\n' "$(command -v gh)" > "$SHIM_DIR/gh"
    chmod +x "$SHIM_DIR/gh"
    time env PATH="$SHIM_DIR:$PATH" BOUNDED_PRELUDE_TIMEOUT_SECONDS=20 "$P" --original-command "/run-item <BACKLOG_ITEM> --delegate-review --may-merge --may-start-backlog true --max-risk low" --issue <BACKLOG_ITEM> --delegate-review --may-merge --may-start-backlog true --max-risk low
    ```
@@ -144,9 +145,12 @@ two merged pull requests, floor-path notes, and `workflow_hub` mode giving
 **Expected result**: the prelude exits 0 in under 20 seconds.
 The section shows `outcome: Unknown` and `Reason: evidence lookup timed out`
 without the low-ceiling hint. `ps` shows no leftover `sleep 60` from the shim.
-If the scope stage itself is slowed by the shim and the prelude times out
-globally (exit 124, `stage=scope`), narrow the shim to the evidence calls
-listed above and repeat.
+The shim stalls only evidence-step calls: the branch GraphQL query (its body
+contains `refPrefix`), compare API calls, and `gh pr diff`. Other `gh` calls,
+including the scope resolver's GraphQL Projects reads, pass straight to the
+real `gh`, so the scope stage is not slowed. If the prelude still times out
+globally (exit 124 with a stage other than `expected_risk`), record the stage
+and treat it as a runbook defect.
 
 ### Step 8: `/run-epic` and `/run-items` are unchanged
 
@@ -191,6 +195,7 @@ issue.
    "Mapping product paths to low" in "Project Path Risk Maps".
 2. Open `guardrails-enforcement.md` Gate 5.
 3. Run `grep -rl "Expected merge risk" .claude .cursor .agents .codex docs/workflow`.
+4. Run `grep -l "guardrails.md#mapping-product-paths-to-low" docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md docs/workflow/development-workflow/bounded-run-prelude.md docs/workflow/development-workflow/guardrails-enforcement.md`.
 
 **Expected result**: the note has a `risk_paths` example mapping product
 paths to `low`. It says floor paths cannot be lowered and that a `low`
@@ -199,7 +204,9 @@ Gate 5 stays authoritative. The grep lists Protocol 91,
 `bounded-run-prelude.md`, and the `/run-item` command, skill and agent
 surfaces named in the plan, each describing the section as advisory.
 `.agents/skills/run-item-work/SKILL.md` is absent by design because it
-delegates to the `run-item` skill.
+delegates to the `run-item` skill. Step 11.4 lists all three files: Protocol
+91, `bounded-run-prelude.md` and `guardrails-enforcement.md` each link the
+note.
 
 ### Last Step: Validate
 
