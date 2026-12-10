@@ -68,8 +68,8 @@ Derived by this spec from those sources, and open to override at spec review:
   be followed. This item extends the accepted set for that one case, and only
   for the design tree's files under the configured design root (the design
   README, the token file and the mockups folder, BR12). Every other
-  repository, and every other path, is checked exactly as today. **Human confirmation
-  requested at spec review**, because it widens what a documentation-stage
+  repository, and every other path, is checked exactly as today. **Aprobada por Luis el
+  2026-12-10**, because it widens what a documentation-stage
   check accepts.
 - **D10: The citation source is the spec's own repository.** The opt-in and
   the manifests are read from the repository that owns the spec and plan.
@@ -502,7 +502,7 @@ configuration or checkpoint policy is needed.
   mockups live in a product repository cannot cite them from the hub's spec
   under this item; the hub reads its own opt-in. Deferred because the
   cross-repository read belongs with adoption (#2214), which decides the home
-  for hub setups. Human confirmation requested at spec review.
+  for hub setups. Aprobada por Luis el 2026-12-10.
 - **Enforcing declarations at review**: checking declarations as a review
   gate is #2212 (D5). Human confirmation not requested (decided in #1470).
 
