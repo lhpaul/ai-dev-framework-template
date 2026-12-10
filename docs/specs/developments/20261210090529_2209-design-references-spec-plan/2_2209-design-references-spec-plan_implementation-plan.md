@@ -115,7 +115,7 @@ Output is `KEY=value` lines, escaped like `workflow_design_opt_in`:
 | `DESIGN_REFERENCES` / `DESIGN_REFERENCES_LABEL` | always | stage outcome code and display label (spec Statuses table) |
 | `STAGE` | always | `spec` or `plan` |
 | `DOCUMENT` | always | repository-relative path |
-| `SPEC_DOCUMENT` | plan | repository-relative path, or `none` for a refactor plan |
+| `SPEC_DOCUMENT` | plan, opted in | repository-relative path, or `none` for a refactor plan |
 | `DESIGN_PROBLEM_COUNT`, `DESIGN_PROBLEM` (repeated) | Invalid configuration | passed through from `workflow_design_opt_in`, unchanged (AC10) |
 | `DESIGN_ROOT`, `DESIGN_HOME` | opted in | from the opt-in |
 | `SECTION` | opted in | `present`, `missing`, `duplicate`, `empty`, `both` or `unrecognized_table` |
@@ -136,8 +136,12 @@ Exit codes:
 | 2 | A caller or environment error, stderr only, empty stdout: usage error, missing or non-UTF-8 document, document outside the root, more than one spec beside a plan, missing `python3`, a failed opt-in read, or exit 2 or a timeout from the verify script. |
 
 When the repository is not opted in, the module prints only the keys marked
-`always` (plus `SPEC_DOCUMENT` for a plan) and exits 0 without parsing the
-document (AC9).
+`always` and exits 0 without reading the document's contents or looking for a
+plan's spec (AC9, BR13). Only the exit 2 causes that arise before the opt-in
+is known apply then: a usage error, a missing document, a document outside
+the root, missing `python3` and a failed opt-in read. A non-UTF-8 document and
+more than one spec beside a plan are caller errors only when the repository
+is opted in, because only then are the document and its spec read.
 
 ### P4 — Section grammar (parser-risk)
 
@@ -668,7 +672,7 @@ today's reason.
 
 | Obligation | Governed scope | Discharge point |
 | --- | --- | --- |
-| Run the reference check and act on its outcome | Every spec and plan document in a repository whose opt-in is not Not opted in | Protocol 01 and 02 Document Quality Gate step, and again after the commit step (P13) |
+| Run the reference check, and act on any outcome other than Not applicable | Running: every spec and plan document, because the check is how the stage reads the opt-in (P13, BR1). Acting: every such document in a repository whose opt-in is not Not opted in | Protocol 01 and 02 Document Quality Gate step, and again after the commit step (P13) |
 | Re-run before a later push | Every push of a spec or plan document branch after the first, including review-fix pushes | The pushing agent, before `git push`, per the P13 subsection text |
 | Read the configuration at the PR head | Spec-stage PRs with a spec document and at least one path still unexpected after today's rules | P9 step 2 inside `classify_state` |
 | Track the mockup change as its own item and reference, never close, the declaring item | Product-home mockup changes: their backlog item, `feature/<mockup-item-id>-<slug>-mockups` branch and `Refs #<issue-id>` PR | Protocol 01 Step 3 subsection, when the spec author finds a missing screen or state (P11) |
