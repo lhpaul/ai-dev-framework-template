@@ -131,7 +131,8 @@ Each decision is stated here once. Every other section refers to it by label.
     directory. **Stdin audit of every D6 helper call** (V27):
     - step 1: the configuration resolver command that
       `workflow_repository_mode` wraps (`python3 <resolver> mode
-      --repo-root <root>`, V7) runs through the helper with arguments only;
+      --repo-root <root>`, V7) runs through the helper with arguments only,
+      and its `KEY=VALUE` output is read from the output file;
     - step 2: `workflow-risk-paths.py --repo-root <root>` reads its
       evidence JSON from stdin, so the step writes `{"changed_files": []}`
       to `map-check.json` in the work directory and passes it with
@@ -153,6 +154,13 @@ Each decision is stated here once. Every other section refers to it by label.
     calls `communicate()`, never signals a process group, and
     installs no Python signal handlers, so the default action of SIGTERM
     and SIGINT applies to it.
+  - **Output paths.** Each helper call gets its own output path in the
+    work directory: calls that can repeat (the `gh pr view` head reads,
+    refs pages, compares) use a name with a per-run call counter (for
+    example `call-07.out`), and a call made at most once per run may use a
+    fixed name (`plan.b64`, `plan.md`, `plan-paths.json`). An output path
+    is never reused, so a later call cannot overwrite or be confused with
+    an earlier call's output.
   - **Mapping.** The evidence step reads an output file only after a zero
     status. On the first `124` it stops, skips the remaining steps and
     prints the Unknown `evidence_timeout` result (D8). Other statuses follow
@@ -186,7 +194,12 @@ Each decision is stated here once. Every other section refers to it by label.
     The slug comes from `WORKFLOW_TARGET_GITHUB_REPO` when set and valid,
     as in `repo_slug` (V7), otherwise from one
     `gh repo view --json nameWithOwner` call made through the helper; an
-    unresolved slug maps to `evidence_unavailable`.
+    unresolved slug maps to `evidence_unavailable`. For example, with
+    `WORKFLOW_TARGET_GITHUB_REPO` unset in a checkout that has several
+    remotes and no `gh repo set-default`, `gh repo view` fails without
+    prompting (stdin is `/dev/null`) and the section reports Unknown;
+    setting `WORKFLOW_TARGET_GITHUB_REPO` or running `gh repo set-default`
+    resolves it.
 - **D4 — Evidence step: `workflow_expected_risk_evidence`.** A new function in
   `workflow-lib.sh` (the prelude already sources it, and the existing
   single-item evidence helpers live there, V7). Arguments: the scope file, the
@@ -232,9 +245,12 @@ Each decision is stated here once. Every other section refers to it by label.
   defined only in `workflow-risk-paths.py`.
 - **D6 — Evidence selection order (implements matrix rows 3 to 8 and BR2).**
   `workflow_expected_risk_evidence` stops at the first step that decides:
-  1. **Hub mode.** `workflow_repository_mode` returns `workflow_hub` →
-     Unknown `product_repo_unresolved` (C1). If the mode cannot be read →
-     Unknown `evidence_unavailable` (internal).
+  1. **Hub mode.** The resolver's output file holds `KEY=VALUE` lines
+     (for example `WORKFLOW_MODE=single_repo`); the step reads the mode
+     with `workflow_context_value WORKFLOW_MODE "$(cat <output file>)"`.
+     A mode of `workflow_hub` → Unknown `product_repo_unresolved` (C1). A
+     failed call or a missing or empty value → Unknown
+     `evidence_unavailable` (internal).
   2. **Map validity.** Run `workflow-risk-paths.py --repo-root <root>` with
      `{"changed_files": []}` as its stdin, written to `map-check.json` in
      the work directory and passed through the helper's `--stdin-file` (D3;
