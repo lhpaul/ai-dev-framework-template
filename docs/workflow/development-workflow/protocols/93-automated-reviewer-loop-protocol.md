@@ -430,6 +430,11 @@ unreadable snapshot maps to `local_pass_unavailable`; a mismatch maps to
 `head_moved_during_pass` with aggregate `REASON=head_moved_during_run`.
 
 Telemetry: `LOCAL_SECOND_PASS=0|1` and `LOCAL_SECOND_PASS_REASON=<reason>`.
+When the pass records a result (it ran, or a human override stood in for it),
+its block is printed under
+`LOCAL_SECOND_PASS_PLATFORM_NAME`, `LOCAL_SECOND_PASS_PLATFORM_RESULT`, and the
+matching `LOCAL_SECOND_PASS_PLATFORM_*` keys. The pass is not a `PLATFORM_LIST`
+entry, so it never adds a `PLATFORM_<n>` block past `PLATFORM_COUNT` (#2293).
 When a pass fails on an unchanged head, the ledger entry records
 `local_second_pass_failed_head`. The summary comment includes
 `**Second local pass:** second local pass: <reason> → <result>` when a pass ran.
