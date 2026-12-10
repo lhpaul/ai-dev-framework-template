@@ -723,7 +723,7 @@ After building the initial candidate list from the eligibility table above and a
 
 Before building parallel batches, update the tracker to reflect that eligible items are now actively being worked on. This step runs after Step 2 (eligibility determination) and before Step 3 (batch building).
 
-**Known limitation — this step runs before each item's own reviewer preflight**: this step's tracker status update happens before the dispatched Work Item Runner reaches Protocol 91's "Reviewer preflight before child dispatch" gate for that item. If that gate later returns `blocked` or `prerequisite-failed`, the item's tracker status already advanced here and needs the runner's own stop-and-report handling to surface the resulting stale state — a batch-level preflight that could run before this step is explicitly out of scope for issue #1561 (Decision 1: batch dispatch aggregation is tracked separately under #1743). Each item's own Protocol 91 execution still runs the preflight before its own branch/PR/tracker mutations.
+**Known limitation — this step runs before each item's own reviewer preflight**: this step's tracker status update happens before the dispatched Work Item Runner reaches Protocol 91's "Reviewer preflight before child dispatch" gate for that item. When that gate stops the item — `blocked`, `prerequisite-failed`, or a tooling failure (exit `3`) — the Status this step set stays in place. Protocol 91's "Batch-dispatch tracker disclosure" requires that stop message to name it, the Status the item holds now, and the corrective action (`guardrails-enforcement.md` § 5, conditional fourth element), using the `STEP_2_5_TRACKER_TRANSITION` value Step 3 passes in the handoff. A batch-level preflight that could run before this step is explicitly out of scope for issue #1561 (Decision 1: batch dispatch aggregation is tracked separately under #1743). Each item's own Protocol 91 execution still runs the preflight before its own branch/PR/tracker mutations.
 
 ### Purpose
 
@@ -1110,6 +1110,23 @@ For each item in the batch, prepare a short handoff:
   (`pending`, `satisfied`, or `waived`) for any checkpoint-resume handoff
 - `BATCH_CONTEXT=true` — required for explicit-list batch dispatch so the Work
   Item Runner (protocol 91) activates worktree isolation
+- `STEP_2_5_TRACKER_TRANSITION=<value>` — the item's own Step 2.5 result, so
+  a reviewer preflight stop can disclose the tracker Status this run already
+  set (Protocol 91, "Batch-dispatch tracker disclosure"). Take the value from
+  the item's Step 2.5 log line:
+
+  | Step 2.5 log line for the item | Value |
+  | --- | --- |
+  | Status changed from `<prior>` to `<resulting>` | `advanced <prior> -> <resulting>` |
+  | Item added to the board by Step 2.5 item 1 and set to `<resulting>` | `advanced not-on-board -> <resulting>` |
+  | "no change (already in-flight)" at `<status>` | `unchanged <status>` |
+  | Tracker warning (Step 2.5 item 4), or no line for the item | `not-recorded` |
+
+  When one line matches two rows (an item added to the board whose line also
+  prints a Status change), the "added to the board" row wins, because the item
+  had no board Status before Step 2.5. Every redispatch of the item in the
+  same run carries the same value, because Step 2.5 does not run again. The
+  field is prose handoff metadata; no script parses it.
 - `BASE_BRANCH=<resolved-base>` — include the bounded-prelude-approved base,
   normally `develop`. Use `develop-<slug>` only when the explicit-list or epic
   scope has one shared `integration-branch:<slug>` label and the owning remote
