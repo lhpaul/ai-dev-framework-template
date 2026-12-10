@@ -355,7 +355,7 @@ EOF
         fi
         if [ "$design_opt_in" = "opted_in" ] && [ "$design_home" = "knowledge" ] &&
           prefix="$(workflow_design_root_prefix "$design_root")"; then
-          for path in "${unexpected_paths[@]}"; do
+          for path in ${unexpected_paths[@]+"${unexpected_paths[@]}"}; do
             if ! design_tree_file "$prefix" "$path"; then
               still_unexpected+=("$path")
             fi

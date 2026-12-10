@@ -319,12 +319,12 @@ assert_ac11() {
   run_test "${name}_design_opt_in" "$want_optin" "$(printf '%s\n' "$output" | jq -r 'if has("design_opt_in") then .design_opt_in else "absent" end' 2>/dev/null || echo unparsable)"
 }
 
-fixture="$(real_input_fixture knowledge "$KNOWLEDGE_CONFIG" - yes "${DESIGN_FILES[@]}")"
+fixture="$(real_input_fixture knowledge "$KNOWLEDGE_CONFIG" - yes ${DESIGN_FILES[@]+"${DESIGN_FILES[@]}"})"
 assert_ac11 "ac11_knowledge_home_accepts_design_tree_files" "$fixture" aligned 0 '[]' opted_in
 run_test "ac11_knowledge_home_reports_design_home" "knowledge" "$("$CHECKER" --input "$fixture" --json | jq -r '.design_home')"
 run_test "ac11_text_output_reports_design_opt_in" "DESIGN_OPT_IN=opted_in" "$("$CHECKER" --input "$fixture" | grep '^DESIGN_OPT_IN=' || true)"
 
-fixture="$(real_input_fixture knowledge-notes "$KNOWLEDGE_CONFIG" - yes "${DESIGN_FILES[@]}" design/notes.txt)"
+fixture="$(real_input_fixture knowledge-notes "$KNOWLEDGE_CONFIG" - yes ${DESIGN_FILES[@]+"${DESIGN_FILES[@]}"} design/notes.txt)"
 assert_ac11 "ac11_other_file_under_design_root_stays_unexpected" "$fixture" mismatch 8 '["design/notes.txt"]' opted_in
 
 fixture="$(real_input_fixture root-dot "$KNOWLEDGE_CONFIG
@@ -333,32 +333,32 @@ assert_ac11 "ac11_root_dot_keeps_script_unexpected" "$fixture" mismatch 8 '["scr
 
 fixture="$(real_input_fixture product 'design:
   home: product
-  kind: design-intent' - yes "${DESIGN_FILES[@]}")"
+  kind: design-intent' - yes ${DESIGN_FILES[@]+"${DESIGN_FILES[@]}"})"
 assert_ac11 "ac11_product_home_rejects_design_tree_files" "$fixture" mismatch 8 \
   '["design/README.md","design/mockups/intent-app/index.html","design/mockups/intent-app/mockup-manifest.js","design/tokens.json"]' opted_in
 run_test "ac11_product_home_reports_design_home" "product" "$("$CHECKER" --input "$fixture" --json | jq -r '.design_home' || true)"
 
 fixture="$(real_input_fixture not-opted-in 'workflow:
-  integration_branch: develop' - yes "${DESIGN_FILES[@]}")"
+  integration_branch: develop' - yes ${DESIGN_FILES[@]+"${DESIGN_FILES[@]}"})"
 assert_ac11 "ac11_not_opted_in_rejects_design_tree_files" "$fixture" mismatch 8 \
   '["design/README.md","design/mockups/intent-app/index.html","design/mockups/intent-app/mockup-manifest.js","design/tokens.json"]' absent
 
-fixture="$(real_input_fixture no-config-file "" - yes "${DESIGN_FILES[@]}")"
+fixture="$(real_input_fixture no-config-file "" - yes ${DESIGN_FILES[@]+"${DESIGN_FILES[@]}"})"
 assert_ac11 "ac11_missing_config_file_rejects_design_tree_files" "$fixture" mismatch 8 \
   '["design/README.md","design/mockups/intent-app/index.html","design/mockups/intent-app/mockup-manifest.js","design/tokens.json"]' absent
 
 fixture="$(real_input_fixture invalid 'design:
   home: nowhere
-  kind: design-intent' - yes "${DESIGN_FILES[@]}")"
+  kind: design-intent' - yes ${DESIGN_FILES[@]+"${DESIGN_FILES[@]}"})"
 assert_ac11 "ac11_invalid_block_rejects_design_tree_files" "$fixture" mismatch 8 \
   '["design/README.md","design/mockups/intent-app/index.html","design/mockups/intent-app/mockup-manifest.js","design/tokens.json"]' invalid
 
-fixture="$(real_input_fixture no-spec "$KNOWLEDGE_CONFIG" - no "${DESIGN_FILES[@]}")"
+fixture="$(real_input_fixture no-spec "$KNOWLEDGE_CONFIG" - no ${DESIGN_FILES[@]+"${DESIGN_FILES[@]}"})"
 assert_ac11 "ac11_no_spec_document_rejects_design_tree_files" "$fixture" mismatch 8 \
   '["design/README.md","design/mockups/intent-app/index.html","design/mockups/intent-app/mockup-manifest.js","design/tokens.json"]' absent
 
 fixture="$(real_input_fixture config-in-pr 'workflow:
-  integration_branch: develop' "$KNOWLEDGE_CONFIG" yes "${DESIGN_FILES[@]}")"
+  integration_branch: develop' "$KNOWLEDGE_CONFIG" yes ${DESIGN_FILES[@]+"${DESIGN_FILES[@]}"})"
 assert_ac11 "ac11_configuration_file_in_the_pr_stays_unexpected" "$fixture" mismatch 8 '[".ai-dev-workflow.yaml"]' opted_in
 
 # Inline cases.
