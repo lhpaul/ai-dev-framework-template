@@ -16,6 +16,7 @@ SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
 REPO_ROOT="$(CDPATH='' cd -- "$SCRIPT_DIR/../../.." && pwd)"
 
 exec python3 -I -B - "$REPO_ROOT" <<'PYTEST'
+import atexit
 import json
 import os
 import shutil
@@ -29,6 +30,8 @@ REPO_ROOT = Path(sys.argv[1])
 HELPER_SRC = REPO_ROOT / "scripts/development-workflow/model-used-section.py"
 STUB_SRC = REPO_ROOT / "scripts/development-workflow/tests/lib/model-used-gh-stub.py"
 TMP = Path(tempfile.mkdtemp(prefix="test-model-used-"))
+# Remove the scratch tree on every exit, including an uncaught exception.
+atexit.register(shutil.rmtree, TMP, True)
 PASS = 0
 FAIL = 0
 
@@ -175,6 +178,15 @@ check("CRLF body is normalized and output uses LF",
       kv(proc.stderr).get("MODEL_USED_RESULT") == "appended" and "\r" not in proc.stdout)
 proc = run(["add", "--body-file", "-", *A], stdin=F)
 check("add reads stdin", kv(proc.stderr).get("MODEL_USED_RESULT") == "created")
+proc = run(["add", "--body-file", "-", *A], stdin=F + "Emoji \U0001F916 text.\n")
+check("add keeps UTF-8 text from stdin", "\U0001F916" in proc.stdout and proc.returncode == 0)
+bad = TMP / "latin1.md"
+bad.write_bytes(b"caf\xe9\n")
+proc = run(["add", "--body-file", str(bad), *A])
+check("non-UTF-8 body file is a usage error", proc.returncode == 2 and proc.stdout == "")
+proc = run(["add", "--body-file", body_file(crlf), *A])
+check("unchanged output is LF-normalized too", kv(proc.stderr).get("MODEL_USED_RESULT") == "unchanged"
+      and "\r" not in proc.stdout)
 
 # ------------------------------------------------------------------ read (AC5)
 check("read recorded", read_text(F + "\n" + SEC_A)["result"] == "recorded")
@@ -218,7 +230,6 @@ cases = [
 for name, text, result, reason in cases:
     data = read_text(text)
     check(f"parser: {name}", data.get("result") == result and data.get("reason") == reason, json.dumps(data))
-    # Planted proof, other direction: a clean section in the same position reads as recorded.
 proc = run(["add", "--body-file", body_file(SEC_A + "Trailing prose.\n"), *B])
 check("parser: add inserts after the last data row and keeps prose",
       proc.stdout == SEC_A + ROW_B + "\nTrailing prose.\n", repr(proc.stdout))
@@ -453,9 +464,15 @@ def run_pair(state, events, args_a=A, args_b=B):
                                        "--expected-branch", "feature/x", *args],
                                       env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     results = {}
-    for tag, p in procs.items():
-        out, err = p.communicate(timeout=60)
-        results[tag] = (p.returncode, kv(err))
+    try:
+        for tag, p in procs.items():
+            out, err = p.communicate(timeout=60)
+            results[tag] = (p.returncode, kv(err))
+    except subprocess.TimeoutExpired:
+        for p in procs.values():
+            p.kill()
+            p.wait()
+        raise
     return results, json.loads(path.read_text())
 
 

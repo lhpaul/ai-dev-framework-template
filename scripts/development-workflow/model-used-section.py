@@ -39,6 +39,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -298,7 +299,7 @@ def add_to_body(text: str, entry: Entry) -> tuple[str, str, str | None]:
         return "created", new_body, None
     wanted = entry.identity()
     if any(existing.identity() == wanted for existing in parsed.entries):
-        return "unchanged", text, None
+        return "unchanged", normalize(text), None
     lines = normalize(text).split("\n")
     assert parsed.last_row_index is not None
     lines.insert(parsed.last_row_index + 1, entry.row())
@@ -316,7 +317,9 @@ def holds_identity(text: str, entry: Entry) -> bool:
 
 def run_gh(args: list[str]) -> str:
     try:
-        completed = subprocess.run(["gh", *args], capture_output=True, text=True, check=False)
+        completed = subprocess.run(
+            ["gh", *args], capture_output=True, text=True, encoding="utf-8", check=False,
+        )
     except OSError as exc:
         raise GhError("gh_error", f"gh could not be started: {exc}") from exc
     if completed.returncode != 0:
@@ -356,8 +359,8 @@ def graphql(query: str, pr: int, repo: str) -> dict:
     data = gh_json([
         "api", "graphql",
         "-f", f"query={query}",
-        "-F", f"owner={owner}",
-        "-F", f"name={name}",
+        "-f", f"owner={owner}",
+        "-f", f"name={name}",
         "-F", f"number={pr}",
     ])
     try:
@@ -367,19 +370,21 @@ def graphql(query: str, pr: int, repo: str) -> dict:
 
 
 def write_body(pr: int, repo: str, body: str) -> None:
-    tmp_dir = tempfile.mkdtemp(prefix="model-used-")
+    try:
+        tmp_dir = tempfile.mkdtemp(prefix="model-used-")
+    except OSError as exc:
+        raise GhError("gh_error", f"cannot stage the body file: {exc.strerror}") from exc
     path = Path(tmp_dir) / "body.md"
     try:
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(body)
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(body)
+        except OSError as exc:
+            raise GhError("gh_error", f"cannot stage the body file: {exc.strerror}") from exc
         run_gh(["pr", "edit", str(pr), "--repo", repo, "--body-file", str(path)])
     finally:
-        try:
-            path.unlink()
-        except FileNotFoundError:
-            pass
-        os.rmdir(tmp_dir)
+        shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
 def run_guard(pr: int, branch: str, repo: str) -> None:
@@ -387,7 +392,7 @@ def run_guard(pr: int, branch: str, repo: str) -> None:
     try:
         completed = subprocess.run(
             ["bash", str(guard), "--pr", str(pr), "--expected-branch", branch, "--repo", repo],
-            capture_output=True, text=True, check=False,
+            capture_output=True, text=True, encoding="utf-8", check=False,
         )
     except OSError as exc:
         raise GhError("gh_error", f"ownership guard could not be started: {exc}") from exc
@@ -551,12 +556,14 @@ def parse_options(argv: list[str], allowed: tuple[str, ...]) -> dict[str, str | 
 
 
 def read_body_file(path: str) -> str:
-    if path == "-":
-        return sys.stdin.read()
     try:
+        if path == "-":
+            return sys.stdin.buffer.read().decode("utf-8")
         return Path(path).read_text(encoding="utf-8")
     except OSError as exc:
         raise UsageError(f"cannot read --body-file: {exc.strerror}") from exc
+    except UnicodeDecodeError as exc:
+        raise UsageError("--body-file is not UTF-8 text") from exc
 
 
 def parse_pr_number(value: str | None) -> int:
@@ -577,7 +584,7 @@ def cmd_render(argv: list[str]) -> int:
     except UsageError as exc:
         print(f"model-used-section: {exc}", file=sys.stderr)
         return EXIT_USAGE
-    print(render_section(entry))
+    sys.stdout.buffer.write((render_section(entry) + "\n").encode("utf-8"))
     return EXIT_OK
 
 
@@ -605,7 +612,9 @@ def cmd_add(argv: list[str]) -> int:
         if result == "unreadable":
             emit("unreadable", reason)
             return EXIT_UNREADABLE
-        sys.stdout.write(body)
+        sys.stdout.flush()
+        sys.stdout.buffer.write(body.encode("utf-8"))
+        sys.stdout.flush()
         emit(result)
         return EXIT_OK
     try:

@@ -1740,7 +1740,7 @@ after the push and before the next reviewer-loop or CI-loop run:
 python3 -I -B scripts/development-workflow/model-used-section.py add \
   --pr <n> --expected-branch <item-branch> \
   --stage "<Review fix|CI fix|Resume>" --runner "<runner>" \
-  --how-known <reported|configured|unknown> --model <model-id>
+  --how-known "<reported|configured|unknown>" --model "<model-id>"
 ```
 
 Choose the values, including `--how-known unknown --reason "<why>"` in place
