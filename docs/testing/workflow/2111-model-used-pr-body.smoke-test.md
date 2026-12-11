@@ -134,7 +134,9 @@
     - inline fix rule item 3 (the push);
     - `When dispatching a fixer agent`;
     - the `red` row;
-    - `Push fixes` (Step 9).
+    - Step 8a exit-4 failure handling ("push fixes, and re-enter Step 8a");
+    - `Push fixes` (Step 9);
+    - `Resolve, pass, and record` (DSH child model routing).
   - Protocol 93: the inline fix rule's post-push SHA check, and the
     `Fixer agent batching rule` post-push SHA check. In both, the lines
     above the match are the paragraph that closes the SHA verification

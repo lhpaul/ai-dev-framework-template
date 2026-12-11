@@ -52,7 +52,7 @@ says otherwise.
 | V11 New files need no `sync-manifest.yaml` entry | `grep -n -A2 'path: docs/workflow/$\|path: scripts/development-workflow/$' sync-manifest.yaml` | both trees are `always_sync` with `glob: "**/*"`, so `sync-manifest.yaml` (off-limits) stays untouched |
 | V12 Same-surface open PRs | `gh pr list --state open --json number,headRefName,files` filtered on the D3–D6 paths | #2311 (#2213) edits `91-orchestrate-work-protocol.md` (smoke and design review sections) and `integrations/dsh.md`. No open PR edits the D4 locations or any other D3–D6 file. |
 | V13 Surfaces that restate Protocol 93's fixer push (Rule 4, D6 enumeration) | `grep -rl "93-automated-reviewer-loop-protocol\|fixer push" .claude .cursor .agents .codex` | `.claude/agents/automated-reviewer-loop.md`, `.cursor/agents/automated-reviewer-loop.md`, `.claude/commands/run-reviewer-loop.md`, `.cursor/commands/run-reviewer-loop.md`, `.codex/skills/workflow-reviewer-loop/SKILL.md` (and its `.agents` symlink, V5) |
-| V14 Protocol 91 push sites (Rule 6 discharge points) | `grep -n 'Push\|push' docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md` read against the step headings | Step 7a multi-reviewer rules (parent applies fixes, commits and pushes); Step 7 `needs_fixes` result row ("dispatch the matching fixer agent, wait for a push"); Step 7 `### Inline fix rule` item 3 (push); Step 7 fixer-dispatch instruction block ("When dispatching a fixer agent, include the following explicit instruction"); Step 8 `red` row (fixer push); Step 9 Feedback Loop item 4 ("Push fixes"); Step 5 Resume Rules. Protocol 93 push sites: `### Inline fix rule` and `### Fixer agent batching rule (mandatory)` (post-push SHA check). Code review protocol push site: `grep -n 'Commit and push' docs/workflow/development-workflow/protocols/03-review-implementation-protocol.md` finds line 39, in the "If invoked in a fix loop for a pushed branch or open PR" bullets. |
+| V14 Push sites (Rule 6 discharge points) | `grep -n -i 'push fixes\|push the fix\|commits and pushes\|address feedback, push\|wait for a push' docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md`, plus the Step 5 heading and the fixer-dispatch block (`grep -n 'When dispatching a fixer agent'`) | Protocol 91 sites that get a pointer: Step 7a multi-reviewer rules (line 2473, "commits and pushes"); Step 7 `needs_fixes` row (2989); Step 7 inline fix rule item 3 (3077) and the fixer-dispatch block (3116); Step 8 `red` row (3368, "wait for a push"); Step 8a exit-4 failure handling (4155, "push fixes, and re-enter Step 8a"), which also covers the Step 8a Check-4 table row (3387) and its `echo` (3982) because all three describe the same fix pass; Step 9 item 4 (4333); Step 5 Resume Rules. Matches covered by an existing pointer and not given their own: line 3041 ("Push the fix commit") is the post-push thread sequence that follows the inline-fix and fixer-dispatch sites; line 619 (`needs-fixes` row in the Step 2 state table) routes to the Step 5 resume path. Protocol 93 push sites: `### Inline fix rule` and `### Fixer agent batching rule (mandatory)` (post-push SHA check). Code review protocol push site: `grep -n 'Commit and push' docs/workflow/development-workflow/protocols/03-review-implementation-protocol.md` finds line 39, in the "If invoked in a fix loop for a pushed branch or open PR" bullets. |
 | V15 DSH child hand-off today | `sed -n '/^\*\*Resolve, pass, and record\*\*/,/^$/p' docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md` | The parent passes provider, model and effort to the dispatch backend and records the route in the Work Item Runner Summary. Nothing puts the route in the child's handoff, so D4 adds that. `tests/test-dsh-model-routing.sh` covers Protocol 91, `integrations/dsh.md` and `agent-model-config.md`. |
 | V16 PR body edit history (D2 `add --pr`) | `gh api graphql -f query='query{repository(owner:"lhpaul",name:"ai-dev-framework-template"){pullRequest(number:2318){userContentEdits(first:4){totalCount nodes{editedAt diff}}}}}'`, run before and after two body edits made about two seconds apart on this item's own plan PR (2026-12-11) | Nodes are newest first; `last:` returns the oldest. The first node's `diff` equals the current body after `\r\n` normalization, so `diff` holds a revision's full text. The two edits produced two separate nodes (21:31:44 and 21:31:46), so rapid edits by one author are not merged. If GitHub ever merges them, the helper finds no node equal to its write and reports `conflict` (`revision_not_found`); nothing is lost silently. |
 | V17 Edit-history sample (Rule 1) | One inline `gh api graphql -f query='query{repository(owner:"lhpaul",name:"ai-dev-framework-template"){p2318:pullRequest(number:2318){number body userContentEdits(first:5){totalCount nodes{id editedAt diff}}} …}}'`, with one aliased `pullRequest` per PR #2282–#2318 (30 PRs), run 2026-12-11 | 22 PRs have history; 87 nodes were examined; one variant (see Rule 1). PRs, with total revisions and newest node: #2318 (22, `UCE_lAHORWAxaM8AAAABnn3HNc8AAAABTsZy-A`), #2317 (2, `UCE_lAHORWAxaM8AAAABnnlQfs8AAAABTrQg9g`), #2314 (4, `UCE_lAHORWAxaM8AAAABnjp7Ps8AAAABTnHaEQ`), #2311 (3, `UCE_lAHORWAxaM8AAAABnhmoz88AAAABTlzoVA`), #2310 (16, `UCE_lAHORWAxaM8AAAABngFzTM8AAAABTkEOUg`), #2309 (7, `UCE_lAHORWAxaM8AAAABnfC8wM8AAAABTiiSUg`), #2307 (3, `UCE_lAHORWAxaM8AAAABndJp1s8AAAABTgY2nA`), #2306 (9, `UCE_lAHORWAxaM8AAAABncs_Tc8AAAABTiiywA`), #2305 (6, `UCE_lAHORWAxaM8AAAABnRJH8c8AAAABTTdEFQ`), #2304 (2, `UCE_lAHORWAxaM8AAAABnPRgWM8AAAABTRAu_Q`), #2303 (34, `UCE_lAHORWAxaM8AAAABnN7c6c8AAAABTSnYvQ`), #2302 (3, `UCE_lAHORWAxaM8AAAABnMsE2M8AAAABTOKD5w`), #2301 (3, `UCE_lAHORWAxaM8AAAABnLSHI88AAAABTNDFMg`), #2300 (9, `UCE_lAHORWAxaM8AAAABnLQKCc8AAAABTP8itw`), #2298 (7, `UCE_lAHORWAxaM8AAAABnImXQ88AAAABTJ2YoQ`), #2296 (9, `UCE_lAHORWAxaM8AAAABnHMKSc8AAAABTLMDeQ`), #2294 (6, `UCE_lAHORWAxaM8AAAABm5VbbM8AAAABS5EDKA`), #2292 (2, `UCE_lAHORWAxaM8AAAABm2KwlM8AAAABS1Eq5Q`), #2291 (4, `UCE_lAHORWAxaM8AAAABm18A_88AAAABS08D6g`), #2288 (3, `UCE_lAHORWAxaM8AAAABmuwLYc8AAAABStpgGg`), #2283 (8, `UCE_lAHORWAxaM8AAAABmEu6zc8AAAABSsH0eg`), #2282 (3, `UCE_lAHORWAxaM8AAAABmCojGc8AAAABR8ec4Q`). #2315, #2313, #2312, #2297, #2295, #2290, #2289 and #2287 have no history. Every examined node is in the committed redacted capture `v17-edit-history-sample.json` in this development folder. |
@@ -85,7 +85,8 @@ Rule outcomes for this plan revision:
     - Saturation: the variant repeated in all 22 PRs, from 2 to 34
       revisions each, so later occurrences added no new variant.
     - Locators: every one of the 87 nodes is listed, with PR number, node
-      id, `editedAt`, `diff` length, first line and shape flags, in the
+      id, `editedAt`, `diff` length, first line, a sha256 of the normalized
+      `diff` (and of each PR body at capture) and shape flags, in the
       committed redacted capture
       `docs/specs/developments/20261211174104_2111-model-used-pr-body/v17-edit-history-sample.json`.
       GitHub lets authors delete revisions from an edit history, so the
@@ -101,14 +102,15 @@ Rule outcomes for this plan revision:
     and the history head), full revision text in `diff`, and the newest
     node matching the live body. All three are observed in V16 and V17, not
     contractual.
-  - **Tolerance** (D2 step 5): the helper checks each relied-on property on
-    every read and stops with `conflict` whenever one fails:
+  - **Tolerance**: D2 step 5 states the checks normatively. In summary,
+    each relied-on property is checked on every read and a failure stops
+    with `conflict`:
     - no node equals its own write (a `diff` that is a patch rather than
       full text lands here): `revision_not_found`;
     - a null `diff` where a revision is needed: `revision_not_found`;
-    - nodes not in strictly descending `editedAt` order, including ties:
-      `history_unordered`. An oldest-first page therefore never feeds a
-      stale floor or repair base.
+    - order (D2 step 5): `history_unordered`;
+    - the newest node not equal to the live body (D2 step 5):
+      `history_stale`.
     None of these can lose data silently; each is recorded by D4 and never
     stops a run.
 - **Rule 2**: Satisfied. Each fact is asserted once, in the decision (D1–D7)
@@ -295,7 +297,10 @@ Rule outcomes for this plan revision:
        newest-first list order for choosing the page and the head (Rule 1).
        The helper checks it on every read: the returned nodes must be in
        strictly descending `editedAt` order. Any tie or out-of-order pair
-       stops with `conflict` (`history_unordered`).
+       stops with `conflict` (`history_unordered`). `editedAt` has
+       one-second resolution, so two concurrent writers landing in the same
+       second also end in `history_unordered` instead of a repair. That is
+       an accepted consequence: it fails closed and D4 records it.
        - Find the newest node whose text equals `W`, considering only nodes
          newer than the floor, so an older revision with identical text
          never matches. The floor starts at the history head recorded in
@@ -313,7 +318,12 @@ Rule outcomes for this plan revision:
          matching. When the `P` candidate (the first older node not
          identical to `W`) has a null `diff`, stop with `conflict`
          (`revision_not_found`).
-       - Let `N` be the newest node in the list (the live body). The check
+       - Let `N` be the newest node in the list. Right after the history
+         read, read the live body (`gh pr view --json body`) and require it
+         to equal `N`. On a mismatch, re-read both once after one second;
+         when they still differ, the history lags behind the live body:
+         stop with `conflict` (`history_stale`). So `N` is the live body in
+         every outcome below. The check
          has two sides: `P` against `E` (did this write overwrite someone?)
          and `N` against `W` (did someone overwrite this write after it
          landed?). The outcome is decided by the first matching row:
@@ -385,7 +395,7 @@ Rule outcomes for this plan revision:
     | `gh_failed` | `gh_error` | `4` | a `gh` call failed, or any guard exit other than `0`, `1` or `2` (exit `4`, `branch_unknown`, cannot occur because `--expected-branch` is always passed) |
     | `gh_failed` | `guard_usage` | `4` | the guard exited `2` (a helper defect) |
     | `ownership_refused` | `not_owned` | `5` | the guard exited `1`; no write |
-    | `conflict` | `revision_not_found`, `history_truncated`, `history_unordered`, `concurrent_writes`, `repair_unreadable` or `repair_overwritten` | `6` | the write could not be verified or repaired |
+    | `conflict` | `revision_not_found`, `history_truncated`, `history_unordered`, `history_stale`, `concurrent_writes`, `repair_unreadable` or `repair_overwritten` | `6` | the write could not be verified or repaired |
 
     The helper never rolls back another writer's text. How a caller handles
     a non-zero exit is stated once, in D4.
@@ -489,6 +499,9 @@ Rule outcomes for this plan revision:
     - the Step 7 `needs_fixes` row;
     - Step 7 `### Inline fix rule` item 3;
     - Step 8's `red` row;
+    - Step 8a failure handling for exit 4 (unresolved threads: "push fixes,
+      and re-enter Step 8a"), one pointer covering the Check-4 row and its
+      `echo`;
     - Step 9 Feedback Loop item 4;
     - Step 5 Resume Rules.
   - In Protocol 91's quoted fixer-dispatch instruction block, add one
@@ -621,7 +634,12 @@ section, AC11).
      history head (not matched);
    - history nodes served out of `editedAt` order (`conflict`,
      `history_unordered`);
-   - two nodes sharing one `editedAt` (`conflict`, `history_unordered`);
+   - two nodes sharing one `editedAt` (`conflict`, `history_unordered`),
+     including an interleaving of two writers in the same second. All other
+     interleaving stubs use distinct timestamps;
+   - a live body that differs from the newest history node on both reads
+     (`conflict`, `history_stale`), and one that matches on the re-read
+     (normal outcome);
    - a `diff` that is a patch rather than full text (no node matches;
      `conflict`, `revision_not_found`);
    - a null `diff` on the `P` candidate, behind one node identical to the
