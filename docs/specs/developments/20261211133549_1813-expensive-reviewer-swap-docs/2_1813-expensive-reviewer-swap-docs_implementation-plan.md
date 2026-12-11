@@ -36,7 +36,9 @@ smoke runbook. The behavior being described already exists and is tested
 | Playbook has no swap guidance (Rule 4) | `grep -n -i "expensive\|local-ai-reviewer\|swap" docs/workflow/development-workflow/provider-contingency-runner-failover.md` | Only "swap model" (unrelated, model quota); no reviewer-swap or expensive-gate text |
 | Stale wording search (Rule 4, AC6) | `grep -rn -i "local_reviewer_not_configured\|deferral budget run out\|let the deferral" docs/workflow docs/testing/workflow AGENTS.md .claude .cursor .agents .codex` | Every hit describes the current fail-fast `config_error` (Protocol 93, both integration guides, the #1649 smoke runbook Step 3d and expected-result row) or a different scenario (#1656 smoke runbook Step 9, invocation-filtered platform list). No hit offers "let the deferral budget run out" |
 | Config source for the loop | `sed -n 16255,16280p scripts/development-workflow/pr-review-loop.sh` | Reads `origin/<PR base>:.ai-dev-workflow.yaml`, then applies local review overrides (`WORKFLOW_APPLY_LOCAL_REVIEW_OVERRIDES=1`) |
-| Link targets exist | `grep -n "^## Platform Configuration" integrations/pr-review-platform.md`; `grep -n "^## Expensive reviewer gate" integrations/codex-github.md`; `grep -n "Expensive reviewer gate" protocols/93-automated-reviewer-loop-protocol.md` | Lines 93, 39 and 271 respectively |
+| Stale wording search, prose form (Rule 4, AC6) | `git grep -n -i -E "(without\|missing\|absent\|no) (the )?.?local-ai-reviewer\|local-ai-reviewer.? (is )?(not configured\|absent\|missing)" b598ce81 -- docs/workflow docs/testing/workflow AGENTS.md .claude .cursor .agents .codex` | Hits: `codex-github.md:86` and Protocol 93 line 370 describe the first-evaluation `config_error`; the #1649 smoke runbook line 248 lists a not-configured run as a gate input; Protocol 91 line 3775 is an unrelated head-check message. None says a missing local reviewer defers until the cap |
+| Link targets exist | `grep -n "^## Platform Configuration" integrations/pr-review-platform.md`; `grep -n "^## Expensive reviewer gate$" integrations/codex-github.md`; `grep -n "^#### Expensive reviewer gate (" protocols/93-automated-reviewer-loop-protocol.md` | Lines 93, 39 and 271 respectively. GitHub anchors: `#platform-configuration`, `#expensive-reviewer-gate` and `#expensive-reviewer-gate-codex-github` |
+| Markdown lint does not check links | `git show b598ce81:.markdownlint-cli2.jsonc` | `"default": false`, only MD009 and MD047 enabled; `relative-links` is disabled (line 11 comment) and MD051 is off. `npx markdownlint-cli2` therefore proves nothing about link resolution, so AC5 is checked by the explicit heading greps in the row above |
 | Adjacent readiness waiver | `cat changelog.d/2276.added.codex-github-reviewer-waiver.md` | #2276 adds a human `reviewer-waiver:v1` for readiness labeling when Codex never ran. It governs `apply-readiness-labels.sh`, not the loop's expensive gate, so it is not an exit path for this escalation and is not described in the new subsection |
 
 ---
@@ -99,11 +101,13 @@ smoke runbook. The behavior being described already exists and is tested
      evidence missing, stale or not clean defers (`expensive_gate_deferred`)
      within `PR_REVIEW_LOOP_MAX_EXPENSIVE_DEFERRALS` and escalates at the cap.
      That is a review-progress state, not a configuration error.
-  6. **Full contract** (AC5): links, relative to the playbook, to
+  6. **Full contract** (AC5): links, relative to the playbook, to exactly
+     these three targets (anchors from the Verification Log "Link targets
+     exist" row):
      `integrations/pr-review-platform.md#platform-configuration`,
-     `integrations/codex-github.md#expensive-reviewer-gate` and Protocol 93's
-     Expensive reviewer gate section. Protocol 93 is the normative source, and
-     the subsection says so (Rule 2).
+     `integrations/codex-github.md#expensive-reviewer-gate` and
+     `protocols/93-automated-reviewer-loop-protocol.md#expensive-reviewer-gate-codex-github`.
+     Protocol 93 is the normative source, and the subsection says so (Rule 2).
 - [ ] `docs/workflow/development-workflow/integrations/pr-review-platform.md`:
   no planned edit. Edit only if step 3 finds a wording conflict (Rule 6 scope
   above).
@@ -133,10 +137,13 @@ smoke runbook. The behavior being described already exists and is tested
    are present (AC3).
 4. First-evaluation stop, no deferral budget, not marked ready, and a separate
    deferral case are present (AC4).
-5. All links in the subsection resolve: `markdownlint-cli2` relative-links rule
-   (AC5).
-6. The stale-wording search from the Verification Log returns no text offering
-   deferral-until-cap for a missing local reviewer (AC6).
+5. The subsection carries the three links from Layer-by-Layer item 6, and each
+   target file and heading exists, checked with the "Link targets exist"
+   greps. Markdown lint is not evidence here; see the Verification Log "Markdown
+   lint does not check links" row (AC5).
+6. Both stale-wording searches from the Verification Log (identifier form and
+   prose form) return no text offering deferral-until-cap for a missing local
+   reviewer (AC6).
 7. The `## Platform Configuration` section of the configuration guide agrees
    with the subsection (AC7).
 
