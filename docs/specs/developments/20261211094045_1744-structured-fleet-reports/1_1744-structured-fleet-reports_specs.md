@@ -248,10 +248,12 @@ failed Fleet report.
   this run's item or items or one the report's text names (for example the
   dependency in a blocked report), operator-actionable ones first (for a
   batch, items that need the operator first).
-- **BR-9 — Size.** The run aims for a first screen of about 600 characters
-  and never sends more than 3,900 characters in one report. To fit, it drops
-  the reason first, then the options other than the recommended one, and
-  never drops the state, the blocker or the recommendation. It never splits a
+- **BR-9 — Size.** The run writes each field short, aiming for a first
+  screen of about 600 characters; that target guides wording and never
+  removes a field. The hard limit is 3,900 characters in one report. Only
+  when a report would exceed the hard limit does the run drop content: the
+  reason first, then the options other than the recommended one. It never
+  drops the state, the blocker or the recommendation, and never splits a
   report into several messages.
 - **BR-10 — Full report kept on the machine.** Under Fleet, the run keeps a
   copy of its full report in a file on the machine that ran the item, outside
