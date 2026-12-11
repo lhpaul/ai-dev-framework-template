@@ -107,7 +107,8 @@
 **Expected result**:
 
 - The list includes:
-  - Protocols 03, 06, 91 and 93;
+  - Protocols 03, 06, 91 and 93, and the code review protocol
+    (`03-review-implementation-protocol.md`);
   - `model-used-section.md`, `cross-repo-pr-flow.md`,
     `agent-model-config.md` and `integrations/dsh.md`;
   - the developer, code-reviewer and automated-reviewer-loop agents for

@@ -52,14 +52,16 @@ says otherwise.
 | V11 New files need no `sync-manifest.yaml` entry | `grep -n -A2 'path: docs/workflow/$\|path: scripts/development-workflow/$' sync-manifest.yaml` | both trees are `always_sync` with `glob: "**/*"`, so `sync-manifest.yaml` (off-limits) stays untouched |
 | V12 Same-surface open PRs | `gh pr list --state open --json number,headRefName,files` filtered on the D3–D6 paths | #2311 (#2213) edits `91-orchestrate-work-protocol.md` (smoke and design review sections) and `integrations/dsh.md`. No open PR edits the D4 locations or any other D3–D6 file. |
 | V13 Surfaces that restate Protocol 93's fixer push (Rule 4, D6 enumeration) | `grep -rl "93-automated-reviewer-loop-protocol\|fixer push" .claude .cursor .agents .codex` | `.claude/agents/automated-reviewer-loop.md`, `.cursor/agents/automated-reviewer-loop.md`, `.claude/commands/run-reviewer-loop.md`, `.cursor/commands/run-reviewer-loop.md`, `.codex/skills/workflow-reviewer-loop/SKILL.md` (and its `.agents` symlink, V5) |
-| V14 Protocol 91 push sites (Rule 6 discharge points) | `grep -n 'Push\|push' docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md` read against the step headings | Step 7a multi-reviewer rules (parent applies fixes, commits and pushes); Step 7 `needs_fixes` result row ("dispatch the matching fixer agent, wait for a push"); Step 7 `### Inline fix rule` item 3 (push); Step 7 fixer-dispatch instruction block ("When dispatching a fixer agent, include the following explicit instruction"); Step 8 `red` row (fixer push); Step 9 Feedback Loop item 4 ("Push fixes"); Step 5 Resume Rules. Protocol 93 push sites: `### Inline fix rule` and `### Fixer agent batching rule (mandatory)` (post-push SHA check). |
+| V14 Protocol 91 push sites (Rule 6 discharge points) | `grep -n 'Push\|push' docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md` read against the step headings | Step 7a multi-reviewer rules (parent applies fixes, commits and pushes); Step 7 `needs_fixes` result row ("dispatch the matching fixer agent, wait for a push"); Step 7 `### Inline fix rule` item 3 (push); Step 7 fixer-dispatch instruction block ("When dispatching a fixer agent, include the following explicit instruction"); Step 8 `red` row (fixer push); Step 9 Feedback Loop item 4 ("Push fixes"); Step 5 Resume Rules. Protocol 93 push sites: `### Inline fix rule` and `### Fixer agent batching rule (mandatory)` (post-push SHA check). Code review protocol push site: `grep -n 'Commit and push' docs/workflow/development-workflow/protocols/03-review-implementation-protocol.md` finds line 39, in the "If invoked in a fix loop for a pushed branch or open PR" bullets. |
 | V15 DSH child hand-off today | `sed -n '/^\*\*Resolve, pass, and record\*\*/,/^$/p' docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md` | The parent passes provider, model and effort to the dispatch backend and records the route in the Work Item Runner Summary. Nothing puts the route in the child's handoff, so D4 adds that. `tests/test-dsh-model-routing.sh` covers Protocol 91, `integrations/dsh.md` and `agent-model-config.md`. |
 
 Rule outcomes for this plan revision:
 
-- **Rule 1**: Not applicable. The helper parses only text the helper itself
-  writes. Anything else, including human edits, is classified "unreadable".
-  The design binds to no external free-text distribution.
+- **Rule 1**: Not applicable. The helper binds only to the exact section
+  format it writes. Text around the section never changes the result, and
+  anything that departs from the format is classified `unreadable`, so the
+  design is tolerant by construction. It binds to no external free-text
+  distribution.
 - **Rule 2**: Satisfied. Each fact is asserted once, in the decision (D1–D7)
   or Verification Log row that owns it; other sections reference that label.
 - **Rule 3**: Satisfied. The only artifact counts are the D6 enumerations,
@@ -80,8 +82,8 @@ Rule outcomes for this plan revision:
   It governs every push of one or more commits to a PR whose head branch is
   an implementation branch (`workflow_branch_is_implementation` in
   `workflow-lib.sh`: `feature/*`, `feat/*`, `fix/*`, `refactor/*`, `hotfix/*`,
-  `backport/*`), by any agent, at each Protocol 91 push site enumerated in
-  V14. It is discharged right after the push, before the next reviewer-loop
+  `backport/*`), by any agent, at each push site enumerated in V14
+  (Protocols 91 and 93 and the code review protocol). It is discharged right after the push, before the next reviewer-loop
   or CI-loop invocation, by the D4 reference placed at that push site. `spec/*` and `implementation-plan/*`
   PRs are outside its scope until #2316.
 - "Include the section when opening an implementation PR" (D3). It governs
@@ -263,10 +265,15 @@ Rule outcomes for this plan revision:
     entry with `model-used-section.py add` after its push, using the D1
     recipe. A dispatched fixer receives the rule from its instruction, so
     which agent type it is does not matter.
-  - Protocol 93: add a one-line pointer at the end of `### Inline fix rule
-    (attempt before sub-agent dispatch)`. In `### Fixer agent batching rule
-    (mandatory)`, add the same instruction line to the subagent instruction,
-    next to the post-push SHA check.
+  - Protocol 93: in `### Inline fix rule (attempt before sub-agent
+    dispatch)`, add a one-line pointer as a sub-bullet right after the
+    post-push SHA verification step, before thread replies and the re-run. In
+    `### Fixer agent batching rule (mandatory)`, add the same instruction line
+    to the subagent instruction, next to the post-push SHA check.
+  - `docs/workflow/development-workflow/protocols/03-review-implementation-protocol.md`
+    (V14): add a one-line pointer next to the fix-loop "Commit and push"
+    bullet. Every D6 code-reviewer surface points to this shared protocol,
+    so a runner following it directly also sees the rule.
   - Protocol 91 `## DSH child model routing`, "Resolve, pass, and record"
     (V15): add one sentence. The parent also puts the actual route in the
     child's handoff: provider and model, plus `reasoning_effort` when one was
