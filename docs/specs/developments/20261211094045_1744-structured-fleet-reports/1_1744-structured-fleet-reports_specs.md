@@ -37,8 +37,9 @@ are constraints, not choices made here:
 - **Two forms.** An agent reports with Fleet's notify command, either as plain
   prose or as one structured report sent as a single argument.
 - **Recognition.** Fleet treats the message as a structured report only when
-  it carries a state or a blocker that is not blank. Without either, Fleet
-  relays the text as raw prose.
+  it is one well-formed report whose known fields have the expected kind and
+  it carries a state or a blocker that is not blank. Otherwise Fleet relays
+  the text as raw prose.
 - **Fields.** State, blocker, options, recommendation and reason. Fleet ignores
   any other field. Fleet marks an option as recommended only when the
   recommendation repeats that option's text exactly; otherwise it shows the
@@ -67,7 +68,7 @@ are constraints, not choices made here:
   behavior.
 - **Under Fleet** — Fleet's start convention told this session that it runs
   under Fleet and named its project, and Fleet's command is available on the
-  machine (see Business Rule BR-1).
+  machine when the run starts (see Business Rule BR-1).
 - **Structured form available** — Fleet's start convention for this session
   describes the structured report. A Fleet version that predates the
   structured report does not describe it.
@@ -165,7 +166,7 @@ summary.
 
 **Postconditions**: One report per batch, not one per item.
 
-**Information shown**: Counts by outcome (for example `3 done, 2 need you, 1
+**Information shown**: Counts by outcome (for example `3 done, 2 to review, 1
 blocked`), blocker, at most five links.
 
 **Actions available**: As in Use Case 2.
@@ -185,8 +186,8 @@ start convention does not describe the structured report.
 1. Not under Fleet: the run behaves exactly as today. It sends no Fleet report
    and keeps no extra copy of the full report.
 2. Under Fleet without the structured form: the run sends today's plain-prose
-   report, leading with the state and the blocker, and keeps the same size
-   limit.
+   report, leading with the state and the blocker, within the same size limits
+   as BR-9.
 
 **Postconditions**: No run breaks because Fleet is absent or older.
 
@@ -199,7 +200,8 @@ it, the command failed, or the command is missing at the time of sending).
 **Steps**:
 
 1. If Fleet refused the report as too long, the run sends one shorter report
-   with only the state, the blocker and the links.
+   in the same form with only the state, the blocker, the recommendation and
+   the links (prose form: only the state and the blocker).
 2. Otherwise, or if that also fails, the run records in its full report that
    the Fleet report was not delivered and why, and ends with its terminal
    condition unchanged.
@@ -213,7 +215,8 @@ failed Fleet report.
 
 - **BR-1 — Under Fleet.** A run is under Fleet only when Fleet's start
   convention for this session says so and names the project, and Fleet's
-  command is available. A run never guesses it is under Fleet from anything
+  command is available when the run starts. A command that disappears later
+  is a failed send (Use Case 5), not a change of mode. A run never guesses it is under Fleet from anything
   else, and never sends a Fleet report to a project other than the one Fleet
   named.
 - **BR-2 — Shape, not cadence.** The run sends one Fleet report when it
@@ -243,8 +246,9 @@ failed Fleet report.
   that need the operator first).
 - **BR-9 — Size.** The run aims for a first screen of about 600 characters
   and never sends more than 3,900 characters in one report. To fit, it drops
-  the reason first, then extra options, and never drops the state, the blocker
-  or the recommendation. It never splits a report into several messages.
+  the reason first, then the options other than the recommended one, and
+  never drops the state, the blocker or the recommendation. It never splits a
+  report into several messages.
 - **BR-10 — Full report kept on the machine.** Under Fleet, the run keeps a
   copy of its full report in a file on the machine that ran the item, outside
   version control, and names that file in the reason line when room allows.
@@ -282,8 +286,18 @@ the "Any other stop" row applies.
 | Target could not be resolved to one item | Yes | `Not started` | what to clarify | none |
 | Any other stop (guardrail, permission, risk, checkpoint) | Yes | `Stopped` | the stop's human action, in one line | none unless the stop offers choices |
 
-For a batch run, the state counts the items by these rows' state texts, and
-the batch report has a blocker when at least one item needs the operator.
+For a batch run, each item's outcome selects one row: an item whose runner
+named a terminal condition uses that condition's row; Protocol 90's `merged`
+uses the delegated-merge row, `ready_human_merge` uses the human review row,
+and `merge_blocked` and `policy_inconsistent` use the "Any other stop" row.
+Pull requests reported as `out_of_scope` are not items of the batch and are
+not counted or linked. The batch state counts the items per row with these
+short labels, in table order and omitting zero counts: `done`, `to review`,
+`need a decision`, `blocked`, `escalated`, `not started`, `stopped` (for
+example `3 done, 2 to review, 1 blocked`). The batch report has a blocker
+when at least one item needs the operator and carries no options (see A6).
+A batch that stops before it has per-item outcomes reports its own stop with
+the single-item rows.
 
 ---
 
@@ -303,14 +317,16 @@ records nothing new.
 
 **Decision order** (evaluated top to bottom; the first match wins):
 
-1. Not under Fleet → `not_applicable`.
-2. Under Fleet, structured form available → send structured; delivered →
-   `structured`.
-3. Under Fleet, structured form not available → send prose; delivered →
-   `prose`.
-4. Refused as too long → send the shorter report once; delivered →
-   `shortened`.
-5. Any other failure, or the shorter report also failed → `not_delivered`.
+The run sends its first report in the structured form when the structured
+form is available and in prose otherwise; it then records the outcome:
+
+1. Not under Fleet → `not_applicable` (nothing sent).
+2. First report delivered in the structured form → `structured`.
+3. First report delivered in prose → `prose`.
+4. First report refused as too long, and the one shorter report (Use Case 5)
+   delivered → `shortened`.
+5. Any other case (another failure, or the shorter report also failed) →
+   `not_delivered`.
 
 ---
 
@@ -344,8 +360,9 @@ records nothing new.
 - [ ] AC5: No text field of any Fleet report contains a web address, and the
       links list holds at most five GitHub pull request or issue links.
 - [ ] AC6: A report whose content would exceed 3,900 characters is reduced by
-      dropping the reason, then extra options, and is never sent above 3,900
-      characters; the state, blocker and recommendation remain.
+      dropping the reason, then the options other than the recommended one,
+      and is never sent above 3,900 characters; the state, blocker and
+      recommendation remain.
 - [ ] AC7: Under Fleet, the full report is kept in a file on the machine,
       outside version control, and the reason line names that file when room
       allows.
@@ -361,6 +378,18 @@ records nothing new.
       the item runners it dispatches send none.
 - [ ] AC12: A downstream repository that does not use Fleet needs no
       configuration change and sees no behavior change.
+- [ ] AC13: A session whose start convention does not say it runs under Fleet
+      and name a project sends no Fleet report even when Fleet's command is
+      installed, and a run under Fleet sends its report only to the project
+      the start convention named.
+- [ ] AC14: The state and blocker of every Fleet report contain no stop names,
+      label names or script names; the full report still carries them.
+- [ ] AC15: Neither a Fleet report nor the kept full report contains a
+      credential, token or local configuration value, or any content the run
+      summary does not already contain.
+- [ ] AC16: A batch run's state counts its items per mapping row with the
+      batch count labels, and a pull request reported as out of scope is
+      neither counted nor linked.
 
 ---
 
@@ -382,8 +411,8 @@ records nothing new.
 
 | Brief objective | Covered by |
 | --- | --- |
-| 1. Structured report from Protocols 91 and 90 | Use Cases 1–3; BR-2, BR-13; AC1–AC3, AC11 |
-| 2. Terminal conditions map to state and blocker | Terminal condition mapping; BR-3, BR-4; AC2, AC4 |
+| 1. Structured report from Protocols 91 and 90 | Use Cases 1–3; BR-1, BR-2, BR-11, BR-13; AC1–AC3, AC11, AC13, AC15 |
+| 2. Terminal conditions map to state and blocker | Terminal condition mapping; BR-3–BR-5; AC2, AC4, AC14, AC16 |
 | 3. Full report kept on the node and referenced | BR-10; AC7; Assumption A4 |
 | 4. Degrade cleanly | Use Cases 4–5; BR-12, BR-14; AC8–AC10, AC12 |
 | 5. No cadence change | BR-2; Out of Scope |
@@ -416,7 +445,9 @@ changing the brief's objectives.
 - **A5 — Option cap.** Fleet's current renderer shows every distinct option,
   but Fleet's product rule is at most three; the run sends at most three.
 - **A6 — Batch reporting.** One report per batch from the top-level run, since
-  dispatched item runners are not told they are under Fleet.
+  dispatched item runners are not told they are under Fleet. The batch report
+  carries no options: a batch can hold several unrelated decisions, and each
+  item's choices stay in the full report.
 - **A7 — Fleet's line close convention.** Fleet's separate "done" and
   "blocked" commands for line sessions are unchanged; when Fleet's start
   convention asks for them, the run still follows Fleet's instructions.
