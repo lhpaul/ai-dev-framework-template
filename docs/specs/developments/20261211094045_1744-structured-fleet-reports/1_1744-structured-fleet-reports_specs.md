@@ -279,9 +279,11 @@ failed Fleet report.
     characters as Fleet renders it, plus at most 280 for its links block).
   - **Batch blocker.** A batch blocker has one line per item that needs the
     operator. When the report would still exceed the hard limit, the run
-    first removes the reason, then keeps only as many per-item lines as fit
-    and ends the blocker with one line saying how many more items need the
-    operator and that the full report lists them.
+    first removes the reason (a structured report only; a prose report has
+    no separate reason and keeps the kept file's location as its last line),
+    then keeps only as many per-item lines as fit and ends the blocker with
+    one line saying how many more items need the operator and that the full
+    report lists them.
   No field the report carries is removed except the reason under the batch
   rule, the result is never above the hard limit, and a report is never
   split into several messages. The shorter report of Use Case 5 is a second
@@ -349,8 +351,9 @@ When an item has several in-scope pull requests with different outcomes, the
 item takes the first row in table order, among its pull requests' rows, that
 needs the operator; when none needs the operator, it takes the
 delegated-merge row.
-Pull requests reported as `out_of_scope` are not items of the batch and are
-not counted or linked. The batch state counts the items per row with these
+Pull requests reported as `out_of_scope` are not items of the batch: they
+are not counted and not linked as batch items, though BR-8 still allows a
+link when the report's text names one (for example as a dependency). The batch state counts the items per row with these
 short labels, in table order and omitting zero counts: `done`, `to review`,
 `blocked`, `need a decision`, `escalated`, `not started`, `stopped` (for
 example `3 done, 2 to review, 1 blocked`). The batch report has a blocker
@@ -429,7 +432,9 @@ form is available and in prose otherwise; it then records the outcome:
       cut reason reads as its cut text, then "(see full report)", then the
       kept file's location; no report is sent above 3,900
       characters, links included; and every field a report carries is still
-      present after reduction, except a batch reason removed under BR-9.
+      present after reduction, except a batch reason removed under BR-9. The
+      shorter report of Use Case 5 is a separate second report sent after a
+      refusal, not a reduction, and is tested by AC10, not by this criterion.
 - [ ] AC7: Under Fleet, the full report is kept in a file on the machine,
       outside version control; every structured report carries a reason line
       that ends with that file's location unless the reason was removed
@@ -466,8 +471,10 @@ form is available and in prose otherwise; it then records the outcome:
       (with the failure reason when not delivered); the fixed wording BR-11
       allows is not such a fact.
 - [ ] AC16: A batch run that reaches per-item outcomes has a state that
-      counts its items per mapping row with the batch count labels, and a pull request reported as out of scope is
-      neither counted nor linked.
+      counts its items per mapping row with the batch count labels; a pull
+      request reported as out of scope is not counted and is not linked as a
+      batch item (it may still be linked under BR-8 when the report's text
+      names it, for example as a dependency).
 
 ---
 
