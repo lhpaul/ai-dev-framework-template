@@ -17,9 +17,12 @@ Follow the **`/run-item`** bounded command contract:
 
 1. Unless handoff metadata includes `BATCH_CONTEXT=true`, run the shared bounded
    prelude read-only before mutation (`bounded-run-prelude.md`). Print
-   `policyRecommendation.confirmationSummary`; after explicit flags or human
-   acceptance, record the invocation-scoped `RUN_ITEM_POLICY_CONFIRMED`
-   item/policy binding and avoid redundant prompts for the same selected policy.
+   `policyRecommendation.confirmationSummary`, including its advisory
+   "Expected merge risk" section (it never changes the confirmation, the
+   binding or the policy and does not waive Gate 5; Protocol 91); after
+   explicit flags or human acceptance, record the invocation-scoped
+   `RUN_ITEM_POLICY_CONFIRMED` item/policy binding and avoid redundant prompts
+   for the same selected policy.
    When `BATCH_CONTEXT=true` (portfolio batch dispatch from Protocol 90), skip
    the per-item prelude, summary printing, and `RUN_ITEM_POLICY_CONFIRMED`
    binding per Protocol 91. Pending checkpoints, guardrail stops, review/CI

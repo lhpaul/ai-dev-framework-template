@@ -285,6 +285,16 @@ rollback/cleanup risk. Missing this explanation blocks the merge.
 Merging a high-risk PR requires explicit human selection of `max_merge_risk: high`
 for the stage.
 
+**Advisory expected merge risk (`/run-item`).** Before any mutation, the
+`/run-item` policy confirmation prints an "Expected merge risk" section: a
+read-only prediction of the implementation change's path risk, made with this
+gate's own path rules, compared with the implementation merge ceiling (see
+[bounded-run-prelude.md](bounded-run-prelude.md)). It is advisory. Gate 5
+classifies the real change at merge time and stays authoritative; confirming
+the summary does not waive a Gate 5 risk stop. To keep ordinary product files
+from defaulting to `medium`, see
+[Mapping product paths to low](guardrails.md#mapping-product-paths-to-low).
+
 ### Merge Authority Terminal Contract
 
 The selected merge authority controls whether readiness is terminal:

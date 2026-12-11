@@ -396,6 +396,21 @@ any mutation. The summary is the operator-facing contract for scope, effective
 policy, field sources, pending checkpoints, copy-paste equivalent, and the
 read-only guarantee.
 
+For `/run-item` (item scope only), the summary also contains an
+**Expected merge risk** section (`confirmationSummary.expectedRiskLines`, with the data in
+`policyRecommendation.expectedRisk`). It predicts the implementation change's
+risk from the open implementation pull request, implementation branch or plan,
+using the delegated merge gate's own path rules, and compares it with the
+implementation merge ceiling. Print it with the rest of the summary. The section
+is advisory: it does not change the confirmation rule below or the
+invocation-scoped binding, it does not pause the run (an "Exceeds max risk"
+outcome with all flags explicit proceeds exactly as before), and it does not
+waive Gate 5, which classifies the real change at merge time. See
+[`bounded-run-prelude.md`](../bounded-run-prelude.md) for the evidence order and
+outcomes, and
+[Mapping product paths to low](../guardrails.md#mapping-product-paths-to-low)
+for keeping ordinary product files from defaulting to `medium`.
+
 When the human confirms the summary, or when all required autonomy flags are
 explicit and no unresolved checkpoint or guardrail conflict blocks mutation,
 record the invocation-scoped binding before continuing:

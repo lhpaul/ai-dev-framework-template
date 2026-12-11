@@ -24,7 +24,10 @@ advances exactly one non-epic item through Protocol 91.
 3. When `policyRecommendation.requiresConfirmation` is true in the prelude JSON,
    print `policyRecommendation.confirmationSummary`, including effective policy,
    field sources, pending checkpoint guidance, copy-paste equivalent, and the
-   read-only guarantee. If all autonomy flags (`--delegate-review`,
+   read-only guarantee. The summary includes the advisory "Expected merge risk"
+   section; it never changes the confirmation, the binding or the policy, does
+   not pause the run, and does not waive Gate 5 (Protocol 91,
+   `bounded-run-prelude.md`). If all autonomy flags (`--delegate-review`,
    `--may-merge`, `--may-start-backlog`, `--max-risk`) were provided explicitly
    in the invocation, those explicit flags serve as human confirmation — proceed
    immediately after printing the summary and recording the invocation-scoped

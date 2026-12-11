@@ -6,6 +6,8 @@
 # covers: scripts/development-workflow/tests/test-bounded-prelude-performance.py
 # covers: scripts/development-workflow/run-epic-risk-classifier.sh
 # covers: scripts/development-workflow/workflow-risk-paths.py
+# covers: docs/workflow/development-workflow/guardrails.md docs/workflow/development-workflow/guardrails-enforcement.md
+# covers: docs/workflow/development-workflow/bounded-run-prelude.md docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md
 
 set -euo pipefail
 
@@ -455,7 +457,7 @@ run_test "er_plan_label" "implementation plan (prediction)" "$(jq -r '.expectedR
 # Five-path cap: highest risk first, then path ascending, then "and N more".
 many=("$F_AUTH")
 for name in g f e d c b; do many+=("$(cls_file "apps/$name.py" medium "uncategorized implementation file: apps/$name.py" false)"); done
-out="$(er_section "$(er_input "$EV_PR" "$(cls_of high "${many[@]}")" true low invocation_flag low true)")"
+out="$(er_section "$(er_input "$EV_PR" "$(cls_of high ${many[@]+"${many[@]}"})" true low invocation_flag low true)")"
 run_test "er_cap_order" "auth/x.py apps/b.py apps/c.py apps/d.py apps/e.py" "$(jq -r '[.expectedRisk.contributingPaths[].path] | join(" ")' <<<"$out")"
 run_test "er_cap_more_line" "true" "$(has_line "$out" "  - and 2 more")"
 run_test "er_cap_more_count" "2" "$(jq -r '.expectedRisk.contributingPathsMore' <<<"$out")"
@@ -525,6 +527,13 @@ default_ceiling_text="$(AI_DEV_WORKFLOW_CONFIG_FILE="$default_ceiling_config" \
 run_test "er_e2e_text_section_order" "Effective policy:|Expected merge risk:|Human checkpoints:" "$(
   grep -E '^(Effective policy|Expected merge risk|Human checkpoints):$' <<<"$default_ceiling_text" | paste -sd'|' -
 )"
+
+# AC9 / D12: documentation surfaces link the guardrails note.
+DOCS_DIR="$REPO_ROOT/docs/workflow/development-workflow"
+run_test "er_doc_guardrails_heading" "true" "$(grep -Fqx '### Mapping product paths to low' "$DOCS_DIR/guardrails.md" && echo true || echo false)"
+for doc in "$DOCS_DIR/protocols/91-orchestrate-work-protocol.md" "$DOCS_DIR/bounded-run-prelude.md" "$DOCS_DIR/guardrails-enforcement.md"; do
+  run_test "er_doc_link_$(basename "$doc")" "true" "$(grep -Fq 'guardrails.md#mapping-product-paths-to-low' "$doc" && echo true || echo false)"
+done
 
 printf '\nResults: %d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
