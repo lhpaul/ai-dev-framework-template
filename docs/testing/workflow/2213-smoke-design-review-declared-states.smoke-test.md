@@ -285,7 +285,7 @@ both problems, before any browser or provider check. Revert the block.
    - for each token in the plan's P10 rule table, on a fresh copy, remove
      every occurrence of that token from
      `.codex/skills/workflow-design-reviewer/SKILL.md` and run again, then do
-     the same in `.claude/agents/smoke-tester.md` for each smoke token;
+     the same in `.cursor/commands/smoke-tester.md` for each smoke token;
    - extract the same top-level directories (`.claude .cursor .codex .agents
      docs/workflow`) from `origin/develop` into a second folder and run
      against it.

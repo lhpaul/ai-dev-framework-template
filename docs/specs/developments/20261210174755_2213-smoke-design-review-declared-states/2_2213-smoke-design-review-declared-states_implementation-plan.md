@@ -356,7 +356,14 @@ change a token if the protocol, every surface and the suite change together):
   | Unreachable design is Blocked, never approved (BR8, D4) | `Blocked` and `never Approved` | `BLOCKED` and `never PASS` |
   | A difference from the declaration is a finding (BR9) | `What changes` | `What changes` |
   | Runbook covers the declared set (BR10) | not applicable (smoke only) | `runbook incomplete` |
+  | Opted-in items with no affected screen, and Fast Track items, behave as today (BR11) | `No screens affected` | `No screens affected` |
+  | Compared by eye, never by tooling; console and accessibility checks on every implementation page opened (BR13, D5) | `by eye` and `every implementation page opened` | `by eye` |
+  | No browser provider: Skipped, naming what was not compared (decision table row 6, D12) | `not compared` | not applicable (design review only) |
   | Declared-states table in the comment (AC5) | `Implementation address` | not applicable (design review only) |
+
+  BR12's readiness hold and the Skipped rule are the runner's, asserted on
+  Protocol 91 below; BR14 is asserted by the opt-in-first order check and the
+  Codex skill's `does nothing`.
 
   Each surface also carries its section heading:
   `Declared states (opted-in repositories)` for the design review surfaces
@@ -393,7 +400,8 @@ the implementation PR description):
    not also guard), and separately from one smoke surface. Each run must
    FAIL and name that file and the missing tokens. Then, one token at a time,
    remove every occurrence of that token of the table above from the Codex
-   skill, and separately from one smoke surface (one run per token that
+   skill, and separately from `.cursor/commands/smoke-tester.md`, the only
+  smoke surface the body-identity check does not also guard (one run per token that
    applies to that surface, on a fresh copy each time; a token can occur in
    several sentences, so removing one sentence may not remove it). Each run
    must FAIL and name the rule. This
@@ -732,7 +740,7 @@ enumeration):
 - **Planted proofs (P10).** Three runs on real file copies: the current
   surfaces pass; the same surfaces with the rules removed from one design
   review agent, the Codex skill or one smoke file fail; the same surfaces
-  with a single rule's sentence removed fail once per rule (P10 rule table);
+  with every occurrence of one rule token removed fail once per token and name the rule (P10 rule table);
   the `origin/develop` surfaces fail. This
   proves the suite fails for the defect it guards, not by accident.
 - **No regression (AC13).** The suites P11 names.
