@@ -18,6 +18,14 @@ and DSH, and the surface parity suite (#2213)
 - [ ] Chrome or Chromium for the headless reads in Steps 5, 6 and 9 (any
   browser with developer tools works for a manual run: read
   `document.body.dataset` in its console instead).
+- [ ] Playwright CLI reachable (`npx playwright --version` succeeds) for
+  Step 9 case 3: without a browser provider the review opens no page and is
+  Skipped (decision table row 6, D12), so record that case as not run, never
+  as passed.
+- [ ] `T` exported as the absolute path of this checkout
+  (`export T="$(git rev-parse --show-toplevel)"`), because the helpers below
+  are also run from inside the disposable repository, which has no
+  `scripts/` folder.
 - [ ] A scratch directory from `mktemp -d` for the disposable repository.
   Never opt this repository in: do not edit its `.ai-dev-workflow.yaml`, and
   never open any `.ai-dev-workflow.local.*` file.
@@ -34,9 +42,9 @@ step of its own; Steps 4 to 11 exercise the rules in a disposable repository.
 
 | Item | Value |
 | --- | --- |
-| Opt-in helper | `bash -c 'source scripts/development-workflow/workflow-lib.sh && workflow_design_opt_in "$PWD"'` (`OPTIN` below, run from the repository it reads) |
-| Reference check | `scripts/development-workflow/design-reference-check.sh` (`CHECK` below) |
-| Parity suite | `scripts/development-workflow/tests/test-design-review-declared-states-parity.sh` (`PARITY` below) |
+| Opt-in helper | `bash -c 'source "$T/scripts/development-workflow/workflow-lib.sh" && workflow_design_opt_in "$PWD"'` (`OPTIN` below, run from the repository it reads) |
+| Reference check | `$T/scripts/development-workflow/design-reference-check.sh` (`CHECK` below) |
+| Parity suite | `$T/scripts/development-workflow/tests/test-design-review-declared-states-parity.sh` (`PARITY` below) |
 | Scaffold | `template/design-scaffold/design/` (example mockup `mockups/example-app`) |
 | Declaration | `mockups/example-app`, screen `sign-in`, state `invalid` |
 | Declared viewports | `desktop` (1440 × 900), `mobile` (393 × 852) |
@@ -47,7 +55,9 @@ step of its own; Steps 4 to 11 exercise the rules in a disposable repository.
 1. `git init` in a scratch folder.
 2. Copy the scaffold's `design/` folder to `R/design/`.
 3. Write `R/.ai-dev-workflow.yaml` with a `design:` block holding
-   `home: knowledge` and `kind: design-intent`.
+   `home: knowledge` and `kind: design-intent`, and a
+   `browser_automation:` block holding `provider: playwright_cli`, which the
+   design review reads in its Steps 1 and 2.
 4. Create `R/docs/specs/developments/20260101000000_9-x/`. Write
    `1_9-x_specs.md` there with a `## Design References` table holding one
    row: `mockups/example-app`, `sign-in`, `invalid`, link
@@ -216,8 +226,11 @@ Follow the design review procedure in `R` up to the verdict. No PR is
 needed: write the comment body to a scratch file instead of posting it.
 
 1. With the declaration changed to `locked` (as in Step 6.1).
-2. With the manifest moved away from `R/design/mockups/example-app/`, so the
-   page reports `data-mockup-error="no-manifest"`.
+2. With the manifest moved away from `R/design/mockups/example-app/`. The
+   page then reports `data-mockup-error="no-manifest"` (`READ` it), and the
+   reference check no longer resolves the declaration at a clean commit, so
+   the review is Blocked when it reads the declared set (decision table
+   row 3), before any page is opened.
 3. With the viewer sent to another target (Step 6.2's `screen=sign-up`
    address used as the mockup address).
 
