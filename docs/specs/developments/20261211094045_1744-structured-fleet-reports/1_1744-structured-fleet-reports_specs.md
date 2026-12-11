@@ -1,0 +1,446 @@
+# Structured Fleet reports from /run-item and /run-items — Spec
+
+---
+
+## Overview
+
+Fleet runs an agent session on an operator's machine and relays what the agent
+sends back to the operator's phone. When `/run-item` or `/run-items` ends under
+Fleet, the report it sends today is free prose: the whole run summary, with the
+decision the operator has to make at the very end. On a phone, the operator has
+to scroll past rationale to find out whether anything is needed from them.
+
+Fleet now accepts a structured report (Fleet's "Agent Report v1", delivered by
+lhpaul/dev-fleet#71 and its follow-ups): a state, what the agent is blocked on,
+up to a few short options, a recommendation and a reason, plus links to the
+GitHub pull requests and issues it mentions. Only the run knows which part of
+its result is the ask and which part is supporting detail. This item teaches
+the single-item and batch runs to send that structured report when they run
+under Fleet, filled straight from the terminal condition the run already
+names, and to keep today's behavior everywhere else.
+
+Source: issue #1744. Its dependency, lhpaul/dev-fleet#71, is closed: spec
+dev-fleet#73, plan dev-fleet#78 and implementation dev-fleet#83 are merged.
+This spec was written without a live alignment conversation (the operator
+approved the item on 2026-12-11 and asked for documented assumptions instead);
+every choice the brief or the Fleet contract does not settle is listed under
+[Assumptions](#assumptions).
+
+---
+
+## Fleet contract this spec relies on
+
+These facts come from the merged dev-fleet sources (the report recognition
+rules, the renderer, and the start convention Fleet gives every session) and
+are constraints, not choices made here:
+
+- **Two forms.** An agent reports with Fleet's notify command, either as plain
+  prose or as one structured report sent as a single argument.
+- **Recognition.** Fleet treats the message as a structured report only when
+  it carries a state or a blocker that is not blank. Without either, Fleet
+  relays the text as raw prose.
+- **Fields.** State, blocker, options, recommendation and reason. Fleet ignores
+  any other field. Fleet marks an option as recommended only when the
+  recommendation repeats that option's text exactly; otherwise it shows the
+  recommendation on its own line.
+- **Links.** Links are separate from the text. Fleet shows only links to
+  GitHub pull requests and issues, at most five, and only for repository owners
+  the project allows. A web address inside any text field causes Fleet not to
+  record the decision, so the text names pull requests and issues by
+  repository and number instead (for example `ai-dev-framework-template#2310`).
+- **Size.** One report is delivered whole, in one message of at most 3,900
+  characters. Fleet refuses a longer report rather than shortening it. Fleet's
+  product target for a first screen on a phone is about 600 characters.
+- **No stored prose.** Fleet keeps no copy of the report text, and its
+  contract has no field that points at fuller detail (Fleet deferred that).
+- **How a session learns it is under Fleet.** Fleet tells the agent at session
+  start, in its own start convention, that it is running under Fleet, which
+  project it is in, and how to report. Fleet sets no other signal the run can
+  read.
+
+---
+
+## Terms
+
+- **Run** — one `/run-item` invocation (Protocol 91) or one `/run-items`
+  invocation (Protocol 90), including deprecated aliases with the same
+  behavior.
+- **Under Fleet** — Fleet's start convention told this session that it runs
+  under Fleet and named its project, and Fleet's command is available on the
+  machine (see Business Rule BR-1).
+- **Structured form available** — Fleet's start convention for this session
+  describes the structured report. A Fleet version that predates the
+  structured report does not describe it.
+- **Fleet report** — the one message the run sends to Fleet when it reaches a
+  terminal condition.
+- **Full report** — the complete run summary the run already writes today
+  (the Work Item Runner Summary or the Batch Orchestration Summary, with its
+  Ground-Truth Completion Verification).
+- **Needs the operator** — the terminal condition cannot progress until a
+  human acts: review or merge, a decision, an unblock, or a fix after an
+  escalation.
+
+---
+
+## Use Cases
+
+### Use Case 1: A single-item run finishes under Fleet and needs nothing
+
+**Actor**: The run (`/run-item`), on behalf of the operator who started it.
+**Preconditions**: The run is under Fleet, the structured form is available,
+and the run reached a terminal condition that does not need the operator (for
+example, the delegated merge completed and cleanup was verified).
+
+**Steps**:
+
+1. The run writes its full report as it does today.
+2. The run keeps a copy of the full report in a file on the machine running
+   the item.
+3. The run sends one Fleet report: the state in plain words, no blocker, the
+   links of the pull requests and the issue it names, and, when room allows, a
+   one-line reason that ends with where the full report is kept.
+
+**Postconditions**: The operator's phone shows the state first. Nothing in the
+report asks the operator to act.
+
+**Information shown**: State (for example `Done: issue #1744 closed, 3 PRs
+merged`), links to those pull requests and the issue.
+
+**Actions available**: The operator can open a link, reply to the session, or
+ask for the full report.
+
+**Considerations**:
+
+- The terminal outcome of the run does not depend on whether the Fleet report
+  was delivered.
+
+### Use Case 2: A single-item run stops and needs the operator
+
+**Actor**: The run (`/run-item`).
+**Preconditions**: The run is under Fleet, the structured form is available,
+and the run stopped at a terminal condition that needs the operator: waiting
+on human review or merge, a blocked dependency, an unresolved product or
+architecture decision, or an escalation from review or CI.
+
+**Steps**:
+
+1. The run writes and keeps its full report as in Use Case 1.
+2. The run sends one Fleet report whose blocker states, in one short line,
+   what the operator must do, naming the pull request or issue by repository
+   and number.
+3. When the stop offers choices (for example an architecture decision or an
+   escalation), the report lists up to three short options and a
+   recommendation that repeats one option's text exactly, plus a one-line
+   reason.
+
+**Postconditions**: The operator sees, without scrolling, the state, that they
+are needed, the options and the recommendation.
+
+**Information shown**: State, blocker, options with the recommended one marked,
+reason, links.
+
+**Actions available**: The operator answers in the project chat, merges, or
+unblocks as the blocker says.
+
+**Considerations**:
+
+- A stop with no meaningful choice (for example "Review and merge
+  ai-dev-framework-template#2310") carries no options and no recommendation.
+- The run never invents options it would not act on.
+
+### Use Case 3: A batch run finishes under Fleet
+
+**Actor**: The run (`/run-items`).
+**Preconditions**: The batch run is under Fleet and reached its consolidated
+summary.
+
+**Steps**:
+
+1. The batch writes and keeps its full report.
+2. The batch sends one Fleet report for the whole batch: a state that counts
+   the items by outcome, a blocker when any item needs the operator, and links
+   to the pull requests and issues of the items that need the operator first.
+3. When more items need the operator than fit, the blocker says how many and
+   the report points at the full report for the rest.
+
+**Postconditions**: One report per batch, not one per item.
+
+**Information shown**: Counts by outcome (for example `3 done, 2 need you, 1
+blocked`), blocker, at most five links.
+
+**Actions available**: As in Use Case 2.
+
+**Considerations**:
+
+- Item runners that the batch dispatches report to the batch, not to Fleet.
+
+### Use Case 4: The run is not under Fleet, or Fleet predates the structured form
+
+**Actor**: The run.
+**Preconditions**: Either the session was not started by Fleet, or Fleet's
+start convention does not describe the structured report.
+
+**Steps**:
+
+1. Not under Fleet: the run behaves exactly as today. It sends no Fleet report
+   and keeps no extra copy of the full report.
+2. Under Fleet without the structured form: the run sends today's plain-prose
+   report, leading with the state and the blocker, and keeps the same size
+   limit.
+
+**Postconditions**: No run breaks because Fleet is absent or older.
+
+### Use Case 5: Sending the Fleet report fails
+
+**Actor**: The run.
+**Preconditions**: The run is under Fleet and the send fails (Fleet refused
+it, the command failed, or the command is missing at the time of sending).
+
+**Steps**:
+
+1. If Fleet refused the report as too long, the run sends one shorter report
+   with only the state, the blocker and the links.
+2. Otherwise, or if that also fails, the run records in its full report that
+   the Fleet report was not delivered and why, and ends with its terminal
+   condition unchanged.
+
+**Postconditions**: The terminal condition and every gate are unaffected by a
+failed Fleet report.
+
+---
+
+## Business Rules
+
+- **BR-1 — Under Fleet.** A run is under Fleet only when Fleet's start
+  convention for this session says so and names the project, and Fleet's
+  command is available. A run never guesses it is under Fleet from anything
+  else, and never sends a Fleet report to a project other than the one Fleet
+  named.
+- **BR-2 — Shape, not cadence.** The run sends one Fleet report when it
+  reaches a terminal condition, the same point at which it writes its run
+  summary today. This item adds no other reporting moments and removes none
+  that Fleet's own start convention asks for.
+- **BR-3 — Fields come from the named terminal condition.** The state and the
+  blocker come from the terminal condition the run already names (Protocol 91
+  terminal conditions and stop names; Protocol 90 per-item outcomes), through
+  the mapping in [Terminal condition mapping](#terminal-condition-mapping). The
+  run does not re-derive them from its prose.
+- **BR-4 — State always, blocker exactly when needed.** Every Fleet report
+  carries a state. It carries a blocker if and only if the terminal condition
+  needs the operator.
+- **BR-5 — Plain operator words.** Report text uses short operator language.
+  Internal codes (stop names, label names, script names) do not appear in the
+  state or the blocker; the full report keeps them.
+- **BR-6 — Options.** At most three options, each a short line. A
+  recommendation, when present with options, repeats one option's text
+  exactly. Options appear only for terminal conditions that offer a real
+  choice.
+- **BR-7 — No web addresses in text.** No text field contains a web address.
+  Pull requests and issues are named by repository and number in the text and
+  linked through the links list.
+- **BR-8 — Links.** At most five links, each a GitHub pull request or issue of
+  this run's item or items, operator-actionable ones first (for a batch, items
+  that need the operator first).
+- **BR-9 — Size.** The run aims for a first screen of about 600 characters
+  and never sends more than 3,900 characters in one report. To fit, it drops
+  the reason first, then extra options, and never drops the state, the blocker
+  or the recommendation. It never splits a report into several messages.
+- **BR-10 — Full report kept on the machine.** Under Fleet, the run keeps a
+  copy of its full report in a file on the machine that ran the item, outside
+  version control, and names that file in the reason line when room allows.
+  The run sends nothing more of the full report to Fleet.
+- **BR-11 — No secrets.** A Fleet report and the kept full report contain only
+  what the run summary already contains. Neither may carry a credential,
+  token or local configuration value.
+- **BR-12 — Delivery never decides the outcome.** Whether the Fleet report was
+  delivered never changes the terminal condition, a gate result, a tracker
+  update, or a merge decision. A failed delivery is recorded in the full
+  report.
+- **BR-13 — One reporter per run.** Only the run that Fleet started sends
+  Fleet reports. An item runner dispatched by a batch returns its summary to
+  the batch and sends none of its own.
+- **BR-14 — Generic for downstream repositories.** The behavior is optional
+  and generic: a downstream repository that does not use Fleet sees no change,
+  and the reports use no project-specific vocabulary.
+
+---
+
+## Terminal condition mapping
+
+The run maps each terminal condition it already names to the report fields.
+Exactly one row applies to a single-item run, chosen by the terminal condition
+the run names in its summary. When a run names a condition not listed here,
+the "Any other stop" row applies.
+
+| Terminal condition (as the run names it today) | Needs the operator | State (display text, example) | Blocker (display text, example) | Options |
+| --- | --- | --- | --- | --- |
+| Delegated merge completed, cleanup and tracker verified | No | `Done: <item> merged` | none | none |
+| Pull request ready, waiting on human review or merge | Yes | `Ready for your review` | `Review and merge <repo>#<PR>` | none |
+| Blocked by an unmet dependency | Yes | `Blocked` | `Waiting on <repo>#<dependency>` | none |
+| Product or architecture decision required | Yes | `Needs a decision` | the question, in one line | the decision's choices, at most three, with a recommendation |
+| Review or CI loop escalated | Yes | `Escalated` | what failed, in one line, naming the PR | the recovery choices the run would act on, at most three, with a recommendation |
+| Target could not be resolved to one item | Yes | `Not started` | what to clarify | none |
+| Any other stop (guardrail, permission, risk, checkpoint) | Yes | `Stopped` | the stop's human action, in one line | none unless the stop offers choices |
+
+For a batch run, the state counts the items by these rows' state texts, and
+the batch report has a blocker when at least one item needs the operator.
+
+---
+
+## Statuses / Enum Values
+
+| Code value | Display label | Description |
+| --- | --- | --- |
+| `structured` | Structured report sent | Under Fleet, structured form available, delivered |
+| `prose` | Prose report sent | Under Fleet, structured form not available, delivered |
+| `shortened` | Shorter report sent | First report refused as too long; the shorter one was delivered |
+| `not_delivered` | Fleet report not delivered | Under Fleet, every send failed; reason recorded |
+| `not_applicable` | Not under Fleet | No Fleet report sent; behavior as today |
+
+The full report records exactly one of these display labels as the Fleet
+report outcome when the run is under Fleet. When the run is not under Fleet it
+records nothing new.
+
+**Decision order** (evaluated top to bottom; the first match wins):
+
+1. Not under Fleet → `not_applicable`.
+2. Under Fleet, structured form available → send structured; delivered →
+   `structured`.
+3. Under Fleet, structured form not available → send prose; delivered →
+   `prose`.
+4. Refused as too long → send the shorter report once; delivered →
+   `shortened`.
+5. Any other failure, or the shorter report also failed → `not_delivered`.
+
+---
+
+## Operational Visibility
+
+- **Notifications**: Exactly one Fleet report per run under Fleet, at its
+  terminal condition.
+- **Logs**: The full report records the Fleet report outcome (see Statuses) and
+  where the kept copy is.
+- **Audit trail**: Unchanged. Pull request comments, tracker state and the
+  Ground-Truth Completion Verification stay the source of truth; the Fleet
+  report is a notification, not a record.
+
+---
+
+## Acceptance Criteria
+
+- [ ] AC1: A single-item run under Fleet with the structured form available
+      that ends with a completed delegated merge sends one structured report
+      with a state, no blocker, and the links of its pull requests and issue.
+- [ ] AC2: A single-item run under Fleet that ends waiting on human review or
+      merge sends one structured report whose blocker names the pull request
+      by repository and number, and whose links include that pull request.
+- [ ] AC3: A single-item run under Fleet that ends needing a product or
+      architecture decision sends at most three options and a recommendation
+      that repeats one option's text exactly, so Fleet marks it as
+      recommended.
+- [ ] AC4: Each row of the terminal condition mapping produces the state and
+      blocker that row describes; a condition not in the table produces the
+      "Any other stop" row.
+- [ ] AC5: No text field of any Fleet report contains a web address, and the
+      links list holds at most five GitHub pull request or issue links.
+- [ ] AC6: A report whose content would exceed 3,900 characters is reduced by
+      dropping the reason, then extra options, and is never sent above 3,900
+      characters; the state, blocker and recommendation remain.
+- [ ] AC7: Under Fleet, the full report is kept in a file on the machine,
+      outside version control, and the reason line names that file when room
+      allows.
+- [ ] AC8: A run not under Fleet sends no Fleet report, keeps no extra copy,
+      and produces the same summary as before this item.
+- [ ] AC9: A run under Fleet whose start convention does not describe the
+      structured report sends a plain-prose report that starts with the state
+      and the blocker.
+- [ ] AC10: A refused or failed Fleet report does not change the terminal
+      condition, and the full report records the Fleet report outcome.
+- [ ] AC11: A batch run under Fleet sends exactly one report for the batch,
+      with counts by outcome and a blocker when any item needs the operator;
+      the item runners it dispatches send none.
+- [ ] AC12: A downstream repository that does not use Fleet needs no
+      configuration change and sees no behavior change.
+
+---
+
+## Brief Objective List
+
+1. Teach the orchestration protocols (91, and 90 where it reports) to emit the
+   structured Fleet report instead of free prose when running under Fleet.
+2. Map the existing terminal conditions (waiting on human review or merge,
+   blocked dependency, unresolved decision, escalation) directly onto the
+   state and blocker fields.
+3. Keep the full report available in a node-local file and reference it,
+   without storing agent prose in Fleet's control plane.
+4. Degrade cleanly when not under Fleet or against a Fleet version without the
+   structured form.
+5. Do not change how often the workflow reports (out of scope).
+6. No Fleet-side rendering or transport change (out of scope).
+
+## Coverage Matrix
+
+| Brief objective | Covered by |
+| --- | --- |
+| 1. Structured report from Protocols 91 and 90 | Use Cases 1–3; BR-2, BR-13; AC1–AC3, AC11 |
+| 2. Terminal conditions map to state and blocker | Terminal condition mapping; BR-3, BR-4; AC2, AC4 |
+| 3. Full report kept on the node and referenced | BR-10; AC7; Assumption A4 |
+| 4. Degrade cleanly | Use Cases 4–5; BR-12, BR-14; AC8–AC10, AC12 |
+| 5. No cadence change | BR-2; Out of Scope |
+| 6. No Fleet-side change | Out of Scope |
+
+**Deferral notes**: Objectives 5 and 6 are out of scope as the brief itself
+states; no human confirmation is requested for them.
+
+---
+
+## Assumptions
+
+The operator was not available for an alignment conversation. These choices
+are made here so the item can proceed; each can be revisited in review without
+changing the brief's objectives.
+
+- **A1 — Detecting Fleet.** Fleet sets no environment signal, so "under Fleet"
+  relies on Fleet's own start convention (which names the project) plus the
+  command being available. The plan decides how a run records that it was told.
+- **A2 — Detecting the structured form.** Fleet has no version query the run
+  can rely on. A start convention that describes the structured report is the
+  signal that it is available; otherwise the run sends prose.
+- **A3 — Detail reference.** Fleet's contract has no field that points at
+  fuller detail (deferred by dev-fleet#71). The run names the kept file in the
+  reason line, which is the lowest-priority field and is dropped first when
+  room runs out. An unknown extra field is not used because Fleet ignores it.
+- **A4 — Where the full report is kept.** On the machine that ran the item,
+  outside version control and outside any pull request. The plan chooses the
+  location; it must survive the end of the session.
+- **A5 — Option cap.** Fleet's current renderer shows every distinct option,
+  but Fleet's product rule is at most three; the run sends at most three.
+- **A6 — Batch reporting.** One report per batch from the top-level run, since
+  dispatched item runners are not told they are under Fleet.
+- **A7 — Fleet's line close convention.** Fleet's separate "done" and
+  "blocked" commands for line sessions are unchanged; when Fleet's start
+  convention asks for them, the run still follows Fleet's instructions.
+
+---
+
+## Template-Fit Check and Consumer Sync Impact
+
+The change is generic workflow behavior, inactive unless a session is under
+Fleet, so it belongs in the template. Downstream repositories receive it
+through normal template sync, with no configuration to add and no behavior
+change when they do not use Fleet (BR-14, AC12).
+
+---
+
+## Out of Scope (MVP)
+
+- Changing how often the workflow reports (the brief and Fleet both decline
+  it).
+- Any Fleet-side rendering, transport, storage or contract change
+  (dev-fleet#71 and its follow-ups own that).
+- A Fleet field that references fuller detail; the kept file is named in text
+  only.
+- Fleet reports from `/run-epic`, `/run-work`, `/batch-merge` or other
+  commands. They can adopt the same mapping later.
+- Fleet's line-session close commands and their behavior.
+- Interactive buttons or replies beyond what Fleet already offers.
