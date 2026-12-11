@@ -5183,6 +5183,23 @@ workflow_branch_pr_evidence_single_item() {
   fi
 }
 
+# Branch-name patterns shared by run-epic-scope-resolver.sh and the /run-item
+# expected-risk evidence step (#1449). Moved here unchanged from the resolver
+# so both use one definition.
+#
+# Optional team prefix between kind and issue id, matching
+# run-nested-artifact-guard.sh branch_matches_issue (e.g. ENG-, AB12-, lh-).
+# Kept as a jq/ERE fragment so head-search and base-scan filters stay aligned.
+# shellcheck disable=SC2034 # consumed by scripts that source this library
+HEAD_REF_TEAM_PREFIX_RE='(([A-Z][A-Z0-9]{1,7}|[a-z][a-z0-9])-)?'
+
+# Implementation branch kinds. feat/ is the feature/ alias (#1401), mirroring
+# branch_prefix(); a jq/ERE fragment because the resolver's filters run inside
+# jq and cannot call the shell helper (#2223). This is the implementation
+# subset that counts as a merged implementation.
+# shellcheck disable=SC2034 # consumed by scripts that source this library
+HEAD_REF_IMPL_KIND_RE='(feature|feat|fix|refactor|hotfix)'
+
 # workflow_is_plan_document_path <path>
 #
 # True when path is an implementation-plan document under docs/specs/developments/.
@@ -5190,6 +5207,640 @@ workflow_branch_pr_evidence_single_item() {
 workflow_is_plan_document_path() {
   local path="$1"
   [[ "$path" =~ ^docs/specs/developments/.+/2_.+_implementation-plan(\.doc)?\.md$ ]]
+}
+
+# ---------------------------------------------------------------------------
+# /run-item expected merge risk evidence (#1449)
+# ---------------------------------------------------------------------------
+
+# workflow_expected_risk_call [--stdin-file <file>] <deadline> <output-file> <argv>...
+#
+# Runs one external command of the expected-risk evidence step with a hard
+# deadline (absolute epoch seconds). The command is an ordinary child of this
+# shell: same process group, no new session, so the bounded prelude's
+# supervisor still reaches it. Its stdout goes to <output-file> (a regular
+# file, never a pipe), its stderr is discarded and its stdin is /dev/null or
+# the --stdin-file. Returns the command's status, except: 124 only when the
+# deadline expired (the command is SIGKILLed and reaped), 1 for a command's
+# own 124 or death by signal, 127 when it cannot start.
+workflow_expected_risk_call() {
+  local stdin_file="" deadline out src status
+  if [ "${1:-}" = "--stdin-file" ]; then
+    stdin_file="${2:?workflow_expected_risk_call: --stdin-file requires a file}"
+    shift 2
+  fi
+  deadline="${1:?workflow_expected_risk_call: deadline required}"
+  out="${2:?workflow_expected_risk_call: output file required}"
+  shift 2
+  [ "$#" -gt 0 ] || return 2
+  IFS= read -r -d '' src <<'PY_EXPECTED_RISK_CALL' || true
+import subprocess
+import sys
+import time
+
+deadline, out, stdin_file, argv = float(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4:]
+if deadline - time.time() <= 0:
+    sys.exit(124)
+try:
+    stdin = open(stdin_file, "rb") if stdin_file else subprocess.DEVNULL
+except OSError:
+    sys.exit(127)
+with open(out, "wb") as output:
+    try:
+        proc = subprocess.Popen(argv, stdin=stdin, stdout=output,
+                                stderr=subprocess.DEVNULL, start_new_session=False)
+    except OSError:
+        sys.exit(127)
+    try:
+        status = proc.wait(timeout=max(0, deadline - time.time()))
+    except subprocess.TimeoutExpired:
+        proc.kill()  # SIGKILL by pid to our own unreaped child.
+        proc.wait()
+        sys.exit(124)
+sys.exit(1 if status < 0 or status == 124 else status)
+PY_EXPECTED_RISK_CALL
+  status=0
+  python3 -I -c "$src" "$deadline" "$out" "$stdin_file" "$@" </dev/null >/dev/null 2>&1 || status=$?
+  return "$status"
+}
+
+# Characters a path or ref may hold before it is placed in a GitHub API path.
+# Stricter than workflow_is_plan_document_path on purpose (#1449): a plan path
+# outside this set (for example one holding ? & # % or a space, which could
+# change the request) is never sent; the step reports the plan as unreadable.
+workflow_expected_risk_safe_api_path() {
+  [[ "$1" =~ ^[A-Za-z0-9._/-]+$ ]] && [[ "$1" != *..* ]]
+}
+
+# Internal helpers of workflow_expected_risk_evidence. They use the caller's
+# er_* locals through bash dynamic scoping and are not a public API.
+_workflow_er_emit() {
+  # <status> <reasonCode> <reasonDetail> <moved> <source-json> <paths-json> <classification-json>
+  jq -nc --arg status "$1" --arg code "$2" --arg detail "$3" --argjson moved "$4" \
+    --argjson source "$5" --argjson paths "$6" --argjson classification "$7" '
+    {evidence: {status: $status,
+                reasonCode: (if $code == "" then null else $code end),
+                reasonDetail: (if $detail == "" then null else $detail end),
+                moved: $moved, source: $source, paths: $paths},
+     classification: $classification}'
+}
+
+_workflow_er_none_source() {
+  printf '%s\n' '{"kind":"none","number":null,"sha":null,"name":null,"path":null,"location":null}'
+}
+
+_workflow_er_unknown() {
+  # <reasonCode> [<reasonDetail>] [<moved>]
+  _workflow_er_emit unknown "$1" "${2:-}" "${3:-false}" "$(_workflow_er_none_source)" '[]' null
+}
+
+_workflow_er_next_out() {
+  er_seq=$((er_seq + 1))
+  er_out="$(printf '%s/call-%02d.out' "$er_work" "$er_seq")"
+}
+
+_workflow_er_run() {
+  # [--stdin-file <file>] <output-file> <argv>...
+  if [ "${1:-}" = "--stdin-file" ]; then
+    local stdin_file="$2"
+    shift 2
+    workflow_expected_risk_call --stdin-file "$stdin_file" "$er_deadline" "$@"
+    return
+  fi
+  workflow_expected_risk_call "$er_deadline" "$@"
+}
+
+_workflow_er_fail_on() {
+  # <status> <reasonDetail>: prints the Unknown result and returns 1 on failure.
+  case "$1" in
+    0) return 0 ;;
+    124) _workflow_er_unknown evidence_timeout ;;
+    *) _workflow_er_unknown evidence_unavailable "$2" ;;
+  esac
+  return 1
+}
+
+_workflow_er_need_slug() {
+  # Sets er_slug once. Returns 0, 124 (timeout) or 1 (unresolved).
+  local st=0
+  [ -n "$er_slug" ] && return 0
+  if [ -n "${WORKFLOW_TARGET_GITHUB_REPO:-}" ] && workflow_is_valid_github_repo_slug "$WORKFLOW_TARGET_GITHUB_REPO"; then
+    er_slug="$WORKFLOW_TARGET_GITHUB_REPO"
+    return 0
+  fi
+  _workflow_er_next_out
+  _workflow_er_run "$er_out" gh repo view --json nameWithOwner || st=$?
+  [ "$st" -eq 0 ] || return "$st"
+  er_slug="$(jq -r '.nameWithOwner // empty' "$er_out" 2>/dev/null)" || er_slug=""
+  if [ -z "$er_slug" ] || ! workflow_is_valid_github_repo_slug "$er_slug"; then
+    er_slug=""
+    return 1
+  fi
+  return 0
+}
+
+_workflow_er_is_oid() {
+  [[ "$1" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]]
+}
+
+_workflow_er_pr_head() {
+  # <pr-number>: sets er_head to the PR's headRefOid. Returns the call status
+  # (1 when the answer is not a commit id).
+  local st=0
+  _workflow_er_next_out
+  _workflow_er_run "$er_out" gh pr view "$1" -R "$er_slug" --json headRefOid || st=$?
+  [ "$st" -eq 0 ] || return "$st"
+  er_head="$(jq -r '.headRefOid // empty' "$er_out" 2>/dev/null)" || er_head=""
+  _workflow_er_is_oid "$er_head" || return 1
+  return 0
+}
+
+_workflow_er_pr_snapshot() {
+  # <pr-number> <detail>: head A, changed paths, head B (BR10). On success sets
+  # er_head (A) and er_files_file (one path per line) and returns 0. Otherwise
+  # prints the Unknown result and returns 1.
+  local number="$1" detail="$2" st=0 head_a
+  _workflow_er_need_slug || st=$?
+  _workflow_er_fail_on "$st" "$detail" || return 1
+  _workflow_er_pr_head "$number" || st=$?
+  _workflow_er_fail_on "$st" "$detail" || return 1
+  head_a="$er_head"
+  _workflow_er_next_out
+  er_files_file="$er_out"
+  _workflow_er_run "$er_files_file" gh pr diff "$number" -R "$er_slug" --name-only || st=$?
+  _workflow_er_fail_on "$st" "$detail" || return 1
+  _workflow_er_pr_head "$number" || st=$?
+  _workflow_er_fail_on "$st" "$detail" || return 1
+  if [ "$er_head" != "$head_a" ]; then
+    # The unpinnable diff may belong to either revision; no retry.
+    _workflow_er_unknown evidence_unavailable "$detail" true
+    return 1
+  fi
+  er_head="$head_a"
+  return 0
+}
+
+_workflow_er_classify() {
+  # <source-json> <paths-json>: classify with the merge gate's own path rules.
+  local source_json="$1" paths_json="$2" st=0 input classification
+  input="$er_work/classify-input.json"
+  if ! jq -nc --argjson paths "$paths_json" '{changed_files: $paths}' > "$input" 2>/dev/null; then
+    _workflow_er_unknown evidence_unavailable internal
+    return 0
+  fi
+  _workflow_er_next_out
+  _workflow_er_run "$er_out" "$er_dir/run-epic-risk-classifier.sh" --paths-only \
+    --input "$input" --repo-root "$er_root" --json || st=$?
+  _workflow_er_fail_on "$st" internal || return 0
+  if ! classification="$(jq -ce '{risk, files} | select((.risk | type) == "string" and (.files | type) == "array")' "$er_out" 2>/dev/null)"; then
+    _workflow_er_unknown evidence_unavailable internal
+    return 0
+  fi
+  _workflow_er_emit selected "" "" false "$source_json" "$paths_json" "$classification"
+}
+
+_workflow_er_lines_to_json() {
+  # <file>: newline-separated paths to a JSON array (blank lines dropped).
+  jq -R -s -c 'split("\n") | map(sub("\r$"; "")) | map(select(length > 0))' "$1"
+}
+
+# workflow_expected_risk_evidence <scope-file> <base> <repo-root> <deadline> <work-dir>
+#
+# Read-only evidence step of the /run-item expected merge risk (#1449, plan
+# D4/D6). Applies the evidence order (hub mode, map validity, PR evidence
+# availability, open implementation PR, merged implementation PRs, candidate
+# branches, already merged, plan), makes only the lookups the next step
+# needs, and prints one JSON object {evidence, classification}. Every external
+# command runs through workflow_expected_risk_call with the shared deadline;
+# the first expiry reports evidence_timeout. It never fetches, never writes
+# repository or tracker state, and always exits 0 with a result.
+workflow_expected_risk_evidence() {
+  local er_scope="$1" er_base="$2" er_root="$3" er_deadline="$4" er_work="$5"
+  local er_seq=0 er_out="" er_slug="" er_head="" er_files_file="" er_dir
+  local er_branch_source="" er_branch_paths=""
+  local st=0 mode issue deferred unavailable open_impl merged_impl count number
+  local merge_sha="" merged_heads='[]' impl_re paths_json source_json
+
+  er_dir="$(workflow_script_dir)" || { _workflow_er_unknown evidence_unavailable internal; return 0; }
+  if [ ! -d "$er_work" ] || [ ! -d "$er_root" ] || [ ! -f "$er_scope" ]; then
+    _workflow_er_unknown evidence_unavailable internal
+    return 0
+  fi
+  cd "$er_root" 2>/dev/null || { _workflow_er_unknown evidence_unavailable internal; return 0; }
+
+  # Step 1: repository mode. workflow_hub never resolves a product here (C1).
+  _workflow_er_next_out
+  _workflow_er_run "$er_out" python3 "$er_dir/workflow-config-resolver.py" mode --repo-root "$er_root" || st=$?
+  _workflow_er_fail_on "$st" internal || return 0
+  mode="$(workflow_context_value WORKFLOW_MODE "$(cat "$er_out" 2>/dev/null)")" || mode=""
+  if [ -z "$mode" ]; then
+    _workflow_er_unknown evidence_unavailable internal
+    return 0
+  fi
+  if [ "$mode" = "workflow_hub" ]; then
+    _workflow_er_unknown product_repo_unresolved
+    return 0
+  fi
+
+  # Step 2: the path risk map must be readable (stdin from a file, never a pipe).
+  if ! printf '%s\n' '{"changed_files": []}' > "$er_work/map-check.json"; then
+    _workflow_er_unknown evidence_unavailable internal
+    return 0
+  fi
+  _workflow_er_next_out
+  _workflow_er_run --stdin-file "$er_work/map-check.json" "$er_out" \
+    python3 "$er_dir/workflow-risk-paths.py" --repo-root "$er_root" || st=$?
+  case "$st" in
+    0) ;;
+    124) _workflow_er_unknown evidence_timeout; return 0 ;;
+    *) _workflow_er_unknown risk_map_invalid; return 0 ;;
+  esac
+
+  # Step 3: pull request evidence must be available.
+  issue="$(jq -r '.resolvedIssueNumber | if type == "number" and . > 0 and . == floor then tostring else empty end' "$er_scope" 2>/dev/null)" || issue=""
+  deferred="$(jq -r '.trackerReadDeferred == true' "$er_scope" 2>/dev/null)" || deferred="true"
+  unavailable="$(jq -r '.items[0].prEvidenceUnavailable == true' "$er_scope" 2>/dev/null)" || unavailable="true"
+  if [ -z "$issue" ] || [ "$deferred" = "true" ] || [ "$unavailable" = "true" ]; then
+    _workflow_er_unknown evidence_unavailable pull_request
+    return 0
+  fi
+
+  impl_re="^${HEAD_REF_IMPL_KIND_RE}/"
+  # Step 4: open implementation pull requests.
+  if ! open_impl="$(jq -c --arg re "$impl_re" '[.items[0].pullRequests.open[]? | select((.headRefName // "") | test($re))]' "$er_scope" 2>/dev/null)"; then
+    _workflow_er_unknown evidence_unavailable pull_request
+    return 0
+  fi
+  count="$(jq -r 'length' <<<"$open_impl")"
+  if [ "$count" -gt 1 ]; then
+    _workflow_er_unknown multiple_open_prs
+    return 0
+  fi
+  if [ "$count" -eq 1 ]; then
+    number="$(jq -r '.[0].number | if type == "number" then tostring else empty end' <<<"$open_impl")"
+    if [ -z "$number" ]; then
+      _workflow_er_unknown evidence_unavailable pull_request
+      return 0
+    fi
+    _workflow_er_pr_snapshot "$number" pull_request || return 0
+    paths_json="$(_workflow_er_lines_to_json "$er_files_file")" || paths_json=""
+    if [ -z "$paths_json" ]; then
+      _workflow_er_unknown evidence_unavailable pull_request
+      return 0
+    fi
+    if [ "$(jq -r 'length' <<<"$paths_json")" -eq 0 ]; then
+      _workflow_er_unknown empty_change
+      return 0
+    fi
+    source_json="$(jq -nc --argjson n "$number" --arg sha "$er_head" \
+      '{kind: "pull_request", number: $n, sha: $sha, name: null, path: null, location: "pull_request"}')"
+    _workflow_er_classify "$source_json" "$paths_json"
+    return 0
+  fi
+
+  # Step 5: merged implementation pull requests (C2: exclude all their heads;
+  # the merge point is the merge commit of the latest merge).
+  if ! merged_impl="$(jq -c --arg re "$impl_re" '[.items[0].pullRequests.merged[]? | select((.headRefName // "") | test($re))]' "$er_scope" 2>/dev/null)"; then
+    _workflow_er_unknown evidence_unavailable pull_request
+    return 0
+  fi
+  if [ "$(jq -r 'length' <<<"$merged_impl")" -gt 0 ]; then
+    merged_heads="$(jq -c '[.[].headRefName]' <<<"$merged_impl")"
+    number="$(jq -r 'max_by(.mergedAt // "") | .number | if type == "number" then tostring else empty end' <<<"$merged_impl")"
+    if [ -z "$number" ]; then
+      _workflow_er_unknown evidence_unavailable pull_request
+      return 0
+    fi
+    _workflow_er_need_slug || st=$?
+    _workflow_er_fail_on "$st" pull_request || return 0
+    _workflow_er_next_out
+    _workflow_er_run "$er_out" gh pr view "$number" -R "$er_slug" --json mergeCommit || st=$?
+    _workflow_er_fail_on "$st" pull_request || return 0
+    merge_sha="$(jq -r '.mergeCommit.oid // empty' "$er_out" 2>/dev/null)" || merge_sha=""
+    if ! _workflow_er_is_oid "$merge_sha"; then
+      _workflow_er_unknown evidence_unavailable pull_request
+      return 0
+    fi
+  fi
+
+  # Step 6: candidate implementation branches.
+  _workflow_er_branches "$issue" "$merge_sha" "$merged_heads" || return 0
+  if [ -n "$er_branch_source" ]; then
+    _workflow_er_classify "$er_branch_source" "$er_branch_paths"
+    return 0
+  fi
+
+  # Step 7: merged, and no follow-up branch.
+  if [ -n "$merge_sha" ]; then
+    _workflow_er_emit already_merged already_merged "" false "$(_workflow_er_none_source)" '[]' null
+    return 0
+  fi
+
+  # Step 8: the implementation plan (a prediction).
+  _workflow_er_plan "$issue"
+  return 0
+}
+
+_workflow_er_branches() {
+  # <issue> <merge-sha or ""> <merged-heads-json>. Sets er_branch_source and
+  # er_branch_paths for a single selected candidate (both empty when none).
+  # Returns 1 after printing an Unknown result.
+  local issue="$1" merge_sha="$2" merged_heads="$3" st=0 query cursor="" page
+  local remote='[]' name_re local_list candidates entry kind name oid point
+  local ahead files_out base_sha="" count selected='[]'
+  er_branch_source=""
+  er_branch_paths=""
+  name_re="^${HEAD_REF_IMPL_KIND_RE}/${HEAD_REF_TEAM_PREFIX_RE}${issue}(-|\$)"
+
+  _workflow_er_need_slug || st=$?
+  _workflow_er_fail_on "$st" branch || return 1
+  # The query is passed inline (-f query=...), never through --input or a file.
+  query='query($owner: String!, $name: String!, $q: String!, $cursor: String) { repository(owner: $owner, name: $name) { refs(refPrefix: "refs/heads/", query: $q, first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { name target { oid } } } } }'
+  while :; do
+    _workflow_er_next_out
+    if [ -n "$cursor" ]; then
+      _workflow_er_run "$er_out" gh api graphql -f query="$query" -f owner="${er_slug%%/*}" \
+        -f name="${er_slug#*/}" -f q="$issue" -f cursor="$cursor" || st=$?
+    else
+      _workflow_er_run "$er_out" gh api graphql -f query="$query" -f owner="${er_slug%%/*}" \
+        -f name="${er_slug#*/}" -f q="$issue" || st=$?
+    fi
+    _workflow_er_fail_on "$st" branch || return 1
+    if ! page="$(jq -ce '.data.repository.refs | select(type == "object" and (.pageInfo | type) == "object" and (.nodes | type) == "array")' "$er_out" 2>/dev/null)"; then
+      _workflow_er_unknown evidence_unavailable branch
+      return 1
+    fi
+    remote="$(jq -c --argjson acc "$remote" '$acc + [.nodes[] | {name: (.name // ""), oid: (.target.oid // "")}]' <<<"$page")"
+    if [ "$(jq -r '.pageInfo.hasNextPage == true' <<<"$page")" != "true" ]; then
+      break
+    fi
+    cursor="$(jq -r '.pageInfo.endCursor // empty' <<<"$page")"
+    if [ -z "$cursor" ]; then
+      _workflow_er_unknown evidence_unavailable branch
+      return 1
+    fi
+  done
+
+  _workflow_er_next_out
+  _workflow_er_run "$er_out" git -C "$er_root" for-each-ref '--format=%(refname) %(objectname)' refs/heads/ || st=$?
+  _workflow_er_fail_on "$st" branch || return 1
+  local_list="$(jq -R -s -c '
+      split("\n") | map(select(length > 0) | capture("^refs/heads/(?<name>.+) (?<oid>[0-9a-f]+)$"))' "$er_out" 2>/dev/null)" || local_list=""
+  if [ -z "$local_list" ]; then
+    _workflow_er_unknown evidence_unavailable branch
+    return 1
+  fi
+
+  if ! candidates="$(jq -nc --argjson remote "$remote" --argjson local "$local_list" \
+      --argjson merged "$merged_heads" --arg re "$name_re" '
+      ($remote | map(.name)) as $remote_names
+      | ([$remote[] | . + {kind: "remote"}]
+         + [$local[] | select(.name as $n | $remote_names | index($n) | not) | . + {kind: "local"}])
+      | map(select(.name | test($re)) | select(.name as $n | $merged | index($n) | not))')"; then
+    _workflow_er_unknown evidence_unavailable branch
+    return 1
+  fi
+
+  # Candidacy: commits ahead of the comparison point.
+  while IFS= read -r entry; do
+    [ -n "$entry" ] || continue
+    kind="$(jq -r '.kind' <<<"$entry")"
+    name="$(jq -r '.name' <<<"$entry")"
+    oid="$(jq -r '.oid' <<<"$entry")"
+    if ! _workflow_er_is_oid "$oid"; then
+      _workflow_er_unknown evidence_unavailable branch
+      return 1
+    fi
+    if [ "$kind" = "remote" ]; then
+      if [ -n "$merge_sha" ]; then
+        point="$merge_sha"
+      else
+        point="$er_base"
+        if [ -z "$point" ] || ! workflow_expected_risk_safe_api_path "$point"; then
+          _workflow_er_unknown evidence_unavailable branch
+          return 1
+        fi
+      fi
+      # Pinned to the page's oid, never the branch name.
+      _workflow_er_next_out
+      _workflow_er_run "$er_out" gh api "repos/$er_slug/compare/$point...$oid" || st=$?
+      _workflow_er_fail_on "$st" branch || return 1
+      ahead="$(jq -r '.ahead_by | if type == "number" then tostring else empty end' "$er_out" 2>/dev/null)" || ahead=""
+      if [ -z "$ahead" ]; then
+        _workflow_er_unknown evidence_unavailable branch
+        return 1
+      fi
+      files_out=""
+      [ -z "$merge_sha" ] && files_out="$er_out"
+    else
+      if [ -n "$merge_sha" ]; then
+        _workflow_er_next_out
+        _workflow_er_run "$er_out" git -C "$er_root" cat-file -e "$merge_sha^{commit}" || st=$?
+        _workflow_er_fail_on "$st" branch || return 1
+        point="$merge_sha"
+      else
+        if [ -z "$base_sha" ]; then
+          _workflow_er_local_base || return 1
+        fi
+        point="$base_sha"
+      fi
+      _workflow_er_next_out
+      _workflow_er_run "$er_out" git -C "$er_root" rev-list --count "$point..$oid" || st=$?
+      _workflow_er_fail_on "$st" branch || return 1
+      ahead="$(tr -d '[:space:]' < "$er_out")"
+      case "$ahead" in ''|*[!0-9]*) _workflow_er_unknown evidence_unavailable branch; return 1 ;; esac
+      files_out=""
+    fi
+    if [ "$ahead" -gt 0 ]; then
+      selected="$(jq -c --argjson e "$entry" --arg files "$files_out" '. + [$e + {filesOut: $files}]' <<<"$selected")"
+    fi
+  done < <(jq -c '.[]' <<<"$candidates")
+
+  count="$(jq -r 'length' <<<"$selected")"
+  if [ "$count" -gt 1 ]; then
+    _workflow_er_unknown multiple_branches
+    return 1
+  fi
+  [ "$count" -eq 1 ] || return 0
+
+  kind="$(jq -r '.[0].kind' <<<"$selected")"
+  name="$(jq -r '.[0].name' <<<"$selected")"
+  oid="$(jq -r '.[0].oid' <<<"$selected")"
+  files_out="$(jq -r '.[0].filesOut' <<<"$selected")"
+  if [ "$kind" = "remote" ]; then
+    if [ -z "$files_out" ]; then
+      # Merge-point candidacy: one base compare for the files, pinned to the oid.
+      if [ -z "$er_base" ] || ! workflow_expected_risk_safe_api_path "$er_base"; then
+        _workflow_er_unknown evidence_unavailable branch
+        return 1
+      fi
+      _workflow_er_next_out
+      _workflow_er_run "$er_out" gh api "repos/$er_slug/compare/$er_base...$oid" || st=$?
+      _workflow_er_fail_on "$st" branch || return 1
+      files_out="$er_out"
+    fi
+    # The compare API lists at most 300 files and does not page them.
+    if ! er_branch_paths="$(jq -ce '
+        if (.files | type) == "array" then
+          if (.files | length) >= 300 then error("truncated") else [.files[].filename | select(type == "string")] end
+        elif (.ahead_by // 0) > 0 then error("missing")
+        else [] end' "$files_out" 2>/dev/null)"; then
+      er_branch_paths=""
+      _workflow_er_unknown evidence_unavailable branch
+      return 1
+    fi
+  else
+    if [ -z "$base_sha" ]; then
+      _workflow_er_local_base || return 1
+    fi
+    _workflow_er_next_out
+    _workflow_er_run "$er_out" git -C "$er_root" diff --name-only "$base_sha...$oid" || st=$?
+    _workflow_er_fail_on "$st" branch || return 1
+    er_branch_paths="$(_workflow_er_lines_to_json "$er_out")" || er_branch_paths=""
+    if [ -z "$er_branch_paths" ]; then
+      _workflow_er_unknown evidence_unavailable branch
+      return 1
+    fi
+  fi
+  if [ "$(jq -r 'length' <<<"$er_branch_paths")" -eq 0 ]; then
+    er_branch_paths=""
+    _workflow_er_unknown empty_change
+    return 1
+  fi
+  er_branch_source="$(jq -nc --arg name "$name" --arg sha "$oid" --arg location "$kind" \
+    '{kind: "branch", number: null, sha: $sha, name: $name, path: null, location: $location}')"
+  return 0
+}
+
+_workflow_er_local_base() {
+  # Resolves the effective base once to a SHA (origin tracking ref, then local
+  # branch). Sets base_sha in the caller; prints Unknown and returns 1 on failure.
+  local st ref candidate
+  if [ -z "$er_base" ] || ! workflow_expected_risk_safe_api_path "$er_base"; then
+    _workflow_er_unknown evidence_unavailable branch
+    return 1
+  fi
+  for ref in "refs/remotes/origin/$er_base" "refs/heads/$er_base"; do
+    st=0
+    _workflow_er_next_out
+    _workflow_er_run "$er_out" git -C "$er_root" rev-parse --verify --quiet "$ref^{commit}" || st=$?
+    if [ "$st" -eq 124 ]; then
+      _workflow_er_unknown evidence_timeout
+      return 1
+    fi
+    if [ "$st" -eq 0 ]; then
+      candidate="$(tr -d '[:space:]' < "$er_out")"
+      if _workflow_er_is_oid "$candidate"; then
+        base_sha="$candidate"
+        return 0
+      fi
+    fi
+  done
+  _workflow_er_unknown evidence_unavailable branch
+  return 1
+}
+
+_workflow_er_plan() {
+  # <issue>: D6 step 8. Prints the final result.
+  local issue="$1" st=0 open_plan count number="" plan_rel="" plan_file="" location
+  local folder candidate merged_plan paths_json source_json sha_json="null"
+  local -a folders=() plans=()
+  if ! open_plan="$(jq -c '[.items[0].pullRequests.open[]? | select((.headRefName // "") | startswith("implementation-plan/"))]' "$er_scope" 2>/dev/null)"; then
+    _workflow_er_unknown evidence_unavailable plan
+    return 0
+  fi
+  count="$(jq -r 'length' <<<"$open_plan")"
+  if [ "$count" -gt 1 ]; then
+    _workflow_er_unknown evidence_unavailable plan
+    return 0
+  fi
+  if [ "$count" -eq 1 ]; then
+    number="$(jq -r '.[0].number | if type == "number" then tostring else empty end' <<<"$open_plan")"
+    if [ -z "$number" ]; then
+      _workflow_er_unknown evidence_unavailable plan
+      return 0
+    fi
+    _workflow_er_pr_snapshot "$number" plan || return 0
+    # Every changed plan document is selected first, so the count is exact;
+    # the single selected path must then pass the API character check. A
+    # rejected path is an explicit "implementation plan cannot be read", and
+    # no contents request is made.
+    while IFS= read -r candidate; do
+      candidate="${candidate%$'\r'}"
+      [ -n "$candidate" ] || continue
+      if workflow_is_plan_document_path "$candidate"; then
+        plans+=("$candidate")
+      fi
+    done < "$er_files_file"
+    if [ "${#plans[@]}" -ne 1 ] || ! workflow_expected_risk_safe_api_path "${plans[0]}"; then
+      _workflow_er_unknown evidence_unavailable plan
+      return 0
+    fi
+    plan_rel="${plans[0]}"
+    _workflow_er_run "$er_work/plan.b64" gh api "repos/$er_slug/contents/$plan_rel?ref=$er_head" \
+      --jq 'if .encoding == "base64" then .content else error("encoding") end' || st=$?
+    _workflow_er_fail_on "$st" plan || return 0
+    _workflow_er_run "$er_work/plan.md" python3 -I -c \
+      'import base64, sys; sys.stdout.buffer.write(base64.b64decode(open(sys.argv[1], "rb").read()))' \
+      "$er_work/plan.b64" || st=$?
+    _workflow_er_fail_on "$st" plan || return 0
+    plan_file="$er_work/plan.md"
+    location="pull_request"
+    sha_json="$(jq -nc --arg sha "$er_head" '$sha')"
+  else
+    if [ -d "$er_root/docs/specs/developments" ]; then
+      for folder in "$er_root"/docs/specs/developments/*/; do
+        [ -d "$folder" ] || continue
+        folder="${folder%/}"
+        if [ "$(extract_github_issue_number "$folder")" = "$issue" ]; then
+          folders+=("$folder")
+        fi
+      done
+    fi
+    if [ "${#folders[@]}" -gt 1 ]; then
+      _workflow_er_unknown evidence_unavailable plan
+      return 0
+    fi
+    if [ "${#folders[@]}" -eq 1 ]; then
+      for candidate in "${folders[0]}"/2_*_implementation-plan.md; do
+        [ -f "$candidate" ] && plans+=("$candidate")
+      done
+      if [ "${#plans[@]}" -gt 1 ]; then
+        _workflow_er_unknown evidence_unavailable plan
+        return 0
+      fi
+    fi
+    if [ "${#plans[@]}" -eq 0 ]; then
+      merged_plan="$(jq -r '[.items[0].pullRequests.merged[]? | select((.headRefName // "") | startswith("implementation-plan/"))] | length' "$er_scope" 2>/dev/null)" || merged_plan=1
+      if [ "$merged_plan" != "0" ]; then
+        # A merged plan with no local plan file: a stale checkout, not "no plan".
+        _workflow_er_unknown evidence_unavailable plan
+      else
+        _workflow_er_unknown no_evidence
+      fi
+      return 0
+    fi
+    plan_file="${plans[0]}"
+    plan_rel="${plan_file#"$er_root"/}"
+    location="local"
+  fi
+
+  _workflow_er_run "$er_work/plan-paths.json" python3 "$er_dir/workflow-risk-paths.py" --plan-paths \
+    --repo-root "$er_root" --plan-file "$plan_file" --plan-path "$plan_rel" || st=$?
+  _workflow_er_fail_on "$st" plan || return 0
+  if ! paths_json="$(jq -ce '.paths | select(type == "array" and all(.[]; type == "string"))' "$er_work/plan-paths.json" 2>/dev/null)"; then
+    _workflow_er_unknown evidence_unavailable plan
+    return 0
+  fi
+  if [ "$(jq -r 'length' <<<"$paths_json")" -eq 0 ]; then
+    _workflow_er_unknown plan_names_no_files
+    return 0
+  fi
+  source_json="$(jq -nc --arg path "$plan_rel" --arg location "$location" --argjson sha "$sha_json" \
+    --arg number "$number" \
+    '{kind: "plan", number: (if $number == "" then null else ($number | tonumber) end), sha: $sha, name: null, path: $path, location: $location}')"
+  _workflow_er_classify "$source_json" "$paths_json"
+  return 0
 }
 
 # ---------------------------------------------------------------------------

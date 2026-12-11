@@ -1249,6 +1249,30 @@ configuration-error repair. Public classifier CLI/result keys remain unchanged.
 Ordinary release-named docs no longer trigger a release-tooling floor. Missing
 changed-file evidence still yields High risk, governed by the existing ceiling.
 
+**Plan path extraction (`--plan-paths`, #1449).** With `--plan-paths`, the
+helper instead reads an implementation plan from the required
+`--plan-file <path>` (never stdin) and prints `{"paths": [...]}`: the
+repository-relative paths the plan names anywhere in the document (code spans,
+plain text, Markdown link targets and fenced blocks read as plain text), in
+first-occurrence order. `--repo-root` stays required because some rules check
+whether a path exists. The optional `--plan-path <repo-relative plan path>`
+resolves relative link targets. `--plan-file` and `--plan-path` are accepted
+only with `--plan-paths`; a missing or unreadable plan file, or an invalid
+`--plan-path`, exits `2`. The extraction is syntactic and errs toward
+including a mentioned path, so a prediction can only be too high, never too
+low. It makes no network call. The `/run-item` expected merge risk uses it for
+plan evidence.
+
+**Classifier path-only mode.** `run-epic-risk-classifier.sh --paths-only
+--input <file> --json` classifies only the `changed_files` in the input with
+the same built-in categories, project path risk map and high floors as the
+merge gate, and prints `{risk, reasons, files, read_only_guarantee}`, where
+each `files` entry is `{path, risk, reasons, floor}` and `floor` marks a path
+the map cannot lower. It skips blockers, CI policy, why-safe evidence and
+merge-session metadata, rejects `--pr`, `--why-safe-file` and
+`--merge-session` (exit `64`), requires `--json`, and ignores `--max-risk`.
+The default `--pr` and `--input` modes and their output keys are unchanged.
+
 ### `workflow-merge-budget.py`
 
 Creates a private, owner-bound local journal for an authorized merge sequence. `begin` receives selected identities and planned phases, resolves owning issue/cleanup targets read-only, and samples actual GraphQL quota; it does not accept caller quota or success flags. The returned JSON includes the absolute `session` path. The complete lifecycle and ordered outcomes are normative in [Protocol 94 section 3.6](../../docs/workflow/development-workflow/protocols/94-batch-merge-protocol.md#36-merge-session-admission-and-recovery).
