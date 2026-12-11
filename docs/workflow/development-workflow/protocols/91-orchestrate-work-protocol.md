@@ -2373,6 +2373,10 @@ In an opted-in repository ([Declared states](#declared-states-opted-in-repositor
   earlier `Blocked` or `Needs Revision`: the same latest non-`Skipped`
   comment still decides the hold. With no hold, the runner continues as in
   Path A.
+- When that comment is `Blocked`, the runner does not release the hold by
+  itself: it stops and waits for a human. No acceptance comment or
+  machine-readable marker is defined, and the runner never writes or infers
+  an acceptance.
 - A verdict line that is missing, or names none of `Approved`,
   `Needs Revision`, `Skipped` and `Blocked`, holds readiness. The runner
   invokes the surface once more; a second unparseable result escalates to a
