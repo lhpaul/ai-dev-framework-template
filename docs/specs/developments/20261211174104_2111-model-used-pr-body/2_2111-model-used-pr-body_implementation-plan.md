@@ -259,29 +259,41 @@ Rule outcomes for this plan revision:
          matching. When the `P` candidate (the first older node not
          identical to `W`) has a null `diff`, stop with `conflict`
          (`revision_not_found`).
-       - `P` equals `E`: no other write landed between the read and this
-         write. Report the result relative to `F` on the first write, or
-         relative to `R` after a repair (see below).
-       - `P` differs from `E` after the first write: another writer, agent
-         or human, wrote in between and this write overwrote it. Set `R`
-         to `P`, the overwritten revision. Build the repair body by running
-         `add` on `R`: `P` plus the new entry, or `P`
-         itself when it already holds an entry with the same identity. When
-         `add` on `P` gives `unreadable` (for example a human broke the
-         table), write nothing more and stop with `conflict`
-         (`repair_unreadable`); `R` stays in the edit history. After a
-         successful repair, the result is computed against `R`: `created`
-         when `R` had no section, otherwise `appended`. Set `E` to `W`,
-         write the repair body (it becomes the new `W`) and repeat step 5
-         once.
-       - `P` differs from `E` after the repair write: the repair itself was
-         overwritten. Stop with `conflict` (`repair_overwritten`). The helper
-         writes at most twice, so a chain of repairs cannot drop an entry
-         that an earlier repair restored.
+       - Let `N` be the newest node in the list (the live body). The check
+         has two sides: `P` against `E` (did this write overwrite someone?)
+         and `N` against `W` (did someone overwrite this write after it
+         landed?). The outcome is decided by the first matching row:
 
-    Guarantee: a helper write that overwrites another helper's or a human's
-    edit is either repaired, so the overwritten text and entries come back,
-    or reported as `conflict` by at least one invocation. Every overwritten
+         | Write | `P` vs `E` | Newer nodes than the match | Outcome |
+         | --- | --- | --- | --- |
+         | first | equal | none | success |
+         | first | equal | yes, `N` holds this entry's identity | success: the later writer kept the entry |
+         | first | equal | yes, `N` lacks it | repair on `R` = `N` (overwritten after landing) |
+         | first | differs | none | repair on `R` = `P` (this write overwrote `P`) |
+         | first | differs | yes | `conflict` (`concurrent_writes`): this write overwrote `P` and was itself followed by other writes, so no single base preserves both |
+         | repair | equal | none, or `N` holds the identity | success |
+         | repair | differs, or `N` lacks the identity | any | `conflict` (`repair_overwritten`) |
+
+       - Success reports the result relative to `F` on the first write, or
+         relative to `R` after a repair: `created` when `R` had no section,
+         otherwise `appended`.
+       - Repair: build the repair body by running `add` on `R`: `R` plus
+         the new entry, or `R` itself when it already holds an entry with
+         the same identity. When `add` on `R` gives `unreadable` (for
+         example a human broke the table), write nothing more and stop with
+         `conflict` (`repair_unreadable`); `R` stays in the edit history.
+         Otherwise set `E` to `W`, write the repair body (it becomes the new
+         `W`), and repeat step 5 once. The helper writes at most twice, so a
+         chain of repairs cannot drop an entry that an earlier repair
+         restored.
+
+    Guarantee, within what the history shows when step 5 reads it: a helper
+    write that overwrites another edit, or is overwritten by a later one, is
+    either repaired, so the lost text or entry comes back, or reported as
+    `conflict` by at least one invocation. An overwrite that lands after
+    the helper's last history read is checked by that later writer when it
+    is a helper (its own step 5 sees this write as its predecessor); when it
+    is an unchecked writer (below), it is accepted residual risk. Every overwritten
     revision stays in the PR's edit history, so nothing is destroyed.
 
     Two writers do not run this check, and their overwrites are accepted
@@ -306,7 +318,7 @@ Rule outcomes for this plan revision:
     | `gh_failed` | `gh_error` | `4` | a `gh` call failed or the guard exited `3` or any code other than `0`, `1` or `2` |
     | `gh_failed` | `guard_usage` | `4` | the guard exited `2` (a helper defect) |
     | `ownership_refused` | `not_owned` | `5` | the guard exited `1`; no write |
-    | `conflict` | `revision_not_found`, `history_truncated`, `repair_unreadable` or `repair_overwritten` | `6` | the write could not be verified or repaired |
+    | `conflict` | `revision_not_found`, `history_truncated`, `concurrent_writes`, `repair_unreadable` or `repair_overwritten` | `6` | the write could not be verified or repaired |
 
     The helper never rolls back another writer's text. How a caller handles
     a non-zero exit is stated once, in D4.
@@ -314,14 +326,18 @@ Rule outcomes for this plan revision:
     **Concurrency safety** (Protocol 02 concurrent-event signal: the live PR
     body is shared mutable state that several agents can write). Each item
     maps to a Testing Strategy scenario 3 stub-`gh` case:
-    - Shared-state guard: write, check the predecessor against the expected
-      one, repair once on top of any overwritten revision, then report
-      `conflict` if the repair is overwritten. Cases: clean write; an
-      overwritten agent revision; an overwritten human revision; an
-      overwritten revision that already holds the entry; an overwritten
-      unreadable revision (`repair_unreadable`); an overwritten repair
-      (`repair_overwritten`); a missing own revision; a truncated history
-      page; a null `diff`.
+    - Shared-state guard: write, then check both sides of the write in the
+      history, the predecessor against the expected one and the newest
+      revision against the entry. Repair once on top of the overwritten or
+      overwriting revision, and report `conflict` if the repair is lost or
+      no single base preserves both. Cases: clean write; an overwritten
+      agent revision; an overwritten human revision; an overwritten revision
+      that already holds the entry; an overwritten unreadable revision
+      (`repair_unreadable`); a write overwritten after it landed; a newer
+      revision that keeps the entry; an overwritten repair
+      (`repair_overwritten`); a repair dropped by a newer revision;
+      `concurrent_writes`; a missing own revision; a truncated history page;
+      a null `diff`.
     - Re-entrancy: each invocation is stateless; it holds no lock, file or
       process between calls, so concurrent invocations interact only through
       the PR body and its history. Cases: two invocations whose writes
@@ -510,6 +526,15 @@ section, AC11).
      `revision_not_found`);
    - a repair write that is itself overwritten (`conflict`,
      `repair_overwritten`, exactly two writes);
+   - a first write overwritten after it landed by a writer that dropped the
+     entry (newer node lacks the identity: repair on the newest node; both
+     texts end present);
+   - a first write followed by a newer node that keeps the entry (success,
+     no repair);
+   - a repair write followed by a newer node that drops the entry
+     (`conflict`, `repair_overwritten`);
+   - a first write that overwrote `P` and was then followed by newer
+     writes (`conflict`, `concurrent_writes`, one write);
    - a history longer than 21 revisions (the stub serves nodes newest
      first and the helper still finds its own write);
    - an own revision with no older differing node on the page and
