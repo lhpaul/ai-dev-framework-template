@@ -62,7 +62,7 @@ with tempfile.TemporaryDirectory(prefix="bounded-prelude-") as temp:
         # Only fixed stage names cross this diagnostic boundary. No argv,
         # configuration bytes, remote output or user-supplied values are logged.
         stage = stage_file.read_text().strip()
-        if stage not in {"startup", "configuration", "guardrails", "scope", "artifacts", "policy", "output"}:
+        if stage not in {"startup", "configuration", "guardrails", "scope", "artifacts", "policy", "expected_risk", "output"}:
             stage = "unknown"
         print(f"bounded-prelude: result=timeout stage={stage} budget_seconds={budget}", file=sys.stderr)
         if "--json" in sys.argv[2:]:
@@ -99,6 +99,16 @@ repository guardrails snapshot, and policy/checkpoint recommendation. No tracker
 branch, PR, merge, or cleanup mutation.
 Global deadline: BOUNDED_PRELUDE_TIMEOUT_SECONDS (default 90; range 1..3600).
 Safe stage diagnostics go to stderr; timeout exits 124.
+
+Item scope only (/run-item): the confirmation summary adds an advisory
+"Expected merge risk" section (#1449). It predicts the implementation change's
+risk from the open pull request, implementation branch or plan, classifies the
+paths with the merge gate's own rules, and compares the result with the
+implementation merge ceiling. The lookup is read-only (never fetches) and uses
+at most min(30, budget/3, budget - elapsed - 5) seconds of the deadline; a
+lookup that runs out reports "evidence lookup timed out". The section never
+changes the policy, the copy-paste command or the confirmation, and never
+fails the prelude. --epic and --items runs do not include it.
 EOF
 }
 
@@ -231,6 +241,8 @@ def default_guardrails(section="absent"):
         "stages": DEFAULT_STAGES,
         "stop_conditions": [],
         "audit": DEFAULT_AUDIT,
+        # Internal (#1449); removed by the prelude right after reading.
+        "explicit_stage_keys": {},
     }
 
 
@@ -257,8 +269,10 @@ try:
         allow = False
     stages_cfg = guardrails.get("stages", {})
     stages = {}
+    explicit_stage_keys = {}
     for stage in ("spec", "plan", "implementation"):
         cfg_stage = stages_cfg.get(stage, {}) if isinstance(stages_cfg, dict) else {}
+        explicit_stage_keys[stage] = sorted(str(key) for key in cfg_stage) if isinstance(cfg_stage, dict) else []
         stage_out = dict(DEFAULT_STAGE)
         if isinstance(cfg_stage, dict):
             if "may_open_pr" in cfg_stage:
@@ -288,6 +302,10 @@ try:
         "stages": stages,
         "stop_conditions": stops if isinstance(stops, list) else [],
         "audit": audit,
+        # Internal (#1449): which stage keys the configuration sets. The
+        # prelude copies the one flag it needs and removes this field, so the
+        # .guardrails output keeps exactly its existing keys.
+        "explicit_stage_keys": explicit_stage_keys,
     }))
 except Exception as exc:
     formatter = getattr(locals().get("resolver"), "format_config_error", None)
@@ -355,6 +373,252 @@ guardrails_scope_max_risk() {
     else [$stages[] | ($guardrails.stages[.].max_merge_risk // "low")] | max_by(rank(.))
     end
   '
+}
+
+# Expected merge risk (#1449). Advisory only: nothing here changes the policy,
+# the confirmation, the copy-paste command or the prelude's exit status.
+EXPECTED_RISK_SHARE_MAX_SECONDS=30
+EXPECTED_RISK_OUTPUT_RESERVE_SECONDS=5
+
+# expected_risk_share_seconds: seconds of the global deadline the evidence
+# lookup may use: min(30, floor(budget / 3), budget - elapsed - 5).
+expected_risk_share_seconds() {
+  local budget="${BOUNDED_PRELUDE_TIMEOUT_SECONDS:-90}" share remaining
+  share=$(( budget / 3 ))
+  if [ "$share" -gt "$EXPECTED_RISK_SHARE_MAX_SECONDS" ]; then
+    share="$EXPECTED_RISK_SHARE_MAX_SECONDS"
+  fi
+  remaining=$(( budget - SECONDS - EXPECTED_RISK_OUTPUT_RESERVE_SECONDS ))
+  if [ "$remaining" -lt "$share" ]; then
+    share="$remaining"
+  fi
+  printf '%s\n' "$share"
+}
+
+# expected_risk_inputs <policy-file> <guardrails-json> <may-merge-source>
+#   <max-risk-source> <max-risk-value> <implementation-max-risk-set>
+# Prints {delegatedMerge, ceiling: {value, source}, maxRiskLine,
+# maxRiskFlagGiven}. An empty source means the flag was explicit. A flag never
+# grants merge that the guardrails mode forbids.
+expected_risk_inputs() {
+  local policy_file="$1" guardrails="$2" may_merge_source="$3" max_risk_source="$4"
+  local max_risk_value="$5" impl_max_set="$6"
+  jq -c --argjson g "$guardrails" --arg mayMergeSource "$may_merge_source" \
+    --arg maxRiskSource "$max_risk_source" --arg maxRiskValue "$max_risk_value" \
+    --arg implMaxSet "$impl_max_set" '
+    .effectivePolicy as $p
+    | (($g.mode // "manual") as $m | $m == "delegated" or $m == "autonomous") as $modeAllows
+    | {
+        delegatedMerge: (($p.delegateReview == true) and ($p.mayMerge == true) and $modeAllows
+          and ($mayMergeSource == "" or ($g.stages.implementation.may_merge_pr == true))),
+        ceiling: (
+          if $maxRiskSource == "" then {value: $maxRiskValue, source: "invocation_flag"}
+          elif ($g.section // "absent") == "present" then
+            {value: ($g.stages.implementation.max_merge_risk // "low"),
+             source: (if $implMaxSet == "true" then "guardrails" else "guardrails_default" end)}
+          else {value: "low", source: "conservative_defaults"}
+          end),
+        maxRiskLine: ($p.maxRisk // "low"),
+        maxRiskFlagGiven: ($maxRiskSource == "")
+      }' "$policy_file"
+}
+
+# expected_risk_section <input-json>
+# D7 decision over {evidence, classification, delegatedMerge, ceiling,
+# maxRiskLine, maxRiskFlagGiven}; prints {expectedRisk, lines}. First match
+# wins. The lines are plain text with no backtick characters.
+expected_risk_section() {
+  local input="$1"
+  jq -c '
+    def rank: {"low": 1, "medium": 2, "high": 3}[.] // 3;
+    def short_sha: if type == "string" then .[0:7] else "unknown" end;
+    def pointer: "docs/workflow/development-workflow/guardrails.md#mapping-product-paths-to-low";
+    def known_codes: ["evidence_timeout", "evidence_unavailable", "product_repo_unresolved",
+      "risk_map_invalid", "multiple_open_prs", "already_merged", "multiple_branches",
+      "empty_change", "no_evidence", "plan_names_no_files"];
+    def reason_for($code; $detail; $moved):
+      if $code == "evidence_unavailable" and $moved then "evidence moved during lookup"
+      elif $code == "evidence_timeout" then "evidence lookup timed out"
+      elif $code == "evidence_unavailable" then
+        ({"pull_request": "pull request evidence unavailable",
+          "branch": "implementation branch cannot be read",
+          "plan": "implementation plan cannot be read"}[$detail // "internal"] // "evidence could not be read")
+      elif $code == "product_repo_unresolved" then "product repository not resolved"
+      elif $code == "risk_map_invalid" then "path risk configuration cannot be read; the merge gate will stop on the same error until it is repaired"
+      elif $code == "multiple_open_prs" then "more than one open implementation pull request"
+      elif $code == "already_merged" then "implementation change already merged; no implementation merge remains"
+      elif $code == "multiple_branches" then "more than one implementation branch"
+      elif $code == "empty_change" then "implementation change has no changed files yet"
+      elif $code == "no_evidence" then "no implementation plan, branch or pull request yet"
+      elif $code == "plan_names_no_files" then "plan does not name the files to change"
+      elif $code == "delegated_merge_off" then "a human merges in this run"
+      else null end;
+    def outcome_text:
+      {"within_max_risk": "Within max risk", "exceeds_max_risk": "Exceeds max risk",
+       "unknown": "Unknown", "not_compared": "Not compared"}[.];
+    def ceiling_source_text:
+      {"invocation_flag": "invocation flag",
+       "guardrails": "guardrails stages.implementation.max_merge_risk",
+       "guardrails_default": "default; stages.implementation.max_merge_risk not set",
+       "conservative_defaults": "conservative defaults"}[.] // "unknown";
+
+    . as $in
+    | ($in.evidence // {}) as $ev
+    | ($in.classification) as $cls
+    | ($ev.moved == true) as $moved
+    | (if $ev.status == "selected" and ($cls | type) == "object" then null
+       elif $ev.status == "already_merged" then "already_merged"
+       elif ($ev.reasonCode | type) == "string" and (known_codes | index($ev.reasonCode)) != null
+            and $ev.status == "unknown" then $ev.reasonCode
+       else "evidence_unavailable" end) as $evCode
+    | (if $evCode == "evidence_unavailable" and ((known_codes | index($ev.reasonCode // "")) == null or $ev.status != "unknown")
+       then "internal" else ($ev.reasonDetail // null) end) as $evDetail
+    | (if $evCode == "evidence_unavailable" and $evDetail != "internal" then $moved else false end) as $evMoved
+    | (if $evCode == null then $cls.risk else null end) as $level
+    | (if $evCode == null then ($ev.source // {kind: "none"}) else {kind: "none"} end) as $src
+    | (if $src.kind == "pull_request" then "open pull request #" + ($src.number | tostring) + " at " + ($src.sha | short_sha)
+       elif $src.kind == "branch" then "implementation branch " + ($src.name | tostring) + " at " + ($src.sha | short_sha)
+       elif $src.kind == "plan" then "implementation plan (prediction)"
+       else "none" end) as $srcText
+    | ($in.ceiling.value // "low") as $ceilingValue
+    | ($in.ceiling.source // "conservative_defaults") as $ceilingSource
+    | ("ceiling " + $ceilingValue + " (" + ($ceilingSource | ceiling_source_text) + ")") as $ceilingText
+    | ($in.delegatedMerge == true) as $delegated
+    | (if $delegated | not then {outcome: "not_compared", code: "delegated_merge_off", row: 1}
+       elif $evCode == "evidence_timeout" then {outcome: "unknown", code: $evCode, row: 2}
+       elif $evCode == "evidence_unavailable" or $evCode == "product_repo_unresolved" or $evCode == "risk_map_invalid" then {outcome: "unknown", code: $evCode, row: 3}
+       elif $evCode == "multiple_open_prs" then {outcome: "unknown", code: $evCode, row: 4}
+       elif $evCode == "already_merged" then {outcome: "not_compared", code: $evCode, row: 5}
+       elif $evCode == "multiple_branches" then {outcome: "unknown", code: $evCode, row: 6}
+       elif $evCode == "empty_change" then {outcome: "unknown", code: $evCode, row: 7}
+       elif $evCode == "no_evidence" or $evCode == "plan_names_no_files" then {outcome: "unknown", code: $evCode, row: 8}
+       elif ($level | rank) > ($ceilingValue | rank) then {outcome: "exceeds_max_risk", code: null, row: 9}
+       else {outcome: "within_max_risk", code: null, row: 10}
+       end) as $decision
+    | (if $decision.row == 9 then
+         [($cls.files // [])[]
+          | select((.risk | rank) > ($ceilingValue | rank))
+          | {path, risk, floor: (.floor == true),
+             reason: (if .floor == true then (.reasons // [])[-1] else (.reasons // [])[0] end // ("path: " + .path))}]
+         | sort_by([-(.risk | rank), .path])
+       else [] end) as $contrib
+    | ($contrib[0:5]) as $shown
+    | ([($contrib | length) - 5, 0] | max) as $more
+    | ($decision.row == 9 and ($contrib | any(.floor))) as $floorNote
+    | (($decision.row == 9 and ($contrib | length) > 0 and ($floorNote | not))) as $rowPointer
+    | ($decision.row == 8 and $ceilingValue == "low") as $hint
+    | ($decision.code as $c | reason_for($c; $evDetail; $evMoved)) as $reason
+    | (if $evCode == null then null else reason_for($evCode; $evDetail; $evMoved) end) as $evReason
+    | ($delegated and $ceilingValue != ($in.maxRiskLine // "low")) as $ceilingDiffers
+    | ([
+        "- Expected risk: " + ($level // "unknown") + "; evidence: " + $srcText + "; " + $ceilingText
+          + "; outcome: " + ($decision.outcome | outcome_text)
+      ]
+      + (if $decision.row == 1 then
+           ["- Reason: a human merges in this run"]
+           + (if $evReason != null then ["- Evidence note: " + $evReason] else [] end)
+         elif $decision.row == 9 then
+           ["- A delegated merge of this change will stop for a human at the merge gate: expected "
+              + $level + " is above ceiling " + $ceilingValue + "."]
+           + (if $ceilingSource == "invocation_flag" then
+                ["- To avoid that, re-run with --max-risk " + $level
+                   + ". Raising the ceiling widens what the runner may merge without a human."]
+              else
+                ["- To avoid that, raise stages.implementation.max_merge_risk to " + $level
+                   + " in .ai-dev-workflow.yaml, or pass --max-risk " + $level
+                   + " for one run. Raising the ceiling widens what the runner may merge without a human."]
+              end)
+           + ["- Contributing paths:"]
+           + [$shown[] | "  - " + .reason]
+           + (if $more > 0 then ["  - and " + ($more | tostring) + " more"] else [] end)
+           + (if $floorNote then
+                [$shown[] | select(.floor) | "- " + .path + " is a floor path; the project path risk map cannot lower it."]
+              else [] end)
+           + (if $rowPointer then
+                ["- To rate these paths lower, map them in the project path risk map: " + pointer]
+              else [] end)
+         elif $decision.row == 10 then
+           ["- The merge gate classifies the actual change at merge time; the change can still grow."]
+         else
+           ["- Reason: " + $reason]
+           + (if $decision.row == 5 then []
+              else ["- The merge gate will classify the actual change."] end)
+           + (if $decision.row == 7 then ["- The merge gate rates a change with no changed-file evidence as high."] else [] end)
+           + (if $hint then
+                ["- Hint: uncategorized files default to medium, so a delegated merge may stop for a human unless the repository maps those paths in its project path risk map or the ceiling is raised: " + pointer]
+              else [] end)
+         end)
+      + (if $ceilingDiffers then
+           ["- The implementation merge uses ceiling " + $ceilingValue + ", not the Max risk line ("
+              + ($in.maxRiskLine // "low") + ")."]
+           + (if ($in.maxRiskFlagGiven == true) | not then
+                ["- The copy-paste equivalent pins --max-risk " + ($in.maxRiskLine // "low")
+                   + ", which would become the ceiling if re-run; pass --max-risk " + $ceilingValue
+                   + " to keep the current implementation ceiling."]
+              else [] end)
+         else [] end)
+      | map(gsub("`"; "\u0027"))) as $lines
+    | {
+        expectedRisk: {
+          advisory: true,
+          outcome: $decision.outcome,
+          outcomeLabel: ($decision.outcome | outcome_text),
+          level: $level,
+          reasonCode: $decision.code,
+          reason: $reason,
+          evidenceReasonCode: $evCode,
+          evidenceReasonDetail: (if $evCode == null then null else $evDetail end),
+          evidenceMoved: $evMoved,
+          evidenceReason: $evReason,
+          source: {kind: $src.kind, text: $srcText, number: ($src.number // null), sha: ($src.sha // null),
+                   name: ($src.name // null), path: ($src.path // null)},
+          ceiling: {value: $ceilingValue, source: $ceilingSource, text: $ceilingText},
+          maxRiskLine: ($in.maxRiskLine // "low"),
+          delegatedMerge: $delegated,
+          contributingPaths: $shown,
+          contributingPathsMore: $more,
+          mapPointer: ($rowPointer or $hint),
+          floorNote: $floorNote,
+          lowCeilingHint: $hint
+        },
+        lines: $lines
+      }
+  ' <<<"$input"
+}
+
+# expected_risk_evidence_valid <evidence-json>: D8/D10 shape check of the
+# evidence step's output before any use.
+expected_risk_evidence_valid() {
+  jq -e '
+    def one_of($xs): . as $v | $xs | index([$v]) != null;
+    type == "object" and has("evidence") and has("classification")
+    and (.evidence | type) == "object"
+    and (.evidence.status | one_of(["selected", "unknown", "already_merged"]))
+    and ((.evidence.reasonCode | type) | one_of(["string", "null"]))
+    and (.evidence.reasonDetail | one_of(["pull_request", "branch", "plan", "internal", null]))
+    and (.evidence.moved | type) == "boolean"
+    and (.evidence.source | type) == "object"
+    and (.evidence.source.kind | one_of(["pull_request", "branch", "plan", "none"]))
+    and (.evidence.paths | type) == "array"
+    and (.classification == null
+         or ((.classification | type) == "object"
+             and (.classification.risk | type) == "string"
+             and (.classification.files | type) == "array"
+             and all(.classification.files[]; type == "object" and (.path | type) == "string" and (.risk | type) == "string")))
+    and (if .evidence.moved then
+           .evidence.status == "unknown" and .evidence.reasonCode == "evidence_unavailable"
+           and (.evidence.reasonDetail | one_of(["pull_request", "plan"]))
+         else true end)
+  ' <<<"$1" >/dev/null
+}
+
+# expected_risk_attach <policy-file> <section-json>: adds expectedRisk and
+# confirmationSummary.expectedRiskLines to the policy file.
+expected_risk_attach() {
+  local policy="$1" section="$2" next="$1.expected-risk"
+  jq -c --argjson section "$section" \
+    '.expectedRisk = $section.expectedRisk | .confirmationSummary.expectedRiskLines = $section.lines' \
+    "$policy" > "$next" && mv "$next" "$policy"
 }
 
 while [ "$#" -gt 0 ]; do
@@ -526,6 +790,13 @@ if ! guardrails_json="$(read_guardrails_json 2>"$guardrails_error_file")"; then
   fi
 fi
 rm -f "$guardrails_error_file"
+# #1449: copy the one explicit-key flag the expected-risk ceiling needs, then
+# remove the internal field so every later use sees today's keys.
+implementation_max_risk_set="false"
+if ! implementation_max_risk_set="$(json_get "$guardrails_json" '(.explicit_stage_keys.implementation // []) | index("max_merge_risk") != null')" \
+    || ! guardrails_json="$(jq -c 'del(.explicit_stage_keys)' <<<"$guardrails_json")"; then
+  emit_guardrails_unreadable_stop "failed to read guardrails from workflow config"
+fi
 guardrails_section="$(json_get "$guardrails_json" '.section')"
 guardrails_source="conservative-defaults"
 if [ "$guardrails_section" = "present" ]; then
@@ -778,6 +1049,57 @@ if ! jq -c \
 fi
 mv "$policy_summary_file" "$policy_file"
 
+if [ "$scope_mode" = "item" ]; then
+  # #1449 advisory expected merge risk (D1-D3, D7, D8, D10). Every step is
+  # guarded: a failure attaches a fixed fallback and never fails the prelude.
+  prelude_stage expected_risk
+  er_section=""
+  er_share="$(expected_risk_share_seconds 2>/dev/null)" || er_share=0
+  case "$er_share" in ''|*[!0-9-]*) er_share=0 ;; esac
+  if [ "$er_share" -lt 1 ]; then
+    er_evidence='{"evidence":{"status":"unknown","reasonCode":"evidence_timeout","reasonDetail":null,"moved":false,"source":{"kind":"none","number":null,"sha":null,"name":null,"path":null,"location":null},"paths":[]},"classification":null}'
+  else
+    er_now="$(date +%s 2>/dev/null)" || er_now=""
+    case "$er_now" in ''|*[!0-9]*) er_now=0 ;; esac
+    # Whole seconds: the floor can only shorten the share (bash 3.2 has no
+    # EPOCHSECONDS).
+    er_deadline=$(( er_now + er_share ))
+    er_work="$tmp_dir/expected-risk"
+    er_evidence=""
+    if [ "$er_now" -gt 0 ] && mkdir -p "$er_work" \
+        && er_base="$(jq -r '.effectivePolicy.base // "" | if type == "string" then . else "" end' "$policy_file" 2>/dev/null)" \
+        && er_root="$(workflow_repo_root 2>/dev/null)"; then
+      er_evidence="$(workflow_expected_risk_evidence "$scope_file" "$er_base" "$er_root" "$er_deadline" "$er_work" 2>/dev/null)" || er_evidence=""
+    fi
+  fi
+  if expected_risk_evidence_valid "$er_evidence" 2>/dev/null \
+      && er_inputs="$(expected_risk_inputs "$policy_file" "$guardrails_json" "$may_merge_source" \
+        "$max_risk_source" "$max_risk_override" "$implementation_max_risk_set" 2>/dev/null)" \
+      && er_input="$(jq -c --argjson inputs "$er_inputs" '. + $inputs' <<<"$er_evidence" 2>/dev/null)" \
+      && er_section="$(expected_risk_section "$er_input" 2>/dev/null)" \
+      && [ -n "$er_section" ] \
+      && expected_risk_attach "$policy_file" "$er_section" 2>/dev/null; then
+    :
+  else
+    # D10 fallback: constant jq -n arguments only; it does not read the ceiling.
+    er_section="$(jq -nc '{
+        expectedRisk: {advisory: true, outcome: "unknown", outcomeLabel: "Unknown", level: null,
+          reasonCode: "evidence_unavailable", reason: "evidence could not be read",
+          evidenceReasonCode: "evidence_unavailable", evidenceReasonDetail: "internal",
+          evidenceMoved: false, evidenceReason: "evidence could not be read",
+          source: {kind: "none", text: "none", number: null, sha: null, name: null, path: null},
+          ceiling: {value: null, source: null, text: "ceiling unknown"}, maxRiskLine: null,
+          delegatedMerge: null, contributingPaths: [], contributingPathsMore: 0,
+          mapPointer: false, floorNote: false, lowCeilingHint: false},
+        lines: ["- Expected risk: unknown; evidence: none; ceiling unknown; outcome: Unknown",
+                "- Reason: evidence could not be read"]}' 2>/dev/null)" || er_section=""
+    if [ -n "$er_section" ]; then
+      # If even this fails, the policy file stays as it was (no section).
+      expected_risk_attach "$policy_file" "$er_section" 2>/dev/null || true
+    fi
+  fi
+fi
+
 prelude_stage output
 prelude_json="$(jq -nc \
   --slurpfile scope "$scope_file" \
@@ -814,6 +1136,9 @@ jq -r '
     ($summary.scopeLines[]),
     "Effective policy:",
     ($summary.policyLines[]),
+    (if ($summary.expectedRiskLines | type) == "array" then
+       "Expected merge risk:", ($summary.expectedRiskLines[])
+     else empty end),
     "Human checkpoints:",
     ($summary.checkpointLines[]),
     "Continuation:",
