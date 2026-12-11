@@ -199,6 +199,21 @@ gh pr comment "$PR_NUMBER" --body-file "$PRIVATE_SCRATCH_DIR/pr-comment-[item]-$
   base-branch assertion. Every other number — from a handoff, a summary, a log,
   or memory — needs the guard.
 
+## Model Used Section
+
+Every PR this protocol opens — Paths 1–4 and the hotfix backport, including a
+product-repository PR opened through the
+[cross-repository flow](../cross-repo-pr-flow.md) in `workflow_hub` mode —
+carries a `## Model Used` section recording the runner and model that wrote it
+(#2111). Render it with
+`scripts/development-workflow/model-used-section.py render` and place it after
+the main description, before the self-review log and any footer. The format,
+how to choose each value, and the never-guess rule are in
+[`model-used-section.md`](../model-used-section.md); follow it rather than
+writing the table by hand. A later push to an open implementation PR adds its
+own entry with `model-used-section.py add --pr` (Protocol 91, Step 3). The
+section is informational only: no gate reads it.
+
 ## Scope-Residual Evidence Gate
 
 When the item title, body, spec, or plan describes sweep, batch, helper
@@ -682,6 +697,9 @@ Complete all applicable checks:
    not-applicable rationale when the PR evidence format asks for this check. If
    an expected input, outcome, example, or mirror surface is marked not
    applicable, include the rationale in the matrix row.
+6. **Model Used check**: the PR description carries the Model Used section
+   (see [Model Used Section](#model-used-section) and
+   [`model-used-section.md`](../model-used-section.md)).
 
 If the implementation includes any test script, test function, or validation harness, the [Test Harness Coverage Checklist](#test-harness-coverage-checklist) also applies. The pre-submission pass reviews the broader PR diff; it does not replace the harness-specific checklist from #614.
 
@@ -1040,6 +1058,7 @@ or `develop-<slug>` for integration-branch items) with:
   - Test plan (how to validate)
   - Any deviations from the plan (with justification); include the [Test-Scope Deviation Record](#test-scope-deviation-record) format when the deviation removes at least one item an indicative plan enumeration's projected test scaffolding included and is coverage-equivalent (an addition-only delta does not need the record; a harmful removal is restored or narrowed rather than recorded; and a removal from a `**Binding enumeration**` is restored, or the plan is amended -- write the record too if a coverage-equivalent deviation remains after the amendment)
   - CHANGELOG fragment preview
+  - Model Used section (see [Model Used Section](#model-used-section))
 
 **Pre-PR-create base-branch guard (mandatory — run before every `gh pr create`)**:
 
@@ -1426,6 +1445,7 @@ Fix all ShellCheck warnings before committing. Workflow scripts must also be bas
       - Test plan (how to validate)
       - Any deviations from the plan (with justification); include the [Test-Scope Deviation Record](#test-scope-deviation-record) format when the deviation removes at least one item an indicative plan enumeration's projected test scaffolding included and is coverage-equivalent (an addition-only delta does not need the record; a harmful removal is restored or narrowed rather than recorded; and a removal from a `**Binding enumeration**` is restored, or the plan is amended -- write the record too if a coverage-equivalent deviation remains after the amendment)
       - CHANGELOG fragment preview
+      - Model Used section (see [Model Used Section](#model-used-section))
 
 **Pre-PR-create base-branch guard (mandatory — run before every `gh pr create`)**:
 
@@ -2168,15 +2188,33 @@ fi
 echo "Base-branch guard passed: backport branch descends from origin/main"
 ```
 
-**Post-create base-branch assertion (mandatory)**:
+**Post-create base-branch assertion (mandatory)**: the body is built in a
+private scratch file so it can carry the
+[Model Used Section](#model-used-section). Replace the `--runner` and model
+options with your own values per
+[`model-used-section.md`](../model-used-section.md) (for example
+`--how-known unknown --reason "<why>"` when the model is not known).
 
 <!-- workflow-shell-contract: bash-zsh -->
 ```bash
+BODY_DIR=$(mktemp -d) || exit 1
+BODY_FILE="$BODY_DIR/backport-body.md"
+{
+  printf '%s\n\n' "Backports hotfix '[slug]' (merged to main) to keep develop in sync."
+  printf '%s\n\n' "Closes the backport requirement for hotfix/[slug]."
+  python3 -I -B ./scripts/development-workflow/model-used-section.py render \
+    --stage Backport --runner "[runner]" \
+    --how-known reported --model "[model-id]"
+} > "$BODY_FILE" || { rm -rf "$BODY_DIR"; exit 1; }
 gh pr create --draft --base develop \
   --title "chore(hotfix): backport [slug] to develop" \
-  --body "Backports hotfix '[slug]' (merged to main) to keep develop in sync.
-
-Closes the backport requirement for hotfix/[slug]."
+  --body-file "$BODY_FILE"
+CREATE_RC=$?
+rm -rf "$BODY_DIR"
+if [ "$CREATE_RC" -ne 0 ]; then
+  echo "ERROR: gh pr create failed (exit $CREATE_RC)."
+  exit 1
+fi
 PR_NUMBER=$(gh pr view --json number -q '.number')
 
 # Assert the opened backport PR targets develop
