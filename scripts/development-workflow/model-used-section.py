@@ -48,7 +48,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-HEADING_RE = re.compile(r"^## Model Used[ \t]*$")
+HEADING_RE = re.compile(r"^ {0,3}## Model Used[ \t]*$")
 FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 HEADER_CELLS = ["Stage", "Runner", "Model", "Effort", "How known"]
 HEADER_ROW = "| Stage | Runner | Model | Effort | How known |"
@@ -150,12 +150,26 @@ def split_cells(line: str) -> list[str] | None:
     return [cell.strip() for cell in stripped[1:-1].split("|")]
 
 
+def open_block_at_end(lines: list[str]) -> str | None:
+    """`unclosed_fence` or `unclosed_comment` when the text ends inside one."""
+    return _scan_blocks(lines)[1]
+
+
 def heading_lines(lines: list[str]) -> list[int]:
-    """Indexes of `## Model Used` headings outside fenced code blocks."""
+    """Indexes of `## Model Used` headings outside fenced code blocks and HTML comments."""
+    return _scan_blocks(lines)[0]
+
+
+def _scan_blocks(lines: list[str]) -> tuple[list[int], str | None]:
     found: list[int] = []
     fence_char = ""
     fence_len = 0
+    in_comment = False
     for index, line in enumerate(lines):
+        if in_comment:
+            if "-->" in line:
+                in_comment = "<!--" in line.rsplit("-->", 1)[1]
+            continue
         if fence_char:
             stripped = line.strip()
             if (
@@ -175,7 +189,13 @@ def heading_lines(lines: list[str]) -> list[int]:
             continue
         if HEADING_RE.match(line):
             found.append(index)
-    return found
+            continue
+        opened = line.rfind("<!--")
+        if opened != -1 and "-->" not in line[opened + 4:]:
+            in_comment = True
+    if fence_char:
+        return found, "unclosed_fence"
+    return found, "unclosed_comment" if in_comment else None
 
 
 def parse_row(cells: list[str]) -> Entry | None:
@@ -293,6 +313,11 @@ def add_to_body(text: str, entry: Entry) -> tuple[str, str, str | None]:
     if parsed.result == "unreadable":
         return "unreadable", text, parsed.reason
     if parsed.result == "not_recorded":
+        open_block = open_block_at_end(normalize(text).split("\n"))
+        if open_block:
+            # A section appended here would be hidden inside the code block or
+            # comment and never read back, so refuse rather than report success.
+            return "unreadable", text, open_block
         body = normalize(text).rstrip("\n")
         section = render_section(entry)
         new_body = f"{body}\n\n{section}\n" if body else f"{section}\n"

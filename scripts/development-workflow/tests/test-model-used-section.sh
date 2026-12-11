@@ -176,6 +176,17 @@ crlf = (F + "\n" + SEC_A).replace("\n", "\r\n")
 proc = run(["add", "--body-file", body_file(crlf), *B])
 check("CRLF body is normalized and output uses LF",
       kv(proc.stderr).get("MODEL_USED_RESULT") == "appended" and "\r" not in proc.stdout)
+for name, text, reason in [("backtick fence", F + "\n```bash\necho hi\n", "unclosed_fence"),
+                           ("tilde fence", F + "\n~~~\ncode\n``` \n", "unclosed_fence"),
+                           ("HTML comment", F + "\n<!-- note\nstill hidden\n", "unclosed_comment")]:
+    proc = run(["add", "--body-file", body_file(text), *A])
+    check(f"add refuses a body ending in an unclosed {name}", proc.returncode == 3 and proc.stdout == ""
+          and kv(proc.stderr) == {"MODEL_USED_RESULT": "unreadable", "MODEL_USED_REASON": reason})
+proc = run(["add", "--body-file", body_file(F + "\n<!-- one-line marker -->\n<!--\nblock\n-->\n"), *A])
+check("add still creates after closed HTML comments", kv(proc.stderr).get("MODEL_USED_RESULT") == "created")
+proc = run(["add", "--body-file", body_file(F + "\n```bash\necho hi\n```\n"), *A])
+check("add still creates after a closed fence", kv(proc.stderr).get("MODEL_USED_RESULT") == "created"
+      and read_text(proc.stdout)["result"] == "recorded")
 proc = run(["add", "--body-file", "-", *A], stdin=F)
 check("add reads stdin", kv(proc.stderr).get("MODEL_USED_RESULT") == "created")
 proc = run(["add", "--body-file", "-", *A], stdin=F + "Emoji \U0001F916 text.\n")
@@ -208,6 +219,10 @@ cases = [
     ("heading without space is not the section", "##Model Used\n\n" + TABLE + ROW_A, "not_recorded", None),
     ("section last with no trailing newline", F + "\n## Model Used\n\n" + TABLE + ROW_A, "recorded", None),
     ("heading inside backtick fence is ignored", "```\n## Model Used\n```\n", "not_recorded", None),
+    ("heading inside an HTML comment is ignored", "<!--\n## Model Used\n-->\n", "not_recorded", None),
+    ("commented-out copy plus the real section", "<!--\n" + SEC_B + "-->\n\n" + SEC_A, "recorded", None),
+    ("heading indented up to three spaces is the section", "   ## Model Used\n\n" + TABLE + ROW_A, "recorded", None),
+    ("heading indented four spaces is code, not the section", "    ## Model Used\n", "not_recorded", None),
     ("heading inside tilde fence closed by a longer fence is ignored",
      "~~~\n## Model Used\n~~~~~\n", "not_recorded", None),
     ("same table under another heading is ignored", "## Other\n\n" + TABLE + ROW_A, "not_recorded", None),
@@ -417,6 +432,9 @@ check("pr: --repo given targets that repository everywhere",
               ("--repo" in c["argv"] and c["argv"][c["argv"].index("--repo") + 1] == "p/q") for c in calls)
       and "--repo p/q" in GUARD_LOG.read_text())
 
+proc, r, final = run_pr(state_for([F + "\n```\nopen\n"]))
+check("pr: unclosed fence in the live body -> exit 3, no write",
+      proc.returncode == 3 and r.get("MODEL_USED_REASON") == "unclosed_fence" and edits(final) == 0)
 proc, r, final = run_pr(state_for([FA]))
 check("pr: re-adding an existing entry -> unchanged, no write, no guard",
       r == {"MODEL_USED_RESULT": "unchanged"} and edits(final) == 0 and GUARD_LOG.read_text() == "")

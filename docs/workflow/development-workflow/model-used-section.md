@@ -165,7 +165,11 @@ it like any pending run. No gate changes.
 | `conflict` | `revision_not_found`, `history_truncated`, `history_unordered`, `history_stale`, `concurrent_writes`, `repair_unreadable` or `repair_overwritten` | `6` | A concurrent edit could not be verified or repaired. Every overwritten revision stays in the PR's edit history. |
 
 Parser reasons: `duplicate_heading`, `unexpected_content`, `bad_header`,
-`bad_row`, `empty_table`.
+`bad_row`, `empty_table`. A heading inside a fenced code block or an HTML
+comment is not the section. `add` also refuses with `unclosed_fence` or
+`unclosed_comment` when the body has no section and ends inside a fenced code
+block or HTML comment that never closes: a section appended there would be
+hidden and never read back. Close it by hand, then run `add` again.
 
 `read` prints `{"result": "recorded"|"not_recorded"|"unreadable", "reason",
 "entries"}` and exits `0`; a `gh` failure exits `4` and is never reported as
