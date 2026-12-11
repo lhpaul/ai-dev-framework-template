@@ -201,8 +201,8 @@ copies it (D10) as the canonical workflow text.
   (V2): `https://github.com/<owner>/<repo>/(pull|issues)/<n>`, owner 1–39 of
   `[A-Za-z0-9-]` that also passes Fleet's owner rule (starts with a letter or
   digit, no leading, trailing or doubled `-`; `links.ts` `OWNER`), repo 1–100
-  of `[A-Za-z0-9._-]` and not `.` or `..`, `<n>`
-  without a leading zero, nothing after the number. Any other entry is
+  of `[A-Za-z0-9._-]` and not `.` or `..`, `<n>` of 1–10 digits without a
+  leading zero (Fleet's `[1-9][0-9]{0,9}`), nothing after the number. Any other entry is
   dropped and counted in `FLEET_REPORT_LINKS_DROPPED`; it is not a
   validation problem, matching Fleet's own behavior.
 - Duplicates (case-insensitive URL) are dropped. At most five links are kept,
@@ -315,8 +315,8 @@ to step 8 (when a copy was kept) and prints the outcome:
 
 7. Delivered → `structured` or `prose` (by `--form`). Refused as too long →
    build the shorter report (D6) and send it once; delivered → `shortened`;
-   otherwise → `not_delivered`, reason "Fleet refused the report and the
-   shorter one". Failed → `not_delivered` with the class reason; no retry.
+   otherwise → `not_delivered`, reason "Fleet refused both the report and
+   its shorter retry" (this exact literal; tests assert it). Failed → `not_delivered` with the class reason; no retry.
 8. Append the outcome line to the kept copy (D7) and print the outcome.
 
 The decision order is the spec's (Statuses / Enum Values); the display labels
@@ -633,7 +633,7 @@ lines, internal codes, URLs, labels), so the plan is parser-risk.
 | E3 | `t.me/join`, `t.me.` (match); `t.mex`, `at.me` (no match, negative) | only the first two replaced | `test_bare_tme_word_boundary` |
 | E4 | option `  /merge now` (leading spaces) and a blocker line 2 `/tmp` in a multi-line batch blocker | each such line prefixed `- `; `a/b` mid-line untouched | `test_slash_lines_prefixed_only_at_line_start` |
 | E5 | `https://github.com/o/r/pull/12/files` in text and in `links` | text: `(see full report)`; link dropped and counted | `test_github_url_with_extra_segment_not_a_link` |
-| E6 | links: leading-zero number, `http://`, trailing slash, repo `.`, case-only duplicate, six valid | only the first five valid unique links kept; dropped count matches | `test_link_validation_and_cap` |
+| E6 | links: leading-zero number, `http://`, trailing slash, repo `.`, case-only duplicate, an 11-digit number `12345678901` (dropped) next to a 10-digit `1234567890` (kept), six valid | only the first five valid unique links kept; dropped count matches; the 11-digit link never takes a slot | `test_link_validation_and_cap` |
 | E7 | link label 40 characters (kept), 41 (cut), containing `.` or `:` or `@` (label dropped), emoji (label dropped) | as stated; link always kept | `test_label_rules` |
 | E8 | recommendation equal to an option after trimming; differing only by case | first `ok`; second a validation problem | `test_recommendation_must_repeat_option` |
 | E9 | option of 201 BMP characters | cut to 200 ending ` (see full report)` | `test_field_cut_with_marker` |
@@ -787,6 +787,24 @@ None. T1 uses inline inputs; T2 builds disposable repositories and a stub
 | A test invokes the real `fleet` and messages the operator | Low | Med | T2 runs with a minimal `PATH` whose `fleet` is the stub and asserts it before any case |
 | The internal-code check rejects legitimate wording | Med | Low | `check` names the problem so the run rewords; a repository reference `name#n` is exempt (E12) |
 | Kept copies accumulate | High | Low | Small files in one folder; safe to delete; retention is out of scope (D7) |
+
+### Rollback
+
+- **Workflow behavior** (Protocols 90 and 91 Step 6, the entry-surface
+  pointer sentences, the Cursor send-owner sentence, the helper and its
+  tests, the README entry and the changelog fragment): reverting the
+  implementation pull request restores today's free-prose reporting
+  exactly. Nothing else depends on the helper, no configuration key or
+  migration is added (AC12), and downstream repositories pick the revert up
+  through normal template sync.
+- **Kept full-report copies** under
+  `<git common dir>/workflow-fleet-reports/` are local, untracked files a
+  revert does not remove. They are inert (nothing reads them back) and the
+  operator may delete the folder at any time; removing them loses only the
+  local copies of past run summaries, which also remain in the run
+  transcripts.
+- **Reports already sent to Fleet** cannot be recalled; they are ordinary
+  chat messages, as today's prose reports are.
 | Agents skip `check` and send invalid input | Low | Low | `send` validates too and records `not_delivered` with the copy kept |
 
 ---
