@@ -23,6 +23,9 @@ plan declares its own). Only then run
 non-zero exit stops the stage before the PR is opened or updated; never
 substitute a guessed screen, screenshot or design-tool name for a design that
 does not resolve. Re-run the check on the committed head and before every
-later push.
+later push. In Step 4, write one declared-state step per declaration in the
+smoke runbook, with one mockup address per declared viewport (protocol
+02's `Declared-state steps (opted-in repositories)`); a missing step or
+viewport leaves the plan not ready.
 
 Always read the approved spec (or the work item brief for Refactor items) and relevant codebase sections before proposing an approach. Once ambiguity is resolved, continue through reviewer gate, PR creation, and PR readiness unless the protocol requires human input.
