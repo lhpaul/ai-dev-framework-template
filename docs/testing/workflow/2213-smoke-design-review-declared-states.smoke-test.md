@@ -282,6 +282,10 @@ both problems, before any browser or provider check. Revert the block.
      `.codex/skills/workflow-design-reviewer/SKILL.md` and run again;
    - restore it, delete the paragraph from `.claude/agents/smoke-tester.md`
      and run again;
+   - for each rule in the plan's P10 rule table, on a fresh copy, delete
+     only the sentence carrying that rule's token from
+     `.codex/skills/workflow-design-reviewer/SKILL.md`, run again, then do the
+     same in `.claude/agents/smoke-tester.md`;
    - extract the same top-level directories (`.claude .cursor .codex .agents
      docs/workflow`) from `origin/develop` into a second folder and run
      against it.
@@ -292,7 +296,8 @@ both problems, before any browser or provider check. Revert the block.
 **Expected result**:
 
 - Step 12.1 and the unmodified copy pass.
-- Each removal fails and names the file and the missing tokens.
+- Each removal fails and names the file and the missing tokens; each
+  single-rule removal fails and names that rule.
 - The `origin/develop` copy fails.
 - Claude Code, Cursor, Codex and DSH each have a design review surface.
 
