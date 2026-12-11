@@ -1941,6 +1941,10 @@ report carries a blocker exactly when the row needs the operator.
    `possible secret` match, when nothing is kept.
 5. Add the `Fleet report` line to the printed summary:
    `- Fleet report: <FLEET_REPORT_LABEL>[ (<FLEET_REPORT_REASON>)][; full report kept at <FLEET_REPORT_KEPT>]`.
+   When `send` printed no `FLEET_REPORT_OUTCOME` line (the helper could not
+   start, for example), the line is `- Fleet report: Fleet report not
+   delivered (the report helper could not run)`. Either way the run goes on
+   to print its summary and finish as it would without Fleet.
 
 <!-- workflow-shell-contract: bash-zsh -->
 ```bash
@@ -1953,8 +1957,17 @@ check_status=0
 bash scripts/development-workflow/fleet-report.sh check --input "$scratch/fleet-report.json" \
   --full-report "$scratch/full-report.md" --form "$form" || check_status=$?
 # check_status 1: correct the input once and run check again (step 3).
-bash scripts/development-workflow/fleet-report.sh send --input "$scratch/fleet-report.json" \
-  --full-report "$scratch/full-report.md" --form "$form" --project "$project"
+send_status=0
+send_output="$(bash scripts/development-workflow/fleet-report.sh send --input "$scratch/fleet-report.json" \
+  --full-report "$scratch/full-report.md" --form "$form" --project "$project")" || send_status=$?
+printf '%s\n' "$send_output"
+case "$send_output" in
+  *FLEET_REPORT_OUTCOME=*) ;;
+  *) # No outcome (exit $send_status): record it; delivery never stops the run.
+    printf '%s\n' "FLEET_REPORT_OUTCOME=not_delivered" \
+      "FLEET_REPORT_LABEL=Fleet report not delivered" \
+      "FLEET_REPORT_REASON=the report helper could not run" ;;
+esac
 ```
 
 `send` keeps the full report under `<git common dir>/workflow-fleet-reports/`

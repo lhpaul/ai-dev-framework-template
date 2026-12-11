@@ -522,5 +522,39 @@ run_helper "$MIN_PATH" check --input "$IN/batch.json" --form prose
 check_that "batch prose: last line Full report, within 3900" \
   test "$(check_payload | tail -n 1 | cut -c1-13)" = "Full report: " -a "$(out_value FLEET_REPORT_CHARS)" -le 3900
 
+# ── Protocol 91 snippet: a helper that cannot run never stops the run ───────
+
+# Extract the Protocol 91 Fleet report snippet and run it against a wrapper
+# that exits 2 without output (BR-12): it must record the fallback outcome and
+# continue. The same snippet against a working stub must pass its outcome on.
+SNIP_DIR="$WORK_DIR/snippet"
+mkdir -p "$SNIP_DIR/scripts/development-workflow"
+python3 - "$REPO_ROOT/docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md" \
+  "$SNIP_DIR/snippet.sh" <<'PY'
+import re, sys
+text = open(sys.argv[1], encoding="utf-8").read()
+blocks = [b for b in re.findall(r"```bash\n(.*?)```", text, re.S) if "fleet-report.sh send" in b]
+assert len(blocks) == 1, len(blocks)
+open(sys.argv[2], "w", encoding="utf-8").write(blocks[0] + "echo SNIPPET_CONTINUED\n")
+PY
+printf '#!/bin/bash\nexit 2\n' > "$SNIP_DIR/scripts/development-workflow/fleet-report.sh"
+for snippet_shell in bash zsh; do
+  command -v "$snippet_shell" >/dev/null 2>&1 || continue
+  snippet_out="$(cd "$SNIP_DIR" && "$snippet_shell" snippet.sh 2>/dev/null)" || true
+  case "$snippet_out" in
+    *"FLEET_REPORT_OUTCOME=not_delivered"*"FLEET_REPORT_REASON=the report helper could not run"*SNIPPET_CONTINUED*)
+      pass "protocol snippet ($snippet_shell): failing helper records not_delivered and continues" ;;
+    *) fail "protocol snippet ($snippet_shell): failing helper records not_delivered and continues" ;;
+  esac
+done
+printf '#!/bin/bash\n[ "$1" = send ] && printf "FLEET_REPORT_OUTCOME=structured\\n"\nexit 0\n' \
+  > "$SNIP_DIR/scripts/development-workflow/fleet-report.sh"
+snippet_out="$(cd "$SNIP_DIR" && bash snippet.sh 2>/dev/null)" || true
+case "$snippet_out" in
+  *"could not run"*) fail "protocol snippet: a printed outcome is passed on unchanged" ;;
+  *"FLEET_REPORT_OUTCOME=structured"*SNIPPET_CONTINUED*) pass "protocol snippet: a printed outcome is passed on unchanged" ;;
+  *) fail "protocol snippet: a printed outcome is passed on unchanged" ;;
+esac
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
