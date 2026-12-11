@@ -272,7 +272,16 @@ Rule outcomes for this plan revision:
          | first | differs | none | repair on `R` = `P` (this write overwrote `P`) |
          | first | differs | yes | `conflict` (`concurrent_writes`): this write overwrote `P` and was itself followed by other writes, so no single base preserves both |
          | repair | equal | none, or `N` holds the identity | success |
-         | repair | differs, or `N` lacks the identity | any | `conflict` (`repair_overwritten`) |
+         | repair | equal | yes, `N` lacks the identity | `conflict` (`repair_overwritten`) |
+         | repair | differs | any | `conflict` (`repair_overwritten`) |
+
+         When `N` is not the matched node: a null `diff` on `N` stops with
+         `conflict` (`revision_not_found`), and an unreadable section in `N`
+         counts as lacking the identity, so the repair path's
+         `repair_unreadable` applies. The `first | differs | yes` row is
+         deliberately conservative: it reports `concurrent_writes` even when
+         `N` happens to hold every entry. That false positive is accepted,
+         because D4 records it and never stops the run.
 
        - Success reports the result relative to `F` on the first write, or
          relative to `R` after a repair: `created` when `R` had no section,
@@ -282,8 +291,10 @@ Rule outcomes for this plan revision:
          the same identity. When `add` on `R` gives `unreadable` (for
          example a human broke the table), write nothing more and stop with
          `conflict` (`repair_unreadable`); `R` stays in the edit history.
-         Otherwise set `E` to `W`, write the repair body (it becomes the new
-         `W`), and repeat step 5 once. The helper writes at most twice, so a
+         Otherwise set `E` to the revision the repair is written on top of:
+         `N`, the live body when step 5 read the history (this equals `W`
+         when there were no newer nodes). Write the repair body (it becomes
+         the new `W`), and repeat step 5 once. The helper writes at most twice, so a
          chain of repairs cannot drop an entry that an earlier repair
          restored.
 
@@ -341,8 +352,9 @@ Rule outcomes for this plan revision:
     - Re-entrancy: each invocation is stateless; it holds no lock, file or
       process between calls, so concurrent invocations interact only through
       the PR body and its history. Cases: two invocations whose writes
-      interleave (the later writer repairs, the earlier stops, both entries
-      end present); two invocations that write identical text (both report
+      interleave, in both scripted check orders (both entries end present;
+      each invocation's expected result is stated in Testing Strategy
+      scenario 3); two invocations that write identical text (both report
       `appended`, no repair); the three-writer interleaving in which a
       repair is overwritten (at least one invocation reports `conflict`).
     - Deduplication: an identity match on the first read gives `unchanged`
@@ -527,8 +539,12 @@ section, AC11).
    - a repair write that is itself overwritten (`conflict`,
      `repair_overwritten`, exactly two writes);
    - a first write overwritten after it landed by a writer that dropped the
-     entry (newer node lacks the identity: repair on the newest node; both
-     texts end present);
+     entry (newer node lacks the identity: repair on the newest node; the
+     re-check finds `P` equal to the newest node, so the result is
+     `appended` after two writes, and both texts end present);
+   - a null `diff` on a newer node `N` (`conflict`, `revision_not_found`);
+   - an unreadable section in a newer node `N` (`conflict`,
+     `repair_unreadable`);
    - a first write followed by a newer node that keeps the entry (success,
      no repair);
    - a repair write followed by a newer node that drops the entry
@@ -562,9 +578,17 @@ section, AC11).
    - an ownership-guard refusal (exit `5`, no write);
    - a `gh` failure (exit `4`, no write);
    - a guard usage error (exit `4`, `guard_usage`, no write);
-   - two invocations whose writes interleave (the later writer repairs, the
-     earlier stops; both entries end present). The stub always serves
-     history nodes newest first, as GitHub does (V16);
+   - two invocations A and B that both read `F`, in two scripted check
+     orders. The stub always serves history nodes newest first, as GitHub
+     does (V16):
+     - A writes and checks, then B writes and checks: A reports `appended`
+       with no repair; B finds A's revision as its predecessor, repairs on
+       it and reports `appended`. Both entries end present.
+     - A writes, B writes, A checks, B checks, A re-checks: A finds B's
+       revision newer and lacking its entry, repairs on it and reports
+       `appended` after two writes; B finds A's revision as its predecessor
+       followed by A's repair and reports `conflict` (`concurrent_writes`,
+       the accepted false positive). Both entries end present;
    - re-adding an existing entry (`unchanged`, no write);
    - an unreadable live body (exit `3`, no write);
    - a usage error (exit `2`, no `gh` call);
