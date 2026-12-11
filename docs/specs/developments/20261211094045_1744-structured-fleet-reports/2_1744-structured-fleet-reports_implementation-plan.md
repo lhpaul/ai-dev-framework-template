@@ -105,7 +105,11 @@ catch typos). In every text value (`detail`, `blocker`, each option,
 `recommendation`, `reason`, and each `items[].blocker`) line breaks are
 collapsed to single spaces before any other rule applies, so each field is one
 line; this is what bounds a single-item report (D6) and keeps one batch blocker
-line per item (D3).
+line per item (D3). A line break here is exactly `\r\n`, `\r` or `\n`
+(Fleet's own line test splits on `\n` only, V2 `digest.ts`); U+0085, U+2028
+and U+2029 are not line breaks for this rule and are left to the D4 rules, so
+the helper must not use Python `str.splitlines()` or `\s` for the collapse
+(E21's `\x85/tmp` case depends on it).
 
 | Key | Scope | Type | Rule |
 | --- | --- | --- | --- |
