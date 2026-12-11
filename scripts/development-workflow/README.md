@@ -757,6 +757,28 @@ What it does:
   default expectation cannot be read (detached HEAD or not a checkout), and `2`
   on usage errors. Every non-zero exit is a stop before mutation.
 
+### `model-used-section.py`
+
+Renders, adds and reads the `## Model Used` section of an implementation PR
+body (#2111). The format and the rules for choosing values are in
+[`model-used-section.md`](../../docs/workflow/development-workflow/model-used-section.md).
+Standard library only; run it as `python3 -I -B`.
+
+- `render --stage S --runner R --how-known reported|configured|unknown
+  [--model M] [--effort E] [--reason T]` prints a new section.
+- `add --body-file PATH|-` prints the body with the entry added;
+  `add --pr N --expected-branch B [--repo OWNER/NAME]` updates a live PR body,
+  runs `pr-ownership-guard.sh`, and checks the PR's edit history so a
+  concurrent edit is repaired once or reported as `conflict`. Results go to
+  stderr as `MODEL_USED_RESULT=` and `MODEL_USED_REASON=`; exits are `0`
+  success, `2` usage, `3` unreadable, `4` `gh` failure, `5` ownership refused,
+  `6` conflict.
+- `read --body-file PATH|- | --pr N [--repo OWNER/NAME]` prints
+  `{"result","reason","entries"}` as JSON.
+
+Tests: `tests/test-model-used-section.sh` (stub `gh` in
+`tests/lib/model-used-gh-stub.py`; no GitHub call).
+
 ### `item-completion-self-check.sh`
 
 Builds the mandatory ground-truth verification section for Work Item Runner and

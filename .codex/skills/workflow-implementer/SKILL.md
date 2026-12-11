@@ -29,6 +29,12 @@ Recommended model tier: `balanced`
    `workflow_hub`, resolve the helper from `WORKFLOW_TOOL_ROOT` and pass the
    pushed checkout as `--repo-root "$ARTIFACT_REPO_ROOT"`.
 8. Continue through code review, PR creation, automated review, and CI readiness before returning unless the protocol surfaces a real human decision.
+8a. Every implementation PR body carries a `## Model Used` section rendered
+    with `scripts/development-workflow/model-used-section.py render`, and every
+    push to an open implementation PR (fix or resume) adds this agent's entry
+    with `model-used-section.py add --pr`. Choose the values per
+    `docs/workflow/development-workflow/model-used-section.md`; never guess a
+    model.
 9. For sweep, batch, helper-extraction, numeric-target, or pattern-completeness
    work, produce and verify residual evidence with
    `scope-residual-gate.sh` before readiness.
