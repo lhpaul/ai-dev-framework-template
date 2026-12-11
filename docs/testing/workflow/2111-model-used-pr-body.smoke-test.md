@@ -136,7 +136,9 @@
     - the `red` row;
     - `Push fixes` (Step 9).
   - Protocol 93: the inline fix rule's post-push SHA check, and the
-    `Fixer agent batching rule` post-push SHA check.
+    `Fixer agent batching rule` post-push SHA check. In both, the lines
+    above the match are the paragraph that closes the SHA verification
+    ("If verification fails after one retry, report a BLOCKED state…").
   - The code review protocol: `Commit and push if repo-tracked files
     changed`.
   - The Protocol 03 grep finds the backport snippet.

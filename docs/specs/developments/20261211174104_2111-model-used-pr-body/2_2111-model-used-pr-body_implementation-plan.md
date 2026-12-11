@@ -225,9 +225,9 @@ Rule outcomes for this plan revision:
        attempt.
     5. Write with `gh pr edit --body-file`.
     6. Read the body back and classify it with `read`. Survival is checked
-       by contributor identity only (stage, runner, model; D1), so another
-       contributor correcting its own entry's effort or how-known at the same
-       moment is not mistaken for a lost update. When the new entry and
+       by contributor identity only (stage, runner, model; D1), so a human
+       editing another row's Effort or How known cell at the same moment is
+       not mistaken for a lost update. When the new entry and
        every identity present in step 1 are there, report
        `MODEL_USED_RESULT=created|appended`. Otherwise a concurrent writer
        overwrote the edit, and the next attempt re-adds the entry on top of
@@ -440,8 +440,8 @@ section, AC11).
    - an ownership-guard refusal (exit `5`, no write);
    - a `gh` failure (exit `4`, no write);
    - a guard usage error (exit `4`, `guard_usage`, no write);
-   - a concurrent self-correction of another entry's effort (identity
-     survives, so `appended` on the first attempt);
+   - a concurrent hand edit of another entry's effort (identity survives,
+     so `appended` on the first attempt);
    - two invocations interleaved so that the second writes between the
      first's write and read-back (the first retries; both entries end
      present);
