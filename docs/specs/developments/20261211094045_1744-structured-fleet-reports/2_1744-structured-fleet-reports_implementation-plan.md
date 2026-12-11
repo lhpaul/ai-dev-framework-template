@@ -286,7 +286,25 @@ to step 8 (when a copy was kept) and prints the outcome:
 
 1. No `--project` → `not_applicable`: nothing kept, nothing sent, no
    `FLEET_REPORT_KEPT` line; the helper exits here.
-2. Keep the full report (D7). Failure (unreadable `--full-report`, no Git
+2. Secret check (BR-11, AC15), then keep the full report (D7). Before
+   anything is written, the `--full-report` text and every D2 text field
+   (the raw `--input` text when it cannot be parsed) are each passed, on
+   stdin, through the repository's existing structural
+   sanitizer `workflow-config-resolver.py redact-text` (run as a child
+   process from the helper's own directory with no shell; it never reads
+   configuration, V23). It replaces credential-shaped content (private-key
+   blocks, secret-named `key=value` or `key: value` assignments,
+   `Authorization`/`Bearer`/`Basic` values, credentials in a URL, and
+   GitHub, OpenAI and Slack token shapes) with `[REDACTED]`. If any output
+   differs from its input, or the sanitizer is missing, fails or times out
+   (10 seconds) → `not_delivered`, reason "the report looked like it held a
+   secret, so it was neither kept nor sent"; nothing kept, no
+   `FLEET_REPORT_KEPT` line, nothing sent, and the helper exits here. BR-11
+   wins over BR-10 here: a report that may hold a secret is never copied to
+   disk. The helper does not redact and continue, since a changed copy
+   would no longer be the run's full report. `check` runs the same check and
+   reports the problem `possible secret` with the field name, never the
+   matched text. Keep failure (unreadable `--full-report`, no Git
    common directory, write error) → `not_delivered`, reason "the full report
    could not be kept on this machine"; nothing sent and the helper exits
    here.
@@ -321,7 +339,10 @@ to step 8 (when a copy was kept) and prints the outcome:
 
 The decision order is the spec's (Statuses / Enum Values); the display labels
 are the spec's table. Fleet's own error text is never copied into the
-outcome, the kept copy or stdout (BR-11, AC15). A failure to append the
+outcome, the kept copy or stdout (BR-11, AC15). Local configuration values
+have no fixed shape the helper could match, and the helper never reads
+local configuration, so for them AC15 rests on the run-side rule in D10;
+the step 2 check is the machine-enforced backstop for credential shapes. A failure to append the
 outcome line is reported on stderr and does not change the outcome.
 
 ### D9 — Fleet context: how a run knows it is under Fleet
@@ -375,7 +396,11 @@ using that summary as the full report. When Cursor cannot hand off and
   condition the run named, through the D3 row, never re-derived from its
   prose (BR-3); every field is short plain operator wording, aiming at a
   first screen of about 600 characters, a target that never removes a field
-  (BR-5, BR-9); options appear only when the stop offers a real choice the
+  (BR-5, BR-9); the full report and every field are built only from the
+  Work Item Runner Summary, never from environment files, credentials or
+  values read from `.ai-dev-workflow.local.*` (BR-11, AC15), and a
+  `possible secret` result from `check` is corrected by removing that
+  content, never by rewording around it; options appear only when the stop offers a real choice the
   run would act on, never invented, with the recommendation repeating one
   option (BR-6, Use Case 2); `links` holds this run's pull requests and
   issue, plus any pull request or issue the text names, operator-actionable
@@ -455,6 +480,7 @@ on 2026-12-11. Fleet sources were read at lhpaul/dev-fleet `develop`
 | V19 | Design assets | `gh issue view 1744 --json body --jq .body \| grep -i "design assets"`; `ls docs/specs/developments/20261211094045_1744-structured-fleet-reports/` | no heading; no `assets/` folder; the runbook has no fidelity step |
 | V20 | Open pull requests in this repository | `gh pr list --state open --json number,headRefName,baseRefName`; `gh pr view 2306 --json files` at 2026-12-11T13:34Z | one open PR, #2306 (`implementation-plan/2213-smoke-design-review-declared-states`), touching only its own plan and runbook |
 | V22 | Suites selected for the planned changed paths | `select-test-suites.sh --changed-files <scratch file listing every path in Layer-by-Layer Changes>` at `fc5e9bd5` | every V14 suite plus the suites whose `# covers:` declarations match the other planned paths: Protocols 90/91, `changelog.d/` and new `tests/test-*` files (among them `test-protocol-91-readiness-checklist.sh`, `test-step7a-surface-consistency.sh`, `test-run-bounded-prelude.sh`, `test-changelog-fragments.sh`, `test-check-sync-manifest-coverage.sh`); `test-fleet-report.sh` is not yet selected because it does not exist. Implementation Order step 6 re-derives and runs the full selection |
+| V23 | Existing sanitizer behavior | `printf '%s' <sample> \| python3 scripts/development-workflow/workflow-config-resolver.py redact-text` on 18 samples | Changes `password: x`, `token=abc123`, `Authorization: Bearer ...`, URL `user:pass@`, `ghp_...`, `sk-proj-...`, `xoxb-...`; leaves `risk-low and ask-first`, `- Tokens used: 1234`, `- Secrets: none needed`, `missing_required_secret_or_permission`, `RUN_ITEM_POLICY_CONFIRMED=1`, a GitHub pull URL and other summary lines unchanged; the function's docstring states it never reads configuration |
 | V21 | Open pull requests on the Fleet contract files | `gh pr list --repo lhpaul/dev-fleet --state open`; `gh pr view <n> --repo lhpaul/dev-fleet --json files` filtered on `agent-report\|start-prompt\|cli/commands/notify\|telegram/handler`; `gh pr diff 265 --repo lhpaul/dev-fleet` at 2026-12-11T13:34Z | one open PR, lhpaul/dev-fleet#265 (head `f705f148`), changes only `closeConvention` in `start-prompt.ts` (line sessions: send the decision as an Agent Report v1 first, then `fleet blocked`); `notifyConvention`, the start sentence and `Agent Report v1` wording are untouched |
 
 ---
@@ -673,6 +699,14 @@ the stub's reply per call from a scripted file: `sent`, `not_sent`,
   nothing else (AC15); a worktree of the disposable repository keeps its
   copy in the main common directory;
 - invalid input under `send` → `not_delivered`, copy kept, stub not called;
+- secret check (AC15): a fabricated `ghp_` token in the full report, a
+  `password: x` line in the reason, and a `Bearer` value in an option each
+  → `not_delivered` with the exact step 2 reason, no kept copy, no
+  `FLEET_REPORT_KEPT` line, stub not called, and the fabricated value
+  absent from stdout and stderr; `check` on the same inputs prints
+  `invalid` with `possible secret` and the field name only; a sanitizer
+  replaced by a failing stub → the same `not_delivered`; ordinary wording
+  such as `risk-low` and `ask-first` passes unchanged;
 - usage error → exit 2, nothing written, stub not called;
 - `check` prints `ok`/`invalid`, problems, size and payload, writes nothing.
 
@@ -694,7 +728,7 @@ the stub's reply per call from a scripted file: `sent`, `not_sent`,
 | AC12 | V6; no configuration change; smoke Step 12 |
 | AC13 | T2 `not_applicable` with stub present; argv project assertion; D9 send-owner text; smoke Steps 7 and 9 |
 | AC14 | T1 E12; smoke Step 12 |
-| AC15 | T2 kept-copy content; D8 fixed reasons; smoke Step 12 |
+| AC15 | T2 kept-copy content and secret-check cases; D8 step 2 and fixed reasons; D10 run-side rule; smoke Step 12 |
 | AC16 | T1 E18; Protocol 90 subsection; smoke Step 11 |
 
 ### Planted-proof expectations
@@ -788,6 +822,8 @@ None. T1 uses inline inputs; T2 builds disposable repositories and a stub
 | The internal-code check rejects legitimate wording | Med | Low | `check` names the problem so the run rewords; a repository reference `name#n` is exempt (E12) |
 | Kept copies accumulate | High | Low | Small files in one folder; safe to delete; retention is out of scope (D7) |
 | Agents skip `check` and send invalid input | Low | Low | `send` validates too and records `not_delivered` with the copy kept |
+| A credential or local configuration value reaches the report | Low | High | D8 step 2 refuses credential shapes before anything is kept or sent; D10 limits the report to the run summary; the residual case (a shapeless local value) is covered by the run-side rule only |
+| The secret check rejects ordinary wording | Low | Low | The sanitizer matches only credential shapes; a false match yields `not_delivered` (fail-safe) and `check` names the field so the run can remove it |
 
 ### Rollback
 
