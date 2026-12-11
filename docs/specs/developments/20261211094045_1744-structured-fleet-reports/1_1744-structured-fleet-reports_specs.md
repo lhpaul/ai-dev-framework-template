@@ -257,7 +257,8 @@ failed Fleet report.
   (including a bare `t.me` address), and no line of a text field starts with
   `/` once its leading spaces are ignored (so the kept file's location never
   begins a line). Pull requests and issues are named by repository and number
-  in the text and linked through the links list.
+  in the text and linked through the links list. The same rules apply to
+  the whole body of a prose report.
 - **BR-8 — Links.** At most five links, each a GitHub pull request or issue of
   this run's item or items or one the report's text names (for example the
   dependency in a blocked report), operator-actionable ones first (for a
@@ -291,8 +292,9 @@ failed Fleet report.
   reason; in a prose report it names the file at the end of the report unless
   the shorter report (Use Case 5) removed it. Every structured report is
   written with a reason for this purpose; only those two rules remove it. The
-  run sends nothing more of the full report to
-  Fleet.
+  run sends nothing more of the full report to Fleet. After sending, the run
+  adds the Fleet report outcome to both its printed full report and the kept
+  copy, so the kept copy always ends with the outcome.
 - **BR-11 — No secrets.** A Fleet report and the kept full report carry no
   fact beyond what the run summary already contains, plus the two additions
   this spec defines: the kept file's location and the Fleet report outcome
@@ -342,6 +344,10 @@ the item's runner named a different terminal condition: `merged` uses the
 delegated-merge row, `ready_human_merge` uses the human review row, and
 `merge_blocked` and `policy_inconsistent` use the "Any other stop" row.
 Otherwise the terminal condition the item's runner named selects its row.
+When an item has several in-scope pull requests with different outcomes, the
+item takes the first row in table order, among its pull requests' rows, that
+needs the operator; when none needs the operator, it takes the
+delegated-merge row.
 Pull requests reported as `out_of_scope` are not items of the batch and are
 not counted or linked. The batch state counts the items per row with these
 short labels, in table order and omitting zero counts: `done`, `to review`,
@@ -433,7 +439,8 @@ form is available and in prose otherwise; it then records the outcome:
       structured report sends a plain-prose report that starts with the state
       and, when the condition needs the operator, the blocker.
 - [ ] AC10: A refused or failed Fleet report does not change the terminal
-      condition, and the full report records the Fleet report outcome.
+      condition, and both the printed full report and the kept copy record the
+      Fleet report outcome.
 - [ ] AC11: A batch run under Fleet sends exactly one report for the batch,
       with counts by outcome and a blocker when any item needs the operator;
       the item runners it dispatches send none. When the report would exceed
