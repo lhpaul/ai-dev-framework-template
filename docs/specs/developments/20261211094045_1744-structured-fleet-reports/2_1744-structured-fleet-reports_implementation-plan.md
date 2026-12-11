@@ -289,8 +289,10 @@ to step 8 (when a copy was kept) and prints the outcome:
 1. No `--project` → `not_applicable`: nothing kept, nothing sent, no
    `FLEET_REPORT_KEPT` line; the helper exits here.
 2. Secret check (BR-11, AC15), then keep the full report (D7). Before
-   anything is written, the `--full-report` text and every D2 text field
-   (the raw `--input` text when it cannot be parsed) are each passed, on
+   anything is written, the `--full-report` text and every D2 string value
+   (every text field, and each link URL and link label, both at the top
+   level and in every `items[]` entry; the raw `--input` text when it
+   cannot be parsed) are each passed, on
    stdin, through the repository's existing structural
    sanitizer `workflow-config-resolver.py redact-text` (run as a child
    process from the helper's own directory with no shell; it never reads
@@ -710,6 +712,11 @@ the stub's reply per call from a scripted file: `sent`, `not_sent`,
   nothing else (AC15); a worktree of the disposable repository keeps its
   copy in the main common directory;
 - invalid input under `send` → `not_delivered`, copy kept, stub not called;
+- secret check on link labels (AC15): a fabricated `ghp_` token as a
+  top-level link label, and again as a label in an `items[]` entry of a
+  batch input (both pass D5's label pattern) → `not_delivered` with the
+  step 2 reason, no kept copy, stub not called; `check` names the field as
+  `links[<n>].label` or `items[<i>].links[<n>].label`;
 - secret check (AC15): a fabricated `ghp_` token in the full report, a
   `password: x` line in the reason, and a `Bearer` value in an option each
   → `not_delivered` with the exact step 2 reason, no kept copy, no
