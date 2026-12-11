@@ -151,7 +151,9 @@ Rule outcomes for this plan revision:
   - **Never guess, Effort, Informational only, No private data, Contributors
     are appended**: the spec's rules, restated once as operational
     instructions. The informational rule names #2110 as the owner of any
-    enforcement.
+    enforcement. Correcting one's own entry (the spec allows it) is a manual
+    body edit; the helper does not do it, because `add` reports `unchanged`
+    on an identity match.
   - **Contributor identity**: stage, runner and model compared
     case-insensitively for stage and runner and exactly for the model ID. All
     Unknown entries compare as the one model `Unknown`. How known is never
@@ -211,7 +213,8 @@ Rule outcomes for this plan revision:
     3. Run `pr-ownership-guard.sh --pr N --expected-branch B [--repo
        OWNER/NAME]` (found beside the helper), passing `--repo` through
        whenever the helper got one, so the guard checks the same PR the
-       helper reads and writes. Guard exit `1` (`not_owned`) stops with
+       helper reads and writes. The helper captures the guard's stdout and
+       stderr and discards them. Guard exit `1` (`not_owned`) stops with
        `ownership_refused` (exit `5`). Guard exit `2` (usage error) is a
        helper defect: exit `4` with `MODEL_USED_REASON=guard_usage`. Any
        other non-zero guard exit, such as `3` (`pr_unresolved`), is a `gh`
@@ -237,12 +240,15 @@ Rule outcomes for this plan revision:
     `ownership_refused` and `gh_failed`. It never rolls back another
     writer's text.
 
-    The race window left between step 4 and step 5 is detected by step 6, so
-    an entry is never silently lost. A concurrent writer that uses the same
-    command re-reads in its own step 4 or step 6, so neither contributor's
-    entry is lost. A human's free-text edit inside that window can still be
-    overwritten. That risk is recorded in Risks & Mitigations; the section is
-    informational.
+    Step 6 detects an overwrite that lands before the losing writer reads
+    back, and the retry re-adds the entry. It cannot detect every ordering.
+    When writer B re-reads (step 4) before writer A writes, A then writes and
+    reads back successfully, and B writes afterwards from the older body, A's
+    entry is lost and neither run reports it. GitHub offers no conditional
+    body edit, so this narrow window (one re-read, write and read-back
+    straddling another writer's) is accepted residual risk, like a human
+    free-text edit in the same window. Both are recorded in Risks &
+    Mitigations; the section is informational and never gates anything.
 
     How a caller handles a non-zero result is stated once, in D4.
 
@@ -250,12 +256,14 @@ Rule outcomes for this plan revision:
     body is shared mutable state that several agents can write). Each item
     maps to a Testing Strategy scenario 3 stub-`gh` case:
     - Shared-state guard: compare-and-retry (step 4) plus identity read-back
-      (step 6), at most three attempts. Cases: changed re-read, lost
-      read-back, `conflict`.
+      (step 6), at most three attempts. It narrows lost updates but cannot
+      exclude the ordering described above (accepted residual risk). Cases:
+      changed re-read, lost read-back, `conflict`.
     - Re-entrancy: each invocation is stateless; it holds no lock, file or
       process between calls, so two concurrent invocations interact only
-      through the PR body. Case: two interleaved invocations against one stub
-      body both end with their entries present.
+      through the PR body. Case: two invocations interleaved so that the
+      second writes between the first's write and read-back; the first
+      retries and both entries end present.
     - Deduplication: an identity match on the live body gives `unchanged` and
       no write. Case: re-adding an existing entry.
     - Cleanup at teardown: no listeners or background work. The only
@@ -432,8 +440,12 @@ section, AC11).
    - a guard usage error (exit `4`, `guard_usage`, no write);
    - a concurrent self-correction of another entry's effort (identity
      survives, so `appended` on the first attempt);
-   - two interleaved invocations against one stub body (both entries end
+   - two invocations interleaved so that the second writes between the
+     first's write and read-back (the first retries; both entries end
      present);
+   - re-adding an existing entry (`unchanged`, no write);
+   - an unreadable live body (exit `3`, no write);
+   - a usage error (exit `2`, no `gh` call);
    - no temporary file remains after success, `conflict` or `gh_failed`;
    - `--repo` given: the guard receives the same `--repo`, and every stub
      `gh` call targets that repository.
@@ -521,7 +533,7 @@ not helper contracts.
 | A merge conflict with #2311 in Protocol 91 | Med | Low | The D4 subsection sits in Step 3, away from #2311's hunks. Rebase onto fresh `develop` before opening the PR. |
 | Agents record the parent's model or a tier as a model | Med | Med | D1's per-runner table and the never-guess rule; Unknown is always available |
 | A human edit makes the section unreadable and blocks a later `add` | Low | Low | `add` exits `3` without writing; D4 records it and continues; nothing blocks |
-| Concurrent body edits lose an update | Low | Low | `add --pr` uses compare-and-retry with read-back (D2), so contributor entries are never silently lost. A human free-text edit inside the narrow write window can be overwritten, which is accepted because the section is informational and the window is milliseconds. |
+| Concurrent body edits lose an update | Low | Low | `add --pr` uses compare-and-retry with read-back (D2), which detects most overwrites and retries. One ordering (another writer's re-read, write and read-back straddling this one's) can still lose an entry silently, and a human free-text edit in the same window can be overwritten. Both are accepted: GitHub has no conditional body edit, the window is milliseconds, and the section is informational. |
 | The informational section is read as a gate | Low | Med | D7, and AC10's smoke step |
 
 ---

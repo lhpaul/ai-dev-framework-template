@@ -104,6 +104,11 @@
 2. Run `grep -rl "model-used-section" docs/workflow/development-workflow .claude/agents .claude/commands .cursor/agents .cursor/commands .codex/skills`.
    (The `.agents/skills` workflow skills are symlinks to `.codex/skills`, so
    they are not listed separately.)
+3. Check each required location, not just each file. Run
+   `grep -n "model-used-section" docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md docs/workflow/development-workflow/protocols/93-automated-reviewer-loop-protocol.md docs/workflow/development-workflow/protocols/03-review-implementation-protocol.md`
+   and compare the matching line numbers with the section headings from
+   `grep -n "^##" <same files>`. Then run
+   `grep -n "render --stage Backport" docs/workflow/development-workflow/protocols/03-implement-development-protocol.md`.
 
 **Expected result**:
 
@@ -119,6 +124,12 @@
     `run-reviewer-loop` commands for both runners.
 - No Protocol 01 or 02 file and no product-manager or tech-lead surface
   appears.
+- Step 4.3 shows a match inside each plan V14 push site: in Protocol 91,
+  Step 3's new subsection, Step 5, Step 7a, Step 7's `needs_fixes` row,
+  inline fix rule and fixer-dispatch block, Step 8 and Step 9; in Protocol
+  93, the inline fix rule and the fixer batching rule; and the code review
+  protocol's fix-loop bullets. The Protocol 03 grep finds the backport
+  snippet.
 
 ### Step 5: Nothing enforces the section
 
@@ -137,7 +148,7 @@
 **Maps to**: AC11
 
 1. Run `python3 "$H" read --pr <implementation PR number>`.
-2. Save the body with `gh pr view <implementation PR number> --json body --jq .body > "$S/live-before.md"`. Run `add --pr <implementation PR number> --expected-branch <implementation branch>` with the stage, runner, model and how-known of the `Implementation` entry from Step 6.1, then `echo "exit=$?"`. Save the body again to `$S/live-after.md` and run `cmp "$S/live-before.md" "$S/live-after.md"`.
+2. Save the body with `gh pr view <implementation PR number> --json body --jq .body > "$S/live-before.md"`. Run `add --pr <implementation PR number> --expected-branch <implementation branch>` with the stage, runner, model and how-known of the `Implementation` entry from Step 6.1 (plus any `--reason` text when that entry is Unknown; the reason is not part of identity), then `echo "exit=$?"`. Save the body again to `$S/live-after.md` and run `cmp "$S/live-before.md" "$S/live-after.md"`.
 
 **Expected result**:
 
