@@ -105,9 +105,8 @@
    (The `.agents/skills` workflow skills are symlinks to `.codex/skills`, so
    they are not listed separately.)
 3. Check each required location, not just each file. Run
-   `grep -n "model-used-section" docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md docs/workflow/development-workflow/protocols/93-automated-reviewer-loop-protocol.md docs/workflow/development-workflow/protocols/03-review-implementation-protocol.md`
-   and compare the matching line numbers with the section headings from
-   `grep -n "^##" <same files>`. Then run
+   `grep -n -B4 "model-used-section" docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md docs/workflow/development-workflow/protocols/93-automated-reviewer-loop-protocol.md docs/workflow/development-workflow/protocols/03-review-implementation-protocol.md`
+   and read the anchor text just above each match. Then run
    `grep -n "render --stage Backport" docs/workflow/development-workflow/protocols/03-implement-development-protocol.md`.
 
 **Expected result**:
@@ -124,12 +123,23 @@
     `run-reviewer-loop` commands for both runners.
 - No Protocol 01 or 02 file and no product-manager or tech-lead surface
   appears.
-- Step 4.3 shows a match inside each plan V14 push site: in Protocol 91,
-  Step 3's new subsection, Step 5, Step 7a, Step 7's `needs_fixes` row,
-  inline fix rule and fixer-dispatch block, Step 8 and Step 9; in Protocol
-  93, the inline fix rule and the fixer batching rule; and the code review
-  protocol's fix-loop bullets. The Protocol 03 grep finds the backport
-  snippet.
+- Step 4.3 shows one match next to each anchor below. The anchor text
+  appears in the lines above the match (or in the same table row):
+  - Protocol 91:
+    - `### Model Used entry after pushing to an open implementation PR`
+      (Step 3);
+    - Step 5 Resume Rules;
+    - `Multi-reviewer execution rules` (Step 7a);
+    - the `needs_fixes` row;
+    - inline fix rule item 3 (the push);
+    - `When dispatching a fixer agent`;
+    - the `red` row;
+    - `Push fixes` (Step 9).
+  - Protocol 93: the inline fix rule's post-push SHA check, and the
+    `Fixer agent batching rule` post-push SHA check.
+  - The code review protocol: `Commit and push if repo-tracked files
+    changed`.
+  - The Protocol 03 grep finds the backport snippet.
 
 ### Step 5: Nothing enforces the section
 

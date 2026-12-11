@@ -151,9 +151,10 @@ Rule outcomes for this plan revision:
   - **Never guess, Effort, Informational only, No private data, Contributors
     are appended**: the spec's rules, restated once as operational
     instructions. The informational rule names #2110 as the owner of any
-    enforcement. Correcting one's own entry (the spec allows it) is a manual
-    body edit; the helper does not do it, because `add` reports `unchanged`
-    on an identity match.
+    enforcement. Agents do not correct entries in this item: `add` reports
+    `unchanged` on an identity match, and correction support is out of
+    scope (the spec says an agent *may* correct its entry, not that it
+    must). A human may edit a row by hand.
   - **Contributor identity**: stage, runner and model compared
     case-insensitively for stage and runner and exactly for the model ID. All
     Unknown entries compare as the one model `Unknown`. How known is never
@@ -244,9 +245,10 @@ Rule outcomes for this plan revision:
     back, and the retry re-adds the entry. It cannot detect every ordering.
     When writer B re-reads (step 4) before writer A writes, A then writes and
     reads back successfully, and B writes afterwards from the older body, A's
-    entry is lost and neither run reports it. GitHub offers no conditional
-    body edit, so this narrow window (one re-read, write and read-back
-    straddling another writer's) is accepted residual risk, like a human
+    entry is lost and neither run reports it. The lost ordering needs another
+    writer's whole write and read-back to fall between this writer's re-read
+    (step 4) and write (step 5); that gap is one `gh` round-trip. GitHub
+    offers no conditional body edit, so this is accepted residual risk, like a human
     free-text edit in the same window. Both are recorded in Risks &
     Mitigations; the section is informational and never gates anything.
 
@@ -533,7 +535,7 @@ not helper contracts.
 | A merge conflict with #2311 in Protocol 91 | Med | Low | The D4 subsection sits in Step 3, away from #2311's hunks. Rebase onto fresh `develop` before opening the PR. |
 | Agents record the parent's model or a tier as a model | Med | Med | D1's per-runner table and the never-guess rule; Unknown is always available |
 | A human edit makes the section unreadable and blocks a later `add` | Low | Low | `add` exits `3` without writing; D4 records it and continues; nothing blocks |
-| Concurrent body edits lose an update | Low | Low | `add --pr` uses compare-and-retry with read-back (D2), which detects most overwrites and retries. One ordering (another writer's re-read, write and read-back straddling this one's) can still lose an entry silently, and a human free-text edit in the same window can be overwritten. Both are accepted: GitHub has no conditional body edit, the window is milliseconds, and the section is informational. |
+| Concurrent body edits lose an update | Low | Low | `add --pr` uses compare-and-retry with read-back (D2), which detects most overwrites and retries. The lost ordering needs another writer's whole write and read-back to fall between this writer's re-read (step 4) and write (step 5); that gap is one `gh` round-trip. A human free-text edit in the same gap can also be overwritten. Both are accepted: GitHub has no conditional body edit and the section is informational. |
 | The informational section is read as a gate | Low | Med | D7, and AC10's smoke step |
 
 ---
