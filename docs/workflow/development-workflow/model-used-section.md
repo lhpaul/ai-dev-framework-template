@@ -179,5 +179,14 @@ overwrote another edit, and whether a later edit dropped its entry. It repairs
 once on top of the overwritten or overwriting revision and otherwise reports
 `conflict`. Writers that do not run this check (a human editing from a stale
 page, and Protocol 91 Step 8a's `## Pre-merge Setup` rewrite, which runs after
-fixer pushes have finished) are accepted residual risk. The full algorithm and
+fixer pushes have finished) are accepted residual risk.
+
+The check reads each revision's text from `UserContentEdit.diff`. GitHub's
+schema describes that field as "a summary of the changes", but the API returns
+the full body text of each revision. The #2111 plan records this (V16/V17), and
+`scripts/development-workflow/tests/fixtures/model-used-section/live-edit-history.json`
+holds an unmodified capture that the suite checks. If GitHub ever serves a
+patch or a summary instead, the helper cannot find its own revision and
+reports `conflict` with `revision_not_found`. It never reports success on an
+unverified write. The full algorithm and
 its evidence are in the #2111 implementation plan, D2.

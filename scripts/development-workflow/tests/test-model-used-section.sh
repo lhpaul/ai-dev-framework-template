@@ -532,6 +532,24 @@ proc, r, final = run_pr(state_for([F], events=[ev("edit", 1, "before", {"inject"
 check("three writers: overwritten repair is reported, never silent",
       r == {"MODEL_USED_RESULT": "conflict", "MODEL_USED_REASON": "repair_overwritten"}, json.dumps(r))
 
+# ------------------------------------------- a real GitHub edit-history response
+# The helper relies on UserContentEdit.diff holding the full body text of each
+# revision (the schema calls it "a summary of the changes"). This fixture is an
+# unmodified capture from this item's own PR; if GitHub ever served a patch
+# instead, add --pr fails closed with revision_not_found (the patch case above).
+FIXTURE = json.loads((REPO_ROOT / "scripts/development-workflow/tests/fixtures/model-used-section/live-edit-history.json").read_text())
+real_nodes = FIXTURE["graphql"]["data"]["repository"]["pullRequest"]["userContentEdits"]["nodes"]
+real_live = FIXTURE["prView"]["body"].replace("\r\n", "\n")
+check("real history: the newest node's diff is the full live body",
+      real_nodes[0]["diff"].replace("\r\n", "\n") == real_live)
+check("real history: every node is a full body with a readable section",
+      all(read_text(node["diff"])["result"] == "recorded" for node in real_nodes))
+seeded = state_for([node["diff"] for node in reversed(real_nodes)])
+proc, r, final = run_pr(seeded, args=["--stage", "CI fix", "--runner", "Codex", "--how-known", "unknown",
+                                      "--reason", "only a tier is configured"])
+check("real history: add --pr on top of the captured revisions verifies and appends",
+      r == {"MODEL_USED_RESULT": "appended"} and edits(final) == 1, json.dumps(r))
+
 # --------------------------------------------------------------- read --pr
 state = state_for([FA])
 path = TMP / "read-state.json"
