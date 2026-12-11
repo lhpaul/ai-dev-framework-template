@@ -63,6 +63,22 @@ git grep -n -i -E "(without|missing|absent|no) (the )?.?local-ai-reviewer|local-
 
 ## Factual claim evidence
 
+**Rule 3 — count derivations**: the plan states two codebase counts. Both were
+derived at revision `b598ce81` with these commands:
+
+```bash
+# One definition of the expensive platform set.
+# Counted population: top-level assignments in pr-review-loop.sh.
+git grep -c "^EXPENSIVE_REVIEWER_PLATFORMS=" b598ce81 -- scripts/development-workflow/pr-review-loop.sh
+# -> 1
+
+# Three documents define the fail-fast behavior (Summary).
+# Counted population: files under docs/workflow naming the escalation reason.
+git grep -l "expensive_gate_local_reviewer_not_configured" b598ce81 -- docs/workflow
+# -> integrations/codex-github.md, integrations/pr-review-platform.md,
+#    protocols/93-automated-reviewer-loop-protocol.md
+```
+
 **Rule 6 — scoped obligations**:
 
 - AC7 says "edit the reviewer configuration guide only if a wording conflict is
