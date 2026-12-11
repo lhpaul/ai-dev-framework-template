@@ -33,13 +33,31 @@ smoke runbook. The behavior being described already exists and is tested
 | Repo revision | `git rev-parse --short HEAD` | `b598ce81` (develop after the spec merge) |
 | Expensive platform list | `grep -n "EXPENSIVE_REVIEWER_PLATFORMS=" scripts/development-workflow/pr-review-loop.sh` | One definition: `EXPENSIVE_REVIEWER_PLATFORMS=(codex-github)` |
 | Fail-fast reason documented today | `grep -rn "expensive_gate_local_reviewer_not_configured" docs/workflow` | Present in `integrations/pr-review-platform.md`, `integrations/codex-github.md` and Protocol 93; absent from `provider-contingency-runner-failover.md` |
-| Playbook has no swap guidance (Rule 4) | `grep -n -i "expensive\|local-ai-reviewer\|swap" docs/workflow/development-workflow/provider-contingency-runner-failover.md` | Only "swap model" (unrelated, model quota); no reviewer-swap or expensive-gate text |
-| Stale wording search (Rule 4, AC6) | `grep -rn -i "local_reviewer_not_configured\|deferral budget run out\|let the deferral" docs/workflow docs/testing/workflow AGENTS.md .claude .cursor .agents .codex` | Every hit describes the current fail-fast `config_error` (Protocol 93, both integration guides, the #1649 smoke runbook Step 3d and expected-result row) or a different scenario (#1656 smoke runbook Step 9, invocation-filtered platform list). No hit offers "let the deferral budget run out" |
+| Playbook has no swap guidance (Rule 4) | Search S1 below | One hit, line 18 ("swap model or enable router fallback", model quota, unrelated). No reviewer-swap or expensive-gate text |
+| Stale wording search, identifier form (Rule 4, AC6) | Search S2 below | Hits in Protocol 93 (lines 288, 291, 293, 369), `integrations/codex-github.md` (51, 85), `integrations/pr-review-platform.md` (150) and the #1649 smoke runbook (103, 221) all describe the first-evaluation `config_error`. The #1656 smoke runbook (312) describes a different scenario (invocation-filtered platform list). No hit offers letting the deferral budget run out |
 | Config source for the loop | `sed -n 16255,16280p scripts/development-workflow/pr-review-loop.sh` | Reads `origin/<PR base>:.ai-dev-workflow.yaml`, then applies local review overrides (`WORKFLOW_APPLY_LOCAL_REVIEW_OVERRIDES=1`) |
-| Stale wording search, prose form (Rule 4, AC6) | `git grep -n -i -E "(without\|missing\|absent\|no) (the )?.?local-ai-reviewer\|local-ai-reviewer.? (is )?(not configured\|absent\|missing)" b598ce81 -- docs/workflow docs/testing/workflow AGENTS.md .claude .cursor .agents .codex` | Hits: `codex-github.md:86` and Protocol 93 line 370 describe the first-evaluation `config_error`; the #1649 smoke runbook line 248 lists a not-configured run as a gate input; Protocol 91 line 3775 is an unrelated head-check message. None says a missing local reviewer defers until the cap |
+| Stale wording search, prose form (Rule 4, AC6) | Search S3 below | Hits: `integrations/codex-github.md:86` and Protocol 93 line 370 describe the first-evaluation `config_error`; the #1649 smoke runbook line 248 lists a not-configured run as a gate input (Step 3e, environment-read check); Protocol 91 line 3775 is an unrelated head-check message. None says a missing local reviewer defers until the cap |
 | Link targets exist | `grep -n "^## Platform Configuration" integrations/pr-review-platform.md`; `grep -n "^## Expensive reviewer gate$" integrations/codex-github.md`; `grep -n "^#### Expensive reviewer gate (" protocols/93-automated-reviewer-loop-protocol.md` | Lines 93, 39 and 271 respectively. GitHub anchors: `#platform-configuration`, `#expensive-reviewer-gate` and `#expensive-reviewer-gate-codex-github` |
 | Markdown lint does not check links | `git show b598ce81:.markdownlint-cli2.jsonc` | `"default": false`, only MD009 and MD047 enabled; `relative-links` is disabled (line 11 comment) and MD051 is off. `npx markdownlint-cli2` therefore proves nothing about link resolution, so AC5 is checked by the explicit heading greps in the row above |
 | Adjacent readiness waiver | `cat changelog.d/2276.added.codex-github-reviewer-waiver.md` | #2276 adds a human `reviewer-waiver:v1` for readiness labeling when Codex never ran. It governs `apply-readiness-labels.sh`, not the loop's expensive gate, so it is not an exit path for this escalation and is not described in the new subsection |
+
+The three searches, run from the repository root at the recorded revision. They
+use `git grep -E`, so `|` is alternation. They sit outside the table because a
+table cell cannot carry an unescaped pipe:
+
+```bash
+# S1: playbook swap/expensive-gate text
+git grep -n -i -E "expensive|local-ai-reviewer|swap" b598ce81 -- \
+  docs/workflow/development-workflow/provider-contingency-runner-failover.md
+
+# S2: identifier form
+git grep -n -i -E "local_reviewer_not_configured|deferral budget run out|let the deferral" \
+  b598ce81 -- docs/workflow docs/testing/workflow AGENTS.md .claude .cursor .agents .codex
+
+# S3: prose form
+git grep -n -i -E "(without|missing|absent|no) (the )?.?local-ai-reviewer|local-ai-reviewer.? (is )?(not configured|absent|missing)" \
+  b598ce81 -- docs/workflow docs/testing/workflow AGENTS.md .claude .cursor .agents .codex
+```
 
 ---
 
@@ -194,9 +212,10 @@ the gate behavior itself is already covered by
    `integrations/pr-review-platform.md` with the new subsection. Record "no
    conflict" in the PR description, or make the smallest wording fix and commit
    it.
-4. Re-run the stale-wording search from the Verification Log and confirm that
-   no hit offers deferral-until-cap for a missing local reviewer. Record the
-   result in the PR description.
+4. Re-run searches S2 and S3 from the Verification Log against the
+   implementation head (replace `b598ce81` with `HEAD`) and confirm that no hit
+   offers deferral-until-cap for a missing local reviewer. Record the result in
+   the PR description.
 5. Add the changelog fragment with the literal body above. Run
    `bash scripts/development-workflow/changelog-fragments.sh validate`. Commit.
 6. Walk the smoke test runbook and record the result in the PR description.
