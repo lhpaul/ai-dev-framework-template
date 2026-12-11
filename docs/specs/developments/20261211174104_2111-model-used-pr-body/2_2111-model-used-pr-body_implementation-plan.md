@@ -215,7 +215,8 @@ Rule outcomes for this plan revision:
 
     Definitions: `F` is the body first read; `W` is the text of this
     invocation's most recent write; the expected predecessor `E` is `F`
-    before the first write and the first write's text before the repair.
+    before the first write and, before the repair, the revision the repair
+    is written on top of (see Repair).
 
     1. Resolve the repository once: `--repo` when given, otherwise
        `gh repo view --json owner,name`. Every later `gh` call, including the
@@ -277,15 +278,17 @@ Rule outcomes for this plan revision:
 
          When `N` is not the matched node: a null `diff` on `N` stops with
          `conflict` (`revision_not_found`), and an unreadable section in `N`
-         counts as lacking the identity, so the repair path's
-         `repair_unreadable` applies. The `first | differs | yes` row is
+         counts as lacking the identity: on the `first | equal` row this leads
+         to `repair_unreadable`, and on a repair write to
+         `repair_overwritten`. The `first | differs | yes` row is
          deliberately conservative: it reports `concurrent_writes` even when
          `N` happens to hold every entry. That false positive is accepted,
          because D4 records it and never stops the run.
 
        - Success reports the result relative to `F` on the first write, or
          relative to `R` after a repair: `created` when `R` had no section,
-         otherwise `appended`.
+         otherwise `appended` (also when `R` already held the identity,
+         because this invocation wrote).
        - Repair: build the repair body by running `add` on `R`: `R` plus
          the new entry, or `R` itself when it already holds an entry with
          the same identity. When `add` on `R` gives `unreadable` (for
@@ -543,8 +546,9 @@ section, AC11).
      re-check finds `P` equal to the newest node, so the result is
      `appended` after two writes, and both texts end present);
    - a null `diff` on a newer node `N` (`conflict`, `revision_not_found`);
-   - an unreadable section in a newer node `N` (`conflict`,
-     `repair_unreadable`);
+   - a first write whose `P` equals `E`, followed by a newer node `N` with
+     an unreadable section (`conflict`, `repair_unreadable`), and the
+     repair-write variant (`conflict`, `repair_overwritten`);
    - a first write followed by a newer node that keeps the entry (success,
      no repair);
    - a repair write followed by a newer node that drops the entry
