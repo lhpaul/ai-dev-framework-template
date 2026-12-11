@@ -11,6 +11,17 @@ usage() {
 Usage:
   ./scripts/development-workflow/run-epic-risk-classifier.sh --pr <number> [--why-safe-file <file>] [--max-risk <low|medium|high>] [--repo-root <path>] [--product-repo <name>] [--merge-session <path>] [--json]
   ./scripts/development-workflow/run-epic-risk-classifier.sh --input <file> [--why-safe-file <file>] [--max-risk <low|medium|high>] [--repo-root <path>] [--product-repo <name>] [--merge-session <path>] [--json]
+  ./scripts/development-workflow/run-epic-risk-classifier.sh --paths-only --input <file> --json [--repo-root <path>] [--product-repo <name>]
+
+--paths-only (#1449) classifies only the changed paths in --input
+(changed_files), with the same built-in categories, project path risk map and
+high floors as the default mode. It skips blockers, CI policy, why-safe
+evidence and merge-session metadata, and prints
+{risk, reasons, files, read_only_guarantee}; each files entry is
+{path, risk, reasons, floor}, where floor is true for a path the map cannot
+lower. It requires --input and --json, rejects --pr, --why-safe-file and
+--merge-session (exit 64), and ignores --max-risk. The /run-item bounded
+prelude uses it for the advisory expected merge risk.
 
 --merge-session adds read-only durable budget metadata; it never changes risk
 classification, blockers or merge authority.
@@ -88,6 +99,7 @@ merge_session=""
 product_repo=""
 max_risk="low"
 json_output=0
+paths_only=0
 
 error_exit() {
   echo "ERROR: $*" >&2
@@ -379,7 +391,8 @@ changed_file_risk() {
   local state_json="$1"
   local risk="low"
   local reasons='[]'
-  local file reason_count file_risk file_reasons floor_reason project_match project_risk
+  local files='[]'
+  local file reason_count file_risk file_reasons floor_reason project_match project_risk floor_flag
 
   while IFS= read -r file; do
     [ -n "$file" ] || continue
@@ -441,6 +454,13 @@ changed_file_risk() {
       risk="$file_risk"
     fi
     reasons="$(jq -n --argjson a "$reasons" --argjson b "$file_reasons" '$a + $b')"
+    # Additive per-path detail (#1449). floor is true exactly when a floor
+    # reason was set, so the map could not lower this path.
+    floor_flag=false
+    [ -n "$floor_reason" ] && floor_flag=true
+    files="$(jq -n --argjson a "$files" --arg path "$file" --arg risk "$file_risk" \
+      --argjson reasons "$file_reasons" --argjson floor "$floor_flag" \
+      '$a + [{path: $path, risk: $risk, reasons: $reasons, floor: $floor}]')"
   done < <(printf '%s\n' "$state_json" | jq -r '.changed_files[]?')
 
   if ! reason_count="$(printf '%s\n' "$reasons" | jq -e 'length')"; then
@@ -451,8 +471,8 @@ changed_file_risk() {
     risk="high"
   fi
 
-  jq -n --arg risk "$risk" --argjson reasons "$reasons" \
-    '{risk: $risk, reasons: $reasons}'
+  jq -n --arg risk "$risk" --argjson reasons "$reasons" --argjson files "$files" \
+    '{risk: $risk, reasons: $reasons, files: $files}'
 }
 
 why_safe_complete() {
@@ -662,6 +682,10 @@ while [ "$#" -gt 0 ]; do
       json_output=1
       shift
       ;;
+    --paths-only)
+      paths_only=1
+      shift
+      ;;
     -h|--help)
       usage
       exit 0
@@ -674,6 +698,16 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
+if [ "$paths_only" -eq 1 ]; then
+  if [ -n "$pr_number" ] || [ -n "$why_safe_file" ] || [ -n "$merge_session" ]; then
+    echo "ERROR: --paths-only does not accept --pr, --why-safe-file or --merge-session." >&2
+    exit 64
+  fi
+  if [ -z "$input_file" ] || [ "$json_output" -ne 1 ]; then
+    echo "ERROR: --paths-only requires --input <file> and --json." >&2
+    exit 64
+  fi
+fi
 if [ -n "$pr_number" ] && [ -n "$input_file" ]; then
   echo "ERROR: pass exactly one of --pr or --input, not both." >&2
   exit 64
@@ -686,7 +720,8 @@ if [ -n "$pr_number" ] && ! is_positive_int "$pr_number"; then
   echo "ERROR: --pr must be a positive integer." >&2
   exit 64
 fi
-if ! valid_max_risk "$max_risk"; then
+# --paths-only ignores --max-risk: it reports path risk, never a gate decision.
+if [ "$paths_only" -ne 1 ] && ! valid_max_risk "$max_risk"; then
   echo "ERROR: --max-risk must be one of low, medium, or high." >&2
   exit 64
 fi
@@ -733,6 +768,19 @@ if ! printf '%s\n' "$risk_path_matches" | jq -e 'type == "object" and (.matches 
 fi
 if ! state_json="$(printf '%s\n' "$state_json" | jq --argjson matches "$risk_path_matches" '.risk_path_matches = $matches')"; then
   error_exit "could not attach validated project risk matches"
+fi
+
+if [ "$paths_only" -eq 1 ]; then
+  # Path risk only (#1449): no blockers, CI policy, why-safe or session data.
+  if ! paths_result="$(changed_file_risk "$state_json")"; then
+    error_exit "changed_file_risk failed"
+  fi
+  if ! printf '%s\n' "$paths_result" | jq -e 'type == "object" and (.files | type == "array")' >/dev/null; then
+    error_exit "changed_file_risk returned invalid JSON"
+  fi
+  printf '%s\n' "$paths_result" | jq \
+    '{risk, reasons, files, read_only_guarantee: "No tracker status updates, labels, comments, reviewer-loop runs, CI polling, merges, issue closure, or branch deletion were performed."}'
+  exit 0
 fi
 state_json="$(workflow_merge_ci_policy_into_json "$state_json" "$effective_root" "$product_repo")"
 
