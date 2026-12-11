@@ -104,8 +104,8 @@ example, the delegated merge completed and cleanup was verified).
 **Postconditions**: The operator's phone shows the state first. Nothing in the
 report asks the operator to act.
 
-**Information shown**: State (for example `Done: issue #1744 closed, 3 PRs
-merged`), links to those pull requests and the issue.
+**Information shown**: State (for example `Done: ai-dev-framework-template#1744
+closed, 3 PRs merged`), links to those pull requests and the issue.
 
 **Actions available**: The operator can open a link, reply to the session, or
 ask for the full report.
@@ -296,10 +296,12 @@ example.
 | Target could not be resolved to one item | Yes | `Not started` | what to clarify | none |
 | Any other stop (guardrail, permission, risk, checkpoint) | Yes | `Stopped` | the stop's human action, in one line | none unless the stop offers choices |
 
-For a batch run, each item's outcome selects one row: an item whose runner
-named a terminal condition uses that condition's row; Protocol 90's `merged`
-uses the delegated-merge row, `ready_human_merge` uses the human review row,
-and `merge_blocked` and `policy_inconsistent` use the "Any other stop" row.
+For a batch run, each item's outcome selects exactly one row. When Protocol
+90 records a batch outcome for the item, that outcome selects the row, even if
+the item's runner named a different terminal condition: `merged` uses the
+delegated-merge row, `ready_human_merge` uses the human review row, and
+`merge_blocked` and `policy_inconsistent` use the "Any other stop" row.
+Otherwise the terminal condition the item's runner named selects its row.
 Pull requests reported as `out_of_scope` are not items of the batch and are
 not counted or linked. The batch state counts the items per row with these
 short labels, in table order and omitting zero counts: `done`, `to review`,
