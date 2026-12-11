@@ -220,6 +220,9 @@ Both files keep identical bodies (V3). Changes, in step order:
     address tried, what was wrong and the action needed (Use Case 4).
 - **Frontend File Detection Reference.** Its sync sentence also names the
   Codex skill.
+- **Rule tokens.** The new Step 0, 0b, 4a, 6 and 7 text names Protocol 91's
+  `Declared states (opted-in repositories)` subsection and carries every
+  design review token in the P10 rule table.
 
 Screenshots keep today's convention ("screenshot link or note"). No capture
 or comparison tool is added (AC12).
@@ -338,8 +341,8 @@ change a token if the protocol, every surface and the suite change together):
   (`.claude/agents/design-reviewer.md`, `.cursor/agents/design-reviewer.md`,
   `.codex/skills/workflow-design-reviewer/SKILL.md`) and each smoke surface
   (`.claude/agents/smoke-tester.md`, `.cursor/agents/smoke-tester.md`,
-  `.cursor/commands/smoke-tester.md`) carries one token for every rule below,
-  so a surface that drops any single rule fails the suite and the failure
+  `.cursor/commands/smoke-tester.md`) carries the tokens of every rule below
+  that applies to its class, so a surface that drops any single rule fails the suite and the failure
   names the rule (BR15, AC11):
 
   | Rule | Design review token | Smoke token |
@@ -351,6 +354,9 @@ change a token if the protocol, every surface and the suite change together):
   | Reached only when the mockup reports it (BR6, D9) | `data-mockup-ready`, `data-mockup-error` and `data-mockup-screen` | `data-mockup-ready`, `data-mockup-error` and `data-mockup-screen` |
   | Compared at the same size (BR7) | `same size` | `same size` |
   | Unreachable design is Blocked, never approved (BR8, D4) | `Blocked` and `never Approved` | `BLOCKED` and `never PASS` |
+  | A difference from the declaration is a finding (BR9) | `What changes` | `What changes` |
+  | Runbook covers the declared set (BR10) | not applicable (smoke only) | `runbook incomplete` |
+  | Declared-states table in the comment (AC5) | `Implementation address` | not applicable (design review only) |
 
   Each surface also carries its section heading:
   `Declared states (opted-in repositories)` for the design review surfaces
@@ -385,10 +391,12 @@ the implementation PR description):
    paragraph from one design review agent, separately from the Codex skill
    `SKILL.md` (the only design review surface the body-identity check does
    not also guard), and separately from one smoke surface. Each run must
-   FAIL and name that file and the missing tokens. Then, one rule at a time,
-   delete only the sentence that carries that rule's token from the Codex
-   skill and from one smoke surface (one run per rule in the table above,
-   on a fresh copy each time). Each run must FAIL and name the rule. This
+   FAIL and name that file and the missing tokens. Then, one token at a time,
+   remove every occurrence of that token of the table above from the Codex
+   skill, and separately from one smoke surface (one run per token that
+   applies to that surface, on a fresh copy each time; a token can occur in
+   several sentences, so removing one sentence may not remove it). Each run
+   must FAIL and name the rule. This
    proves the suite catches the loss of any single rule, not only of the
    whole section.
 3. **Fail before the change.** Extract the same top-level directories

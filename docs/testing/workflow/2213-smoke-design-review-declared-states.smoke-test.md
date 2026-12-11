@@ -282,10 +282,10 @@ both problems, before any browser or provider check. Revert the block.
      `.codex/skills/workflow-design-reviewer/SKILL.md` and run again;
    - restore it, delete the paragraph from `.claude/agents/smoke-tester.md`
      and run again;
-   - for each rule in the plan's P10 rule table, on a fresh copy, delete
-     only the sentence carrying that rule's token from
-     `.codex/skills/workflow-design-reviewer/SKILL.md`, run again, then do the
-     same in `.claude/agents/smoke-tester.md`;
+   - for each token in the plan's P10 rule table, on a fresh copy, remove
+     every occurrence of that token from
+     `.codex/skills/workflow-design-reviewer/SKILL.md` and run again, then do
+     the same in `.claude/agents/smoke-tester.md` for each smoke token;
    - extract the same top-level directories (`.claude .cursor .codex .agents
      docs/workflow`) from `origin/develop` into a second folder and run
      against it.
