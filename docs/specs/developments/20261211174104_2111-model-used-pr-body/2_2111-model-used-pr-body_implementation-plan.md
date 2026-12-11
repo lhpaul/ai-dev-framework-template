@@ -156,11 +156,12 @@ Rule outcomes for this plan revision:
     case-insensitively for stage and runner and exactly for the model ID. All
     Unknown entries compare as the one model `Unknown`. How known is never
     compared.
-  - **Helper usage**: a `bash-zsh` example for each D2 subcommand, plus the
-    PR-body update recipe that D4 uses: read the live body with
-    `gh pr view --json body`, run `add`, and only on
-    `MODEL_USED_RESULT=created` or `appended` run `pr-ownership-guard.sh`
-    and then `gh pr edit --body-file`.
+  - **Helper usage**: a `bash-zsh` example for each D2 subcommand. The
+    PR-body update that D4 uses is the single command `add --pr <n>
+    --expected-branch <branch>` (D2). Agents never hand-roll a
+    read-modify-edit of the PR body. Each body edit re-runs the advisory
+    closing-keyword check, and Step 8 waits for it like any pending run. No
+    gate changes.
   - **Placement**: when opening a PR, put the section after the main
     description, before the self-review log and any footer. Text that
     workflow steps append later stays below it.
@@ -195,6 +196,42 @@ Rule outcomes for this plan revision:
       (gives `created`). For a `recorded` body, the result is `unchanged`
       when an entry with the same identity exists, otherwise `appended`. An
       empty body counts as `not_recorded`.
+  - `add --pr N --expected-branch B [--repo OWNER/NAME] [same entry options]`
+    updates a live PR body in place (plan review, local-ai-reviewer finding
+    on lost updates). GitHub offers no conditional body edit, so the helper
+    uses compare-and-retry with read-back, bounded to three attempts. Each
+    attempt runs these steps:
+    1. Read the live body (`gh pr view --json body`) and compute the `add`
+       result on it.
+    2. When the result is `unchanged` or `unreadable`, stop with that result
+       and write nothing.
+    3. Run `pr-ownership-guard.sh --pr N --expected-branch B` (found beside
+       the helper) and stop on a non-zero exit (`ownership_refused`, exit
+       `5`).
+    4. Re-read the live body. When it differs from the body read in step 1,
+       a concurrent edit happened: discard the result and start the next
+       attempt.
+    5. Write with `gh pr edit --body-file`.
+    6. Read the body back and classify it with `read`. When the new entry and
+       every entry present in step 1 are there, report
+       `MODEL_USED_RESULT=created|appended`. Otherwise a concurrent writer
+       overwrote the edit, and the next attempt re-adds the entry on top of
+       the newer body.
+
+    After three attempts the helper reports `MODEL_USED_RESULT=conflict`
+    (exit `6`) and writes nothing further. A `gh` failure at any step exits
+    `4`, as for `read --pr`. It never rolls back another
+    writer's text.
+
+    The race window left between step 4 and step 5 is detected by step 6, so
+    an entry is never silently lost. A concurrent writer that uses the same
+    command re-reads in its own step 4 or step 6, so neither contributor's
+    entry is lost. A human's free-text edit inside that window can still be
+    overwritten. That risk is recorded in Risks & Mitigations; the section is
+    informational.
+
+    D4 records `conflict`, `unreadable` and `ownership_refused` in the Work
+    Item Runner summary and continues: none of them stops a run.
   - `read --body-file PATH|- | --pr N [--repo OWNER/NAME]` prints one JSON
     object `{"result": "recorded"|"not_recorded"|"unreadable", "reason":
     <code or null>, "entries": [...]}` and exits `0` for all three results.
@@ -343,9 +380,18 @@ section, AC11).
    different-stage same-model entry and two Unknown entries in one stage. A
    body with two headings or bad rows stays byte-identical and exits `3`
    (AC4).
-3. `read`: recorded, not recorded, unreadable, a heading inside a code fence,
+3. `add --pr` against a stub `gh` first on `PATH` (no real GitHub call). The
+   stub serves a scripted body sequence for each case:
+   - a clean single attempt;
+   - a body that changes between the first read and the re-read (retry,
+     then success);
+   - a read-back that is missing the new entry (retry, then success);
+   - a body that keeps changing (`conflict`, exit `6`, with at most three
+     writes);
+   - an ownership-guard refusal (exit `5`, no write).
+4. `read`: recorded, not recorded, unreadable, a heading inside a code fence,
    and a CRLF body (AC5).
-4. Docs: the D3–D6 edits exist and agree with D1, checked by the smoke
+5. Docs: the D3–D6 edits exist and agree with D1, checked by the smoke
    runbook's grep steps (AC6–AC9). No gate references the section (AC10).
 
 **Coverage intent**: the new suite
@@ -353,7 +399,7 @@ section, AC11).
 with `# covers:` for the helper) exercises:
 
 - every `render` validation branch, once each;
-- every `add` result, plus the unreadable refusal;
+- every `add` result, plus the unreadable refusal; every `add --pr` outcome (single attempt, retry after a changed re-read, retry after a lost read-back, `conflict`, ownership refusal, and a `gh` failure exiting `4`), against a stub `gh`;
 - every `read` result and every parser edge case in the addendum below, once
   each.
 
@@ -426,6 +472,7 @@ not helper contracts.
 | A merge conflict with #2311 in Protocol 91 | Med | Low | The D4 subsection sits in Step 3, away from #2311's hunks. Rebase onto fresh `develop` before opening the PR. |
 | Agents record the parent's model or a tier as a model | Med | Med | D1's per-runner table and the never-guess rule; Unknown is always available |
 | A human edit makes the section unreadable and blocks a later `add` | Low | Low | `add` exits `3` without writing; D4 records it and continues; nothing blocks |
+| Concurrent body edits lose an update | Low | Low | `add --pr` uses compare-and-retry with read-back (D2), so contributor entries are never silently lost. A human free-text edit inside the narrow write window can be overwritten, which is accepted because the section is informational and the window is milliseconds. |
 | The informational section is read as a gate | Low | Med | D7, and AC10's smoke step |
 
 ---
