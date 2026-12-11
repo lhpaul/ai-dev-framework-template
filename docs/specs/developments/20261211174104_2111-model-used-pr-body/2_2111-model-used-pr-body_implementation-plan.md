@@ -217,8 +217,12 @@ Rule outcomes for this plan revision:
     invocation's most recent write; the expected predecessor `E` is `F`
     before the first write and the first write's text before the repair.
 
-    1. Read the live body (`gh pr view --json body`) as `F` and compute the
-       `add` result on it.
+    1. Resolve the repository once: `--repo` when given, otherwise
+       `gh repo view --json owner,name`. Every later `gh` call, including the
+       GraphQL history query, uses that one value. Read the live body
+       (`gh pr view --json body`) as `F` and compute the `add` result on it.
+       Also record the history head: the `id` of the newest
+       `userContentEdits` node, or none when the history is empty.
     2. When the result is `unchanged` or `unreadable`, stop with that result
        and write nothing.
     3. Run `pr-ownership-guard.sh --pr N --expected-branch B [--repo
@@ -232,22 +236,35 @@ Rule outcomes for this plan revision:
     5. Read the newest revisions with one inline
        `gh api graphql -f query=…` call for
        `userContentEdits(first: 21) { pageInfo { hasNextPage } nodes { diff } }`,
-       using `--repo`'s owner and name when given. Line endings are
+       using the owner and name resolved in step 1. Line endings are
        normalized before every comparison.
-       - Find the newest node whose text equals `W`. When none matches,
+       - Find the newest node whose text equals `W`, considering only nodes
+         newer than the history head recorded in step 1, so an older
+         revision with identical text never matches. When none matches,
          re-read once after one second. When it is still missing, stop with
          `conflict` (`revision_not_found`).
        - The predecessor `P` is the first older node whose text differs from
          `W`, skipping identical consecutive revisions. Two invocations that
          wrote byte-identical text therefore both see the shared base. When
-         the matched node is the last on the page and `hasNextPage` is true,
-         `P` is on the next page; stop with `conflict` (`history_truncated`).
+         no such node exists on the page, stop with `conflict`:
+         `history_truncated` when `hasNextPage` is true, otherwise
+         `revision_not_found`.
+       - A node whose `diff` is null (a revision its author deleted from the
+         history) is never matched or used as `P`. When the matched node or
+         `P` would be such a node, stop with `conflict`
+         (`revision_not_found`).
        - `P` equals `E`: no other write landed between the read and this
-         write. Report the result relative to `F` (`created` or `appended`).
+         write. Report the result relative to `F` (`created` or `appended`)
+         on the first write, or relative to `P` after a repair.
        - `P` differs from `E` after the first write: another writer, agent
          or human, wrote in between and this write overwrote it. Build the
-         repair body: `P` plus the new entry, or `P` itself when it already
-         holds an entry with the same identity. When the repair body equals
+         repair body by running `add` on `P`: `P` plus the new entry, or `P`
+         itself when it already holds an entry with the same identity. When
+         `add` on `P` gives `unreadable` (for example a human broke the
+         table), write nothing more and stop with `conflict`
+         (`repair_unreadable`); `P` stays in the edit history. After a
+         repair, the reported result is computed against `P`: `created` when
+         `P` had no section, otherwise `appended`. When the repair body equals
          `W`, report success without writing. Otherwise set `E` to `W`,
          write the repair body (it becomes the new `W`) and repeat step 5
          once.
@@ -283,7 +300,7 @@ Rule outcomes for this plan revision:
     | `gh_failed` | `gh_error` | `4` | a `gh` call failed or the guard exited `3` or any code other than `0`, `1` or `2` |
     | `gh_failed` | `guard_usage` | `4` | the guard exited `2` (a helper defect) |
     | `ownership_refused` | `not_owned` | `5` | the guard exited `1`; no write |
-    | `conflict` | `revision_not_found`, `history_truncated` or `repair_overwritten` | `6` | the write could not be verified or repaired |
+    | `conflict` | `revision_not_found`, `history_truncated`, `repair_unreadable` or `repair_overwritten` | `6` | the write could not be verified or repaired |
 
     The helper never rolls back another writer's text. How a caller handles
     a non-zero exit is stated once, in D4.
@@ -296,8 +313,9 @@ Rule outcomes for this plan revision:
       `conflict` if the repair is overwritten. Cases: clean write; an
       overwritten agent revision; an overwritten human revision; an
       overwritten revision that already holds the entry; an overwritten
-      repair (`repair_overwritten`); a missing own revision; a truncated
-      history page.
+      unreadable revision (`repair_unreadable`); an overwritten repair
+      (`repair_overwritten`); a missing own revision; a truncated history
+      page; a null `diff`.
     - Re-entrancy: each invocation is stateless; it holds no lock, file or
       process between calls, so concurrent invocations interact only through
       the PR body and its history. Cases: two invocations whose writes
@@ -487,8 +505,19 @@ section, AC11).
      `repair_overwritten`, exactly two writes);
    - a history longer than 21 revisions (the stub serves nodes newest
      first and the helper still finds its own write);
-   - an own revision that is the last node on a page with `hasNextPage`
-     true (`conflict`, `history_truncated`);
+   - an own revision with no older differing node on the page and
+     `hasNextPage` true (`conflict`, `history_truncated`), and the same with
+     `hasNextPage` false (`conflict`, `revision_not_found`);
+   - an overwritten human revision with a broken table (`conflict`,
+     `repair_unreadable`, one write);
+   - an overwritten human revision with the section deleted (repair;
+     result `created`);
+   - an older node with text identical to the write, below the recorded
+     history head (not matched);
+   - a null `diff` on the matched node or on `P` (`conflict`,
+     `revision_not_found`);
+   - no `--repo`: the history query targets the repository that
+     `gh repo view` resolved, the same one `gh pr edit` writes;
    - two invocations that write identical text (both `appended`, no
      repair);
    - three writers in which a repair is overwritten (the overwritten
