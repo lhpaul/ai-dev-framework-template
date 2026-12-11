@@ -7,7 +7,7 @@
 Operators sometimes swap the ready-phase reviewer while a run is in progress,
 usually because the current reviewer is out of quota. Swapping to an expensive
 reviewer, which today means Codex GitHub, only works when the local AI reviewer
-is also configured. Issue #1813 reported that missing this precondition made the
+is also configured, short of forcing a single run. Issue #1813 reported that missing this precondition made the
 swap a silent dead end. PR #2218 (#1817) fixed the silence: the reviewer loop
 now stops on its first evaluation with a distinct configuration-error
 escalation, and the reviewer configuration guide, the Codex GitHub guide and
@@ -35,7 +35,8 @@ contingency playbook to choose a replacement.
 
 1. The operator reads the playbook's guidance on swapping a reviewer.
 2. Before changing configuration, the operator learns that an expensive reviewer
-   needs the local AI reviewer configured in the draft or ready reviewer list.
+   needs the local AI reviewer configured in the draft or ready reviewer list,
+   unless the operator forces a single run.
 3. The operator picks one of the documented options and makes the change.
 4. The operator re-runs the reviewer loop on the same pull request head.
 
@@ -47,7 +48,9 @@ has knowingly chosen a one-off forced run and recorded why on the pull request.
 - That Codex GitHub is the only expensive reviewer today, with a pointer to the
   authoritative list.
 - The precondition: the local AI reviewer must be configured, and an expensive
-  reviewer only runs once the local reviewer is clean on the current head.
+  reviewer only runs once the local reviewer is clean on the current head. The
+  one exception is a forced run, which skips this precondition for that run
+  only.
 - The escalation the loop reports when the precondition is missing.
 
 **Actions available**:
@@ -129,9 +132,9 @@ forced run is justified on the pull request.
 - [ ] AC1: The provider contingency playbook has a section on swapping a reviewer
   platform that states, before any configuration step, that an expensive reviewer
   (Codex GitHub today) needs the local AI reviewer configured in the draft or
-  ready reviewer list of the effective configuration. It also says that the
-  effective configuration is the base branch's shared configuration plus any
-  local override.
+  ready reviewer list of the effective configuration, unless the operator forces
+  a single run. It also says that the effective configuration is the base
+  branch's shared configuration plus any local override.
 - [ ] AC2: That section names the escalation reason the loop prints when the
   precondition is missing, exactly as the loop prints it, so an operator can find
   the section by searching for it.
