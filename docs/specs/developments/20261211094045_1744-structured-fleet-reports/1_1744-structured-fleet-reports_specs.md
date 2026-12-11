@@ -356,7 +356,7 @@ short labels, in table order and omitting zero counts: `done`, `to review`,
 example `3 done, 2 to review, 1 blocked`). The batch report has a blocker
 when at least one item needs the operator and carries no options (see A6).
 A batch that stops before it has per-item outcomes reports its own stop with
-the single-item rows.
+the single-item rows, including that row's options when it has them.
 
 ---
 
@@ -523,9 +523,11 @@ changing the brief's objectives.
 - **A5 — Option cap.** Fleet's current renderer shows every distinct option,
   but Fleet's product rule is at most three; the run sends at most three.
 - **A6 — Batch reporting.** One report per batch from the top-level run, since
-  dispatched item runners are not told they are under Fleet. The batch report
-  carries no options: a batch can hold several unrelated decisions, and each
-  item's choices stay in the full report.
+  dispatched item runners are not told they are under Fleet. A batch report
+  with per-item outcomes carries no options: a batch can hold several
+  unrelated decisions, and each item's choices stay in the full report. A
+  batch that stops before any per-item outcome reports its own stop with the
+  single-item rows, options included when that row has them.
 - **A7 — Fleet's line close convention.** Fleet's separate "done" and
   "blocked" commands for line sessions are unchanged; when Fleet's start
   convention asks for them, the run still follows Fleet's instructions.
