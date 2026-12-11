@@ -55,7 +55,7 @@ says otherwise.
 | V14 Push sites (Rule 6 discharge points) | `grep -n -i 'push fixes\|push the fix\|push once\|commits and pushes\|address feedback, push\|wait for a push\|applies a fix and pushes\|pushes a fix commit' docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md`, plus the Step 5 heading and the fixer-dispatch block (`grep -n 'When dispatching a fixer agent'`) | Protocol 91 sites that get a pointer: Step 7a multi-reviewer rules (line 2473, "commits and pushes"); Step 7 `needs_fixes` row (2989); Step 7 inline fix rule item 3 (3077) and the fixer-dispatch block (3116); Step 8 `red` row (3368, "wait for a push"); Step 8a exit-4 failure handling (4155, "push fixes, and re-enter Step 8a"), which also covers the Step 8a Check-4 table row (3387) and its `echo` (3982) because all three describe the same fix pass; Step 9 item 4 (4333); Step 5 Resume Rules. Matches covered by an existing pointer and not given their own: line 3041 ("Push the fix commit") is the post-push thread sequence that follows the inline-fix and fixer-dispatch sites; line 619 (`needs-fixes` row in the Step 2 state table) routes to the Step 5 resume path; lines 2606 and 2608 (trivial-fix skip rule, Contexts A and B) describe the same pushes as the Step 7a (2473) and Step 7 `needs_fixes` (2989) pointers; line 3127 is item 4 inside the fixer-dispatch block (3116), which gets the block's own instruction line. Protocol 93 push sites: `### Inline fix rule` and `### Fixer agent batching rule (mandatory)` (post-push SHA check). Code review protocol push site: `grep -n 'Commit and push' docs/workflow/development-workflow/protocols/03-review-implementation-protocol.md` finds line 39, in the "If invoked in a fix loop for a pushed branch or open PR" bullets. |
 | V15 DSH child hand-off today | `sed -n '/^\*\*Resolve, pass, and record\*\*/,/^$/p' docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md` | The parent passes provider, model and effort to the dispatch backend and records the route in the Work Item Runner Summary. Nothing puts the route in the child's handoff, so D4 adds that. `tests/test-dsh-model-routing.sh` covers Protocol 91, `integrations/dsh.md` and `agent-model-config.md`. |
 | V16 PR body edit history (D2 `add --pr`) | `gh api graphql -f query='query{repository(owner:"lhpaul",name:"ai-dev-framework-template"){pullRequest(number:2318){userContentEdits(first:4){totalCount nodes{editedAt diff}}}}}'`, run before and after two body edits made about two seconds apart on this item's own plan PR (2026-12-11) | Nodes are newest first; `last:` returns the oldest. The first node's `diff` equals the current body after `\r\n` normalization, so `diff` holds a revision's full text. The two edits produced two separate nodes (21:31:44 and 21:31:46), so rapid edits by one author are not merged. If GitHub ever merges them, the helper finds no node equal to its write and reports `conflict` (`revision_not_found`); nothing is lost silently. |
-| V17 Edit-history sample (Rule 1) | One inline `gh api graphql -f query='query{repository(owner:"lhpaul",name:"ai-dev-framework-template"){p2318:pullRequest(number:2318){number body userContentEdits(first:5){totalCount nodes{id editedAt diff}}} …}}'`, with one aliased `pullRequest` per PR #2282–#2318 (30 PRs), run 2026-12-11 | 22 PRs have history; 87 nodes were examined; one variant (see Rule 1). PRs, with total revisions and newest node: #2318 (22, `UCE_lAHORWAxaM8AAAABnn3HNc8AAAABTsZy-A`), #2317 (2, `UCE_lAHORWAxaM8AAAABnnlQfs8AAAABTrQg9g`), #2314 (4, `UCE_lAHORWAxaM8AAAABnjp7Ps8AAAABTnHaEQ`), #2311 (3, `UCE_lAHORWAxaM8AAAABnhmoz88AAAABTlzoVA`), #2310 (16, `UCE_lAHORWAxaM8AAAABngFzTM8AAAABTkEOUg`), #2309 (7, `UCE_lAHORWAxaM8AAAABnfC8wM8AAAABTiiSUg`), #2307 (3, `UCE_lAHORWAxaM8AAAABndJp1s8AAAABTgY2nA`), #2306 (9, `UCE_lAHORWAxaM8AAAABncs_Tc8AAAABTiiywA`), #2305 (6, `UCE_lAHORWAxaM8AAAABnRJH8c8AAAABTTdEFQ`), #2304 (2, `UCE_lAHORWAxaM8AAAABnPRgWM8AAAABTRAu_Q`), #2303 (34, `UCE_lAHORWAxaM8AAAABnN7c6c8AAAABTSnYvQ`), #2302 (3, `UCE_lAHORWAxaM8AAAABnMsE2M8AAAABTOKD5w`), #2301 (3, `UCE_lAHORWAxaM8AAAABnLSHI88AAAABTNDFMg`), #2300 (9, `UCE_lAHORWAxaM8AAAABnLQKCc8AAAABTP8itw`), #2298 (7, `UCE_lAHORWAxaM8AAAABnImXQ88AAAABTJ2YoQ`), #2296 (9, `UCE_lAHORWAxaM8AAAABnHMKSc8AAAABTLMDeQ`), #2294 (6, `UCE_lAHORWAxaM8AAAABm5VbbM8AAAABS5EDKA`), #2292 (2, `UCE_lAHORWAxaM8AAAABm2KwlM8AAAABS1Eq5Q`), #2291 (4, `UCE_lAHORWAxaM8AAAABm18A_88AAAABS08D6g`), #2288 (3, `UCE_lAHORWAxaM8AAAABmuwLYc8AAAABStpgGg`), #2283 (8, `UCE_lAHORWAxaM8AAAABmEu6zc8AAAABSsH0eg`), #2282 (3, `UCE_lAHORWAxaM8AAAABmCojGc8AAAABR8ec4Q`). #2315, #2313, #2312, #2297, #2295, #2290, #2289 and #2287 have no history. Every examined node is in this plan's "Appendix: V17 edit-history sample". |
+| V17 Edit-history sample (Rule 1) | One inline `gh api graphql -f query='query{repository(owner:"lhpaul",name:"ai-dev-framework-template"){p2318:pullRequest(number:2318){number body userContentEdits(first:5){totalCount nodes{id editedAt diff}}} …}}'`, with one aliased `pullRequest` per PR #2282–#2318 (30 PRs), run 2026-12-11 | Counted sample: six revisions of #2309, #2292 and #2314, embedded verbatim in the plan appendix. Supplementary screen: 22 PRs have history and 87 nodes were examined, all one variant (see Rule 1). PRs, with total revisions and newest node: #2318 (22, `UCE_lAHORWAxaM8AAAABnn3HNc8AAAABTsZy-A`), #2317 (2, `UCE_lAHORWAxaM8AAAABnnlQfs8AAAABTrQg9g`), #2314 (4, `UCE_lAHORWAxaM8AAAABnjp7Ps8AAAABTnHaEQ`), #2311 (3, `UCE_lAHORWAxaM8AAAABnhmoz88AAAABTlzoVA`), #2310 (16, `UCE_lAHORWAxaM8AAAABngFzTM8AAAABTkEOUg`), #2309 (7, `UCE_lAHORWAxaM8AAAABnfC8wM8AAAABTiiSUg`), #2307 (3, `UCE_lAHORWAxaM8AAAABndJp1s8AAAABTgY2nA`), #2306 (9, `UCE_lAHORWAxaM8AAAABncs_Tc8AAAABTiiywA`), #2305 (6, `UCE_lAHORWAxaM8AAAABnRJH8c8AAAABTTdEFQ`), #2304 (2, `UCE_lAHORWAxaM8AAAABnPRgWM8AAAABTRAu_Q`), #2303 (34, `UCE_lAHORWAxaM8AAAABnN7c6c8AAAABTSnYvQ`), #2302 (3, `UCE_lAHORWAxaM8AAAABnMsE2M8AAAABTOKD5w`), #2301 (3, `UCE_lAHORWAxaM8AAAABnLSHI88AAAABTNDFMg`), #2300 (9, `UCE_lAHORWAxaM8AAAABnLQKCc8AAAABTP8itw`), #2298 (7, `UCE_lAHORWAxaM8AAAABnImXQ88AAAABTJ2YoQ`), #2296 (9, `UCE_lAHORWAxaM8AAAABnHMKSc8AAAABTLMDeQ`), #2294 (6, `UCE_lAHORWAxaM8AAAABm5VbbM8AAAABS5EDKA`), #2292 (2, `UCE_lAHORWAxaM8AAAABm2KwlM8AAAABS1Eq5Q`), #2291 (4, `UCE_lAHORWAxaM8AAAABm18A_88AAAABS08D6g`), #2288 (3, `UCE_lAHORWAxaM8AAAABmuwLYc8AAAABStpgGg`), #2283 (8, `UCE_lAHORWAxaM8AAAABmEu6zc8AAAABSsH0eg`), #2282 (3, `UCE_lAHORWAxaM8AAAABmCojGc8AAAABR8ec4Q`). #2315, #2313, #2312, #2297, #2295, #2290, #2289 and #2287 have no history. The counted revisions are embedded verbatim, and the screen is listed as metadata, in this plan's "Appendix: V17 edit-history sample". |
 
 Rule outcomes for this plan revision:
 
@@ -76,28 +76,31 @@ Rule outcomes for this plan revision:
     - Population and window: the 30 most recent PRs in
       `lhpaul/ai-dev-framework-template` (#2282 through #2318), with edits
       from 2026-12-07 to 2026-12-11.
-    - Occurrences examined: 22 PRs with a non-empty history, and 87 history
-      nodes (up to the newest five per PR).
-    - Distinct variants: one. In every case the nodes are in descending
-      `editedAt` order, the newest node's `diff` equals the current body
-      after `\r\n` normalization, every examined node's `diff` is a full body
-      (running from the body's first line to its closing footer), and no
-      `diff` is null.
-    - Saturation: the variant repeated in all 22 PRs, from 2 to 34
-      revisions each, so later occurrences added no new variant.
-    - Locators: every one of the 87 nodes is listed, with PR number, node
-      id and `editedAt`, with a redacted capture of the occurrence itself
-      (length, line count, sha256 prefix, first line, full heading outline
-      and last line), in this plan's "Appendix: V17 edit-history sample". The
-      capture preserves the relevant shape: a complete body from its
-      first line to its closing footer.
-      GitHub lets authors delete revisions from an edit history, so the
-      capture, not the live history, is the durable record.
+    - Counted occurrences: six revisions, the newest two nodes of #2309,
+      #2292 and #2314. Each is embedded verbatim in "Appendix: V17
+      edit-history sample", under "Counted occurrences", with its node id,
+      `editedAt`, length and full sha256. GitHub lets authors delete
+      revisions from an edit history, so the embedded text, not the live
+      history, is the durable record.
+    - Distinct variants: one. In all six, the two nodes are in descending
+      `editedAt` order, the newer node's `diff` equalled the PR body at
+      capture, each `diff` is a full body from the body's first line to its
+      closing footer, and no `diff` is null.
+    - Saturation: the second and third PRs added no new variant to the
+      first.
+    - Supplementary screen, not counted: the same query returned 87 nodes
+      across 22 PRs (2 to 34 revisions each). The appendix lists them as
+      metadata (node id, `editedAt`, length, line count, sha256 prefix,
+      first line, heading outline and last line). Every one shows the same
+      variant, and no PR has exactly one node.
   - **Adequacy rationale**: the design depends on three properties: full
     text in `diff`, the newest revision matching the live body, and a usable
-    order. The sample covers short and long histories and bodies edited by
-    `gh pr edit` from agent runs, which is the writer class `add --pr`
-    itself uses. Its known gap is revisions saved from the GitHub web
+    order. Six counted occurrences are enough because the design does not
+    trust the sample at run time: every read re-checks all three properties
+    and fails closed (Tolerance below). The sample only has to show that
+    the normal path is reachable. The counted occurrences and the screen
+    cover short and long histories and bodies edited by `gh pr edit` from
+    agent runs, which is the writer class `add --pr` itself uses. Its known gap is revisions saved from the GitHub web
     editor, and deleted revisions. The design does not depend on those
     classes behaving the same way, because of the tolerance below.
   - **Relied on as stable**: newest-first list order (it selects the page
@@ -313,9 +316,17 @@ Rule outcomes for this plan revision:
        - The predecessor `P` is the first older node whose text differs from
          `W`, skipping identical consecutive revisions. Two invocations that
          wrote byte-identical text therefore both see the shared base. When
-         no such node exists on the page, stop with `conflict`:
-         `history_truncated` when `hasNextPage` is true, otherwise
-         `revision_not_found`.
+         no such node exists on the page and `hasNextPage` is true, stop
+         with `conflict` (`history_truncated`). When no such node exists and
+         `hasNextPage` is false, the page is the whole history:
+         - First write on a PR whose history was empty at step 1 (no
+           recorded head): GitHub records the opening body as the oldest node
+           on a PR's first edit (V17: no sampled PR has exactly one node), so
+           `P` is normally that node. When the history instead holds only
+           nodes equal to `W`, no other edit happened since step 1, because
+           any other edit adds a node with different text; `P` is taken to be
+           `F` and the check continues.
+         - Any other case: stop with `conflict` (`revision_not_found`).
        - A node whose `diff` is null, for whatever reason, is skipped for
          matching. When the `P` candidate (the first older node not
          identical to `W`) has a null `diff`, stop with `conflict`
@@ -608,6 +619,10 @@ section, AC11).
      that revision unchanged; the result is still `appended`);
    - a repair write whose predecessor is the helper's own first write
      (success after one repair; result `appended`);
+   - a first write on a PR with an empty history at step 1, where the
+     history then holds the opening body and the write (success, `P` is
+     the opening body), and where it holds only the write (success, `P` is
+     taken to be `F`);
    - a written revision missing from the first history read (one delayed
      re-read, then success);
    - a written revision missing from both history reads (`conflict`,
@@ -806,8 +821,319 @@ the code.
    with D2 (AC11). The body states the #2316 split and carries the planted
    proof table.
 
-## Appendix: V17 edit-history sample (redacted capture)
+## Appendix: V17 edit-history sample
 
+### Counted occurrences (verbatim)
+
+These six revisions are the Rule 1 counted sample. Each is embedded
+verbatim, unredacted: it is this repository's own public PR text and
+holds no protected content. Each is fenced with `~~~~text`. A reader can
+compare each one with the PR's live edit history while the revision
+exists, and with this capture after it is deleted.
+
+#### #2309, node `UCE_lAHORWAxaM8AAAABnfC8wM8AAAABTiiSUg`, 2026-12-11T13:08:57Z
+
+Length 3701, sha256 `331da39b5bb20807526ed913b72b2b62b54246737a50618b013d1120d119395c`.
+
+~~~~text
+## Summary
+
+Spec for issue #1744: when `/run-item` or `/run-items` ends under Fleet, send Fleet's structured agent report (state, blocker, options, recommendation, reason, links) filled from the terminal condition the run already names, keep the full report in a node-local file, and keep today's behavior when not under Fleet or when Fleet predates the structured form.
+
+Spec: `docs/specs/developments/20261211094045_1744-structured-fleet-reports/1_1744-structured-fleet-reports_specs.md`
+
+Refs #1744. Dependency lhpaul/dev-fleet#71 is closed (spec dev-fleet#73, plan dev-fleet#78, implementation dev-fleet#83 merged); the spec's "Fleet contract" section is taken from the merged dev-fleet sources.
+
+## Alignment note
+
+The operator approved this item on 2026-12-11 and asked for documented assumptions instead of a live alignment conversation. Assumptions A1–A8 are listed in the spec; none is a blocking product decision.
+
+## Coverage Matrix
+
+| Brief objective | Covered by |
+| --- | --- |
+| Structured report from Protocols 91 and 90 | Use Cases 1–3; BR-1, BR-2, BR-11, BR-13; AC1–AC3, AC11, AC13, AC15 |
+| Terminal conditions map to state and blocker | Terminal condition mapping; BR-3–BR-5; AC2, AC4, AC14, AC16 |
+| Full report kept on the node and referenced | BR-10; AC7; A4 |
+| Degrade cleanly | Use Cases 4–5; BR-12, BR-14; AC8–AC10, AC12 |
+| No cadence change | BR-2; Out of Scope (deferral: brief says so; no confirmation requested) |
+| No Fleet-side change | Out of Scope (deferral: brief says so; no confirmation requested) |
+
+## Document Quality Gate
+
+- Brief coverage: Checked - all six brief objectives map to ACs or Out of Scope.
+- Internal consistency: Checked - "under Fleet", "structured form available", "Fleet report", "full report" defined once in Terms and used consistently.
+- Behavioral guarantees: Checked - detection (BR-1/AC13), plain words (BR-5/AC14), size, link, option, delivery-independence and no-secret (BR-11/AC15) rules each backed by a BR and an AC.
+- Complex workflow decision-gate matrix: Checked - terminal condition mapping (inputs: named terminal condition or Protocol 90 batch result; outputs: state label, blocker, options) and the Fleet report outcome decision order; mirror surfaces named in the spec's Template-Fit section (Protocols 91 and 90 canonical; run-item, run-item-work, run-items commands, skills and orchestrator agents).
+- Matrix coherence preflight: Checked - overlapping rows: none (one terminal condition per run, catch-all row last; in a batch, a recorded Protocol 90 batch result takes precedence over the runner's named condition, and an item with several pull requests takes the first operator-needing row in table order); missing states: catch-all "Any other stop"; precedence: decision order is first-match; malformed input: unknown conditions use the catch-all; stale vs current: the run's own final terminal condition governs; terminal vs waiting: every path ends in exactly one non-overlapping Fleet report outcome; batch outcomes map to rows with fixed count labels (re-audited after each internal and ready-loop cycle; size rule is now per-field limits plus the batch rule, verified arithmetically against Fleet's renderer and links block).
+- Reviewer-risk categories: Checked - edge cases (refusal, missing command, older Fleet, batch), actors, testability, accidental implementation design (locations and detection mechanics deferred to the plan) reviewed.
+- Placeholder cleanup: Checked - template placeholder grep returns no output.
+- Not-applicable rationale: UX Rules and Design References removed - no UI; repository not opted in to the mockup framework.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+~~~~
+
+#### #2309, node `UCE_lAHORWAxaM8AAAABnfC8wM8AAAABTibjSA`, 2026-12-11T13:03:19Z
+
+Length 3609, sha256 `f03745168f0101e765b46eacbaf02833b4946c9f444cf6efa6d7a949a9964016`.
+
+~~~~text
+## Summary
+
+Spec for issue #1744: when `/run-item` or `/run-items` ends under Fleet, send Fleet's structured agent report (state, blocker, options, recommendation, reason, links) filled from the terminal condition the run already names, keep the full report in a node-local file, and keep today's behavior when not under Fleet or when Fleet predates the structured form.
+
+Spec: `docs/specs/developments/20261211094045_1744-structured-fleet-reports/1_1744-structured-fleet-reports_specs.md`
+
+Refs #1744. Dependency lhpaul/dev-fleet#71 is closed (spec dev-fleet#73, plan dev-fleet#78, implementation dev-fleet#83 merged); the spec's "Fleet contract" section is taken from the merged dev-fleet sources.
+
+## Alignment note
+
+The operator approved this item on 2026-12-11 and asked for documented assumptions instead of a live alignment conversation. Assumptions A1–A8 are listed in the spec; none is a blocking product decision.
+
+## Coverage Matrix
+
+| Brief objective | Covered by |
+| --- | --- |
+| Structured report from Protocols 91 and 90 | Use Cases 1–3; BR-1, BR-2, BR-11, BR-13; AC1–AC3, AC11, AC13, AC15 |
+| Terminal conditions map to state and blocker | Terminal condition mapping; BR-3–BR-5; AC2, AC4, AC14, AC16 |
+| Full report kept on the node and referenced | BR-10; AC7; A4 |
+| Degrade cleanly | Use Cases 4–5; BR-12, BR-14; AC8–AC10, AC12 |
+| No cadence change | BR-2; Out of Scope (deferral: brief says so; no confirmation requested) |
+| No Fleet-side change | Out of Scope (deferral: brief says so; no confirmation requested) |
+
+## Document Quality Gate
+
+- Brief coverage: Checked - all six brief objectives map to ACs or Out of Scope.
+- Internal consistency: Checked - "under Fleet", "structured form available", "Fleet report", "full report" defined once in Terms and used consistently.
+- Behavioral guarantees: Checked - detection (BR-1/AC13), plain words (BR-5/AC14), size, link, option, delivery-independence and no-secret (BR-11/AC15) rules each backed by a BR and an AC.
+- Complex workflow decision-gate matrix: Checked - terminal condition mapping (inputs: named terminal condition or Protocol 90 batch result; outputs: state label, blocker, options) and the Fleet report outcome decision order; mirror surfaces named in the spec's Template-Fit section (Protocols 91 and 90 canonical; run-item, run-item-work, run-items commands, skills and orchestrator agents).
+- Matrix coherence preflight: Checked - overlapping rows: none (one terminal condition per run, catch-all row last; in a batch, a recorded Protocol 90 batch result takes precedence over the runner's named condition); missing states: catch-all "Any other stop"; precedence: decision order is first-match; malformed input: unknown conditions use the catch-all; stale vs current: the run's own final terminal condition governs; terminal vs waiting: every path ends in exactly one non-overlapping Fleet report outcome; batch outcomes map to rows with fixed count labels (re-audited after each internal and ready-loop cycle; size rule is now per-field limits plus the batch rule, verified arithmetically against Fleet's renderer and links block).
+- Reviewer-risk categories: Checked - edge cases (refusal, missing command, older Fleet, batch), actors, testability, accidental implementation design (locations and detection mechanics deferred to the plan) reviewed.
+- Placeholder cleanup: Checked - template placeholder grep returns no output.
+- Not-applicable rationale: UX Rules and Design References removed - no UI; repository not opted in to the mockup framework.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+~~~~
+
+#### #2292, node `UCE_lAHORWAxaM8AAAABm2KwlM8AAAABS1Eq5Q`, 2026-12-09T17:41:32Z
+
+Length 4831, sha256 `42364a393920a2dfc50a92d8df86856662a415cff4798fb6022c8eb6af866b18`.
+
+~~~~text
+## Summary
+
+Fast Track fix for #2284. COUNT001 in `scripts/lint/markdown-heuristic-lint.py` compares a count phrase with the number of top-level list items in the next 30 lines. In `CHANGELOG.md`, every entry is itself a top-level list item, so a phrase in an entry's prose ("expand to 134 rules …") was compared against however many entries happened to follow it. That number has nothing to do with the sentence.
+
+LH chose the narrowest of the issue's three options: COUNT001 no longer runs on `CHANGELOG.md` or on fragments under a `changelog.d/` directory.
+
+- `_is_changelog_path()` matches a basename of exactly `CHANGELOG.md`, or a parent directory named exactly `changelog.d` (a lookalike such as `notchangelog.d/` does not match).
+- `lint_file()` skips `check_count001` for those paths. GLOB001 still runs on them.
+- Specs, plans and other documents are checked as before; the count logic itself is unchanged.
+- The existing `<!-- markdown-heuristic-disable COUNT001 -->` suppressions in `CHANGELOG.md` are left in place: that file is assembled by Prepare Release and is out of scope.
+
+Closes #2284
+
+## Test plan
+
+- `test-markdown-heuristic-lint.sh`: 14/14 pass (9 existing + 5 new), on bash 3.2 too. The new cases are:
+  - (a) `CHANGELOG.md` entry with "134 rules" followed by 2 other entries: no finding.
+  - (b) The same in `changelog.d/2284.fixed.example.md`: no finding.
+  - Control for (a): the same content at a spec path still fails with `stated '134 rules' but found 2 items`, so the skip is bound to the path and not the content.
+  - (c) A spec with "three acceptance criteria" over a 2-item list still fails.
+  - A lookalike directory `notchangelog.d/` is still checked.
+- **Planted proof:** with this branch's test file and the `origin/develop` linter, (a) and (b) fail (exit 1, a COUNT001 finding), and the other 12 pass. With this branch's linter, all 14 pass.
+- Repo-wide run with the CI file set (`docs/specs/developments`, `docs/testing/workflow`, `docs/workflow`, `changelog.d`, `CHANGELOG.md`): 0 findings, both before and after.
+- `select-test-suites.sh` selected 4 suites (`test-changelog-fragments`, `test-check-sync-manifest-coverage`, `test-markdown-heuristic-lint`, `test-step7a-surface-consistency`): all pass.
+- `shellcheck --severity=warning` on the test: clean. `workflow-shell-guard-lint.py` and `workflow-shell-snippet-lint.py --base-ref origin/develop`: 0 findings.
+- `changelog-fragments.sh validate`, `markdownlint-cli2` and `markdown-heuristic-lint.py` on the fragment: clean.
+
+## Planted proof (input level, both directions, the changed check)
+
+The changed check is the COUNT001 dispatch in `lint_file()` (`scripts/lint/markdown-heuristic-lint.py:399-400`). Each input is a real repository file, linted at its real relative path (so the path rule applies), with the `origin/develop` linter and with this branch's linter. **Present** means the count-phrase violation is in the input. **Removed** means the same file without it.
+
+| Input (real file, planted line) | Violation | origin/develop: present / removed | This branch: present / removed |
+| --- | --- | --- | --- |
+| A. `CHANGELOG.md:3098` (#302 entry) with its existing `<!-- markdown-heuristic-disable COUNT001 -->` removed | entry prose read as a list header | **exit 1, COUNT001 at line 3098** / exit 0 | exit 0 / exit 0 |
+| B. `changelog.d/2284.fixed.count001-skip-changelog.md:1`, with an entry "expands to 134 rules" planted above the real entry | "134 rules" against 1 following entry | **exit 1, COUNT001 at line 1** / exit 0 | exit 0 / exit 0 |
+| C. `docs/specs/developments/20260518120000_656-agents-add-to-project-board/1_agents-add-to-project-board_specs.md:160`, with "three acceptance criteria:" planted above a 2-item list | real spec mismatch | **exit 1, COUNT001 at line 160** / exit 0 | **exit 1, COUNT001 at line 160** / exit 0 |
+
+A and B: on develop, COUNT001 fires on changelog entry prose (the #2284 bug); on this branch it does not, and removing the violation gives exit 0 on both. C: outside the changelog paths the check is unchanged. It fails on both linters when the violation is present and passes on both once it is removed. The planted inputs were built in a scratch copy and are not committed.
+
+## Self-review log
+
+- Coverage: the issue's first suggested fix (skip COUNT001 in `CHANGELOG.md` and `changelog.d/`), plus all three tests from the brief.
+- Files: the linter, its test and the changelog fragment (3). `scripts/lint/README.md` still describes COUNT001 correctly in general terms. The exclusion is documented in the linter's module docstring, so the change stays within the Fast Track three-file limit.
+- No file owned by in-flight #2276 is touched.
+
+## CHANGELOG fragment
+
+`changelog.d/2284.fixed.count001-skip-changelog.md`
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+~~~~
+
+#### #2292, node `UCE_lAHORWAxaM8AAAABm2KwlM8AAAABS1Eq4w`, 2026-12-09T17:38:06Z
+
+Length 3124, sha256 `2f74cfb3ba2d79abdbb7cae06a1b8de72749ac79019ddaa9fa77e6f69ee5289f`.
+
+~~~~text
+## Summary
+
+Fast Track fix for #2284. COUNT001 in `scripts/lint/markdown-heuristic-lint.py` compares a count phrase with the number of top-level list items in the next 30 lines. In `CHANGELOG.md`, every entry is itself a top-level list item, so a phrase in an entry's prose ("expand to 134 rules …") was compared against however many entries happened to follow it. That number has nothing to do with the sentence.
+
+LH chose the narrowest of the issue's three options: COUNT001 no longer runs on `CHANGELOG.md` or on fragments under a `changelog.d/` directory.
+
+- `_is_changelog_path()` matches a basename of exactly `CHANGELOG.md`, or a parent directory named exactly `changelog.d` (a lookalike such as `notchangelog.d/` does not match).
+- `lint_file()` skips `check_count001` for those paths. GLOB001 still runs on them.
+- Specs, plans and other documents are checked as before; the count logic itself is unchanged.
+- The existing `<!-- markdown-heuristic-disable COUNT001 -->` suppressions in `CHANGELOG.md` are left in place: that file is assembled by Prepare Release and is out of scope.
+
+Closes #2284
+
+## Test plan
+
+- `test-markdown-heuristic-lint.sh`: 14/14 pass (9 existing + 5 new), on bash 3.2 too. The new cases are:
+  - (a) `CHANGELOG.md` entry with "134 rules" followed by 2 other entries: no finding.
+  - (b) The same in `changelog.d/2284.fixed.example.md`: no finding.
+  - Control for (a): the same content at a spec path still fails with `stated '134 rules' but found 2 items`, so the skip is bound to the path and not the content.
+  - (c) A spec with "three acceptance criteria" over a 2-item list still fails.
+  - A lookalike directory `notchangelog.d/` is still checked.
+- **Planted proof:** with this branch's test file and the `origin/develop` linter, (a) and (b) fail (exit 1, a COUNT001 finding), and the other 12 pass. With this branch's linter, all 14 pass.
+- Repo-wide run with the CI file set (`docs/specs/developments`, `docs/testing/workflow`, `docs/workflow`, `changelog.d`, `CHANGELOG.md`): 0 findings, both before and after.
+- `select-test-suites.sh` selected 4 suites (`test-changelog-fragments`, `test-check-sync-manifest-coverage`, `test-markdown-heuristic-lint`, `test-step7a-surface-consistency`): all pass.
+- `shellcheck --severity=warning` on the test: clean. `workflow-shell-guard-lint.py` and `workflow-shell-snippet-lint.py --base-ref origin/develop`: 0 findings.
+- `changelog-fragments.sh validate`, `markdownlint-cli2` and `markdown-heuristic-lint.py` on the fragment: clean.
+
+## Self-review log
+
+- Coverage: the issue's first suggested fix (skip COUNT001 in `CHANGELOG.md` and `changelog.d/`), plus all three tests from the brief.
+- Files: the linter, its test and the changelog fragment (3). `scripts/lint/README.md` still describes COUNT001 correctly in general terms. The exclusion is documented in the linter's module docstring, so the change stays within the Fast Track three-file limit.
+- No file owned by in-flight #2276 is touched.
+
+## CHANGELOG fragment
+
+`changelog.d/2284.fixed.count001-skip-changelog.md`
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+~~~~
+
+#### #2314, node `UCE_lAHORWAxaM8AAAABnjp7Ps8AAAABTnHaEQ`, 2026-12-11T17:03:23Z
+
+Length 4095, sha256 `c55103397ce772cb79910d450323f7a9879a7cb668011b215778b67766fbf75c`.
+
+~~~~text
+## Summary
+
+Implementation plan for #1813: swap-time guidance for expensive reviewers. The spec is merged in #2313.
+
+- Plan: `docs/specs/developments/20261211133549_1813-expensive-reviewer-swap-docs/2_1813-expensive-reviewer-swap-docs_implementation-plan.md`
+- Smoke runbook: `docs/testing/workflow/1813-expensive-reviewer-swap-docs.smoke-test.md`
+
+The approach adds one `### Swapping a reviewer platform` subsection to `provider-contingency-runner-failover.md`, under Failure mode 1, covering:
+
+- where the change takes effect (base-branch shared config plus local overrides);
+- the `local-ai-reviewer` precondition;
+- the `expensive_gate_local_reviewer_not_configured` escalation;
+- the three ways out;
+- the separate deferral case;
+- links to the normative contract in Protocol 93 and the two integration guides.
+
+It also adds a stale-wording search and one changelog fragment. There are no script, configuration or protocol changes. Complexity: S.
+
+Template-fit check (Step 0): passed. This is generic workflow documentation and not tied to any stack.
+
+Alignment: there was no human at the terminal, so the plan comes from the merged spec plus plan-time repository evidence (Verification Log). No technical question is open.
+
+## Document Quality Gate
+
+- Spec/brief coverage: Checked - AC1-AC7 each map to a Layer-by-Layer item and a smoke runbook step. Spec deferrals D1/D2 stay out of scope.
+- Implementation-order consistency: Checked - file paths, the subsection title, the fragment name and the link targets agree across sections.
+- Verification support: Checked - the platform list, the fail-fast reason, the config source, link anchors (verified by heading greps, because markdownlint link rules are disabled in this repository), both stale-wording searches (identifier and prose form) and the #2276 adjacency are each backed by a Verification Log command at `b598ce81`.
+- Behavioral guarantees: Not applicable - the plan documents existing behavior and introduces no guarantee of its own.
+- Complex workflow decision-gate matrix: Not applicable - the plan documents the existing expensive-reviewer gate without changing its inputs, outcomes or next actions. #2218 carries that gate's matrix.
+- Matrix coherence preflight: Not applicable - no stateful contract in the plan or spec.
+- Parser/API/concurrency checklist: Not applicable - prose-only deliverable with no parser, API surface or concurrency.
+- CHANGELOG literal format: Checked - the fragment literal uses `- **Bold Title** (#1813): ...` and a valid `changed` kind.
+- Cross-cutting operational assumption check: Checked - three rows `Verified` (gate behavior, expensive platform set, approved base). No open PR touches the gate script, Protocol 93, the two integration guides or the playbook.
+- Not-applicable rationale: Design Mapping, Seed Data and Code Samples were removed because the repository is not opted in to design references and the change is documentation only.
+
+### Plan authoring rigor — per-rule outcome record
+
+Plan revision: `d740d8b4`
+
+| Rule | Outcome | Rationale / first external inspection finding |
+| --- | --- | --- |
+| Rule 1 | Not applicable | No design depends on sampling external free-text output; the printed reason is a fixed script literal. |
+| Rule 2 | Satisfied | Protocol 93 stays the single normative gate statement. The new subsection gives operator actions and links to it. |
+| Rule 3 | Satisfied | Two counts (one `EXPENSIVE_REVIEWER_PLATFORMS` definition; three documents defining the fail-fast behavior) have derivation commands, revision `b598ce81` and counted population in the plan's Factual claim evidence. |
+| Rule 4 | Satisfied | Absence of swap guidance and of stale wording is backed by recorded searches (terms, places, revision `b598ce81`). |
+| Rule 5 | Not applicable | No contract or call site changes, so there are no consumers to enumerate. |
+| Rule 6 | Satisfied | The conditional AC7 edit names its scope (`## Platform Configuration`) and its discharge point (Implementation Order step 3). |
+
+Refs #1813
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+~~~~
+
+#### #2314, node `UCE_lAHORWAxaM8AAAABnjp7Ps8AAAABTnDJGw`, 2026-12-11T17:00:03Z
+
+Length 3934, sha256 `c5db79e89626114fc9d20e5792bc2b977eabed98a9f4854692caf69377712b6c`.
+
+~~~~text
+## Summary
+
+Implementation plan for #1813: swap-time guidance for expensive reviewers. The spec is merged in #2313.
+
+- Plan: `docs/specs/developments/20261211133549_1813-expensive-reviewer-swap-docs/2_1813-expensive-reviewer-swap-docs_implementation-plan.md`
+- Smoke runbook: `docs/testing/workflow/1813-expensive-reviewer-swap-docs.smoke-test.md`
+
+The approach adds one `### Swapping a reviewer platform` subsection to `provider-contingency-runner-failover.md`, under Failure mode 1, covering:
+
+- where the change takes effect (base-branch shared config plus local overrides);
+- the `local-ai-reviewer` precondition;
+- the `expensive_gate_local_reviewer_not_configured` escalation;
+- the three ways out;
+- the separate deferral case;
+- links to the normative contract in Protocol 93 and the two integration guides.
+
+It also adds a stale-wording search and one changelog fragment. There are no script, configuration or protocol changes. Complexity: S.
+
+Template-fit check (Step 0): passed. This is generic workflow documentation and not tied to any stack.
+
+Alignment: there was no human at the terminal, so the plan comes from the merged spec plus plan-time repository evidence (Verification Log). No technical question is open.
+
+## Document Quality Gate
+
+- Spec/brief coverage: Checked - AC1-AC7 each map to a Layer-by-Layer item and a smoke runbook step. Spec deferrals D1/D2 stay out of scope.
+- Implementation-order consistency: Checked - file paths, the subsection title, the fragment name and the link targets agree across sections.
+- Verification support: Checked - the platform list, the fail-fast reason, the config source, link anchors (verified by heading greps, because markdownlint link rules are disabled in this repository), both stale-wording searches (identifier and prose form) and the #2276 adjacency are each backed by a Verification Log command at `b598ce81`.
+- Behavioral guarantees: Not applicable - the plan documents existing behavior and introduces no guarantee of its own.
+- Complex workflow decision-gate matrix: Not applicable - the plan documents the existing expensive-reviewer gate without changing its inputs, outcomes or next actions. #2218 carries that gate's matrix.
+- Matrix coherence preflight: Not applicable - no stateful contract in the plan or spec.
+- Parser/API/concurrency checklist: Not applicable - prose-only deliverable with no parser, API surface or concurrency.
+- CHANGELOG literal format: Checked - the fragment literal uses `- **Bold Title** (#1813): ...` and a valid `changed` kind.
+- Cross-cutting operational assumption check: Checked - three rows `Verified` (gate behavior, expensive platform set, approved base). No open PR touches the gate script, Protocol 93, the two integration guides or the playbook.
+- Not-applicable rationale: Design Mapping, Seed Data and Code Samples were removed because the repository is not opted in to design references and the change is documentation only.
+
+### Plan authoring rigor — per-rule outcome record
+
+Plan revision: `859caa18`
+
+| Rule | Outcome | Rationale / first external inspection finding |
+| --- | --- | --- |
+| Rule 1 | Not applicable | No design depends on sampling external free-text output; the printed reason is a fixed script literal. |
+| Rule 2 | Satisfied | Protocol 93 stays the single normative gate statement. The new subsection gives operator actions and links to it. |
+| Rule 3 | Not applicable | The plan states no counts of codebase artifacts. |
+| Rule 4 | Satisfied | Absence of swap guidance and of stale wording is backed by recorded searches (terms, places, revision `b598ce81`). |
+| Rule 5 | Not applicable | No contract or call site changes, so there are no consumers to enumerate. |
+| Rule 6 | Satisfied | The conditional AC7 edit names its scope (`## Platform Configuration`) and its discharge point (Implementation Order step 3). |
+
+Refs #1813
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+~~~~
+
+### Supplementary screen (metadata, not counted)
 Producer: GitHub GraphQL API, `pullRequest.userContentEdits`, repository
 `lhpaul/ai-dev-framework-template`, captured 2026-12-11 with the V17 query
 (newest five nodes per PR). GitHub lets authors delete revisions, so each
