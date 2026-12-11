@@ -81,7 +81,8 @@ Rule outcomes for this plan revision:
     - Distinct variants: one. In every case the nodes are in descending
       `editedAt` order, the newest node's `diff` equals the current body
       after `\r\n` normalization, every examined node's `diff` is a full body
-      (same opening line as the body), and no `diff` is null.
+      (running from the body's first line to its closing footer), and no
+      `diff` is null.
     - Saturation: the variant repeated in all 22 PRs, from 2 to 34
       revisions each, so later occurrences added no new variant.
     - Locators: every one of the 87 nodes is listed, with PR number, node
@@ -89,7 +90,7 @@ Rule outcomes for this plan revision:
       (length, line count, sha256 prefix, first line, full heading outline
       and last line), in this plan's "Appendix: V17 edit-history sample". The
       capture preserves the relevant shape: a complete body from its
-      opening heading to its closing footer.
+      first line to its closing footer.
       GitHub lets authors delete revisions from an edit history, so the
       capture, not the live history, is the durable record.
   - **Adequacy rationale**: the design depends on three properties: full
@@ -834,7 +835,9 @@ In every row:
 - the `diff` is a full body, from the body's first line to its footer;
 - each node is older than the row above it for the same PR.
 
-The newest node of each PR equalled that PR's body at capture time.
+The newest node of each PR equalled that PR's body at capture time: the
+body's sha256 prefix, hashed the same way, equals the newest row's
+`sha256 (16)` value for every PR.
 
 | PR | Revisions | Node id | editedAt | Length | Lines | sha256 (16) | First line | Heading outline | Last line |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
