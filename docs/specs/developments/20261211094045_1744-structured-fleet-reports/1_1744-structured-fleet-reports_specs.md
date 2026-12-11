@@ -99,8 +99,8 @@ example, the delegated merge completed and cleanup was verified).
    the item.
 3. The run sends one Fleet report: the state in plain words, no blocker, the
    links of the pull requests and the issue it names, and a one-line reason
-   that ends with where the full report is kept (unless the size rule, BR-9,
-   removed the reason).
+   that ends with where the full report is kept (only the shorter report of
+   Use Case 5 drops the reason).
 
 **Postconditions**: The operator's phone shows the state first. Nothing in the
 report asks the operator to act.
@@ -131,7 +131,7 @@ architecture decision, or an escalation from review or CI.
 2. The run sends one Fleet report whose blocker states, in one short line,
    what the operator must do, naming the pull request or issue by repository
    and number, and whose one-line reason ends with where the full report is
-   kept (unless the size rule, BR-9, removed the reason).
+   kept (only the shorter report of Use Case 5 drops the reason).
 3. When the stop offers choices (for example an architecture decision or an
    escalation), the report also lists up to three short options and a
    recommendation that repeats one option's text exactly.
@@ -166,10 +166,10 @@ summary.
    The blocker has one short line per item that needs the operator, each that
    item's blocker from the mapping. The one-line reason ends with where the
    full report is kept, as in Use Case 1.
-3. When the report would still exceed the hard limit of the size rule (BR-9)
-   after the reason is removed, the blocker keeps as many lines as fit, says
-   how many more items need the operator, and points at the full report for
-   the rest.
+3. When the report would exceed the hard limit of the size rule (BR-9), the
+   reason is removed first; if it still would, the blocker keeps as many
+   lines as fit and ends with one line saying how many more items need the
+   operator and that the full report lists them.
 
 **Postconditions**: One report per batch, not one per item.
 
@@ -254,21 +254,28 @@ failed Fleet report.
   batch, items that need the operator first).
 - **BR-9 — Size.** The run writes each field short, aiming for a first
   screen of about 600 characters; that target guides wording and never
-  removes a field. The hard limit is 3,900 characters in one report. Only
-  when a report would exceed the hard limit does the run reduce it, in this
-  order, stopping as soon as it fits: (1) remove the reason; (2) remove the
-  options other than the recommended one; (3) for a batch, keep only as many
-  per-item blocker lines as fit and end the blocker with how many more items
-  need the operator and that the full report lists them; (4) cut the blocker
-  and then the state to fit, ending each cut field with "(see full report)".
-  The state, the blocker and the recommendation are never removed as fields,
-  the result is never above the hard limit, and a report is never split into
-  several messages.
+  removes a field. The hard limit is 3,900 characters in one report, counted
+  over everything the report carries, links included. Two rules keep every
+  report within it:
+  - **Field limits.** The state, each blocker line, each option and the
+    recommendation are at most 200 characters each; the reason is at most
+    400 characters; each link label is at most 60 characters. A field longer
+    than its limit is cut to fit and ends with "(see full report)". With at
+    most three options and five links, a single-item report within these
+    limits always fits under the hard limit.
+  - **Batch blocker.** A batch blocker has one line per item that needs the
+    operator. When the report would still exceed the hard limit, the run
+    first removes the reason, then keeps only as many per-item lines as fit
+    and ends the blocker with one line saying how many more items need the
+    operator and that the full report lists them.
+  No field the report carries is removed except the reason under the batch
+  rule, the result is never above the hard limit, and a report is never
+  split into several messages.
 - **BR-10 — Full report kept on the machine.** Under Fleet, the run keeps a
   copy of its full report in a file on the machine that ran the item, outside
   version control, and names that file at the end of the reason line (in a
-  prose report, at the end of the report) unless the size rule (BR-9) or the
-  shorter report (Use Case 5) removed it. Every structured report carries a
+  prose report, at the end of the report) unless the batch rule of BR-9 or
+  the shorter report (Use Case 5) removed it. Every structured report carries a
   reason for this purpose. The run sends nothing more of the full report to
   Fleet.
 - **BR-11 — No secrets.** A Fleet report and the kept full report contain only
@@ -390,15 +397,14 @@ form is available and in prose otherwise; it then records the outcome:
       the table produces the "Any other stop" row.
 - [ ] AC5: No text field of any Fleet report contains a web address, and the
       links list holds at most five GitHub pull request or issue links.
-- [ ] AC6: A report whose content would exceed 3,900 characters is reduced
-      in the BR-9 order, stopping as soon as it fits, and is never sent above
-      3,900 characters; the state, blocker and recommendation remain present
-      as fields, and a field cut under BR-9 step (4) ends with "(see full
-      report)".
+- [ ] AC6: A field longer than its BR-9 field limit is cut to that limit and
+      ends with "(see full report)"; no report is sent above 3,900
+      characters, links included; and every field a report carries is still
+      present after reduction, except a batch reason removed under BR-9.
 - [ ] AC7: Under Fleet, the full report is kept in a file on the machine,
       outside version control; every structured report carries a reason line
       that ends with that file's location unless the reason was removed
-      under BR-9 or Use Case 5, and a prose report ends with that location
+      under the batch rule of BR-9 or by Use Case 5, and a prose report ends with that location
       unless Use Case 5 removed it.
 - [ ] AC8: A run not under Fleet sends no Fleet report, keeps no extra copy,
       and produces the same summary as before this item.
@@ -409,10 +415,11 @@ form is available and in prose otherwise; it then records the outcome:
       condition, and the full report records the Fleet report outcome.
 - [ ] AC11: A batch run under Fleet sends exactly one report for the batch,
       with counts by outcome and a blocker when any item needs the operator;
-      the item runners it dispatches send none. When the report would still
-      exceed 3,900 characters after the reason is removed, the blocker keeps
-      as many per-item lines as fit, states how many more items need the
-      operator and points at the full report.
+      the item runners it dispatches send none. When the report would exceed
+      3,900 characters, the reason is removed first; if it still would, the
+      blocker keeps as many per-item lines as fit and ends with one line
+      saying how many more items need the operator and that the full report
+      lists them.
 - [ ] AC12: A downstream repository that does not use Fleet needs no
       configuration change and sees no behavior change.
 - [ ] AC13: A session whose start convention does not say it runs under Fleet
@@ -475,8 +482,8 @@ changing the brief's objectives.
   signal that it is available; otherwise the run sends prose.
 - **A3 — Detail reference.** Fleet's contract has no field that points at
   fuller detail (deferred by dev-fleet#71). The run names the kept file in the
-  reason line, which is the lowest-priority field and is dropped first when
-  room runs out. An unknown extra field is not used because Fleet ignores it.
+  reason line, which is the lowest-priority field: only the batch rule of
+  BR-9 and the shorter report of Use Case 5 drop it. An unknown extra field is not used because Fleet ignores it.
 - **A4 — Where the full report is kept.** On the machine that ran the item,
   outside version control and outside any pull request. The plan chooses the
   location; it must survive the end of the session.
@@ -489,6 +496,11 @@ changing the brief's objectives.
 - **A7 — Fleet's line close convention.** Fleet's separate "done" and
   "blocked" commands for line sessions are unchanged; when Fleet's start
   convention asks for them, the run still follows Fleet's instructions.
+- **A8 — Field limits.** The per-field limits in BR-9 (200 characters for
+  state, blocker lines, options and recommendation; 400 for the reason; 60
+  for a link label) are chosen so a single-item report can never exceed
+  Fleet's 3,900-character limit, while staying far above what a phone-sized
+  report needs.
 
 ---
 
@@ -498,6 +510,15 @@ The change is generic workflow behavior, inactive unless a session is under
 Fleet, so it belongs in the template. Downstream repositories receive it
 through normal template sync, with no configuration to add and no behavior
 change when they do not use Fleet (BR-14, AC12).
+
+**Mirror surfaces.** The canonical behavior lives in the two protocols'
+human-notification step: Protocol 91 (single item) and Protocol 90 (batch).
+Every surface that restates how `/run-item` or `/run-items` ends must stay
+consistent with them: the `/run-item`, `/run-item-work` and `/run-items`
+commands for Claude Code and Cursor, the matching shared skills, the Codex
+item-orchestrator and orchestrator skills, and the Claude Code and Cursor
+item-orchestrator and orchestrator agents. The plan decides which of these
+need a sentence and which already defer to the protocols.
 
 ---
 
