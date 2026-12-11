@@ -55,28 +55,34 @@
 
 **Maps to**: AC4
 
-1. Write a body file `$S/body.md` holding a short paragraph followed by the
-   content of `known.md`.
-2. Run `add` with `--stage "Review fix"` and the same runner and model as
-   Step 1.1, then with `--stage Implementation` and the same runner and model.
-3. Run `add` on a body with no section.
-4. Run `add` on a body that holds `## Model Used` twice.
+1. Write a body file `$S/body.md` holding a short paragraph, the content of
+   `known.md`, then a blank line and a paragraph `Self-review log: ok`.
+2. Run `python3 "$H" add --body-file "$S/body.md" --stage "Review fix" --runner "Claude Code" --how-known reported --model claude-opus-5-5 > "$S/body2.md"`.
+   Then run the same command with `--body-file "$S/body2.md" --stage Implementation`,
+   sending stdout to `$S/body3.md`.
+3. Run `add` on a body with no section, sending stdout to `$S/created.md`.
+4. Write `$S/dup.md` holding `## Model Used` twice, each followed by the
+   table from `known.md`. Run `python3 "$H" add --body-file "$S/dup.md" --stage "CI fix" --runner Codex --how-known unknown --reason "only a tier is configured" > "$S/dup-out.md"; echo "exit=$?"`.
 
 **Expected result**:
 
-- Step 2.2: the first call reports `MODEL_USED_RESULT=appended` and adds a
-  second row; the second reports `MODEL_USED_RESULT=unchanged`.
+- Step 2.2:
+  - The first call reports `MODEL_USED_RESULT=appended`. `body2.md` has a
+    second row right after the first, and the self-review paragraph is
+    unchanged below the table.
+  - The second call reports `MODEL_USED_RESULT=unchanged`, and `body3.md`
+    equals `body2.md`.
 - Step 2.3 reports `MODEL_USED_RESULT=created`, and the section is appended
   at the end of the body.
-- Step 2.4 exits `3`, reports `MODEL_USED_RESULT=unreadable` and
-  `MODEL_USED_REASON=duplicate_heading`, and prints nothing on stdout.
+- Step 2.4 prints `exit=3` and reports `MODEL_USED_RESULT=unreadable` and
+  `MODEL_USED_REASON=duplicate_heading`. `dup-out.md` is empty.
 
 ### Step 3: Read the section back
 
 **Maps to**: AC5
 
-1. Run `read --body-file` on the Step 2 result, on a body with no section, and
-   on the duplicate-heading body.
+1. Run `read --body-file` on `$S/body2.md`, on a body with no section, and on
+   `$S/dup.md`.
 2. Run `read --body-file` on a body whose only `## Model Used` is inside a
    fenced code block.
 
@@ -94,14 +100,21 @@
    it covers the format, the three "how known" labels, the per-runner rules
    for Claude Code, Cursor, Codex, DSH and other runners, and the
    contributor, informational-only and no-private-data rules.
-2. Run `grep -rl "model-used-section" docs/workflow/development-workflow/protocols .claude/agents .cursor/agents .cursor/commands .agents/skills .codex/skills`.
+2. Run `grep -rl "model-used-section" docs/workflow/development-workflow .claude/agents .claude/commands .cursor/agents .cursor/commands .codex/skills`.
+   (The `.agents/skills` workflow skills are symlinks to `.codex/skills`, so
+   they are not listed separately.)
 
 **Expected result**:
 
-- The list includes Protocols 03, 06, 91 and 93, the developer and
-  code-reviewer agents for Claude Code and Cursor, both implementer and both
-  code-reviewer skills, and the Cursor `implement-development` and
-  `review-code` commands.
+- The list includes:
+  - Protocols 03, 06, 91 and 93;
+  - `model-used-section.md`, `cross-repo-pr-flow.md`,
+    `agent-model-config.md` and `integrations/dsh.md`;
+  - the developer, code-reviewer and automated-reviewer-loop agents for
+    Claude Code and Cursor;
+  - the Codex implementer, code-reviewer and reviewer-loop skills;
+  - the Cursor `implement-development` and `review-code` commands, and the
+    `run-reviewer-loop` commands for both runners.
 - No Protocol 01 or 02 file and no product-manager or tech-lead surface
   appears.
 
