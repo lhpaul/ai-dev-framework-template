@@ -55,7 +55,8 @@ Used section with one entry for the authoring stage.
 - The runner (for example, Claude Code).
 - The model identifier, exactly as the runner exposes it (for example,
   `claude-opus-5-5`).
-- The reasoning effort, when the runner exposes it.
+- The reasoning effort when the runner reports it or the invocation sets it;
+  otherwise "not reported".
 - How the model was known: reported by the runner, configured, or unknown.
 
 **Actions available**:
@@ -107,12 +108,11 @@ Unknown and why. Nothing else in the run changes.
 
 ### Use Case 3: A different model adds commits to an open pull request
 
-**Actor**: An agent that pushes commits to an existing workflow implementation
-pull request: for example, a review-fix pass during the internal review gate
-or the automated reviewer loop, or a later run that resumes the item.
-**Preconditions**: The pull request already has a Model Used section. The
-contributing agent runs as a runner and model combination that the section
-does not already list.
+**Actor**: Any agent that pushes commits to an open workflow implementation
+pull request: a review-fix pass during the internal review gate or the
+automated reviewer loop, or a later run that resumes the item.
+**Preconditions**: The contributing agent's stage, runner and model are not
+already listed in the pull request's Model Used section.
 
 **Steps**:
 
@@ -121,13 +121,15 @@ does not already list.
    example, Review fix), runner and model, following the same rules as Use
    Case 1 and Use Case 2.
 
-**Postconditions**: The section lists every distinct runner and model
-combination that authored commits on the pull request, each with the stage it
-contributed to.
+**Postconditions**: The section lists every distinct contributor that
+authored commits on the pull request, each with the stage it contributed to.
 
 **Information shown**:
 
-- One entry per distinct contributor, in the order they first contributed.
+- One entry per distinct contributor, in the order they first contributed. A
+  contributor is distinct when its stage, runner or model differs from every
+  listed entry. The same model contributing in a second stage therefore gets a
+  second entry.
 
 **Actions available**:
 
@@ -135,8 +137,11 @@ contributed to.
 
 **Considerations**:
 
-- A contributor whose runner and model already appear does not add a duplicate
-  entry.
+- A contributor whose stage, runner and model already appear does not add a
+  duplicate entry. "How known" is not part of the comparison: the same model
+  recorded once as Reported by runner and once as Configured is the same
+  contributor. For Unknown entries, "model" compares as Unknown, so a second
+  Unknown contributor in the same stage on the same runner adds no entry.
 - When the pull request has no Model Used section (for example, it was opened
   before this feature), the contributor adds the section with its own entry
   only. It never invents an entry for the original author.
@@ -145,8 +150,6 @@ contributed to.
   stop the run.
 - Reviewers that only comment and push no commits are not contributors and are
   not listed. The reviewer loop already records them elsewhere.
-- A human who pushes commits may add an entry that says "None — human-authored".
-  An agent never writes that entry on a human's behalf.
 
 ---
 
@@ -192,12 +195,14 @@ analyzed pull request, or that the model was not recorded.
   not restate them. Protocols 01 and 02 will refer to the same definition when
   #2316 adopts it.
 - **Heading.** The section heading is exactly `## Model Used`. Each pull
-  request description has at most one such section.
+  request description has at most one such section. A description with more
+  than one is treated as a section that cannot be read.
 - **Model knowledge, in order of preference.**
   1. **Reported by the runner**: the runtime states the exact model the agent
      is running as. Examples: Claude Code tells the session its exact model
-     identifier, and a DSH parent records the provider and model it actually
-     dispatched.
+     identifier. A DSH parent records the provider and model it actually
+     dispatched and passes them to the child it dispatches. The child records
+     them as Reported by runner.
   2. **Configured**: no runtime report exists, but the agent's own definition
      or the invocation pins an exact model. Examples: a Claude Code or Cursor
      agent file that names a specific model, or a model selected explicitly for
@@ -249,31 +254,40 @@ apart from the contributor correcting its own entry.
   informational-only rule and the no-private-data rule.
 - [ ] AC2: The shared definition says, for each of Claude Code, Cursor, Codex
   and DSH, where the agent finds its model and which result applies when the
-  configured setting is automatic, inherited or a tier only. It also gives a
-  rule for any other runner.
+  configured setting is automatic, inherited or a tier only. For DSH it says
+  that the parent passes the provider and model it dispatched to the child. It
+  also gives a rule for any other runner.
 - [ ] AC3: A shared mechanism produces a correctly formatted Model Used section
   from the stage, runner, model, effort and how-known values. Given no model,
   it produces an Unknown entry with the supplied reason. It never fills a
   missing model from a default. It rejects a "how known" value outside the
   three defined values.
 - [ ] AC4: The shared mechanism can add a contributor entry to an existing
-  section without changing the entries already there, and adds nothing when
-  the same runner and model are already listed. Given a description with no
-  section, it adds a section holding only the new entry. Given a section it
-  cannot read, it leaves the description unchanged and reports that result.
+  section without changing the entries already there. It adds nothing when an
+  entry with the same stage, runner and model (Unknown counting as one model)
+  is already listed, whatever its "how known" value. It adds an entry when only
+  the stage differs. Given a description with no section, it adds a section
+  holding only the new entry. Given a section it cannot read, including a
+  description with more than one Model Used heading, it leaves the description
+  unchanged and reports that result.
 - [ ] AC5: The shared mechanism can read the entries back out of a pull request
   description. It distinguishes three results: entries found, no section (not
-  recorded) and a section it cannot read.
+  recorded) and a section it cannot read. More than one Model Used heading
+  counts as a section it cannot read.
 - [ ] AC6: Protocol 03 requires the Model Used section in the pull request
   description on every implementation path (full pipeline, refactor, fast track,
   hotfix and the hotfix backport). It points to the shared definition and
   mechanism instead of restating them.
-- [ ] AC7: The workflow surfaces that mirror Protocol 03's pull-request steps,
-  across the runner integrations, carry the same requirement and point to the
-  same shared definition.
-- [ ] AC8: The guidance for agents that push review-fix commits to an open
-  workflow implementation pull request tells them to add their own contributor
-  entry when their runner and model are not already listed.
+- [ ] AC7: The workflow surfaces that mirror Protocol 03's pull-request steps
+  carry the same requirement and point to the same shared definition. These
+  are the developer agent definitions for Claude Code and Cursor, the Codex and
+  DSH implementer skill in each skill tree that ships it, and any command
+  definition that restates Protocol 03's pull-request step.
+- [ ] AC8: The guidance for every agent that pushes commits to an open
+  workflow implementation pull request tells it to add its own contributor
+  entry when its stage, runner and model are not already listed. This covers
+  review-fix passes during the internal review gate and the automated reviewer
+  loop, and resumed implementation runs.
 - [ ] AC9: The retrospective protocol reads the Model Used section of each
   analyzed pull request and reports its entries, "not recorded" or "unreadable"
   as AC5 defines them.
@@ -308,6 +322,10 @@ apart from the contributor correcting its own entry.
   The brief asks for runner, model and effort only.
 - **Reviewer models** for reviewers that only comment. The reviewer loop
   already records which reviewers ran.
+- **Human-authored entries** (the reference project's "None — human-authored").
+  Workflow agents open these pull requests, and an entry is defined only for an
+  agent contributor. A human may still edit the description; the read-back
+  reports an entry outside the defined shape as a section it cannot read.
 - **Changing any runner's model routing or agent model pins.**
 
 ---
