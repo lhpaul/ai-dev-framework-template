@@ -50,10 +50,12 @@ are constraints, not choices made here:
   link that does not fit is left out. A link label longer than 40 characters,
   or holding a character other than letters, digits, spaces and a few
   punctuation marks (no `.`, `/`, `:` or `@`), is ignored and the link shows
-  without it. A web address inside any text field, or a line of the blocker,
-  options, recommendation or reason that starts with `/`, causes Fleet not to
-  record the decision, so the text names pull requests and issues by
-  repository and number instead (for example `ai-dev-framework-template#2310`).
+  without it. Fleet's start convention forbids a web address in any text
+  field. A web address (including a bare `t.me` address) in the blocker,
+  options, recommendation or reason, or a line of those fields that starts
+  with `/` once its leading spaces are ignored, causes Fleet not to record the
+  decision, so the text names pull requests and issues by repository and
+  number instead (for example `ai-dev-framework-template#2310`).
 - **Size.** One report is delivered whole, in one message of at most 3,900
   characters, counted over the text Fleet renders (its field prefixes such as
   `Status:` and `Options:` included) plus its links block. Fleet refuses a longer report rather than shortening it. Fleet's
@@ -251,10 +253,11 @@ failed Fleet report.
   recommendation, when present with options, repeats one option's text
   exactly. Options appear only for terminal conditions that offer a real
   choice.
-- **BR-7 — No web addresses in text.** No text field contains a web address,
-  and no line of a text field starts with `/` (so the kept file's location
-  never begins a line). Pull requests and issues are named by repository and number in the text and
-  linked through the links list.
+- **BR-7 — No web addresses in text.** No text field contains a web address
+  (including a bare `t.me` address), and no line of a text field starts with
+  `/` once its leading spaces are ignored (so the kept file's location never
+  begins a line). Pull requests and issues are named by repository and number
+  in the text and linked through the links list.
 - **BR-8 — Links.** At most five links, each a GitHub pull request or issue of
   this run's item or items or one the report's text names (for example the
   dependency in a blocked report), operator-actionable ones first (for a
@@ -290,11 +293,13 @@ failed Fleet report.
   written with a reason for this purpose; only those two rules remove it. The
   run sends nothing more of the full report to
   Fleet.
-- **BR-11 — No secrets.** A Fleet report and the kept full report contain only
-  what the run summary already contains, plus the two additions this spec
-  defines: the kept file's location and the Fleet report outcome (for
-  `not_delivered`, with why it was not delivered). Neither may carry a
-  credential, token or local configuration value.
+- **BR-11 — No secrets.** A Fleet report and the kept full report carry no
+  fact beyond what the run summary already contains, plus the two additions
+  this spec defines: the kept file's location and the Fleet report outcome
+  (for `not_delivered`, with why it was not delivered). The fixed wording this
+  spec defines for restating those facts (state labels, batch count labels,
+  the "(see full report)" ending and the line counting further items) is
+  allowed. Neither may carry a credential, token or local configuration value.
 - **BR-12 — Delivery never decides the outcome.** Whether the Fleet report was
   delivered never changes the terminal condition, a gate result, a tracker
   update, or a merge decision. A failed delivery is recorded in the full
@@ -408,9 +413,10 @@ form is available and in prose otherwise; it then records the outcome:
       starts with that row's state label, and it carries a blocker exactly
       when the row says the condition needs the operator; a condition not in
       the table produces the "Any other stop" row.
-- [ ] AC5: No text field of any Fleet report contains a web address or a
-      line that starts with `/`, and the links list holds at most five GitHub
-      pull request or issue links.
+- [ ] AC5: No text field of any Fleet report contains a web address
+      (including a bare `t.me` address) or a line that starts with `/` once
+      its leading spaces are ignored, and the links list holds at most five
+      GitHub pull request or issue links.
 - [ ] AC6: A field longer than its BR-9 field limit is cut to that limit and
       ends with "(see full report)", a cut reason still ending with the kept
       file's location; no report is sent above 3,900
@@ -444,9 +450,10 @@ form is available and in prose otherwise; it then records the outcome:
 - [ ] AC14: The state and blocker of every Fleet report contain no stop names,
       label names or script names; the full report still carries them.
 - [ ] AC15: Neither a Fleet report nor the kept full report contains a
-      credential, token or local configuration value, or any content beyond
-      the run summary plus the kept file's location and the Fleet report
-      outcome (with the failure reason when not delivered).
+      credential, token or local configuration value, or any fact beyond the
+      run summary plus the kept file's location and the Fleet report outcome
+      (with the failure reason when not delivered); the fixed wording BR-11
+      allows is not such a fact.
 - [ ] AC16: A batch run's state counts its items per mapping row with the
       batch count labels, and a pull request reported as out of scope is
       neither counted nor linked.
