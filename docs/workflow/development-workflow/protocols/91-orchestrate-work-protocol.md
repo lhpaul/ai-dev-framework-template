@@ -1738,7 +1738,7 @@ after the push and before the next reviewer-loop or CI-loop run:
 <!-- workflow-shell-contract: bash-zsh -->
 ```bash
 python3 -I -B scripts/development-workflow/model-used-section.py add \
-  --pr <n> --expected-branch <item-branch> \
+  --pr "<n>" --expected-branch "<item-branch>" \
   --stage "<Review fix|CI fix|Resume>" --runner "<runner>" \
   --how-known "<reported|configured|unknown>" --model "<model-id>"
 ```

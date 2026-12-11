@@ -373,7 +373,7 @@ def write_body(pr: int, repo: str, body: str) -> None:
     try:
         tmp_dir = tempfile.mkdtemp(prefix="model-used-")
     except OSError as exc:
-        raise GhError("gh_error", f"cannot stage the body file: {exc.strerror}") from exc
+        raise GhError("gh_error", f"cannot stage the body file: {exc.strerror or exc}") from exc
     path = Path(tmp_dir) / "body.md"
     try:
         try:
@@ -381,7 +381,7 @@ def write_body(pr: int, repo: str, body: str) -> None:
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
                 handle.write(body)
         except OSError as exc:
-            raise GhError("gh_error", f"cannot stage the body file: {exc.strerror}") from exc
+            raise GhError("gh_error", f"cannot stage the body file: {exc.strerror or exc}") from exc
         run_gh(["pr", "edit", str(pr), "--repo", repo, "--body-file", str(path)])
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
@@ -561,7 +561,7 @@ def read_body_file(path: str) -> str:
             return sys.stdin.buffer.read().decode("utf-8")
         return Path(path).read_text(encoding="utf-8")
     except OSError as exc:
-        raise UsageError(f"cannot read --body-file: {exc.strerror}") from exc
+        raise UsageError(f"cannot read --body-file: {exc.strerror or exc}") from exc
     except UnicodeDecodeError as exc:
         raise UsageError("--body-file is not UTF-8 text") from exc
 

@@ -68,7 +68,7 @@ def run(args, stdin=None, env=None):
                 "GUARD_LOG": str(GUARD_LOG), "HOME": os.environ.get("HOME", str(TMP))}
     full_env.update(env or {})
     proc = subprocess.run(["python3", "-I", "-B", str(HELPER), *args], input=stdin,
-                          capture_output=True, text=True, env=full_env)
+                          capture_output=True, text=True, encoding="utf-8", env=full_env)
     return proc
 
 
@@ -462,7 +462,8 @@ def run_pair(state, events, args_a=A, args_b=B):
                "HOME": os.environ.get("HOME", str(TMP)), "STUB_STATE": str(path), "STUB_TAG": tag}
         procs[tag] = subprocess.Popen(["python3", "-I", "-B", str(HELPER), "add", "--pr", "7",
                                        "--expected-branch", "feature/x", *args],
-                                      env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                                      env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                      encoding="utf-8")
     results = {}
     try:
         for tag, p in procs.items():
