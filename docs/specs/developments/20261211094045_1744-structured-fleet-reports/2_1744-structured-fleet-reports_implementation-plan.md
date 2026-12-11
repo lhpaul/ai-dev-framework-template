@@ -70,8 +70,8 @@ fleet-report.sh send  --input <report.json> --full-report <file> --form structur
   the fixed placeholder location `~/.git/workflow-fleet-reports/check.md`
   (shorter than a real kept-file location, so `FLEET_REPORT_CHARS` can be
   below the size `send` computes; `send` applies D4 and D6 again with the real
-  location), and runs the D8 step 2 secret check on every D2 text field and,
-  when `--full-report` is given, on that file's text; it writes no file and
+  location), and runs the D8 step 2 secret check on every input value that
+  step lists and, when `--full-report` is given, on that file's text; it writes no file and
   runs no command other than that step's sanitizer. It prints
   `FLEET_REPORT_CHECK=ok` or `FLEET_REPORT_CHECK=invalid`, one
   `FLEET_REPORT_PROBLEM=<text>` line per problem, `FLEET_REPORT_CHARS=<n>`
