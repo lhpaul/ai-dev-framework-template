@@ -462,6 +462,12 @@ run_test "er_cap_order" "auth/x.py apps/b.py apps/c.py apps/d.py apps/e.py" "$(j
 run_test "er_cap_more_line" "true" "$(has_line "$out" "  - and 2 more")"
 run_test "er_cap_more_count" "2" "$(jq -r '.expectedRisk.contributingPathsMore' <<<"$out")"
 
+# Exceeds with no per-file entries above the ceiling: no empty "Contributing paths:" header.
+out="$(er_section "$(er_input "$EV_PR" '{"risk":"high","files":[]}' true low invocation_flag low true)")"
+run_test "er_exceeds_empty_contrib_outcome" "exceeds_max_risk" "$(jq -r '.expectedRisk.outcome' <<<"$out")"
+run_test "er_exceeds_empty_contrib_no_header" "false" "$(has_line "$out" "- Contributing paths:")"
+run_test "er_exceeds_nonempty_contrib_header" "true" "$(has_line "$(er_section "$(er_input "$EV_PR" "$(cls_of high "$F_AUTH")" true low invocation_flag low true)")" "- Contributing paths:")"
+
 # Backticks in a path never reach the section.
 out="$(er_section "$(er_input "$EV_PR" "$(cls_of medium "$(cls_file 'apps/a`b.py' medium 'uncategorized implementation file: apps/a`b.py' false)")" true low invocation_flag low true)")"
 run_test "er_backtick_path_sanitized" "false" "$(grep -Fq '`' <<<"$(lines_of "$out")" && echo true || echo false)"

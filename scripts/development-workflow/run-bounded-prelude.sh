@@ -528,7 +528,7 @@ expected_risk_section() {
                    + " in .ai-dev-workflow.yaml, or pass --max-risk " + $level
                    + " for one run. Raising the ceiling widens what the runner may merge without a human."]
               end)
-           + ["- Contributing paths:"]
+           + (if ($shown | length) > 0 then ["- Contributing paths:"] else [] end)
            + [$shown[] | "  - " + .reason]
            + (if $more > 0 then ["  - and " + ($more | tostring) + " more"] else [] end)
            + (if $floorNote then
