@@ -1,0 +1,395 @@
+# Record the model used in workflow PR bodies — Implementation Plan
+
+**Spec**: [1_2111-model-used-pr-body_specs.md](1_2111-model-used-pr-body_specs.md)
+**Smoke test runbook**: [2111-model-used-pr-body.smoke-test.md](../../../testing/workflow/2111-model-used-pr-body.smoke-test.md)
+
+---
+
+## Summary
+
+**Approach**: Add one shared definition document for the `## Model Used`
+section (D1) and one standard-library Python helper that renders, adds to and
+reads the section (D2). Protocol 03 gains one shared "Model Used section"
+requirement that every implementation path references (D3). Protocol 91 gains
+one subsection on contributor entries after a push to an open implementation
+PR, and Protocol 93 points to it (D4). Protocol 06 reads the section back (D5).
+The mirror surfaces carry short pointers (D6). Nothing evaluates or enforces
+the section (D7).
+
+**Estimated complexity**: M
+
+**Rationale**: one new helper with a parser and its test suite, one new
+document, and pointer edits on about fifteen existing surfaces (the
+enumeration is in D6). There is no schema, CI or reviewer-gate change.
+
+**Dependencies**: None. The spec merged in #2317. Follow-up #2316 depends on
+this item, not the other way round.
+
+**Delivery split** (operator decision, 2026-12-11): Protocols 01 and 02,
+`REVIEW.md`, and the product-manager and tech-lead surfaces are off-limits
+while epic #1470 edits them. This plan touches none of them. #2316 adopts the
+shared definition for spec and plan PRs later.
+
+---
+
+## Verification Log
+
+All rows were run at `d463d64e` (develop after the spec merge) unless the row
+says otherwise.
+
+| Check | Command / query | Result |
+| --- | --- | --- |
+| V1 Repo revision | `git rev-parse --short HEAD` | `d463d64e` |
+| V2 Surfaces that name Protocol 03 (Rule 4, D6 enumeration) | `grep -rl "03-implement-development-protocol" .claude/agents/ .cursor/agents/ .codex/skills/ .agents/skills/ .cursor/commands/ .claude/commands/` | `.claude/agents/developer.md`, `.cursor/agents/developer.md`, `.codex/skills/workflow-implementer/SKILL.md`, `.cursor/commands/implement-development.md` |
+| V3 Implementer skill mirror (Rule 4) | `diff .agents/skills/workflow-implementer/SKILL.md .codex/skills/workflow-implementer/SKILL.md` | identical. The `.agents` copy refers to "Protocol 03" by name only, so V2's filename search misses it; D6 includes it. |
+| V4 Surfaces that name the code review protocol (Rule 4, D6 enumeration) | `grep -rl "03-review-implementation-protocol" .claude/agents/ .cursor/agents/ .codex/skills/ .agents/skills/ .cursor/commands/` | `.claude/agents/code-reviewer.md`, `.cursor/agents/code-reviewer.md`, `.codex/skills/workflow-code-reviewer/SKILL.md`, `.cursor/commands/review-code.md` |
+| V5 Code-reviewer skill mirror (Rule 4) | `diff .agents/skills/workflow-code-reviewer/SKILL.md .codex/skills/workflow-code-reviewer/SKILL.md` | identical; D6 includes the `.agents` copy |
+| V6 Claude/Cursor agent mirrors (Rule 4) | `diff <(sed 1,12d .claude/agents/developer.md) <(sed 1,12d .cursor/agents/developer.md)`, same for `code-reviewer.md` | bodies identical apart from front matter. D6 edits must keep them identical. |
+| V7 No surface restates `gh pr create` for implementation PRs (Rule 4) | `grep -rln 'gh pr create' .claude/agents .cursor/agents .cursor/commands .claude/commands .agents/skills .codex/skills` | only release and sync-template surfaces (`.claude/commands/prepare-release.md`, `.claude/commands/sync-template.md`, `.cursor/commands/sync-template.md`, `.codex/skills/workflow-sync-template/SKILL.md`), all out of scope |
+| V8 No existing Model Used helper or section contract (Rule 4) | `ls scripts/development-workflow \| grep -i model`; `grep -rIil 'model used' --exclude-dir=.git .` | no helper. The only mentions are the #2111 spec and the unrelated #706 Claude Code Action docs ("the log must include … the model used"). |
+| V9 Protocol 03 PR-description anchors | `grep -n '^## \|^### Step 8: Open PR\|^- \*\*Description\*\*' docs/workflow/development-workflow/protocols/03-implement-development-protocol.md` | `## PR Ownership Guard` (line 137); Path 1 Step 8 description list (line 1037); Path 2 step 12 description list (line 1423); Path 3 Step 8 "same structure as Path 1" (line 1726); Path 4 Step 8 "adapting Path 1" (line 2081); hotfix backport `gh pr create --body` (line 2175) |
+| V10 Test selection convention | `sed -n 1,30p scripts/development-workflow/select-test-suites.sh` | a suite `tests/test-<name>.sh` covers `<name>.*` by naming convention. `# covers:` headers add more subjects. No workflow edit is needed. |
+| V11 New files need no `sync-manifest.yaml` entry | `grep -n -A2 'path: docs/workflow/$\|path: scripts/development-workflow/$' sync-manifest.yaml` | both trees are `always_sync` with `glob: "**/*"`, so `sync-manifest.yaml` (off-limits) stays untouched |
+| V12 Same-surface open PRs | `gh pr list --state open --json number,headRefName,files` filtered on the D3–D6 paths | #2311 (#2213) edits `91-orchestrate-work-protocol.md` (smoke and design review sections). No open PR edits the D4 subsection location or any other D3–D6 file. |
+
+Rule outcomes for this plan revision:
+
+- **Rule 1**: Not applicable. The helper parses only text the helper itself
+  writes. Anything else, including human edits, is classified "unreadable".
+  The design binds to no external free-text distribution.
+- **Rule 2**: Satisfied. Each fact is asserted once, in the decision (D1–D7)
+  or Verification Log row that owns it; other sections reference that label.
+- **Rule 3**: Satisfied. The only artifact counts are the D6 enumerations,
+  each backed by V2–V7.
+- **Rule 4**: Satisfied. V2–V8 record the existence searches.
+- **Rule 5**: Not applicable. No existing unit with several consumers is
+  changed. The helper is new, and every protocol edit adds text without
+  changing an existing branch.
+- **Rule 6**: Satisfied. See "Factual claim evidence".
+
+---
+
+## Factual claim evidence
+
+**Rule 6 — scoped obligations**:
+
+- "Add a contributor entry after pushing to an open implementation PR" (D4).
+  It governs every push of one or more commits to a PR whose head branch is
+  an implementation branch (`workflow_branch_is_implementation` in
+  `workflow-lib.sh`: `feature/*`, `feat/*`, `fix/*`, `refactor/*`, `hotfix/*`,
+  `backport/*`), by any agent, in Protocol 91 Steps 7a, 7, 8 and 9 and on
+  resume. It is discharged right after the push, before the next
+  reviewer-loop or CI-loop invocation. `spec/*` and `implementation-plan/*`
+  PRs are outside its scope until #2316.
+- "Include the section when opening an implementation PR" (D3). It governs
+  every `gh pr create` that Protocol 03 runs, on Paths 1–4 and the hotfix
+  backport. It is discharged before `gh pr create` and checked by the
+  Pre-Submission Self-Review Pass in the same path.
+- "Record the effort when set explicitly for this run" (D1). It governs each
+  entry as it is written, and is discharged by the writing agent when it
+  calls `render` or `add`.
+
+---
+
+## Cross-Cutting Operational Assumption Check
+
+### Applicable
+
+| Assumption surface | Recorded value | Authoritative source | Verified at | Bounded cross-check scope | Result |
+| --- | --- | --- | --- | --- | --- |
+| Approved base for the implementation PR | `develop` | bounded prelude (`Base: develop`, no integration label) | 2026-12-11, `d463d64e` | current invocation item list (#2111) and V12 same-surface PRs | `Verified` |
+| Files this item may edit | everything except Protocols 01/02, `REVIEW.md`, `design-assets.md`, `sync-manifest.yaml`, `template/design-scaffold/`, `design/`, and the smoke-tester, design-reviewer, product-manager and tech-lead surfaces | operator dispatch for this run (2026-12-11) | 2026-12-11, `d463d64e` | D3–D6 file list against the forbidden list; V12 | `Verified` (no D-listed file is forbidden) |
+| Protocol 91 edit location | new subsection at the end of Step 3, before `## Step 3.5` | V12: #2311 edits only Protocol 91's smoke and design review text | 2026-12-11, `d463d64e` | V12 | `Verified` (no overlapping hunk; a textual merge conflict is possible but not a semantic conflict) |
+
+---
+
+## Layer-by-Layer Changes
+
+### Shared Packages / Libraries
+
+- [ ] **D1 — Shared definition**: new
+  `docs/workflow/development-workflow/model-used-section.md`. It is the one
+  normative statement of the spec's Business Rules (AC1, AC2). It holds:
+  - **Format**: the heading `## Model Used`, then a five-column Markdown
+    table `| Stage | Runner | Model | Effort | How known |` with one row per
+    entry. The Model cell is the model identifier in backticks for Reported by
+    runner and Configured entries, or `Unknown (<reason>)` for Unknown
+    entries. The Effort cell is the effort or `not reported`. The How known
+    cell is one of the display labels `Reported by runner`, `Configured` or
+    `Unknown`. Cells cannot contain `|`, a backtick (outside the Model cell's
+    own pair) or a line break.
+  - **Stage names** used by this item: `Implementation`, `Review fix`,
+    `CI fix`, `Resume` and `Backport`. #2316 will add `Spec` and `Plan`. The
+    format accepts any single-line stage name, so later stages need no format
+    change.
+  - **Per-runner rules** table (AC2):
+    - **Claude Code**: Reported by runner when the session states its exact
+      model ID. Otherwise Configured from an exact model ID in the agent file
+      or the `--model` option. The template's agent files use the aliases
+      `opus`, `sonnet` and `haiku`; an alias or family name is not an exact
+      pin, so it gives Unknown, with the alias named in the reason
+      (spec-review suggestion carried from #2317).
+    - **Cursor**: Configured from the resolved agent file's `model:` value
+      when it is an exact ID. `auto` or `inherit` gives Unknown, with the
+      setting in the reason. A model ID that encodes an effort (such as
+      `claude-opus-5-5-high`) is recorded unchanged, and that effort goes in
+      the Effort cell as explicitly set.
+    - **Codex**: Configured from the model selected for the task or profile.
+      A skill's tier is not a model and gives Unknown, with the tier in the
+      reason.
+    - **DSH**: Reported by runner, from the provider and model the parent
+      dispatched and passed to the child. The child gives Unknown with the
+      reason "parent did not pass the dispatched model" when the parent did
+      not pass one, or when the dispatch fell back to the inherited session.
+    - **Any other runner**: Reported by runner when the runtime states it,
+      Configured when the invocation pins it, Unknown otherwise.
+  - **Never guess, Effort, Informational only, No private data, Contributors
+    are appended**: the spec's rules, restated once as operational
+    instructions. The informational rule names #2110 as the owner of any
+    enforcement.
+  - **Contributor identity**: stage, runner and model compared
+    case-insensitively for stage and runner and exactly for the model ID. All
+    Unknown entries compare as the one model `Unknown`. How known is never
+    compared.
+  - **Helper usage**: a `bash-zsh` example for each D2 subcommand, plus the
+    PR-body update recipe that D4 uses: run `add`, and only on
+    `MODEL_USED_RESULT=created` or `appended` run `pr-ownership-guard.sh`
+    and then `gh pr edit --body-file`.
+- [ ] **D2 — Helper**: new `scripts/development-workflow/model-used-section.py`.
+  It uses the standard library only, is started as `python3 -I -B`, reads no
+  workflow configuration and has no network access except `read --pr`, which
+  calls `gh pr view <n> --json body` (AC3–AC5). Subcommands:
+  - `render --stage S --runner R --how-known reported|configured|unknown
+    [--model M] [--effort E] [--reason T]` prints the heading, the table
+    header and one row.
+    - Reported/configured require `--model` and refuse `--reason`.
+    - Unknown refuses `--model` and requires `--reason`.
+    - `--effort` defaults to `not reported`.
+    - Any other How known value, an empty value or a forbidden character is a
+      usage error with exit `2` and nothing on stdout.
+  - `add --body-file PATH|- [same entry options]` prints the full updated
+    body on stdout and one line `MODEL_USED_RESULT=created|appended|unchanged`
+    on stderr, with exit `0`.
+    - `created`: the body has no section; one section holding only the new
+      entry is appended after a blank line.
+    - `appended`: the row is added as the last table row; the rest of the body
+      is byte-identical apart from line-ending normalization.
+    - `unchanged`: an entry with the same identity exists; the body is printed
+      as read.
+    - An unreadable section exits `3`, prints `MODEL_USED_RESULT=unreadable`
+      and `MODEL_USED_REASON=<code>` on stderr and nothing on stdout, so a
+      caller cannot write a half-edited body.
+  - `read --body-file PATH|- | --pr N [--repo OWNER/NAME]` prints one JSON
+    object `{"result": "recorded"|"not_recorded"|"unreadable", "reason":
+    <code or null>, "entries": [...]}` and exits `0` for all three results.
+    - Each entry is `{"stage","runner","model","effort","howKnown",
+      "unknownReason"}`, where `model` is `null` for Unknown and `howKnown` is
+      the code value.
+    - A `gh` failure exits `4` with a one-line error. It is never reported as
+      `not_recorded`.
+  - **Parsing rules** (parser-risk; see the addendum below):
+    - `\r\n` is normalized to `\n` on input.
+    - Headings are recognized only outside fenced code blocks (backtick or
+      tilde fences, with a closing fence of at least the opening length).
+    - The section starts at a line that is exactly `## Model Used` (trailing
+      spaces allowed). It ends at the next ATX heading of level 1 or 2
+      outside a fence, or at the end of the body.
+    - Zero headings means `not_recorded`. Two or more means `unreadable` with
+      reason `duplicate_heading`.
+    - Inside the section, only blank lines, the exact header row, one
+      separator row (five cells of `-`/`:`) and data rows are allowed.
+      Anything else gives `unreadable`, with reason `unexpected_content`,
+      `bad_header`, `bad_row` or `empty_table`.
+    - A data row with a How known label outside the three, or a Model cell
+      that does not match its How known value, gives `bad_row`.
+
+### Infrastructure / Configuration
+
+- [ ] **D3 — Protocol 03** (`docs/workflow/development-workflow/protocols/03-implement-development-protocol.md`, AC6):
+  - Add `## Model Used Section` directly after `## PR Ownership Guard` (V9).
+    It is the protocol's one statement that every PR this protocol opens, on
+    Paths 1–4 and the hotfix backport, carries the section rendered with D2.
+    It covers product-repository PRs opened through the cross-repository flow
+    in `workflow_hub` mode, and points to D1 for the rules.
+  - Path 1 Step 8 and Path 2 step 12 description lists: add one bullet,
+    "Model Used section (see [Model Used Section](#model-used-section))". Path
+    3 and Path 4 inherit Path 1's structure (V9), so they need no list edit.
+  - Pre-Submission Self-Review Pass: add a check line, "the PR description
+    carries the Model Used section".
+  - Hotfix backport (V9, line 2175): change the `bash-zsh` snippet to build
+    the body in a private scratch file. It appends
+    `model-used-section.py render --stage Backport …` and passes
+    `--body-file`. The snippet keeps its shell contract marker and its
+    post-create base assertion.
+- [ ] **D4 — Protocol 91 and Protocol 93** (AC8):
+  - Protocol 91: add `### Model Used entry after pushing to an open
+    implementation PR` at the end of Step 3, before `## Step 3.5`. It states
+    the D1 rule's trigger and scope, which is the Rule 6 statement in
+    "Factual claim evidence". It points to D1's recipe and adds that an
+    `unreadable` result is recorded in the Work Item Runner summary and never
+    stops the run.
+  - Protocol 91: add one-line references to that subsection in the Step 7a
+    "Multi-reviewer execution rules" paragraph, where the parent applies
+    fixes, and in Step 8's `red` row. Add one in Step 5 Resume Rules for
+    resumed pushes.
+  - Protocol 93: add a one-line pointer at the end of `### Inline fix rule
+    (attempt before sub-agent dispatch)`.
+- [ ] **D5 — Protocol 06**
+  (`docs/workflow/development-workflow/protocols/06-retrospective-protocol.md`,
+  AC9): Step 2a gains an extraction bullet. For each PR, run
+  `model-used-section.py read --pr <n>` and report its entries, "not
+  recorded", or "unreadable (<reason>)". PRs merged before this feature are
+  expected to be "not recorded". When it is useful, the retrospective relates
+  models to review rounds. No new metrics-block field is added.
+- [ ] **D6 — Mirror surfaces** (AC7, AC8). Short pointer bullets only: none
+  restates D1. The paired files stay identical (V3, V5, V6).
+  - Developer / implementer, on open and resume (V2, V3):
+    - `.claude/agents/developer.md`
+    - `.cursor/agents/developer.md`
+    - `.agents/skills/workflow-implementer/SKILL.md`
+    - `.codex/skills/workflow-implementer/SKILL.md`
+    - `.cursor/commands/implement-development.md`
+  - Code reviewer, on fix pushes (V4, V5):
+    - `.claude/agents/code-reviewer.md`
+    - `.cursor/agents/code-reviewer.md`
+    - `.agents/skills/workflow-code-reviewer/SKILL.md`
+    - `.codex/skills/workflow-code-reviewer/SKILL.md`
+    - `.cursor/commands/review-code.md`
+  - Cross-repository flow:
+    `docs/workflow/development-workflow/cross-repo-pr-flow.md`, one sentence
+    next to the `open-product-pr.sh --body-file` usage.
+  - Model configuration: `docs/workflow/development-workflow/agent-model-config.md`,
+    one short subsection, "Recording the model in PR bodies", that links D1.
+  - Helper index: `scripts/development-workflow/README.md`, a
+    `### model-used-section.py` entry.
+- [ ] **D7 — No enforcement** (AC10): no change to `REVIEW.md`,
+  `pr-review-loop.sh`, `apply-readiness-labels.sh`, the Step 8a checklist,
+  `run-epic-delegated-gate.sh`, CI workflows or `.ai-dev-workflow.yaml`. The
+  smoke runbook checks this (AC10 step).
+
+---
+
+## Testing Strategy
+
+**Test types**: Unit (helper), smoke (runbook), manual (this PR's own
+section, AC11).
+
+**Key scenarios to test**:
+
+1. `render` for each How known value and each refused combination (AC3).
+2. `add`: created, appended and unchanged results, including a
+   different-stage same-model entry and two Unknown entries in one stage. A
+   body with two headings or bad rows stays byte-identical and exits `3`
+   (AC4).
+3. `read`: recorded, not recorded, unreadable, a heading inside a code fence,
+   and a CRLF body (AC5).
+4. Docs: the D3–D6 edits exist and agree with D1, checked by the smoke
+   runbook's grep steps (AC6–AC9). No gate references the section (AC10).
+
+**Coverage intent**: the new suite
+`scripts/development-workflow/tests/test-model-used-section.sh` (named by V10,
+with `# covers:` for the helper) exercises:
+
+- every `render` validation branch, once each;
+- every `add` result, plus the unreadable refusal;
+- every `read` result and every parser edge case in the addendum below, once
+  each.
+
+That is one case per branch or edge case, proportionate to one small helper.
+The enumerations below are indicative. Each parser case is also a planted
+proof at input level: the PR body records, for a fixture line, the outcome
+with the violation present and with it removed. The local AI reviewer expects
+this evidence for a new check.
+
+**Smoke test runbook**: `docs/testing/workflow/2111-model-used-pr-body.smoke-test.md`
+
+**Regression suite**: none beyond the unit suite; the repository has no e2e
+regression suite for documentation helpers.
+
+### Parser-risk addendum
+
+Edge-case enumeration (indicative), with one unit case each in
+`test-model-used-section.sh`:
+
+- Boundary variants:
+  - `## Model Used` with trailing spaces: recognized.
+  - `### Model Used`, `## Model used` or `##Model Used`: not recognized, so
+    `not_recorded`.
+  - The section is the last thing in the body with no trailing newline:
+    recognized.
+- Negative look-alikes:
+  - `## Model Used` inside a backtick fence, or inside a tilde fence closed by
+    a longer fence: ignored.
+  - A table with the same columns under another heading: ignored.
+- Multiple occurrences: two real headings give `unreadable
+  duplicate_heading`. One real heading plus one inside a fence gives
+  `recorded`.
+- Nested or overlapping constructs:
+  - A level-3 heading inside the section gives `unexpected_content`.
+  - A level-2 heading ends the section.
+  - Prose after the table gives `unexpected_content`.
+- Rows:
+  - A missing separator gives `bad_header`. A header row alone gives
+    `empty_table`.
+  - Wrong cell count, a How known label outside the three, or a Model cell
+    that does not match How known gives `bad_row`.
+  - A CRLF body is normalized, and the `add` output uses `\n`.
+
+No suppression directives exist, so suppression semantics are not applicable.
+
+---
+
+## Seed Data
+
+Not applicable. The helper works on PR-body text. The unit and smoke fixtures
+are inline here-documents.
+
+---
+
+## Documentation Updates
+
+The D3–D6 file edits above are the documentation work. No project docs under
+`docs/project/` change. `AGENTS.md` is unchanged: it lists workflow commands,
+not helper contracts.
+
+---
+
+## Risks & Mitigations
+
+| Risk | Likelihood | Impact | Mitigation |
+| --- | --- | --- | --- |
+| A merge conflict with #2311 in Protocol 91 | Med | Low | The D4 subsection sits in Step 3, away from #2311's hunks. Rebase onto fresh `develop` before opening the PR. |
+| Agents record the parent's model or a tier as a model | Med | Med | D1's per-runner table and the never-guess rule; Unknown is always available |
+| A human edit makes the section unreadable and blocks a later `add` | Low | Low | `add` exits `3` without writing; D4 records it and continues; nothing blocks |
+| The informational section is read as a gate | Low | Med | D7, and AC10's smoke step |
+
+---
+
+## Code Samples
+
+None. The section format in D1 is the contract; the implementation PR holds
+the code.
+
+---
+
+## Implementation Order
+
+1. Refresh the feature branch onto fresh `origin/develop` and re-check the
+   Cross-Cutting Operational Assumption rows (`Still valid` before edits).
+2. D2 helper and the D2/addendum unit suite. Commit.
+3. D1 shared definition. Commit.
+4. D3 Protocol 03, including the backport snippet. Run
+   `python3 scripts/lint/workflow-shell-snippet-lint.py --base-ref origin/develop`
+   and `python3 scripts/lint/workflow-shell-guard-lint.py --base-ref origin/develop`.
+   Commit.
+5. D4 Protocol 91 and 93 and D5 Protocol 06. Commit.
+6. D6 mirror surfaces, keeping the pairs identical (V3, V5, V6). Commit.
+7. Smoke runbook updates for anything the implementation changed. Run the
+   markdown lints from `AGENTS.md`.
+8. Add `changelog.d/2111.added.model-used-pr-body.md` with a single bullet in
+   the project format: `- **Record the model used in implementation PR
+   bodies** (#2111): …`. It names #2316 as the follow-up for spec and plan
+   PRs.
+9. Open the implementation PR with its own `## Model Used` section, rendered
+   with D2 (AC11). The body states the #2316 split and carries the planted
+   proof table.
