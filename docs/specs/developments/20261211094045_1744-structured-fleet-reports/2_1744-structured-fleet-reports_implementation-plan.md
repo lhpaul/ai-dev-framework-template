@@ -491,7 +491,7 @@ on 2026-12-11. Fleet sources were read at lhpaul/dev-fleet `develop`
 | V18 | Changelog fragment form | `cat changelog.d/1449.added.expected-merge-risk-confirmation.md` | `- **Bold Title** (#N): description`, file `<issue>.<kind>.<slug>.md` |
 | V19 | Design assets | `gh issue view 1744 --json body --jq .body \| grep -i "design assets"`; `ls docs/specs/developments/20261211094045_1744-structured-fleet-reports/` | no heading; no `assets/` folder; the runbook has no fidelity step |
 | V20 | Open pull requests in this repository | `gh pr list --state open --json number,headRefName,baseRefName`; `gh pr view 2306 --json files` at 2026-12-11T13:34Z | one open PR, #2306 (`implementation-plan/2213-smoke-design-review-declared-states`), touching only its own plan and runbook |
-| V22 | Suites selected for the planned changed paths | `select-test-suites.sh --changed-files <scratch file listing every path in Layer-by-Layer Changes>` at `fc5e9bd5` | every V14 suite plus the suites whose `# covers:` declarations match the other planned paths: Protocols 90/91, `changelog.d/` and new `tests/test-*` files (among them `test-protocol-91-readiness-checklist.sh`, `test-step7a-surface-consistency.sh`, `test-run-bounded-prelude.sh`, `test-changelog-fragments.sh`, `test-check-sync-manifest-coverage.sh`); `test-fleet-report.sh` is not yet selected because it does not exist. Implementation Order step 6 re-derives and runs the full selection |
+| V22 | Suites selected for the planned changed paths | `select-test-suites.sh --changed-files <scratch file listing every path in Layer-by-Layer Changes>` at `fc5e9bd5` | every V14 suite plus the suites whose `# covers:` declarations match the other planned paths: Protocols 90/91, `changelog.d/` and new `tests/test-*` files (among them `test-protocol-91-readiness-checklist.sh`, `test-step7a-surface-consistency.sh`, `test-run-bounded-prelude.sh`, `test-changelog-fragments.sh`, `test-check-sync-manifest-coverage.sh`); `test-fleet-report.sh` is not yet selected because it does not exist. Implementation Order step 8 re-derives and runs the full selection on the final diff |
 | V23 | Existing sanitizer behavior | `printf '%s' <sample> \| python3 scripts/development-workflow/workflow-config-resolver.py redact-text` on each sample below | Changes `password: x`, `token=abc123`, `Authorization: Bearer ...`, URL `user:pass@`, `ghp_...`, `sk-proj-...`, `xoxb-...`; leaves `risk-low and ask-first`, `- Tokens used: 1234`, `- Secrets: none needed`, `missing_required_secret_or_permission`, `RUN_ITEM_POLICY_CONFIRMED=1`, a GitHub pull URL and other summary lines unchanged; also changes ordinary wording: `Added basic tests`, `the basic flow works`, `bearer of news`, `scripts like sk-learn`, `Fixed the api_key: handling`, `- Token: rotated in #1744`; the function's docstring states it never reads configuration |
 | V21 | Open pull requests on the Fleet contract files | `gh pr list --repo lhpaul/dev-fleet --state open`; `gh pr view <n> --repo lhpaul/dev-fleet --json files` filtered on `agent-report\|start-prompt\|cli/commands/notify\|telegram/handler`; `gh pr diff 265 --repo lhpaul/dev-fleet` at 2026-12-11T13:34Z | one open PR, lhpaul/dev-fleet#265 (head `f705f148`), changes only `closeConvention` in `start-prompt.ts` (line sessions: send the decision as an Agent Report v1 first, then `fleet blocked`); `notifyConvention`, the start sentence and `Agent Report v1` wording are untouched |
 
@@ -633,7 +633,7 @@ the same surfaces is `Stale or conflicting` and stops before file edits.
       (written in this plan PR; updated in the implementation PR if the
       helper's output wording differs).
 - [ ] `changelog.d/1744.added.structured-fleet-reports.md` (implementation PR
-      only; literal in Implementation Order step 8).
+      only; literal in Implementation Order step 7).
 
 ### Infrastructure / Configuration
 
@@ -906,24 +906,27 @@ None. T1 uses inline inputs; T2 builds disposable repositories and a stub
 5. Edit the entry surfaces listed in D10; confirm
    `diff .agents/skills/workflow-item-orchestrator/SKILL.md .codex/skills/workflow-item-orchestrator/SKILL.md`
    prints nothing. Commit.
-6. Feed the branch's changed paths (`git diff --name-only origin/develop...HEAD`)
-   to `bash scripts/development-workflow/select-test-suites.sh --changed-files -`,
-   confirm `test-fleet-report.sh` and every V14 and V22 suite are selected, and
-   run every selected suite; then run
-   `python3 scripts/lint/workflow-shell-snippet-lint.py --base-ref origin/develop`.
-7. Update `scripts/development-workflow/README.md` (Documentation Updates) and,
+6. Update `scripts/development-workflow/README.md` (Documentation Updates) and,
    if the helper's wording differs from the runbook, the runbook; walk the
    runbook with the stub. Commit.
-8. Add `changelog.d/1744.added.structured-fleet-reports.md` with exactly:
+7. Add `changelog.d/1744.added.structured-fleet-reports.md` with exactly:
 
    ```markdown
    - **Runs started by Fleet send a structured report** (#1744): when Fleet started the session, `/run-item` and `/run-items` now end with one Fleet report built from the terminal condition they already name: a state, a blocker exactly when you are needed, up to three options with a recommendation, a short reason, and links to the pull requests and issues. The new `fleet-report.sh` helper keeps the reports within Fleet's limits, keeps a copy of the full run summary under the repository's Git directory and names it in the report, falls back to prose for an older Fleet, retries once with a shorter report when Fleet refuses one as too long, and records the outcome in the summary. Delivery never changes the run's outcome. Runs not started by Fleet are unchanged and no configuration is needed.
    ```
 
    Commit.
+8. After every file change above is committed, feed the branch's final changed paths
+   (`git diff --name-only origin/develop...HEAD`) to
+   `bash scripts/development-workflow/select-test-suites.sh --changed-files -`,
+   confirm `test-fleet-report.sh` and every V14 and V22 suite are selected
+   (including those the changelog fragment selects), and run every selected
+   suite; then run
+   `python3 scripts/lint/workflow-shell-snippet-lint.py --base-ref origin/develop`.
+   Any later file change re-runs this step on the new final diff.
 9. Run markdownlint and the heuristic lint on the changed Markdown files.
 
 **Residual verification**: the implementation PR's evidence before readiness
 is the T1/T2 output, the planted-proof fail/pass pairs,
-the step 6 selected-suite runs, the classifier result for the final
+the step 8 selected-suite runs on the final diff, the classifier result for the final
 changed-file list (expected `medium`, V8), and the D10 surface diff, which must show exactly the files D10 lists.
