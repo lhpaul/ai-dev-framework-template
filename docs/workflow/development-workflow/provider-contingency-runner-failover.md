@@ -44,6 +44,57 @@ fixer agent and do not label the PR `needs-fixes` solely for this result. Wait
 for quota reset or add review capacity, then rerun the reviewer loop against the
 same PR head.
 
+### Swapping a reviewer platform
+
+When a reviewer stays unavailable, the usual move is to swap it for another
+platform in `review.on_draft.github` or `review.on_ready.github`. Check two
+things before you make the change.
+
+**Where the change takes effect.** `pr-review-loop.sh` reads the shared
+`.ai-dev-workflow.yaml` from the pull request's base branch, then applies the
+review lists in `.ai-dev-workflow.local.yaml`. A shared change committed only on
+the pull request's own branch does not change the reviewers that pull request
+gets. Make the swap on the base branch, or as a local override.
+
+**Expensive reviewers need the local reviewer.** `codex-github` is the only
+expensive reviewer today; Protocol 93 keeps the list. An expensive reviewer
+needs `local-ai-reviewer` in `review.on_draft.github` or
+`review.on_ready.github` of that effective configuration. It runs only after
+`local-ai-reviewer` is clean on the current head, unless you force a single
+run (option 3 below). If you swap to `codex-github` without `local-ai-reviewer`,
+the loop stops on its first evaluation with:
+
+```text
+EXPENSIVE_GATE_RESULT=config_error
+RESULT=escalate
+REASON=expensive_gate_local_reviewer_not_configured
+```
+
+This is a repository configuration error, not a pull request defect. The loop
+spends no deferral budget, does not run `codex-github` and does not mark the
+pull request ready. Re-running the loop unchanged gives the same result. Do not
+dispatch a fixer, and do not apply readiness labels or remove failure labels by
+hand. Pick one way out:
+
+1. Add `local-ai-reviewer` to the effective configuration alongside
+   `codex-github`.
+2. Drop `codex-github`, or pick a reviewer that is not expensive.
+3. For one justified run, set `PR_REVIEW_LOOP_FORCE_EXPENSIVE_REVIEWERS=1` and
+   record the justification on the pull request. The gate then reports
+   `EXPENSIVE_GATE_RESULT=forced`. This is a one-off, not a standing
+   configuration.
+
+A different case is `local-ai-reviewer` configured but with evidence that is
+missing, stale or not clean on the current head. That is not a configuration
+error: the loop defers the expensive reviewer (`REASON=expensive_gate_deferred`)
+within `PR_REVIEW_LOOP_MAX_EXPENSIVE_DEFERRALS` and escalates only at that cap.
+
+The normative contract is Protocol 93's
+[Expensive reviewer gate](protocols/93-automated-reviewer-loop-protocol.md#expensive-reviewer-gate-codex-github).
+The [reviewer platform configuration guide](integrations/pr-review-platform.md#platform-configuration)
+and the [Codex GitHub guide](integrations/codex-github.md#expensive-reviewer-gate)
+describe the same requirement where reviewers are configured.
+
 ---
 
 ## Failure mode 2: Stream timeout or API error
