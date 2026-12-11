@@ -55,7 +55,7 @@ says otherwise.
 | V14 Push sites (Rule 6 discharge points) | `grep -n -i 'push fixes\|push the fix\|push once\|commits and pushes\|address feedback, push\|wait for a push\|applies a fix and pushes\|pushes a fix commit' docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md`, plus the Step 5 heading and the fixer-dispatch block (`grep -n 'When dispatching a fixer agent'`) | Protocol 91 sites that get a pointer: Step 7a multi-reviewer rules (line 2473, "commits and pushes"); Step 7 `needs_fixes` row (2989); Step 7 inline fix rule item 3 (3077) and the fixer-dispatch block (3116); Step 8 `red` row (3368, "wait for a push"); Step 8a exit-4 failure handling (4155, "push fixes, and re-enter Step 8a"), which also covers the Step 8a Check-4 table row (3387) and its `echo` (3982) because all three describe the same fix pass; Step 9 item 4 (4333); Step 5 Resume Rules. Matches covered by an existing pointer and not given their own: line 3041 ("Push the fix commit") is the post-push thread sequence that follows the inline-fix and fixer-dispatch sites; line 619 (`needs-fixes` row in the Step 2 state table) routes to the Step 5 resume path; lines 2606 and 2608 (trivial-fix skip rule, Contexts A and B) describe the same pushes as the Step 7a (2473) and Step 7 `needs_fixes` (2989) pointers; line 3127 is item 4 inside the fixer-dispatch block (3116), which gets the block's own instruction line. Protocol 93 push sites: `### Inline fix rule` and `### Fixer agent batching rule (mandatory)` (post-push SHA check). Code review protocol push site: `grep -n 'Commit and push' docs/workflow/development-workflow/protocols/03-review-implementation-protocol.md` finds line 39, in the "If invoked in a fix loop for a pushed branch or open PR" bullets. |
 | V15 DSH child hand-off today | `sed -n '/^\*\*Resolve, pass, and record\*\*/,/^$/p' docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md` | The parent passes provider, model and effort to the dispatch backend and records the route in the Work Item Runner Summary. Nothing puts the route in the child's handoff, so D4 adds that. `tests/test-dsh-model-routing.sh` covers Protocol 91, `integrations/dsh.md` and `agent-model-config.md`. |
 | V16 PR body edit history (D2 `add --pr`) | `gh api graphql -f query='query{repository(owner:"lhpaul",name:"ai-dev-framework-template"){pullRequest(number:2318){userContentEdits(first:4){totalCount nodes{editedAt diff}}}}}'`, run before and after two body edits made about two seconds apart on this item's own plan PR (2026-12-11) | Nodes are newest first; `last:` returns the oldest. The first node's `diff` equals the current body after `\r\n` normalization, so `diff` holds a revision's full text. The two edits produced two separate nodes (21:31:44 and 21:31:46), so rapid edits by one author are not merged. If GitHub ever merges them, the helper finds no node equal to its write and reports `conflict` (`revision_not_found`); nothing is lost silently. |
-| V17 Edit-history sample (Rule 1) | One inline `gh api graphql -f query='query{repository(owner:"lhpaul",name:"ai-dev-framework-template"){p2318:pullRequest(number:2318){number body userContentEdits(first:5){totalCount nodes{id editedAt diff}}} …}}'`, with one aliased `pullRequest` per PR #2282–#2318 (30 PRs), run 2026-12-11 | 22 PRs have history; 87 nodes were examined; one variant (see Rule 1). PRs, with total revisions and newest node: #2318 (22, `UCE_lAHORWAxaM8AAAABnn3HNc8AAAABTsZy-A`), #2317 (2, `UCE_lAHORWAxaM8AAAABnnlQfs8AAAABTrQg9g`), #2314 (4, `UCE_lAHORWAxaM8AAAABnjp7Ps8AAAABTnHaEQ`), #2311 (3, `UCE_lAHORWAxaM8AAAABnhmoz88AAAABTlzoVA`), #2310 (16, `UCE_lAHORWAxaM8AAAABngFzTM8AAAABTkEOUg`), #2309 (7, `UCE_lAHORWAxaM8AAAABnfC8wM8AAAABTiiSUg`), #2307 (3, `UCE_lAHORWAxaM8AAAABndJp1s8AAAABTgY2nA`), #2306 (9, `UCE_lAHORWAxaM8AAAABncs_Tc8AAAABTiiywA`), #2305 (6, `UCE_lAHORWAxaM8AAAABnRJH8c8AAAABTTdEFQ`), #2304 (2, `UCE_lAHORWAxaM8AAAABnPRgWM8AAAABTRAu_Q`), #2303 (34, `UCE_lAHORWAxaM8AAAABnN7c6c8AAAABTSnYvQ`), #2302 (3, `UCE_lAHORWAxaM8AAAABnMsE2M8AAAABTOKD5w`), #2301 (3, `UCE_lAHORWAxaM8AAAABnLSHI88AAAABTNDFMg`), #2300 (9, `UCE_lAHORWAxaM8AAAABnLQKCc8AAAABTP8itw`), #2298 (7, `UCE_lAHORWAxaM8AAAABnImXQ88AAAABTJ2YoQ`), #2296 (9, `UCE_lAHORWAxaM8AAAABnHMKSc8AAAABTLMDeQ`), #2294 (6, `UCE_lAHORWAxaM8AAAABm5VbbM8AAAABS5EDKA`), #2292 (2, `UCE_lAHORWAxaM8AAAABm2KwlM8AAAABS1Eq5Q`), #2291 (4, `UCE_lAHORWAxaM8AAAABm18A_88AAAABS08D6g`), #2288 (3, `UCE_lAHORWAxaM8AAAABmuwLYc8AAAABStpgGg`), #2283 (8, `UCE_lAHORWAxaM8AAAABmEu6zc8AAAABSsH0eg`), #2282 (3, `UCE_lAHORWAxaM8AAAABmCojGc8AAAABR8ec4Q`). #2315, #2313, #2312, #2297, #2295, #2290, #2289 and #2287 have no history. Every examined node is in the committed redacted capture `v17-edit-history-sample.json` in this development folder. |
+| V17 Edit-history sample (Rule 1) | One inline `gh api graphql -f query='query{repository(owner:"lhpaul",name:"ai-dev-framework-template"){p2318:pullRequest(number:2318){number body userContentEdits(first:5){totalCount nodes{id editedAt diff}}} …}}'`, with one aliased `pullRequest` per PR #2282–#2318 (30 PRs), run 2026-12-11 | 22 PRs have history; 87 nodes were examined; one variant (see Rule 1). PRs, with total revisions and newest node: #2318 (22, `UCE_lAHORWAxaM8AAAABnn3HNc8AAAABTsZy-A`), #2317 (2, `UCE_lAHORWAxaM8AAAABnnlQfs8AAAABTrQg9g`), #2314 (4, `UCE_lAHORWAxaM8AAAABnjp7Ps8AAAABTnHaEQ`), #2311 (3, `UCE_lAHORWAxaM8AAAABnhmoz88AAAABTlzoVA`), #2310 (16, `UCE_lAHORWAxaM8AAAABngFzTM8AAAABTkEOUg`), #2309 (7, `UCE_lAHORWAxaM8AAAABnfC8wM8AAAABTiiSUg`), #2307 (3, `UCE_lAHORWAxaM8AAAABndJp1s8AAAABTgY2nA`), #2306 (9, `UCE_lAHORWAxaM8AAAABncs_Tc8AAAABTiiywA`), #2305 (6, `UCE_lAHORWAxaM8AAAABnRJH8c8AAAABTTdEFQ`), #2304 (2, `UCE_lAHORWAxaM8AAAABnPRgWM8AAAABTRAu_Q`), #2303 (34, `UCE_lAHORWAxaM8AAAABnN7c6c8AAAABTSnYvQ`), #2302 (3, `UCE_lAHORWAxaM8AAAABnMsE2M8AAAABTOKD5w`), #2301 (3, `UCE_lAHORWAxaM8AAAABnLSHI88AAAABTNDFMg`), #2300 (9, `UCE_lAHORWAxaM8AAAABnLQKCc8AAAABTP8itw`), #2298 (7, `UCE_lAHORWAxaM8AAAABnImXQ88AAAABTJ2YoQ`), #2296 (9, `UCE_lAHORWAxaM8AAAABnHMKSc8AAAABTLMDeQ`), #2294 (6, `UCE_lAHORWAxaM8AAAABm5VbbM8AAAABS5EDKA`), #2292 (2, `UCE_lAHORWAxaM8AAAABm2KwlM8AAAABS1Eq5Q`), #2291 (4, `UCE_lAHORWAxaM8AAAABm18A_88AAAABS08D6g`), #2288 (3, `UCE_lAHORWAxaM8AAAABmuwLYc8AAAABStpgGg`), #2283 (8, `UCE_lAHORWAxaM8AAAABmEu6zc8AAAABSsH0eg`), #2282 (3, `UCE_lAHORWAxaM8AAAABmCojGc8AAAABR8ec4Q`). #2315, #2313, #2312, #2297, #2295, #2290, #2289 and #2287 have no history. Every examined node is in this plan's "Appendix: V17 edit-history sample". |
 
 Rule outcomes for this plan revision:
 
@@ -85,10 +85,9 @@ Rule outcomes for this plan revision:
     - Saturation: the variant repeated in all 22 PRs, from 2 to 34
       revisions each, so later occurrences added no new variant.
     - Locators: every one of the 87 nodes is listed, with PR number, node
-      id, `editedAt`, `diff` length, first line, a sha256 of the normalized
-      `diff` (and of each PR body at capture) and shape flags, in the
-      committed redacted capture
-      `docs/specs/developments/20261211174104_2111-model-used-pr-body/v17-edit-history-sample.json`.
+      id, `editedAt`, `diff` length, first line and a sha256 prefix of the
+      normalized `diff`, in this plan's "Appendix: V17 edit-history sample"
+      (a redacted capture embedded in the plan itself).
       GitHub lets authors delete revisions from an edit history, so the
       capture, not the live history, is the durable record.
   - **Adequacy rationale**: the design depends on three properties: full
@@ -803,3 +802,113 @@ the code.
 9. Open the implementation PR with its own `## Model Used` section, rendered
    with D2 (AC11). The body states the #2316 split and carries the planted
    proof table.
+
+## Appendix: V17 edit-history sample (redacted capture)
+
+Producer: GitHub GraphQL API, `pullRequest.userContentEdits`, repository
+`lhpaul/ai-dev-framework-template`, captured 2026-12-11 with the V17 query
+(newest five nodes per PR). Each `diff` is redacted for size only, not
+because it is protected. The table keeps its length, the first 16 hex
+digits of the sha256 of the text after `\r\n` is normalized to `\n`, and
+its first line. A reader can re-check a node by hashing its live `diff`
+the same way.
+
+In every row:
+
+- the `diff` is non-null;
+- the `diff` is a full body, opening with the PR body's first line;
+- each node is older than the row above it for the same PR.
+
+The newest node of each PR equalled that PR's body at capture time.
+
+| PR | Revisions | Node id | editedAt | Length | sha256 (16) | First line |
+| --- | --- | --- | --- | --- | --- | --- |
+| #2318 | 22 | `UCE_lAHORWAxaM8AAAABnn3HNc8AAAABTsZy-A` | 2026-12-11T21:50:37Z | 6543 | `e9bbf4196cfd437e` | ## Summary |
+| #2318 |  | `UCE_lAHORWAxaM8AAAABnn3HNc8AAAABTsYKAQ` | 2026-12-11T21:49:04Z | 6543 | `d383f5fda00bec76` | ## Summary |
+| #2318 |  | `UCE_lAHORWAxaM8AAAABnn3HNc8AAAABTsWNJA` | 2026-12-11T21:47:15Z | 6543 | `5a58bf9e65bfed08` | ## Summary |
+| #2318 |  | `UCE_lAHORWAxaM8AAAABnn3HNc8AAAABTsUfOQ` | 2026-12-11T21:45:39Z | 6543 | `31e4e0db73af101d` | ## Summary |
+| #2318 |  | `UCE_lAHORWAxaM8AAAABnn3HNc8AAAABTsRc0w` | 2026-12-11T21:42:57Z | 6543 | `89e49389e866bece` | ## Summary |
+| #2317 | 2 | `UCE_lAHORWAxaM8AAAABnnlQfs8AAAABTrQg9g` | 2026-12-11T20:45:32Z | 5243 | `a06ca854ee64231b` | ## Summary |
+| #2317 |  | `UCE_lAHORWAxaM8AAAABnnlQfs8AAAABTrQg8g` | 2026-12-11T20:42:58Z | 5137 | `997134e6eb5bbe2d` | ## Summary |
+| #2314 | 4 | `UCE_lAHORWAxaM8AAAABnjp7Ps8AAAABTnHaEQ` | 2026-12-11T17:03:23Z | 4095 | `c55103397ce772cb` | ## Summary |
+| #2314 |  | `UCE_lAHORWAxaM8AAAABnjp7Ps8AAAABTnDJGw` | 2026-12-11T17:00:03Z | 3934 | `c5db79e89626114f` | ## Summary |
+| #2314 |  | `UCE_lAHORWAxaM8AAAABnjp7Ps8AAAABTm971w` | 2026-12-11T16:55:50Z | 3934 | `0a617591a562aa5f` | ## Summary |
+| #2314 |  | `UCE_lAHORWAxaM8AAAABnjp7Ps8AAAABTm971A` | 2026-12-11T16:52:27Z | 3810 | `944ce41b35a9977b` | ## Summary |
+| #2311 | 3 | `UCE_lAHORWAxaM8AAAABnhmoz88AAAABTlzoVA` | 2026-12-11T15:57:55Z | 12511 | `1b49588687e6b06c` | ## Summary |
+| #2311 |  | `UCE_lAHORWAxaM8AAAABnhmoz88AAAABTkyGGw` | 2026-12-11T15:07:30Z | 8880 | `29f8f17712adc5f0` | ## Summary |
+| #2311 |  | `UCE_lAHORWAxaM8AAAABnhmoz88AAAABTkyGFA` | 2026-12-11T15:02:37Z | 7249 | `2f69e8fe9bf1fbef` | ## Summary |
+| #2310 | 16 | `UCE_lAHORWAxaM8AAAABngFzTM8AAAABTkEOUg` | 2026-12-11T14:31:47Z | 9148 | `e47b08664b958e18` | ## Summary |
+| #2310 |  | `UCE_lAHORWAxaM8AAAABngFzTM8AAAABTkDS9Q` | 2026-12-11T14:31:03Z | 9148 | `f24477ac5cfb97c2` | ## Summary |
+| #2310 |  | `UCE_lAHORWAxaM8AAAABngFzTM8AAAABTj_dGA` | 2026-12-11T14:27:55Z | 9064 | `1397c1405361fb0d` | ## Summary |
+| #2310 |  | `UCE_lAHORWAxaM8AAAABngFzTM8AAAABTj96yQ` | 2026-12-11T14:26:39Z | 9015 | `5b6cde7b1b92a6e9` | ## Summary |
+| #2310 |  | `UCE_lAHORWAxaM8AAAABngFzTM8AAAABTj5aig` | 2026-12-11T14:23:02Z | 8915 | `72f521be47e5d5d5` | ## Summary |
+| #2309 | 7 | `UCE_lAHORWAxaM8AAAABnfC8wM8AAAABTiiSUg` | 2026-12-11T13:08:57Z | 3701 | `331da39b5bb20807` | ## Summary |
+| #2309 |  | `UCE_lAHORWAxaM8AAAABnfC8wM8AAAABTibjSA` | 2026-12-11T13:03:19Z | 3609 | `f03745168f0101e7` | ## Summary |
+| #2309 |  | `UCE_lAHORWAxaM8AAAABnfC8wM8AAAABTiYMAA` | 2026-12-11T13:00:25Z | 3653 | `3e071f3e5932f6fb` | ## Summary |
+| #2309 |  | `UCE_lAHORWAxaM8AAAABnfC8wM8AAAABTiSvDg` | 2026-12-11T12:55:23Z | 3486 | `b1477fcec191e51d` | ## Summary |
+| #2309 |  | `UCE_lAHORWAxaM8AAAABnfC8wM8AAAABTiLdyg` | 2026-12-11T12:48:53Z | 3296 | `cb5ed29971e0c82b` | ## Summary |
+| #2307 | 3 | `UCE_lAHORWAxaM8AAAABndJp1s8AAAABTgY2nA` | 2026-12-11T11:05:18Z | 21911 | `22e13a9fe9dd8eee` | ## Summary |
+| #2307 |  | `UCE_lAHORWAxaM8AAAABndJp1s8AAAABTgMhCg` | 2026-12-11T10:53:26Z | 18835 | `6276d00aa498c33d` | ## Summary |
+| #2307 |  | `UCE_lAHORWAxaM8AAAABndJp1s8AAAABTgMhCA` | 2026-12-11T10:47:58Z | 18829 | `be0d6ffe0d00e886` | ## Summary |
+| #2306 | 9 | `UCE_lAHORWAxaM8AAAABncs_Tc8AAAABTiiywA` | 2026-12-11T13:09:25Z | 9922 | `3707efb514d86c3c` | ## Summary |
+| #2306 |  | `UCE_lAHORWAxaM8AAAABncs_Tc8AAAABTh6zAQ` | 2026-12-11T12:33:54Z | 9774 | `637c7e07b558bb85` | ## Summary |
+| #2306 |  | `UCE_lAHORWAxaM8AAAABncs_Tc8AAAABThmDLA` | 2026-12-11T12:14:58Z | 9625 | `ed3d2075485052bc` | ## Summary |
+| #2306 |  | `UCE_lAHORWAxaM8AAAABncs_Tc8AAAABTf9zgA` | 2026-12-11T10:40:02Z | 9481 | `d70441f85fe5ea17` | ## Summary |
+| #2306 |  | `UCE_lAHORWAxaM8AAAABncs_Tc8AAAABTf7gfw` | 2026-12-11T10:37:58Z | 9287 | `45dd4d350943725b` | ## Summary |
+| #2305 | 6 | `UCE_lAHORWAxaM8AAAABnRJH8c8AAAABTTdEFQ` | 2026-12-10T21:15:00Z | 8542 | `23e12b89a8339c5b` | ## Summary |
+| #2305 |  | `UCE_lAHORWAxaM8AAAABnRJH8c8AAAABTTT3Mg` | 2026-12-10T21:07:54Z | 8278 | `4af1d81d6e8b4d77` | ## Summary |
+| #2305 |  | `UCE_lAHORWAxaM8AAAABnRJH8c8AAAABTTRMVQ` | 2026-12-10T21:05:51Z | 8167 | `ed9f8daefc2b03ea` | ## Summary |
+| #2305 |  | `UCE_lAHORWAxaM8AAAABnRJH8c8AAAABTTNldg` | 2026-12-10T21:03:09Z | 7730 | `9dca28616274ba6c` | ## Summary |
+| #2305 |  | `UCE_lAHORWAxaM8AAAABnRJH8c8AAAABTS-CIg` | 2026-12-10T20:50:53Z | 7109 | `cf038394cd294bc0` | ## Summary |
+| #2304 | 2 | `UCE_lAHORWAxaM8AAAABnPRgWM8AAAABTRAu_Q` | 2026-12-10T19:13:53Z | 20966 | `9e28da29e5c425e5` | ## Summary |
+| #2304 |  | `UCE_lAHORWAxaM8AAAABnPRgWM8AAAABTRAu-g` | 2026-12-10T19:06:17Z | 18175 | `2f079a114dd5ec5a` | ## Summary |
+| #2303 | 34 | `UCE_lAHORWAxaM8AAAABnN7c6c8AAAABTSnYvQ` | 2026-12-10T20:33:01Z | 21402 | `8c1d6af1ab375410` | ## Summary |
+| #2303 |  | `UCE_lAHORWAxaM8AAAABnN7c6c8AAAABTSkiLg` | 2026-12-10T20:30:49Z | 20991 | `8875be3d5b98eae7` | ## Summary |
+| #2303 |  | `UCE_lAHORWAxaM8AAAABnN7c6c8AAAABTShc1g` | 2026-12-10T20:28:23Z | 20422 | `6e279b7403f30cee` | ## Summary |
+| #2303 |  | `UCE_lAHORWAxaM8AAAABnN7c6c8AAAABTSW9gw` | 2026-12-10T20:20:10Z | 19777 | `2eed919ee831219a` | ## Summary |
+| #2303 |  | `UCE_lAHORWAxaM8AAAABnN7c6c8AAAABTSUDsQ` | 2026-12-10T20:17:55Z | 19379 | `10d93b80421ec6d3` | ## Summary |
+| #2302 | 3 | `UCE_lAHORWAxaM8AAAABnMsE2M8AAAABTOKD5w` | 2026-12-10T16:54:28Z | 8932 | `7701984bbaf04d96` | ## Summary |
+| #2302 |  | `UCE_lAHORWAxaM8AAAABnMsE2M8AAAABTOEb_A` | 2026-12-10T16:50:26Z | 7631 | `5bbf959d0be5239e` | ## Summary |
+| #2302 |  | `UCE_lAHORWAxaM8AAAABnMsE2M8AAAABTOEb9w` | 2026-12-10T16:44:22Z | 5525 | `fbd3f3a4ae3767e5` | ## Summary |
+| #2301 | 3 | `UCE_lAHORWAxaM8AAAABnLSHI88AAAABTNDFMg` | 2026-12-10T16:04:37Z | 5854 | `cab5844a402e79b5` | Closes #1809 |
+| #2301 |  | `UCE_lAHORWAxaM8AAAABnLSHI88AAAABTM_i1A` | 2026-12-10T16:02:18Z | 5854 | `b7e3d9ea82347ee8` | Closes #1809 |
+| #2301 |  | `UCE_lAHORWAxaM8AAAABnLSHI88AAAABTM_izw` | 2026-12-10T15:34:43Z | 4672 | `bd5f9b374dd1bc8d` | Closes #1809 |
+| #2300 | 9 | `UCE_lAHORWAxaM8AAAABnLQKCc8AAAABTP8itw` | 2026-12-10T18:22:38Z | 8622 | `7daa2abd77ac9720` | ## Summary |
+| #2300 |  | `UCE_lAHORWAxaM8AAAABnLQKCc8AAAABTN9IMw` | 2026-12-10T16:45:15Z | 8621 | `6def640415d02c0d` | ## Summary |
+| #2300 |  | `UCE_lAHORWAxaM8AAAABnLQKCc8AAAABTNgAUw` | 2026-12-10T16:24:40Z | 8620 | `defa514b97e38d86` | ## Summary |
+| #2300 |  | `UCE_lAHORWAxaM8AAAABnLQKCc8AAAABTNZufA` | 2026-12-10T16:20:17Z | 8619 | `c22ab1fa5e52c091` | ## Summary |
+| #2300 |  | `UCE_lAHORWAxaM8AAAABnLQKCc8AAAABTNTO4A` | 2026-12-10T16:15:40Z | 8478 | `61f8fa3be4c67cd1` | ## Summary |
+| #2298 | 7 | `UCE_lAHORWAxaM8AAAABnImXQ88AAAABTJ2YoQ` | 2026-12-10T13:39:20Z | 5699 | `679d46ffddcbb910` | Refs #1809 |
+| #2298 |  | `UCE_lAHORWAxaM8AAAABnImXQ88AAAABTJx9XQ` | 2026-12-10T13:35:55Z | 5699 | `f96f6d7179af71cf` | Refs #1809 |
+| #2298 |  | `UCE_lAHORWAxaM8AAAABnImXQ88AAAABTJuhLw` | 2026-12-10T13:33:17Z | 5699 | `93d82d426bd037bf` | Refs #1809 |
+| #2298 |  | `UCE_lAHORWAxaM8AAAABnImXQ88AAAABTJq6pw` | 2026-12-10T13:30:33Z | 5699 | `309613c598439054` | Refs #1809 |
+| #2298 |  | `UCE_lAHORWAxaM8AAAABnImXQ88AAAABTJmZIw` | 2026-12-10T13:27:03Z | 5601 | `0e407b3965c22389` | Refs #1809 |
+| #2296 | 9 | `UCE_lAHORWAxaM8AAAABnHMKSc8AAAABTLMDeQ` | 2026-12-10T14:41:33Z | 8694 | `47ecb5f0f92a165b` | ## Summary |
+| #2296 |  | `UCE_lAHORWAxaM8AAAABnHMKSc8AAAABTLKzOw` | 2026-12-10T14:40:40Z | 8555 | `8f3e0aa30818c393` | ## Summary |
+| #2296 |  | `UCE_lAHORWAxaM8AAAABnHMKSc8AAAABTKbNuA` | 2026-12-10T14:06:58Z | 8525 | `123305b8e9e34dda` | ## Summary |
+| #2296 |  | `UCE_lAHORWAxaM8AAAABnHMKSc8AAAABTKZVxA` | 2026-12-10T14:05:37Z | 8185 | `78ffb937195f2ca1` | ## Summary |
+| #2296 |  | `UCE_lAHORWAxaM8AAAABnHMKSc8AAAABTISENQ` | 2026-12-10T12:19:37Z | 8094 | `3f189897e265fb39` | ## Summary |
+| #2294 | 6 | `UCE_lAHORWAxaM8AAAABm5VbbM8AAAABS5EDKA` | 2026-12-09T20:57:25Z | 7540 | `053d564d590117cc` | Implementation plan for #2276 (head-boun |
+| #2294 |  | `UCE_lAHORWAxaM8AAAABm5VbbM8AAAABS5AOlg` | 2026-12-09T20:54:26Z | 7540 | `6ea44ccdb59ed185` | Implementation plan for #2276 (head-boun |
+| #2294 |  | `UCE_lAHORWAxaM8AAAABm5VbbM8AAAABS44xqg` | 2026-12-09T20:48:38Z | 7163 | `460c4e73f1e7ef0f` | Implementation plan for #2276 (head-boun |
+| #2294 |  | `UCE_lAHORWAxaM8AAAABm5VbbM8AAAABS4yJsg` | 2026-12-09T20:43:22Z | 6773 | `08c3325fa44c656c` | Implementation plan for #2276 (head-boun |
+| #2294 |  | `UCE_lAHORWAxaM8AAAABm5VbbM8AAAABS4sEvQ` | 2026-12-09T20:38:31Z | 6773 | `0aa76eb4c73145e3` | Implementation plan for #2276 (head-boun |
+| #2292 | 2 | `UCE_lAHORWAxaM8AAAABm2KwlM8AAAABS1Eq5Q` | 2026-12-09T17:41:32Z | 4831 | `42364a393920a2df` | ## Summary |
+| #2292 |  | `UCE_lAHORWAxaM8AAAABm2KwlM8AAAABS1Eq4w` | 2026-12-09T17:38:06Z | 3124 | `2f74cfb3ba2d79ab` | ## Summary |
+| #2291 | 4 | `UCE_lAHORWAxaM8AAAABm18A_88AAAABS08D6g` | 2026-12-09T17:34:53Z | 5921 | `13ef73d5126710e9` | ## Summary |
+| #2291 |  | `UCE_lAHORWAxaM8AAAABm18A_88AAAABS04djw` | 2026-12-09T17:32:17Z | 5815 | `6496506fd92e6b9c` | ## Summary |
+| #2291 |  | `UCE_lAHORWAxaM8AAAABm18A_88AAAABS00cXQ` | 2026-12-09T17:29:15Z | 5563 | `458ff752d92e15d4` | ## Summary |
+| #2291 |  | `UCE_lAHORWAxaM8AAAABm18A_88AAAABS00cWg` | 2026-12-09T17:25:44Z | 4968 | `feba12042b6a0355` | ## Summary |
+| #2288 | 3 | `UCE_lAHORWAxaM8AAAABmuwLYc8AAAABStpgGg` | 2026-12-09T11:49:50Z | 5940 | `114eae0065bb30dd` | ## Summary |
+| #2288 |  | `UCE_lAHORWAxaM8AAAABmuwLYc8AAAABStUgvQ` | 2026-12-09T11:31:21Z | 4359 | `c5ee30ef0194f14f` | ## Summary |
+| #2288 |  | `UCE_lAHORWAxaM8AAAABmuwLYc8AAAABStUgtw` | 2026-12-09T11:25:35Z | 2417 | `bde9f27aedc40420` | ## Summary |
+| #2283 | 8 | `UCE_lAHORWAxaM8AAAABmEu6zc8AAAABSsH0eg` | 2026-12-09T10:27:52Z | 22617 | `af6e52788d2f0e81` | Closes #2208 |
+| #2283 |  | `UCE_lAHORWAxaM8AAAABmEu6zc8AAAABSELODQ` | 2026-12-07T20:14:13Z | 21239 | `b023218db9494607` | Closes #2208 |
+| #2283 |  | `UCE_lAHORWAxaM8AAAABmEu6zc8AAAABSEKB1w` | 2026-12-07T20:13:19Z | 20471 | `058b9a10897612c5` | Closes #2208 |
+| #2283 |  | `UCE_lAHORWAxaM8AAAABmEu6zc8AAAABSBVhXg` | 2026-12-07T17:53:16Z | 18999 | `7821e339175ec372` | Closes #2208 |
+| #2283 |  | `UCE_lAHORWAxaM8AAAABmEu6zc8AAAABSBTwQA` | 2026-12-07T17:51:53Z | 18367 | `0c6b3614d83e635f` | Closes #2208 |
+| #2282 | 3 | `UCE_lAHORWAxaM8AAAABmCojGc8AAAABR8ec4Q` | 2026-12-07T14:11:50Z | 4587 | `36699ed52ec50a9c` | ## Summary |
+| #2282 |  | `UCE_lAHORWAxaM8AAAABmCojGc8AAAABR8WwYg` | 2026-12-07T14:06:40Z | 3916 | `411f348d386d7904` | ## Summary |
+| #2282 |  | `UCE_lAHORWAxaM8AAAABmCojGc8AAAABR8WwWw` | 2026-12-07T14:06:27Z | 3913 | `1398ba08b766bb13` | ## Summary |
+
+PRs with no history at capture: #2315, #2313, #2312, #2297, #2295, #2290, #2289 and #2287.
