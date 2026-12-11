@@ -61,6 +61,10 @@ has knowingly chosen a one-off forced run and recorded why on the pull request.
 
 - A swap can be made in the shared repository configuration or in a local
   override. The precondition applies to the effective configuration either way.
+- The loop reads the shared configuration from the pull request's base branch,
+  plus any local override. A shared-configuration change committed only on the
+  pull request's own branch does not change what the loop sees for that pull
+  request.
 
 ---
 
@@ -85,8 +89,8 @@ forced run is justified on the pull request.
 
 **Information shown**:
 
-- That the stop costs no deferral rounds and that the pull request was not
-  marked ready.
+- That the stop costs no deferral rounds and that the loop did not mark the
+  pull request ready.
 - The same options as Use Case 1.
 
 **Actions available**:
@@ -103,10 +107,10 @@ forced run is justified on the pull request.
 
 ## Business Rules
 
-- The guidance must match the reviewer loop's current behavior. A missing local
-  AI reviewer stops the loop on its first evaluation with a configuration-error
-  escalation. It never defers, and it never escalates by exhausting the deferral
-  budget.
+- The guidance must match the reviewer loop's current behavior. Unless the
+  operator forces the expensive reviewer, a missing local AI reviewer stops the
+  loop on its first evaluation with a configuration-error escalation. It never
+  defers, and it never escalates by exhausting the deferral budget.
 - No workflow document may still say that a missing local AI reviewer leads to
   repeated deferrals until the cap. The issue's original option "let the deferral
   budget run out" no longer exists and must not be offered.
@@ -125,7 +129,9 @@ forced run is justified on the pull request.
 - [ ] AC1: The provider contingency playbook has a section on swapping a reviewer
   platform that states, before any configuration step, that an expensive reviewer
   (Codex GitHub today) needs the local AI reviewer configured in the draft or
-  ready reviewer list of the effective configuration.
+  ready reviewer list of the effective configuration. It also says that the
+  effective configuration is the base branch's shared configuration plus any
+  local override.
 - [ ] AC2: That section names the escalation reason the loop prints when the
   precondition is missing, exactly as the loop prints it, so an operator can find
   the section by searching for it.
@@ -133,16 +139,19 @@ forced run is justified on the pull request.
   replace the expensive reviewer, or force a single justified run. It also says
   that re-running the loop unchanged cannot clear the escalation.
 - [ ] AC4: That section says the stop happens on the first evaluation, spends no
-  deferral budget and leaves the pull request unmarked as ready. It keeps this
+  deferral budget and does not mark the pull request ready. It keeps this
   case separate from a configured local reviewer with stale or missing evidence,
   which still defers.
 - [ ] AC5: The playbook links to the reviewer configuration guide, the Codex
   GitHub guide and Protocol 93 for the full gate contract, and every link
   resolves.
-- [ ] AC6: A repository-wide search of the workflow documentation, agent and
-  command surfaces finds no text saying that a missing local AI reviewer causes
-  deferral until the cap. Historical records (changelog entries, retrospective
-  metrics and earlier development folders) are excluded.
+- [ ] AC6: A search of the workflow documentation (`docs/workflow/`,
+  `docs/testing/workflow/`), `AGENTS.md` and the agent, command and skill
+  surfaces (`.claude/`, `.cursor/`, `.agents/`, `.codex/`) finds no text saying
+  that a missing local AI reviewer causes deferral until the cap, and no text
+  offering "let the deferral budget run out" as a way out. Historical records
+  (changelog entries, retrospective metrics and earlier development folders) are
+  excluded.
 - [ ] AC7: The reviewer configuration guide still states the precondition at the
   point where reviewer lists are configured, consistent with the playbook
   wording. Edit it only if a wording conflict is found.
