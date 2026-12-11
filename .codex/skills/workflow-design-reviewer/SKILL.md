@@ -1,0 +1,64 @@
+---
+name: workflow-design-reviewer
+description: Design review of an implementation PR for Codex and DSH. Acts only when the repository's .ai-dev-workflow.yaml has the design block (HTML Mockup Framework); without it the skill does nothing. Opted in, it reviews the item's declared screen states and posts a Design Review Summary comment (Approved / Needs Revision / Skipped / Blocked).
+---
+
+# Workflow Design Reviewer
+
+Recommended model tier: `balanced`
+
+1. Read `AGENTS.md` for repository-wide rules.
+2. The Work Item Runner invokes this skill from Protocol 91's Design Review
+   Gate (`docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md`,
+   `Declared states (opted-in repositories)`). It passes `PR_NUMBER`,
+   `FRONTEND_FILES` (may be empty), `PREVIEW_URL` (optional),
+   `ARTIFACT_REPO_ROOT`, and `ITEM_SPEC` and `ITEM_PLAN` (a path, or `none`
+   for each).
+3. Read the opt-in first, before anything else: source
+   `scripts/development-workflow/workflow-lib.sh` and run
+   `workflow_design_opt_in "$ARTIFACT_REPO_ROOT"`.
+   - **Not opted in** (`DESIGN_OPT_IN=not_opted_in`): the skill does nothing.
+     Post no comment and return `No review: no design block`. The runner
+     continues as it does today.
+   - **Exit 2 with no output**: stop and report the failed call; never read
+     it as Not opted in.
+   - **Invalid configuration** (`DESIGN_OPT_IN=invalid`): post Blocked naming
+     every `DESIGN_PROBLEM` line, without checking the browser provider.
+   - **Opted in** (`DESIGN_OPT_IN=opted_in`): carry out the whole design
+     review. Follow Protocol 91's `Declared states (opted-in repositories)`
+     subsection and the shared procedure in `.claude/agents/design-reviewer.md`
+     (Steps 0 to 8), whose body `.cursor/agents/design-reviewer.md` mirrors.
+     This includes today's review for an item with no affected screen.
+4. Rules the review keeps (short form; Protocol 91 and
+   [Protocol 04 §3b](../../../docs/workflow/development-workflow/protocols/04-smoke-test-protocol.md#3b-declared-state-steps-opted-in-repositories)
+   are canonical):
+   - Read the declared set, never infer it: run `design-reference-check.sh`
+     on the item's spec and plan at the PR head and use only a current clean
+     result. Declarations that cannot be read are Blocked.
+   - An item with neither a spec nor a plan, or whose check answers No screens
+     affected, is reviewed as today; with no frontend file changed, post
+     nothing and return `No review`.
+   - Open every declaration at every declared viewport with the canonical
+     address `#screen=<screen_id>&state=<state_id>&viewport=<viewport_id>&chrome=off`.
+   - A declared state is reached only when the host page reports
+     `data-mockup-ready="1"`, no `data-mockup-error`, and `data-mockup-screen`,
+     state, viewport and chrome equal the requested ones.
+   - An unreachable design is Blocked, never Approved, and never compared
+     against a substitute.
+   - Open the implementation at the same size and in the declared state, and
+     compare by eye against the declaration's "What changes" note; a
+     difference is Needs Revision. No pixel or comparison tooling.
+   - Console-error and accessibility checks run on every implementation page
+     opened.
+   - With no browser provider or no preview, the verdict is Skipped, naming
+     every declaration not compared.
+   - The comment keeps `## Design Review Summary` and
+     `**Verdict**: <Approved|Needs Revision|Skipped|Blocked>`, and adds a
+     `### Declared states` table (Mockup address, Implementation address,
+     both screenshots side by side, result per declaration and viewport).
+5. Posting the comment is a PR mutation. Verify PR ownership with
+   `scripts/development-workflow/pr-ownership-guard.sh` first, as the shared
+   procedure's Step 7 does.
+6. When `BATCH_CONTEXT=true`, complete the isolation self-check before the first file edit, branch-changing command, commit, push, PR mutation, or tracker mutation: verify `isolation: "worktree"`, expected worktree path, expected branch, artifact repo root, approved base branch, and mutation classification are present; ensure `pwd -P` equals the expected worktree path or begins with the expected worktree path followed by `/` and compare only the expected branch to `git rev-parse --abbrev-ref HEAD`. Stop before mutation on missing metadata, wrong CWD, main-repo CWD, or wrong branch; escalate if mutation may already have occurred outside the assigned worktree.
+
+**Stage-role access denial**: Apply Protocol 91’s stage-role denial report and receiver contract. A reached role’s tool/path denial stops the item; preserve the same owning role and do not use the Work Item Runner inline fallback.
