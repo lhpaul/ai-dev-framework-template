@@ -231,6 +231,7 @@ while IFS= read -r workflow_name; do
     "$legacy_expected_target"
 done <<'WORKFLOW_SKILLS'
 workflow-code-reviewer
+workflow-design-reviewer
 workflow-implementer
 workflow-item-orchestrator
 workflow-orchestrator
