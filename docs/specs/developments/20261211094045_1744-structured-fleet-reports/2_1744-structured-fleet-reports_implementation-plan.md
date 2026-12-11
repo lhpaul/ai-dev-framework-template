@@ -163,8 +163,9 @@ copies it (D10) as the canonical workflow text.
      `<repo>#<number>`;
   2. any other remaining match of `https?://\S*` or of a whitespace-delimited
      token containing a whole-word `t.me` is replaced by `(see full report)`;
-  3. a line whose first non-space character is `/` loses its leading spaces
-     and gets the prefix `- ` (so `  /merge` becomes `- /merge`).
+  3. a line whose first non-whitespace character is `/` loses its leading
+     whitespace and gets the prefix `- ` (so `  /merge` becomes `- /merge`);
+     a `/` after any other character on the line is left untouched.
   After cutting, the Fleet check runs again on every outgoing field; a field
   that fails is cut back to before the first offending match and re-checked
   until it passes (a cut can create `t.me` from `t.mex`; E11).
@@ -360,7 +361,19 @@ using that summary as the full report. When Cursor cannot hand off and
   Work Item Runner Summary
   template gains the optional `Fleet report` line, marked "only when under
   Fleet". Step 1's batch-context paragraph gains one sentence pointing to D9's
-  start check.
+  start check. The subsection also states the run-side fill rules the
+  helper cannot check: the state and blocker come from the terminal
+  condition the run named, through the D3 row, never re-derived from its
+  prose (BR-3); every field is short plain operator wording, aiming at a
+  first screen of about 600 characters, a target that never removes a field
+  (BR-5, BR-9); options appear only when the stop offers a real choice the
+  run would act on, never invented, with the recommendation repeating one
+  option (BR-6, Use Case 2); `links` holds this run's pull requests and
+  issue, plus any pull request or issue the text names, operator-actionable
+  ones first (BR-8); and this report is the run's one report at its terminal
+  condition, so the run sends no separate terminal `fleet notify` of its own
+  (reports Fleet's start convention asks for before the terminal condition
+  are unchanged, BR-2).
 - **Protocol 90**: a new subsection `### Fleet report for the batch` at the end
   of Step 6: the top-level batch run uses Protocol 91's subsection for
   detection, helper calls and recording; it sends one report per batch with
@@ -624,7 +637,7 @@ lines, internal codes, URLs, labels), so the plan is parser-risk.
 | E18 | batch state counts in table order with zero counts omitted; `out_of_scope` is not an input | `3 done, 2 to review, 1 blocked` | `test_batch_state_counts` |
 | E19 | the D8 classification table rows, including an unknown exit-0 reply | each class as tabled | `test_classify_send` |
 | E20 | unknown input key; `scope` missing; batch with `options` | validation problems | `test_unknown_and_misplaced_keys` |
-| E21 | item blocker and batch item blocker holding line breaks; `ét.me` and `x\t/tmp` (tab before `/`) | collapsed to one line each; `ét.me` replaced (ASCII word boundary, as Fleet's JavaScript); the tab-led `/` line prefixed | `test_newlines_collapsed_and_js_boundaries` |
+| E21 | item blocker and batch item blocker holding line breaks; `ét.me`; an option `\t/tmp` (a tab, then `/`, at the start of the field); and `x\t/tmp` (negative: `/` not first) | collapsed to one line each; `ét.me` replaced (ASCII word boundary, as Fleet's JavaScript); `\t/tmp` becomes `- /tmp`; `x\t/tmp` untouched | `test_newlines_collapsed_and_js_boundaries` |
 | E22 | project `smoke-project` and a 64-character slug (valid); `9abc`, `Abc`, a 65-character slug (invalid); link owner `-o`, `o-`, `o--p` (dropped) | as stated | `test_project_slug_and_owner_rule` |
 
 Suppression semantics: not applicable; the helper has no suppression

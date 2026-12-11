@@ -165,7 +165,8 @@ report)`; the reason is at most 400 characters and ends with
 
 **Maps to**: AC9, AC7
 
-1. Run `send` with `$S/review.json`, `--form prose` and a `sent` reply.
+1. Run `echo sent > "$S/stub-replies"`, then `send` as in Step 2 but with
+   `$S/review.json` and `--form prose`.
 
 **Expected result**: `FLEET_REPORT_OUTCOME=prose`. The payload in the call
 log does not start with `{`; its first line is `Ready for your review`, its
@@ -185,7 +186,11 @@ names a project and `command -v fleet` succeeded at start; a run with
 Fleet adds nothing to its summary; the context that ran the start check
 sends, so when Cursor's `/run-item` hands off to `item-orchestrator` the
 `/run-item` context sends after the handoff returns and the subagent sends
-none (`.cursor/commands/run-item.md` says the same).
+none (`.cursor/commands/run-item.md` says the same). Protocol 91 also
+states the fill rules: fields come from the named terminal condition, short
+plain wording aiming at about 600 characters, options only for a real choice,
+the run's own pull requests and issue linked with operator-actionable ones
+first, and no separate terminal `fleet notify` besides this report.
 
 ### Step 10: A failed send never changes the outcome of the run
 
