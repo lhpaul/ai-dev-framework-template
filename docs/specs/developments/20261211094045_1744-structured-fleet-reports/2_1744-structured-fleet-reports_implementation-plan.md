@@ -66,8 +66,10 @@ fleet-report.sh check --input <report.json> [--form structured|prose]
 fleet-report.sh send  --input <report.json> --full-report <file> --form structured|prose [--project <fleet-project>] [--repo-root <dir>]
 ```
 
-- `check` validates the input (D2, D3, D4) and builds the payload (D6) with a
-  placeholder location; it writes no file and runs no command. It prints
+- `check` validates the input (D2, D3, D4) and builds the payload (D6) with
+  the fixed placeholder location `~/.git/workflow-fleet-reports/check.md`
+  (the same length class as a real kept-file name, so the printed size is
+  representative); it writes no file and runs no command. It prints
   `FLEET_REPORT_CHECK=ok` or `FLEET_REPORT_CHECK=invalid`, one
   `FLEET_REPORT_PROBLEM=<text>` line per problem, `FLEET_REPORT_CHARS=<n>`
   and `FLEET_REPORT_REDUCED=none|reason_removed|lines_reduced`, then a line
@@ -156,7 +158,8 @@ copies it (D10) as the canonical workflow text.
   whose first non-whitespace character is `/`). Fleet's check is JavaScript,
   whose `\b` and `trim()` differ from Python defaults, so the helper uses
   `re.ASCII | re.IGNORECASE` for the word boundary and strips all leading
-  whitespace (not only spaces) before the `/` test. Before cutting, in every text
+  whitespace (not only spaces) before the `/` test, using the same character
+  set as JavaScript `trim()`: Python whitespace plus U+FEFF. Before cutting, in every text
   field (state detail, blocker lines, options, recommendation, reason) and in
   the whole prose body:
   1. a GitHub pull request or issue URL of the D5 shape is replaced by
