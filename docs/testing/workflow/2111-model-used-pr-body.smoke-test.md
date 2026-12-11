@@ -105,7 +105,7 @@
    (The `.agents/skills` workflow skills are symlinks to `.codex/skills`, so
    they are not listed separately.)
 3. Check each required location, not just each file. Run
-   `grep -n -B4 "model-used-section" docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md docs/workflow/development-workflow/protocols/93-automated-reviewer-loop-protocol.md docs/workflow/development-workflow/protocols/03-review-implementation-protocol.md`
+   `grep -n -B12 "model-used-section" docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md docs/workflow/development-workflow/protocols/93-automated-reviewer-loop-protocol.md docs/workflow/development-workflow/protocols/03-review-implementation-protocol.md`
    and read the anchor text just above each match. Then run
    `grep -n "render --stage Backport" docs/workflow/development-workflow/protocols/03-implement-development-protocol.md`.
 

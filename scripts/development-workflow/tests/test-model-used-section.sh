@@ -287,12 +287,17 @@ proc, r, final = run_pr(state_for([F], events=[ev("edit", 1, "before", {"inject"
 check("pr: overwritten revision already holds the entry -> restored unchanged, appended",
       r.get("MODEL_USED_RESULT") == "appended" and edits(final) == 2 and live_body(final) == HELD, json.dumps(r))
 
+Y0 = F + "\nNewer edit.\n"
 proc, r, final = run_pr(state_for([], opening=F))
 check("pr: empty history, first edit adds opening node", r.get("MODEL_USED_RESULT") == "created"
       and len(final["revisions"]) == 2, json.dumps(r))
 proc, r, final = run_pr(state_for([], opening=F, first_edit_single=True))
 check("pr: empty history, single node, P taken to be the first read",
       r.get("MODEL_USED_RESULT") == "created", json.dumps(r))
+proc, r, final = run_pr(state_for([], opening=F, first_edit_single=True,
+                                  events=[ev("edit", 1, "after", {"inject": Y0})]))
+check("pr: empty history, a newer differing node above the write -> revision_not_found",
+      r.get("MODEL_USED_REASON") == "revision_not_found", json.dumps(r))
 
 proc, r, final = run_pr(state_for([F], hide_newest={"A": [1]}))
 check("pr: own revision missing on first read, found on re-read",

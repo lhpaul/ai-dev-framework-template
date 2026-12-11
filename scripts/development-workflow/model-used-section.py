@@ -463,7 +463,7 @@ def inspect_history(
                     raise Outcome("conflict", EXIT_CONFLICT, "revision_not_found")
             elif has_next:
                 raise Outcome("conflict", EXIT_CONFLICT, "history_truncated")
-            elif is_first_write and empty_at_start:
+            elif is_first_write and empty_at_start and all(node_text(n) == written for n in nodes):
                 predecessor = first_read
             else:
                 raise Outcome("conflict", EXIT_CONFLICT, "revision_not_found")

@@ -80,7 +80,8 @@ recorded unchanged, and that effort goes in the Effort cell as explicitly set.
   section. Enforcement, if any, belongs to #2110.
 - **No private data.** Record only the runner, the model identifier, the
   effort and the reason. Never record local configuration, file paths,
-  credentials or account details.
+  credentials, API keys, account identifiers, quota details or prompt
+  content.
 - **Contributors are appended, never rewritten.** Each contributor adds its
   own entry. Agents do not edit or remove other entries, and do not correct
   their own entry in this item: the helper reports `unchanged` when the entry
