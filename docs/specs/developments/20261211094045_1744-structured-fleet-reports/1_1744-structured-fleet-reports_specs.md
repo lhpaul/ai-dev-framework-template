@@ -271,9 +271,10 @@ failed Fleet report.
   - **Field limits.** The state, each blocker line, each option and the
     recommendation are at most 200 characters each; the reason is at most
     400 characters; each link label is at most 40 characters. A field longer
-    than its limit is cut to fit and ends with "(see full report)"; a reason
-    is cut before the kept file's location, so it still ends with that
-    location. With at most three options and five links, a single-item
+    than its limit is cut to fit. A cut field other than the reason ends
+    with "(see full report)". A cut reason keeps the kept file's location as
+    its last part: the reason's own text is cut and followed by
+    "(see full report)", then the location. With at most three options and five links, a single-item
     report within these limits always fits under the hard limit (about 1,700
     characters as Fleet renders it, plus at most 280 for its links block).
   - **Batch blocker.** A batch blocker has one line per item that needs the
@@ -423,9 +424,10 @@ form is available and in prose otherwise; it then records the outcome:
       (including a bare `t.me` address) or a line that starts with `/` once
       its leading spaces are ignored, and the links list holds at most five
       GitHub pull request or issue links.
-- [ ] AC6: A field longer than its BR-9 field limit is cut to that limit and
-      ends with "(see full report)", a cut reason still ending with the kept
-      file's location; no report is sent above 3,900
+- [ ] AC6: A field longer than its BR-9 field limit is cut to that limit; a
+      cut field other than the reason ends with "(see full report)", and a
+      cut reason reads as its cut text, then "(see full report)", then the
+      kept file's location; no report is sent above 3,900
       characters, links included; and every field a report carries is still
       present after reduction, except a batch reason removed under BR-9.
 - [ ] AC7: Under Fleet, the full report is kept in a file on the machine,
@@ -441,13 +443,15 @@ form is available and in prose otherwise; it then records the outcome:
 - [ ] AC10: A refused or failed Fleet report does not change the terminal
       condition, and both the printed full report and the kept copy record the
       Fleet report outcome.
-- [ ] AC11: A batch run under Fleet sends exactly one report for the batch,
-      with counts by outcome and a blocker when any item needs the operator;
+- [ ] AC11: A batch run under Fleet that reaches per-item outcomes sends
+      exactly one report for the batch, with counts by outcome and a blocker when any item needs the operator;
       the item runners it dispatches send none. When the report would exceed
       3,900 characters, the reason is removed first; if it still would, the
       blocker keeps as many per-item lines as fit and ends with one line
       saying how many more items need the operator and that the full report
-      lists them.
+      lists them. A batch run that stops before it has any per-item
+      outcome sends exactly one report built from the single-item rows for
+      its own stop.
 - [ ] AC12: A downstream repository that does not use Fleet needs no
       configuration change and sees no behavior change.
 - [ ] AC13: A session whose start convention does not say it runs under Fleet
@@ -461,8 +465,8 @@ form is available and in prose otherwise; it then records the outcome:
       run summary plus the kept file's location and the Fleet report outcome
       (with the failure reason when not delivered); the fixed wording BR-11
       allows is not such a fact.
-- [ ] AC16: A batch run's state counts its items per mapping row with the
-      batch count labels, and a pull request reported as out of scope is
+- [ ] AC16: A batch run that reaches per-item outcomes has a state that
+      counts its items per mapping row with the batch count labels, and a pull request reported as out of scope is
       neither counted nor linked.
 
 ---
