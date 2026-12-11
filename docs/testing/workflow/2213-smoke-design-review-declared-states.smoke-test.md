@@ -265,10 +265,13 @@ both problems, before any browser or provider check. Revert the block.
      and run with `DESIGN_REVIEW_PARITY_ROOT` set to that folder;
    - in that copy, delete the declared-state paragraph from
      `.cursor/agents/design-reviewer.md` and run again;
+   - restore it, delete the paragraph from
+     `.codex/skills/workflow-design-reviewer/SKILL.md` and run again;
    - restore it, delete the paragraph from `.claude/agents/smoke-tester.md`
      and run again;
-   - extract the same paths from `origin/develop` into a second folder and
-     run against it.
+   - extract the same top-level directories (`.claude .cursor .codex .agents
+     docs/workflow`) from `origin/develop` into a second folder and run
+     against it.
 3. Confirm `.agents/skills/workflow-design-reviewer` is a symlink to
    `../../.codex/skills/workflow-design-reviewer`, and that
    `docs/workflow/development-workflow/integrations/dsh.md` lists the skill.

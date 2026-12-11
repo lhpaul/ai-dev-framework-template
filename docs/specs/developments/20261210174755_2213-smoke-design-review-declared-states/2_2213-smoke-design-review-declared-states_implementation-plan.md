@@ -101,6 +101,15 @@ The item's documents are found in its development folder, the one Protocol 03
 reads. "Item documents" means `1_<slug>_specs.md` and
 `2_<slug>_implementation-plan.md` there.
 
+**Invocation inputs and verdict parsing (every invoking row: G2, G3, G5,
+G6).** Whenever a row invokes the design review surface, the runner passes,
+besides Path B's inputs, `ARTIFACT_REPO_ROOT` (the item's artifact repository
+root, BR1) and `ITEM_SPEC` and `ITEM_PLAN` (a path, or `none` for each), so the
+surface's own opt-in read (P5 Step 0, P6 step 4) reads the same repository the
+runner read. The runner then handles the result with the Path B verdict table
+as P7 extends it, whichever row invoked the surface. This is stated in the new
+subsection; Path B's own text is unchanged (BR14).
+
 ### P3 — Reading the declared set (BR2, BR3)
 
 Both stages read the declared set the same way. Protocol 04 §3b states it once
@@ -172,8 +181,9 @@ Both files keep identical bodies (V3). Changes, in step order:
 
 - **Frontmatter `description`.** Add declared states and the Blocked verdict.
 - **Invocation Context.** Add P2 row G6: the runner may invoke the agent with
-  an empty `FRONTEND_FILES`. It passes `ITEM_SPEC` and `ITEM_PLAN` (a path,
-  or `none` for each) and `ARTIFACT_REPO_ROOT`.
+  an empty `FRONTEND_FILES`. On every invocation it passes `ITEM_SPEC` and
+  `ITEM_PLAN` (a path, or `none` for each) and `ARTIFACT_REPO_ROOT` (P2,
+  "Invocation inputs and verdict parsing").
 - **New Step 0, "Read the design opt-in".** Run `workflow_design_opt_in` on
   `ARTIFACT_REPO_ROOT` before Step 1.
   - Not opted in: Steps 1 to 8 run exactly as today.
@@ -194,7 +204,9 @@ Both files keep identical bodies (V3). Changes, in step order:
   open the implementation side at the same size. Record per declaration and
   viewport Matches, Differs (what differs) or Blocked (why). Steps 5.2 and
   5.3 (console errors, axe-core) run on every implementation page opened
-  (BR13).
+  (BR13). A changed frontend file that no declaration covers is listed as an
+  observation, never opened against a guessed screen and never a verdict
+  input (spec Use Case 3; whether it should have been declared is #2212).
 - **Step 6, verdict.** With declarations, apply Protocol 91's decision table
   rows 5 to 8, in order. Without declarations, today's rules.
 - **Step 7, comment.**
@@ -264,7 +276,8 @@ Protocol 91's Path B verdict table gains one row and one scoped sentence:
 
 - **Scoped sentence.** In an opted-in repository, a later `Skipped` does not
   clear an earlier `Blocked` or `Needs Revision`, because it compared nothing.
-  The latest `## Design Review Summary` comment on the PR decides.
+  The latest `## Design Review Summary` comment on the PR whose verdict is not
+  `Skipped` decides the hold; with none, nothing is held.
 - **`No review`** (P2): the runner continues as in Path A.
 - **Unparseable verdict.** In an opted-in repository, a verdict line missing
   or naming none of the four labels holds readiness. The runner invokes the
@@ -357,12 +370,16 @@ the implementation PR description):
    `git archive HEAD <paths> | tar -x -C <tmp>`. Run the suite with
    `DESIGN_REVIEW_PARITY_ROOT=<tmp>`. It must PASS.
 2. **Fail with the rules removed.** In that copy, delete the declared-state
-   paragraph from one design review surface, and separately from one smoke
-   surface. Each run must FAIL and name that file and the missing tokens.
-3. **Fail before the change.** Extract the same paths from `origin/develop`
-   into a second temp root and run the suite. It must FAIL, because no
-   surface carries the rules yet. That proves the check detects their
-   absence.
+   paragraph from one design review agent, separately from the Codex skill
+   `SKILL.md` (the only design review surface the body-identity check does
+   not also guard), and separately from one smoke surface. Each run must
+   FAIL and name that file and the missing tokens.
+3. **Fail before the change.** Extract the same top-level directories
+   (`.claude .cursor .codex .agents docs/workflow`, as in Code Samples) from
+   `origin/develop` into a second temp root and run the suite. Name
+   directories, not the new files, because `git archive` rejects a path that
+   does not exist at that revision. It must FAIL, because no surface carries
+   the rules yet. That proves the check detects their absence.
 
 ### P11 — No tooling, and existing suites (AC12, AC13)
 
@@ -584,7 +601,7 @@ below is workflow documentation, agent and skill surfaces, or tests.
 - [ ] Under `### Design Review Gate (implementation PRs only)`, before
   "Frontend-file detection": new `#### Declared states (opted-in repositories)`
   with:
-  - the P2 routing table;
+  - the P2 routing table and its invocation inputs and verdict parsing;
   - the P3 reading rules;
   - the spec's design review decision table and its notes, verbatim;
   - a pointer to Protocol 04 §3b for opening a declared state;
@@ -688,7 +705,8 @@ enumeration):
   section, and drift between mirrors.
 - **Planted proofs (P10).** Three runs on real file copies: the current
   surfaces pass; the same surfaces with the rules removed from one design
-  review and one smoke file fail; the `origin/develop` surfaces fail. This
+  review agent, the Codex skill or one smoke file fail; the `origin/develop`
+  surfaces fail. This
   proves the suite fails for the defect it guards, not by accident.
 - **No regression (AC13).** The suites P11 names.
 - **Behaviour (AC3, AC4, AC7, AC8, AC10).** The smoke runbook walks the
