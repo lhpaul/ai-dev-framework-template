@@ -158,7 +158,10 @@ Rule outcomes for this plan revision:
     compared.
   - **Helper usage**: a `bash-zsh` example for each D2 subcommand. The
     PR-body update that D4 uses is the single command `add --pr <n>
-    --expected-branch <branch>` (D2). Agents never hand-roll a
+    --expected-branch <branch>` (D2). For a product-repository PR opened
+    through the cross-repository flow, every `--pr` call (`add` and `read`)
+    also passes `--repo OWNER/NAME`; without it `gh` resolves the hub
+    repository. Agents never hand-roll a
     read-modify-edit of the PR body. Each body edit re-runs the advisory
     closing-keyword check, and Step 8 waits for it like any pending run. No
     gate changes.
@@ -167,8 +170,8 @@ Rule outcomes for this plan revision:
     workflow steps append later stays below it.
 - [ ] **D2 — Helper**: new `scripts/development-workflow/model-used-section.py`.
   It uses the standard library only, is started as `python3 -I -B`, reads no
-  workflow configuration and has no network access except `read --pr`, which
-  calls `gh pr view <n> --json body` (AC3–AC5). Subcommands:
+  workflow configuration and has no network access except the `--pr` modes,
+  which call `gh` (and, for `add --pr`, `pr-ownership-guard.sh`) (AC3–AC5). Subcommands:
   - `render --stage S --runner R --how-known reported|configured|unknown
     [--model M] [--effort E] [--reason T]` prints the heading, the table
     header and one row.
@@ -209,14 +212,19 @@ Rule outcomes for this plan revision:
        OWNER/NAME]` (found beside the helper), passing `--repo` through
        whenever the helper got one, so the guard checks the same PR the
        helper reads and writes. Guard exit `1` (`not_owned`) stops with
-       `ownership_refused` (exit `5`). Any other non-zero guard exit, such as
-       `3` (`pr_unresolved`), is a `gh` failure (exit `4`).
+       `ownership_refused` (exit `5`). Guard exit `2` (usage error) is a
+       helper defect: exit `4` with `MODEL_USED_REASON=guard_usage`. Any
+       other non-zero guard exit, such as `3` (`pr_unresolved`), is a `gh`
+       failure (exit `4`, `MODEL_USED_REASON=gh_failed`).
     4. Re-read the live body. When it differs from the body read in step 1,
        a concurrent edit happened: discard the result and start the next
        attempt.
     5. Write with `gh pr edit --body-file`.
-    6. Read the body back and classify it with `read`. When the new entry and
-       every entry present in step 1 are there, report
+    6. Read the body back and classify it with `read`. Survival is checked
+       by contributor identity only (stage, runner, model; D1), so another
+       contributor correcting its own entry's effort or how-known at the same
+       moment is not mistaken for a lost update. When the new entry and
+       every identity present in step 1 are there, report
        `MODEL_USED_RESULT=created|appended`. Otherwise a concurrent writer
        overwrote the edit, and the next attempt re-adds the entry on top of
        the newer body.
@@ -237,6 +245,30 @@ Rule outcomes for this plan revision:
     informational.
 
     How a caller handles a non-zero result is stated once, in D4.
+
+    **Concurrency safety** (Protocol 02 concurrent-event signal: the live PR
+    body is shared mutable state that several agents can write). Each item
+    maps to a Testing Strategy scenario 3 stub-`gh` case:
+    - Shared-state guard: compare-and-retry (step 4) plus identity read-back
+      (step 6), at most three attempts. Cases: changed re-read, lost
+      read-back, `conflict`.
+    - Re-entrancy: each invocation is stateless; it holds no lock, file or
+      process between calls, so two concurrent invocations interact only
+      through the PR body. Case: two interleaved invocations against one stub
+      body both end with their entries present.
+    - Deduplication: an identity match on the live body gives `unchanged` and
+      no write. Case: re-adding an existing entry.
+    - Cleanup at teardown: no listeners or background work. The only
+      temporary file is the private body file passed to `gh pr edit`, removed
+      on every exit path. Case: no file remains in the scratch directory
+      after success, `conflict` or `gh_failed`.
+    - Races at initialization and teardown: not applicable. There is no
+      start-up or shutdown phase; each call is one bounded read-write-read
+      sequence.
+    - Error propagation: exit `0` (created, appended, unchanged), `2` (usage),
+      `3` (unreadable), `4` (`gh_failed` or `guard_usage`), `5`
+      (`ownership_refused`), `6` (`conflict`), each with exactly one
+      `MODEL_USED_RESULT=` stderr line. Case: one per exit code.
   - `read --body-file PATH|- | --pr N [--repo OWNER/NAME]` prints one JSON
     object `{"result": "recorded"|"not_recorded"|"unreadable", "reason":
     <code or null>, "entries": [...]}` and exits `0` for all three results.
@@ -333,7 +365,8 @@ Rule outcomes for this plan revision:
 - [ ] **D5 — Protocol 06**
   (`docs/workflow/development-workflow/protocols/06-retrospective-protocol.md`,
   AC9): Step 2a gains an extraction bullet. For each PR, run
-  `model-used-section.py read --pr <n>` and report its entries, "not
+  `model-used-section.py read --pr <n>` (plus `--repo OWNER/NAME` for a
+  product-repository PR) and report its entries, "not
   recorded", or "unreadable (<reason>)". PRs merged before this feature are
   expected to be "not recorded". When it is useful, the retrospective relates
   models to review rounds. No new metrics-block field is added.
@@ -396,6 +429,12 @@ section, AC11).
      writes);
    - an ownership-guard refusal (exit `5`, no write);
    - a `gh` failure (exit `4`, no write);
+   - a guard usage error (exit `4`, `guard_usage`, no write);
+   - a concurrent self-correction of another entry's effort (identity
+     survives, so `appended` on the first attempt);
+   - two interleaved invocations against one stub body (both entries end
+     present);
+   - no temporary file remains after success, `conflict` or `gh_failed`;
    - `--repo` given: the guard receives the same `--repo`, and every stub
      `gh` call targets that repository.
 4. `read`: recorded, not recorded, unreadable, a heading inside a code fence,

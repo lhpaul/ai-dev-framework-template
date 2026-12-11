@@ -13,8 +13,8 @@
 - [ ] A checkout of this repository on the implementation branch (or on
       `develop` after merge), with `python3` and `git` on `PATH`.
 - [ ] Run every step from the repository root.
-- [ ] Only Step 6 calls GitHub (`gh` authenticated). Step 6 makes one body
-      edit, on this item's own implementation PR.
+- [ ] Only Step 6 calls GitHub (`gh` authenticated). Step 6 makes no body
+      edit: it re-adds an existing entry, which must be `unchanged`.
 
 ---
 
@@ -137,15 +137,16 @@
 **Maps to**: AC11
 
 1. Run `python3 "$H" read --pr <implementation PR number>`.
-2. Run `python3 "$H" add --pr <implementation PR number> --expected-branch <implementation branch> --stage "Review fix" --runner Codex --how-known unknown --reason "smoke test entry"; echo "exit=$?"`, then repeat Step 6.1.
+2. Save the body with `gh pr view <implementation PR number> --json body --jq .body > "$S/live-before.md"`. Run `add --pr <implementation PR number> --expected-branch <implementation branch>` with the stage, runner, model and how-known of the `Implementation` entry from Step 6.1, then `echo "exit=$?"`. Save the body again to `$S/live-after.md` and run `cmp "$S/live-before.md" "$S/live-after.md"`.
 
 **Expected result**:
 
 - Step 6.1 returns `recorded`, with an `Implementation` entry naming the
   runner and model that authored the PR.
-- Step 6.2 prints `exit=0` and `MODEL_USED_RESULT=appended`. The repeated
-  read returns `recorded` with both entries, and the rest of the PR body is
-  unchanged.
+- Step 6.2 prints `exit=0` and `MODEL_USED_RESULT=unchanged`, and `cmp`
+  reports no difference. No contributor that did not author commits is
+  recorded; the write, retry and guard paths are covered by the stub-`gh`
+  suite.
 
 ### Last Step: Clean up
 
