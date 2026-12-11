@@ -172,12 +172,15 @@ summary.
    the items by outcome, a blocker when any item needs the operator, and links
    to the pull requests and issues of the items that need the operator first.
    The blocker has one short line per item that needs the operator, each that
-   item's blocker from the mapping. The one-line reason ends with where the
-   full report is kept, as in Use Case 1.
-3. When the report would exceed the hard limit of the size rule (BR-9), the
-   reason is removed first; if it still would, the blocker keeps as many
-   lines as fit and ends with one line saying how many more items need the
-   operator and that the full report lists them.
+   item's blocker from the mapping. In the structured form, the one-line
+   reason ends with where the full report is kept, as in Use Case 1; in the
+   prose form (Use Case 4), the report has no separate reason and ends with
+   where the full report is kept.
+3. When the report would exceed the hard limit of the size rule (BR-9), a
+   structured report's reason is removed first; if it still would (or, for a
+   prose report, at once), the blocker keeps as many lines as fit and ends
+   with one line saying how many more items need the operator and that the
+   full report lists them.
 
 **Postconditions**: One report per batch, not one per item.
 
@@ -189,6 +192,9 @@ blocked`), blocker, at most five links.
 **Considerations**:
 
 - Item runners that the batch dispatches report to the batch, not to Fleet.
+- A batch that stops before it has any per-item outcome does not count items;
+  it reports its own stop with the single-item rows (see
+  [Terminal condition mapping](#terminal-condition-mapping) and A6).
 
 ### Use Case 4: The run is not under Fleet, or Fleet predates the structured form
 
@@ -280,7 +286,8 @@ failed Fleet report.
   - **Batch blocker.** A batch blocker has one line per item that needs the
     operator. When the report would still exceed the hard limit, the run
     first removes the reason (a structured report only; a prose report has
-    no separate reason and keeps the kept file's location as its last line),
+    no separate reason and still ends with the kept file's location, per
+    BR-10, on a line that does not start with it, per BR-7),
     then keeps only as many per-item lines as fit and ends the blocker with
     one line saying how many more items need the operator and that the full
     report lists them.
@@ -451,8 +458,9 @@ form is available and in prose otherwise; it then records the outcome:
 - [ ] AC11: A batch run under Fleet that reaches per-item outcomes sends
       exactly one report for the batch, with counts by outcome and a blocker when any item needs the operator;
       the item runners it dispatches send none. When the report would exceed
-      3,900 characters, the reason is removed first; if it still would, the
-      blocker keeps as many per-item lines as fit and ends with one line
+      3,900 characters, a structured report's reason is removed first (a
+      prose report has none and keeps the kept file's location at its end);
+      if it still would, the blocker keeps as many per-item lines as fit and ends with one line
       saying how many more items need the operator and that the full report
       lists them. A batch run that stops before it has any per-item
       outcome sends exactly one report built from the single-item rows for
