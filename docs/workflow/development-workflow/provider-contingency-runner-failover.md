@@ -87,7 +87,11 @@ hand. Pick one way out:
 A different case is `local-ai-reviewer` configured but with evidence that is
 missing, stale or not clean on the current head. That is not a configuration
 error: the loop defers the expensive reviewer (`REASON=expensive_gate_deferred`)
-within `PR_REVIEW_LOOP_MAX_EXPENSIVE_DEFERRALS` and escalates only at that cap.
+within `PR_REVIEW_LOOP_MAX_EXPENSIVE_DEFERRALS` and escalates when that cap is
+reached (`expensive_gate_deferral_cap`). If a deferral ledger exists but cannot
+be read, it escalates at once instead
+(`expensive_gate_deferral_budget_unreadable`); do not expect retries in that
+case.
 
 The normative contract is Protocol 93's
 [Expensive reviewer gate](protocols/93-automated-reviewer-loop-protocol.md#expensive-reviewer-gate-codex-github).
