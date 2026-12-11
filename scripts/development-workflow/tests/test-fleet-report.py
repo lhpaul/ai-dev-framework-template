@@ -354,6 +354,28 @@ class InputShape(unittest.TestCase):
         self.assertEqual(lines[-1], "Full report: " + LOCATION)
         self.assertFalse(comp.payload.startswith("{"))
 
+    def test_send_internal_error_reports_not_delivered(self):
+        import contextlib
+        import io
+        original = fr.send_report
+
+        def boom(*_args):
+            raise RuntimeError("SECRETISH-TEXT")
+
+        fr.send_report = boom
+        out = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out):
+                code = fr.main(["send", "--input", "i", "--full-report", "f", "--form", "prose",
+                                "--project", "p"])
+        finally:
+            fr.send_report = original
+        self.assertEqual(code, 0)
+        text = out.getvalue()
+        self.assertIn("FLEET_REPORT_OUTCOME=not_delivered", text)
+        self.assertIn("FLEET_REPORT_REASON=" + fr.REASON_INTERNAL, text)
+        self.assertNotIn("SECRETISH", text)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

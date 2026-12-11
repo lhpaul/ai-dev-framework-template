@@ -26,7 +26,8 @@
 # FLEET_REPORT_REASON (not_delivered only) and FLEET_REPORT_LINKS_DROPPED.
 # Without --project it sends nothing and keeps nothing (not_applicable).
 # Exit codes: 0 for every delivery outcome, 2 usage error (nothing written,
-# no command run), 1 only for an unexpected internal error.
+# no command run). An unexpected internal error in send is reported as
+# not_delivered with a fixed reason (exit 0); check exits 1 for it.
 #
 # All logic lives in fleet-report.py, run as python3 -I -B. Bash 3.2
 # compatible.

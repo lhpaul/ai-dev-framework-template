@@ -94,6 +94,7 @@ REASON_TIMEOUT = "Fleet did not answer in time"
 REASON_NOT_SENT = "Fleet did not send it"
 REASON_FAILED = "the Fleet command failed"
 REASON_REFUSED_TWICE = "Fleet refused both the report and its shorter retry"
+REASON_INTERNAL = "the report helper hit an unexpected error"
 
 ITEM_KEYS = ("scope", "row", "detail", "blocker", "options", "recommendation", "reason", "links")
 BATCH_KEYS = ("scope", "reason", "links", "items")
@@ -1147,8 +1148,14 @@ def main(argv: list[str]) -> int:
         sys.stdout.write("\n".join(lines) + "\n")
         return 1 if problems else 0
 
-    result = send_report(options["--input"], options["--full-report"], form,
-                         options.get("--project"), options.get("--repo-root"))
+    try:
+        result = send_report(options["--input"], options["--full-report"], form,
+                             options.get("--project"), options.get("--repo-root"))
+    except Exception:  # noqa: BLE001 - delivery never changes the run's outcome (BR-12)
+        # An unexpected error still prints one outcome and exits 0, so the
+        # caller's snippet reports it instead of stopping. Nothing from the
+        # error is printed: it could echo the input.
+        result = SendResult("not_delivered", REASON_INTERNAL)
     lines = [f"FLEET_REPORT_OUTCOME={result.outcome}", f"FLEET_REPORT_LABEL={OUTCOME_LABELS[result.outcome]}"]
     if result.kept is not None:
         lines.append(f"FLEET_REPORT_KEPT={result.kept}")

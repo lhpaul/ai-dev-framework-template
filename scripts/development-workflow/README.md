@@ -1590,7 +1590,8 @@ bash scripts/development-workflow/fleet-report.sh send --input report.json --ful
   `FLEET_REPORT_REASON` (`not_delivered` only, a fixed reason; Fleet's own
   text is never copied) and `FLEET_REPORT_LINKS_DROPPED`. Exit `0` for every
   delivery outcome, `2` for a usage error (nothing written, no command run),
-  `1` only for an unexpected internal error.
+  an unexpected internal error in `send` is reported as `not_delivered` with
+  a fixed reason (exit `0`), so delivery never stops the caller.
 - **Kept copy**: `<git common dir>/workflow-fleet-reports/<UTC time>-<project>-<scope>-<6 hex>.md`,
   folder mode `0700`, file mode `0600`, created exclusively. It holds the full
   report unchanged, a blank line and `Fleet report: <label>`. It is outside
