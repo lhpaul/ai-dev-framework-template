@@ -483,7 +483,9 @@ an explicit-list batch by the Portfolio Orchestrator
 (`90-batch-orchestrate-work-protocol.md`), including sequential fallback, the
 handoff metadata will indicate `BATCH_CONTEXT=true`. Note this indicator; you
 will use it in Step 3 (Dispatch Strategy) to decide whether worktree isolation
-is required.
+is required. Only a run without `BATCH_CONTEXT=true` performs the Fleet start
+check at run start and may send a Fleet report; see Step 6, "Fleet report
+(sessions started by Fleet)".
 
 When `BATCH_CONTEXT=true` and the runner may mutate artifacts, the handoff must
 also include the Portfolio Orchestrator's isolation assignment: expected
@@ -1812,6 +1814,7 @@ After the selected item reaches a terminal condition, provide a concise summary:
 - Stops: [named cause, affected item, unblocking action; for `architecture_decision`, the full escalation report per [`architecture-decision-escalation.md`](../architecture-decision-escalation.md)]
 - Local reviewer head evidence: LOCAL_AI_CONFIGURED=[0|1], LOCAL_AI_REVIEWED_HEAD=[sha|empty], LOCAL_AI_HEAD_CURRENT=[1|0|empty]
 - Cursor dispatch profile (when a Cursor dispatch profile was declared for this run, per `integrations/cursor-dispatch-profiles.md`): profile in force at the end of the run; every profile transition that occurred, with its reason; and, under `cursor-parent-orchestrated`, which orchestration layers were absorbed and which stages were handed off
+- Fleet report (only when under Fleet, per "Fleet report (sessions started by Fleet)" below): <FLEET_REPORT_LABEL>[ (<FLEET_REPORT_REASON>)][; full report kept at <FLEET_REPORT_KEPT>]
 
 ## Ground-Truth Completion Verification
 
@@ -1833,6 +1836,148 @@ Instead, suggest the retrospective **after the human confirms the PR has been me
 If the human agrees, follow `docs/workflow/development-workflow/protocols/06-retrospective-protocol.md`. The retrospective will analyze the PRs from this item run using both GitHub data and the conversation context from this session.
 
 **When `BATCH_CONTEXT=true`** (dispatched by the Portfolio Orchestrator): suppress the retrospective suggestion entirely. The Portfolio Orchestrator will suggest the retrospective after the full batch has been merged, not when PRs reach `ready-for-human-review`.
+
+### Fleet report (sessions started by Fleet)
+
+Fleet runs an agent session on an operator's machine and relays what the
+agent sends to the operator's phone. A run under Fleet sends exactly one Fleet
+report at its terminal condition, built from the terminal condition it already
+named, with `scripts/development-workflow/fleet-report.sh`. A run that is not
+under Fleet does nothing in this subsection: it sends no Fleet report, keeps
+no extra copy and adds nothing to its summary.
+
+**Start check (at run start, before Step 1).** Only the top-level run performs
+it. A run with `BATCH_CONTEXT=true` and any dispatched subagent skip it and
+never send a Fleet report. The run is under Fleet only when both hold:
+
+1. Its start instructions contain Fleet's start convention, which says the
+   session runs under Fleet and names its project (current wording:
+   `You are running under Fleet, in the "<project>" project on this machine.`).
+2. `command -v fleet` succeeds.
+
+The structured form is available when that convention describes the JSON
+report (current wording names `Agent Report v1`); otherwise the run uses the
+prose form. When both checks hold, the run prints one line early in its
+output, `Fleet context: project <project>, form <structured|prose>`, so the
+values stay in the transcript, and uses them at its terminal condition.
+Otherwise it records nothing and behaves as before. The run never infers
+Fleet from an environment variable, repository configuration or the command
+alone, and never passes another project. A `fleet` command that disappears
+after the start check is a failed send, not a change of mode.
+
+**Send owner.** The context that performed the start check sends, exactly
+once. When `/run-item` hands the item off internally (Cursor's `/run-item` to
+`item-orchestrator` handoff), the receiving subagent does not get Fleet's
+start convention and sends nothing; the `/run-item` context sends the report
+at the terminal condition from the Work Item Runner Summary the handoff
+returns, using that summary as the full report. When Cursor cannot hand off
+and `/run-item` continues in its own context, that context sends as usual.
+
+**Row table.** The run picks exactly one row from the terminal condition it
+named; a condition not in the table uses `stopped`.
+
+| Row key | Terminal condition | State label | Needs the operator | Options allowed |
+| --- | --- | --- | --- | --- |
+| `done` | Delegated merge completed, cleanup and tracker verified | `Done` | No | No |
+| `review` | PR ready, waiting on human review or merge | `Ready for your review` | Yes | No |
+| `blocked` | Blocked by an unmet dependency | `Blocked` | Yes | No |
+| `decision` | Product or architecture decision required | `Needs a decision` | Yes | Yes |
+| `escalated` | Review or CI loop escalated | `Escalated` | Yes | Yes |
+| `not_started` | Target could not be resolved to one item | `Not started` | Yes | No |
+| `stopped` | Any other stop (guardrail, permission, risk, checkpoint), and any condition not in this table | `Stopped` | Yes | Yes |
+
+The state is the row's label, then `: <detail>` when `detail` is given. The
+report carries a blocker exactly when the row needs the operator.
+
+**Input.** One JSON object with these keys; any other key is a problem.
+
+| Key | Scope | Rule |
+| --- | --- | --- |
+| `scope` | both | `item` or `batch` |
+| `row` | item | a row key from the table |
+| `detail` | item | optional short detail after the state label |
+| `blocker` | item | one line saying what the operator must do; given exactly when the row needs the operator |
+| `options` | item | only on rows that allow options; one to three short, distinct lines |
+| `recommendation` | item | only with `options`; repeats one option's text exactly |
+| `reason` | both | one short line, required |
+| `links` | both | GitHub pull request or issue URLs, or `{"url", "label"}` objects |
+| `items` | batch | one `{"row", "blocker", "links"}` object per item (see Protocol 90 Step 6, Fleet report for the batch) |
+
+**Fill rules** (the helper cannot check these):
+
+- The state and the blocker come from the terminal condition the run named,
+  through the row table, never re-derived from the run's prose.
+- Every field is short plain operator wording, aiming at a first screen of
+  about 600 characters; that target never removes a field. The detail and the
+  blocker carry no internal codes (stop names, label names, script names); the
+  full report keeps them. Name pull requests and issues as `<repo>#<number>`
+  in text and put their URLs in `links`.
+- The full report and every field are built only from the Work Item Runner
+  Summary, never from environment files, credentials or values read from
+  `.ai-dev-workflow.local.*`. A `possible secret` result from `check` is
+  corrected by removing the credential content, never by rewording around it.
+  A match on ordinary wording (for example `basic tests`, `bearer of`, a word
+  starting `sk-`, or a secret-named word followed by a colon) is reworded, in
+  the printed summary as well when the field is `full report`.
+- Options appear only when the stop offers a real choice the run would act
+  on, never invented, at most three, with the recommendation repeating one
+  option.
+- `links` holds this run's pull requests and issue, plus any pull request or
+  issue the text names, operator-actionable ones first.
+- This report is the run's one report at its terminal condition: the run
+  sends no separate terminal `fleet notify` of its own. Reports that Fleet's
+  start convention asks for before the terminal condition are unchanged.
+
+**Steps.**
+
+1. Write the full report (the Work Item Runner Summary with its Ground-Truth
+   Completion Verification) to a private scratch file.
+2. Write the input to a private scratch file.
+3. Run `check` with `--full-report`. On `FLEET_REPORT_CHECK=invalid`, correct
+   the input (and, for a `full report` problem, the full report) once from
+   the `FLEET_REPORT_PROBLEM` lines and run `check` again.
+4. Run `send` exactly once, whatever the last `check` said: `send` records an
+   invalid input as `not_delivered` and keeps the copy, except after a
+   `possible secret` match, when nothing is kept.
+5. Add the `Fleet report` line to the printed summary:
+   `- Fleet report: <FLEET_REPORT_LABEL>[ (<FLEET_REPORT_REASON>)][; full report kept at <FLEET_REPORT_KEPT>]`.
+
+<!-- workflow-shell-contract: bash-zsh -->
+```bash
+set -euo pipefail
+scratch="$(mktemp -d)"
+# Steps 1-2 write "$scratch/full-report.md" and "$scratch/fleet-report.json".
+form="structured" # or prose, from the Fleet context line
+project="example-project" # the project from the Fleet context line
+check_status=0
+bash scripts/development-workflow/fleet-report.sh check --input "$scratch/fleet-report.json" \
+  --full-report "$scratch/full-report.md" --form "$form" || check_status=$?
+# check_status 1: correct the input once and run check again (step 3).
+bash scripts/development-workflow/fleet-report.sh send --input "$scratch/fleet-report.json" \
+  --full-report "$scratch/full-report.md" --form "$form" --project "$project"
+```
+
+`send` keeps the full report under `<git common dir>/workflow-fleet-reports/`
+(outside version control, shared by every worktree), names that file at the
+end of the report's reason (or the prose report's last line), and prints one
+outcome:
+
+| `FLEET_REPORT_OUTCOME` | `FLEET_REPORT_LABEL` | Meaning |
+| --- | --- | --- |
+| `structured` | `Structured report sent` | The structured report was delivered |
+| `prose` | `Prose report sent` | The prose report was delivered |
+| `shortened` | `Shorter report sent` | Fleet refused the first report as too long; the shorter retry was delivered |
+| `not_delivered` | `Fleet report not delivered` | Every send failed; `FLEET_REPORT_REASON` says why |
+| `not_applicable` | `Not under Fleet` | No project was given; nothing was sent or kept |
+
+**Delivery never decides the outcome.** The helper's result, exit status
+included, never changes the terminal condition, a gate result, a tracker
+update or a merge decision. A `not_delivered` outcome needs nothing further
+than the summary line.
+
+**Line sessions.** When Fleet's start convention also asks the session to
+close itself (`fleet done` or `fleet blocked`), the run sends its Fleet report
+first and then follows Fleet's instructions unchanged.
 
 ---
 
