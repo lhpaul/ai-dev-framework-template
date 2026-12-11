@@ -2219,6 +2219,109 @@ If the PR is **not** in draft state, skip this pre-check entirely and proceed to
 
 This gate applies only to PRs on `feature/*`, `fix/*`, `refactor/*`, and `hotfix/*` branches (BR-1). It is skipped entirely for `spec/*` and `implementation-plan/*` branches — proceed directly to "Reviewer dispatch map" for those PR types.
 
+#### Declared states (opted-in repositories)
+
+This subsection decides, before frontend-file detection, whether the design
+review works from the item's declared screen states. It changes nothing in a
+repository that is not opted in to the
+[HTML Mockup Framework](../mockup-framework.md): such a repository goes
+straight to "Frontend-file detection" and Paths A, B and C below, as written.
+`BR<n>` and `D<n>` without a hyphen in this subsection are the business rules
+and decisions of the spec of issue #2213, which introduced it; `BR-<n>` are
+this gate's own.
+
+**Design review surface per runner.** Claude Code and Cursor: the
+`design-reviewer` agent (`.claude/agents/design-reviewer.md`,
+`.cursor/agents/design-reviewer.md`). Codex and DSH: the
+`workflow-design-reviewer` skill
+(`.codex/skills/workflow-design-reviewer/SKILL.md`), which acts only when the
+design block is present and does nothing in a repository without it.
+
+**Routing.** Read the opt-in of the item's artifact repository with
+`workflow_design_opt_in` (from `scripts/development-workflow/workflow-lib.sh`)
+before frontend-file detection. "Item documents" are `1_<slug>_specs.md` and
+`2_<slug>_implementation-plan.md` in the item's development folder, the one
+Protocol 03 reads. Rows are evaluated in order; the first match decides:
+
+| # | Opt-in outcome | Item documents | Frontend files changed | Runner action |
+| --- | --- | --- | --- | --- |
+| G1 | Not opted in | Any | None | Path A, unchanged: no review, no comment |
+| G2 | Not opted in | Any | One or more | Paths B and C, unchanged. On Codex and DSH the surface is the `workflow-design-reviewer` skill, which does nothing there: no comment, and the runner continues to "Reviewer dispatch map" |
+| G3 | Invalid configuration | Any | Any | Invoke the design review surface; it posts Blocked (decision table row 2) |
+| G4 | Opted in | Neither a spec nor a plan (Fast Track) | None | Path A, unchanged (BR11) |
+| G5 | Opted in | Neither a spec nor a plan (Fast Track) | One or more | Paths B and C, unchanged (BR11) |
+| G6 | Opted in | A spec, a plan, or both | Any | Invoke the design review surface with the spec and plan paths, even when no frontend file changed (D8). The surface applies decision table rows 3 to 8 |
+| G7 | The opt-in read fails (exit 2, no output) | Any | Any | Stop the gate. Fix the call and run the gate again, or escalate to a human when it cannot be fixed; never read the failure as Not opted in. No reviewer is dispatched meanwhile |
+
+G6 includes an item that states no screen is affected (decision table row 4).
+The surface then reviews as today when frontend files changed. When none
+changed, it posts no comment and returns `No review`, and the runner
+continues as in Path A.
+
+**Invocation inputs and verdict parsing.** Whenever a row invokes the design
+review surface (G2, G3, G5, G6), the runner passes, besides Path B's inputs,
+`ARTIFACT_REPO_ROOT` (the item's artifact repository root), `ITEM_SPEC` and
+`ITEM_PLAN` (a path, or `none` for each). `FRONTEND_FILES` may be empty under
+G6. The surface's own opt-in read then reads the same repository the runner
+read. The runner handles the result with the Path B verdict table below,
+whichever row invoked the surface.
+
+**Reading the declared set.** The design review surface reads the declared
+set this way:
+
+1. **Commit (BR2).** Read at the implementation PR's head when the artifact
+   repository holds the PR. Otherwise read at the current head of the
+   artifact base branch, for example a hub's artifact base in `workflow_hub`
+   mode.
+2. **Checks.** Run `design-reference-check.sh spec <spec>` when the item has a
+   spec, and `design-reference-check.sh plan <plan>` when it has a plan. Each
+   check must answer No screens affected or All references resolve. Any other
+   outcome, any exit 2, or a check that cannot run at that commit is BR3's
+   case: Blocked (decision table row 3).
+3. **Currency.** A result counts only when its `CHECKED_HEAD` is the step-1
+   commit and `CHECKED_CLEAN=true`. Otherwise the reference check could not
+   run at that commit, which is BR3's case. Never reuse a result recorded for
+   another commit; the action named is to run the review from a clean
+   checkout of that commit.
+4. **Declared set.** The `DECLARATION_<n>` lines of the spec check, or of the
+   plan check for a refactor plan (no spec). Each line is
+   `<mockup> <screen_id> <state_id or whole screen>`.
+5. **Viewports.** For each mockup, read `viewports` (id, width, height) and
+   `frame` from `<design root><mockup>/mockup-manifest.js`, where the design
+   root is the opt-in's `DESIGN_ROOT`.
+
+**Opening a declared state.** The address with `chrome=off`, one opening per
+declared viewport, the reached rule and the same-size rule are stated once in
+[Protocol 04 §3b](04-smoke-test-protocol.md#3b-declared-state-steps-opted-in-repositories);
+the design review follows them unchanged. The comparison is by eye, and
+today's console-error and accessibility checks run on every implementation
+page opened (BR13).
+
+**Design review decision table.** Applies when the Work Item Runner reaches
+the design review gate of an implementation pull request. Rows are evaluated
+in order; the first match decides. "Declared set" is the item's declarations
+read per BR2.
+
+| # | Opt-in outcome | Declared set | Design side | Implementation side | Verdict | Required next action |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | Not opted in | Not read | — | — | As today (Approved, Needs Revision or Skipped; no review when no frontend file changed); the Codex and DSH surface does nothing (D7) | As today |
+| 2 | Invalid configuration | Not read | — | — | Blocked | Fix the design block; rerun the review |
+| 3 | Opted in | The item has a spec or a plan, and its section is missing, contradictory, any declaration broken, any other result than No screens affected or All references resolve, or the reference check cannot run (BR3) | — | — | Blocked | Fix the declarations, mapping or manifest through the authoring path; rerun |
+| 4 | Opted in | No screens affected, or the item has neither a spec nor a plan (Fast Track) | — | — | As today (row 1) | As today |
+| 5 | Opted in | One or more declarations | A browser provider is available, and any declaration is unreachable at any viewport | Any | Blocked | Make each named declaration reachable; rerun |
+| 6 | Opted in | One or more declarations | All reached, or not opened because no browser provider is available | Not reachable (no preview), or no browser provider is available | Skipped, naming the declarations not compared | As today for Skipped; does not clear an earlier Blocked or Needs Revision (BR12) |
+| 7 | Opted in | One or more declarations | All reached | Any declaration differs from what it says changes or cannot be brought to the declared state, or a console error, or a critical or serious accessibility finding | Needs Revision | Fix the implementation; rerun |
+| 8 | Opted in | One or more declarations | All reached | Every declaration matches and no blocking finding | Approved | Continue to the reviewer dispatch |
+
+Row 3 applies only to an item with a spec or a plan, so a Fast Track item
+never matches it and reaches row 4 (BR3, BR11). Row 5 comes before rows 6
+to 8, so a run where one design is unreachable is Blocked even when the application is also unreachable or another declaration
+differs; the comment still lists every result. Without a browser provider the
+review can open no mockup, so row 5 cannot match and row 6 reports Skipped
+(D12). Every row ends in a verdict with a next action; Blocked and Needs
+Revision keep the pull request from readiness (BR12), Skipped continues as it
+does today.
+
 #### Frontend-file detection
 
 Inspect the PR's changed files:
@@ -2235,7 +2338,7 @@ A file is **frontend** if any of the following conditions hold:
 
 `.js` and `.ts` files at the repository root or under `scripts/` are **not** treated as frontend.
 
-These detection rules are extensible — downstream teams that need additional extensions or paths must update this list (and keep `.claude/agents/design-reviewer.md` and `.cursor/agents/design-reviewer.md` in sync).
+These detection rules are extensible — downstream teams that need additional extensions or paths must update this list (and keep `.claude/agents/design-reviewer.md`, `.cursor/agents/design-reviewer.md` and `.codex/skills/workflow-design-reviewer/SKILL.md` in sync).
 
 #### Three execution paths
 
@@ -2258,6 +2361,20 @@ After the agent posts its PR comment, parse the verdict from the comment header 
 | `Approved`       | Proceed normally to "Reviewer dispatch map"                                                                          |
 | `Needs Revision` | Treat as a review finding. Do not advance to `ready-for-human-review` until the issues are resolved or explicitly accepted (BR-5) |
 | `Skipped`        | Development server was unreachable; log the skip and continue without blocking (BR-4)                                             |
+| `Blocked` | Treat as a review finding. Do not advance to `ready-for-human-review` until a later design review is `Approved` or a human explicitly accepts it (BR-5). The runner never changes a Blocked verdict and never accepts one itself. |
+
+In an opted-in repository ([Declared states](#declared-states-opted-in-repositories)):
+
+- A later `Skipped` does not clear an earlier `Blocked` or `Needs Revision`,
+  because it compared nothing. The latest `## Design Review Summary` comment
+  on the PR whose verdict is not `Skipped` decides the hold; with none,
+  nothing is held.
+- A surface that returns `No review` posts no comment; the runner continues
+  as in Path A.
+- A verdict line that is missing, or names none of `Approved`,
+  `Needs Revision`, `Skipped` and `Blocked`, holds readiness. The runner
+  invokes the surface once more; a second unparseable result escalates to a
+  human.
 
 **Path C — Frontend changes detected, provider unavailable (Use Case 3):**
 
