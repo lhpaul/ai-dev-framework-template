@@ -211,9 +211,15 @@ analyzed pull request, or that the model was not recorded.
      the runner choose (automatic, inherited) and a tier name with no exact
      model.
 - **Never guess.** An entry never takes its model from a tier table, a
-  template default, another agent's setting or the parent session's model.
+  template default or another agent's setting. It never takes it from a parent
+  session that did not itself author the recorded commits either. A parent that
+  runs the stage inline records its own model. A DSH child records the model
+  its parent reports having dispatched, as the rule above allows.
 - **Effort.** The reasoning effort is recorded when the runner reports it or
-  the invocation sets it. Otherwise the entry says it was not reported.
+  it is set explicitly for this run. Explicit settings include an invocation
+  option, an effort pinned in the agent's own definition, and the selected
+  Codex profile or DSH route. Otherwise the entry says it was not reported. A
+  tier name is not an effort.
 - **Informational only.** The section never blocks anything. Its absence, an
   Unknown entry or a malformed section does not stop the internal review gate,
   the automated reviewer loop, CI, the readiness labels or the merge gate.
@@ -277,7 +283,10 @@ apart from the contributor correcting its own entry.
 - [ ] AC6: Protocol 03 requires the Model Used section in the pull request
   description on every implementation path (full pipeline, refactor, fast track,
   hotfix and the hotfix backport). It points to the shared definition and
-  mechanism instead of restating them.
+  mechanism instead of restating them. The requirement covers the description
+  however the pull request is opened, including a product-repository
+  implementation pull request opened through the cross-repository flow in
+  workflow-hub mode.
 - [ ] AC7: The workflow surfaces that mirror Protocol 03's pull-request steps
   carry the same requirement and point to the same shared definition. These
   are the developer agent definitions for Claude Code and Cursor, the Codex and
@@ -287,7 +296,10 @@ apart from the contributor correcting its own entry.
   workflow implementation pull request tells it to add its own contributor
   entry when its stage, runner and model are not already listed. This covers
   review-fix passes during the internal review gate and the automated reviewer
-  loop, and resumed implementation runs.
+  loop, and resumed implementation runs. The guidance lives in the
+  single-item orchestration protocol's review-fix steps, the automated
+  reviewer loop protocol's fixer step, and every mirror surface of those steps
+  (the code-reviewer agent definitions and the matching skills).
 - [ ] AC9: The retrospective protocol reads the Model Used section of each
   analyzed pull request and reports its entries, "not recorded" or "unreadable"
   as AC5 defines them.
