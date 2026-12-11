@@ -60,7 +60,7 @@
 2. Run `python3 "$H" add --body-file "$S/body.md" --stage "Review fix" --runner "Claude Code" --how-known reported --model claude-opus-5-5 > "$S/body2.md"`.
    Then run the same command with `--body-file "$S/body2.md" --stage Implementation`,
    sending stdout to `$S/body3.md`.
-3. Run `add` on a body with no section, sending stdout to `$S/created.md`.
+3. Write `$S/plain.md` holding one paragraph. Run `python3 "$H" add --body-file "$S/plain.md" --stage Implementation --runner Codex --how-known unknown --reason "only a tier is configured" > "$S/created.md"`.
 4. Write `$S/dup.md` holding `## Model Used` twice, each followed by the
    table from `known.md`. Run `python3 "$H" add --body-file "$S/dup.md" --stage "CI fix" --runner Codex --how-known unknown --reason "only a tier is configured" > "$S/dup-out.md"; echo "exit=$?"`.
 
@@ -124,7 +124,11 @@
 
 1. Run `grep -rn -i "model used\|model-used-section" REVIEW.md scripts/development-workflow/pr-review-loop.sh scripts/development-workflow/apply-readiness-labels.sh scripts/development-workflow/run-epic-delegated-gate.sh .github/workflows`.
 
-**Expected result**: no match.
+2. Run `sed -n '/^## Step 8a:/,/^## Step 8b:/p' docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md | grep -n -i "model used\|model-used-section"`.
+   Protocol 91 as a whole legitimately mentions the section; its Step 8a
+   readiness checklist must not.
+
+**Expected result**: no match for either command.
 
 ### Step 6: This item's own PR carries the section
 

@@ -52,7 +52,7 @@ says otherwise.
 | V11 New files need no `sync-manifest.yaml` entry | `grep -n -A2 'path: docs/workflow/$\|path: scripts/development-workflow/$' sync-manifest.yaml` | both trees are `always_sync` with `glob: "**/*"`, so `sync-manifest.yaml` (off-limits) stays untouched |
 | V12 Same-surface open PRs | `gh pr list --state open --json number,headRefName,files` filtered on the D3–D6 paths | #2311 (#2213) edits `91-orchestrate-work-protocol.md` (smoke and design review sections) and `integrations/dsh.md`. No open PR edits the D4 locations or any other D3–D6 file. |
 | V13 Surfaces that restate Protocol 93's fixer push (Rule 4, D6 enumeration) | `grep -rl "93-automated-reviewer-loop-protocol\|fixer push" .claude .cursor .agents .codex` | `.claude/agents/automated-reviewer-loop.md`, `.cursor/agents/automated-reviewer-loop.md`, `.claude/commands/run-reviewer-loop.md`, `.cursor/commands/run-reviewer-loop.md`, `.codex/skills/workflow-reviewer-loop/SKILL.md` (and its `.agents` symlink, V5) |
-| V14 Protocol 91 push sites (Rule 6 discharge points) | `grep -n 'Push\|push' docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md` read against the step headings | Step 7a multi-reviewer rules (parent applies fixes, commits and pushes); Step 7 `### Inline fix rule` item 3 (push); Step 8 `red` row (fixer push); Step 9 Feedback Loop item 4 ("Push fixes"); Step 5 Resume Rules |
+| V14 Protocol 91 push sites (Rule 6 discharge points) | `grep -n 'Push\|push' docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md` read against the step headings | Step 7a multi-reviewer rules (parent applies fixes, commits and pushes); Step 7 `needs_fixes` result row ("dispatch the matching fixer agent, wait for a push"); Step 7 `### Inline fix rule` item 3 (push); Step 7 fixer-dispatch instruction block ("When dispatching a fixer agent, include the following explicit instruction"); Step 8 `red` row (fixer push); Step 9 Feedback Loop item 4 ("Push fixes"); Step 5 Resume Rules. Protocol 93 push sites: `### Inline fix rule` and `### Fixer agent batching rule (mandatory)` (post-push SHA check). |
 | V15 DSH child hand-off today | `sed -n '/^\*\*Resolve, pass, and record\*\*/,/^$/p' docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md` | The parent passes provider, model and effort to the dispatch backend and records the route in the Work Item Runner Summary. Nothing puts the route in the child's handoff, so D4 adds that. `tests/test-dsh-model-routing.sh` covers Protocol 91, `integrations/dsh.md` and `agent-model-config.md`. |
 
 Rule outcomes for this plan revision:
@@ -63,8 +63,8 @@ Rule outcomes for this plan revision:
 - **Rule 2**: Satisfied. Each fact is asserted once, in the decision (D1–D7)
   or Verification Log row that owns it; other sections reference that label.
 - **Rule 3**: Satisfied. The only artifact counts are the D6 enumerations,
-  each backed by V2–V7.
-- **Rule 4**: Satisfied. V2–V8 record the existence searches.
+  each backed by V2–V7 and V13.
+- **Rule 4**: Satisfied. V2–V8 and V13–V15 record the existence searches.
 - **Rule 5**: Not applicable. No existing unit with several consumers is
   changed. The helper is new, and every protocol edit adds text without
   changing an existing branch.
@@ -250,12 +250,23 @@ Rule outcomes for this plan revision:
     "Factual claim evidence". It points to D1's recipe and adds that an
     `unreadable` result is recorded in the Work Item Runner summary and never
     stops the run.
-  - Protocol 91: add a one-line reference to that subsection at each push
-    site in V14: the Step 7a "Multi-reviewer execution rules" paragraph,
-    Step 7 `### Inline fix rule` item 3, Step 8's `red` row, Step 9 Feedback
-    Loop item 4, and Step 5 Resume Rules.
+  - Protocol 91: add a one-line reference to that subsection at each
+    Protocol 91 push site in V14:
+    - the Step 7a "Multi-reviewer execution rules" paragraph;
+    - the Step 7 `needs_fixes` row;
+    - Step 7 `### Inline fix rule` item 3;
+    - Step 8's `red` row;
+    - Step 9 Feedback Loop item 4;
+    - Step 5 Resume Rules.
+  - In Protocol 91's quoted fixer-dispatch instruction block, add one
+    instruction line telling the dispatched fixer to add its own Model Used
+    entry with `model-used-section.py add` after its push, using the D1
+    recipe. A dispatched fixer receives the rule from its instruction, so
+    which agent type it is does not matter.
   - Protocol 93: add a one-line pointer at the end of `### Inline fix rule
-    (attempt before sub-agent dispatch)`.
+    (attempt before sub-agent dispatch)`. In `### Fixer agent batching rule
+    (mandatory)`, add the same instruction line to the subagent instruction,
+    next to the post-push SHA check.
   - Protocol 91 `## DSH child model routing`, "Resolve, pass, and record"
     (V15): add one sentence. The parent also puts the actual route in the
     child's handoff: provider and model, plus `reasoning_effort` when one was
@@ -278,7 +289,7 @@ Rule outcomes for this plan revision:
   models to review rounds. No new metrics-block field is added.
 - [ ] **D6 — Mirror surfaces** (AC7, AC8). Short pointer bullets only: none
   restates D1. The paired files stay identical (V3, V5, V6).
-  - Developer / implementer, on open and resume (V2, V3):
+  - Developer / implementer, on open, resume and fix pushes (V2, V3):
     - `.claude/agents/developer.md`
     - `.cursor/agents/developer.md`
     - `.codex/skills/workflow-implementer/SKILL.md` (also reached through the
