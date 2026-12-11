@@ -224,8 +224,13 @@ Both files keep identical bodies (V3). Changes, in step order:
   `Declared states (opted-in repositories)` subsection and carries every
   design review token in the P10 rule table.
 
-Screenshots keep today's convention ("screenshot link or note"). No capture
-or comparison tool is added (AC12).
+In the `### Declared states` table, every row whose declaration was reached
+on both sides carries both screenshots, mockup and implementation, side by
+side (a link to each capture satisfies this); a note replaces a screenshot
+only on a side that was not reached, and that row's result is then Blocked
+or Skipped with the reason. Outside that table, screenshots keep today's
+convention ("screenshot link or note"). No capture or comparison tool is
+added (AC12).
 
 ### P6 — Shared Codex and DSH skill `workflow-design-reviewer` (D7, AC11)
 
@@ -360,6 +365,7 @@ change a token if the protocol, every surface and the suite change together):
   | Compared by eye, never by tooling; console and accessibility checks on every implementation page opened (BR13, D5) | `by eye` and `every implementation page opened` | `by eye` |
   | No browser provider: Skipped, naming what was not compared (decision table row 6, D12) | `not compared` | not applicable (design review only) |
   | Declared-states table in the comment (AC5) | `Implementation address` | not applicable (design review only) |
+  | Both screenshots side by side for every reached row (AC5, spec UX rules) | `both screenshots side by side` | not applicable (design review only) |
 
   BR12's readiness hold and the Skipped rule are the runner's, asserted on
   Protocol 91 below; BR14 is asserted by the opt-in-first order check and the
