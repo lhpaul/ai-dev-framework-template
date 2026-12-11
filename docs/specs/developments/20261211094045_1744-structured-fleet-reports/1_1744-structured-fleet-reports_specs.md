@@ -46,11 +46,17 @@ are constraints, not choices made here:
   recommendation on its own line.
 - **Links.** Links are separate from the text. Fleet shows only links to
   GitHub pull requests and issues, at most five, and only for repository owners
-  the project allows. A web address inside any text field causes Fleet not to
+  the project allows. The links block Fleet adds is at most 280 characters; a
+  link that does not fit is left out. A link label longer than 40 characters,
+  or holding a character other than letters, digits, spaces and a few
+  punctuation marks (no `.`, `/`, `:` or `@`), is ignored and the link shows
+  without it. A web address inside any text field, or a line of the blocker,
+  options, recommendation or reason that starts with `/`, causes Fleet not to
   record the decision, so the text names pull requests and issues by
   repository and number instead (for example `ai-dev-framework-template#2310`).
 - **Size.** One report is delivered whole, in one message of at most 3,900
-  characters. Fleet refuses a longer report rather than shortening it. Fleet's
+  characters, counted over the text Fleet renders (its field prefixes such as
+  `Status:` and `Options:` included) plus its links block. Fleet refuses a longer report rather than shortening it. Fleet's
   product target for a first screen on a phone is about 600 characters.
 - **No stored prose.** Fleet keeps no copy of the report text, and its
   contract has no field that points at fuller detail (Fleet deferred that).
@@ -245,8 +251,9 @@ failed Fleet report.
   recommendation, when present with options, repeats one option's text
   exactly. Options appear only for terminal conditions that offer a real
   choice.
-- **BR-7 — No web addresses in text.** No text field contains a web address.
-  Pull requests and issues are named by repository and number in the text and
+- **BR-7 — No web addresses in text.** No text field contains a web address,
+  and no line of a text field starts with `/` (so the kept file's location
+  never begins a line). Pull requests and issues are named by repository and number in the text and
   linked through the links list.
 - **BR-8 — Links.** At most five links, each a GitHub pull request or issue of
   this run's item or items or one the report's text names (for example the
@@ -259,10 +266,12 @@ failed Fleet report.
   report within it:
   - **Field limits.** The state, each blocker line, each option and the
     recommendation are at most 200 characters each; the reason is at most
-    400 characters; each link label is at most 60 characters. A field longer
-    than its limit is cut to fit and ends with "(see full report)". With at
-    most three options and five links, a single-item report within these
-    limits always fits under the hard limit.
+    400 characters; each link label is at most 40 characters. A field longer
+    than its limit is cut to fit and ends with "(see full report)"; a reason
+    is cut before the kept file's location, so it still ends with that
+    location. With at most three options and five links, a single-item
+    report within these limits always fits under the hard limit (about 1,700
+    characters as Fleet renders it, plus at most 280 for its links block).
   - **Batch blocker.** A batch blocker has one line per item that needs the
     operator. When the report would still exceed the hard limit, the run
     first removes the reason, then keeps only as many per-item lines as fit
@@ -270,13 +279,16 @@ failed Fleet report.
     operator and that the full report lists them.
   No field the report carries is removed except the reason under the batch
   rule, the result is never above the hard limit, and a report is never
-  split into several messages.
+  split into several messages. The shorter report of Use Case 5 is a second
+  report sent after a refusal, not a reduction under this rule.
 - **BR-10 — Full report kept on the machine.** Under Fleet, the run keeps a
   copy of its full report in a file on the machine that ran the item, outside
-  version control, and names that file at the end of the reason line (in a
-  prose report, at the end of the report) unless the batch rule of BR-9 or
-  the shorter report (Use Case 5) removed it. Every structured report carries a
-  reason for this purpose. The run sends nothing more of the full report to
+  version control, and names that file at the end of the reason line unless
+  the batch rule of BR-9 or the shorter report (Use Case 5) removed the
+  reason; in a prose report it names the file at the end of the report unless
+  the shorter report (Use Case 5) removed it. Every structured report is
+  written with a reason for this purpose; only those two rules remove it. The
+  run sends nothing more of the full report to
   Fleet.
 - **BR-11 — No secrets.** A Fleet report and the kept full report contain only
   what the run summary already contains, plus the two additions this spec
@@ -382,7 +394,8 @@ form is available and in prose otherwise; it then records the outcome:
 
 - [ ] AC1: A single-item run under Fleet with the structured form available
       that ends with a completed delegated merge sends one structured report
-      with a state, no blocker, and the links of its pull requests and issue.
+      with a state, no blocker, and the links of its pull requests and issue
+      (at most five, per BR-8).
 - [ ] AC2: A single-item run under Fleet with the structured form available
       that ends waiting on human review or merge sends one structured report whose blocker names the pull request
       by repository and number, and whose links include that pull request.
@@ -395,10 +408,12 @@ form is available and in prose otherwise; it then records the outcome:
       starts with that row's state label, and it carries a blocker exactly
       when the row says the condition needs the operator; a condition not in
       the table produces the "Any other stop" row.
-- [ ] AC5: No text field of any Fleet report contains a web address, and the
-      links list holds at most five GitHub pull request or issue links.
+- [ ] AC5: No text field of any Fleet report contains a web address or a
+      line that starts with `/`, and the links list holds at most five GitHub
+      pull request or issue links.
 - [ ] AC6: A field longer than its BR-9 field limit is cut to that limit and
-      ends with "(see full report)"; no report is sent above 3,900
+      ends with "(see full report)", a cut reason still ending with the kept
+      file's location; no report is sent above 3,900
       characters, links included; and every field a report carries is still
       present after reduction, except a batch reason removed under BR-9.
 - [ ] AC7: Under Fleet, the full report is kept in a file on the machine,
@@ -497,10 +512,10 @@ changing the brief's objectives.
   "blocked" commands for line sessions are unchanged; when Fleet's start
   convention asks for them, the run still follows Fleet's instructions.
 - **A8 — Field limits.** The per-field limits in BR-9 (200 characters for
-  state, blocker lines, options and recommendation; 400 for the reason; 60
-  for a link label) are chosen so a single-item report can never exceed
-  Fleet's 3,900-character limit, while staying far above what a phone-sized
-  report needs.
+  state, blocker lines, options and recommendation; 400 for the reason; 40
+  for a link label, Fleet's own label limit) are chosen so a single-item
+  report can never exceed Fleet's 3,900-character limit, while staying far
+  above what a phone-sized report needs.
 
 ---
 
