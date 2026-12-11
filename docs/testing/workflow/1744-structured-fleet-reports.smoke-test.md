@@ -34,7 +34,10 @@
 
 Every item input file below is one JSON object with `scope` `item` and a
 non-blank `reason`, plus the keys the step names; a step that omits them
-would make `check` report them missing.
+would make `check` report them missing. Keep every input and full report free of
+`basic` or `bearer` followed by a word, words starting `sk-`, and a
+secret-named word followed by a colon or `=`: the secret check treats such
+wording as a possible secret (plan V23), which only Step 12 wants.
 
 ---
 

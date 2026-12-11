@@ -388,9 +388,10 @@ using that summary as the full report. When Cursor cannot hand off and
   needs operator, options), the steps (write the full report to a private
   scratch file, write the D2 input, run `check` with `--full-report`; on
   `invalid`, correct the
-  input once and run `check` again; then run `send` exactly once whatever the
-  last `check` said, since `send` records an invalid input as `not_delivered`
-  and still keeps the copy; finally add `- Fleet report:
+  input (and, for a `full report` problem, the full report) once and run
+  `check` again; then run `send` exactly once whatever the last `check` said,
+  since `send` records an invalid input as `not_delivered` (keeping the copy,
+  except after a `possible secret` match, D8 step 2); finally add `- Fleet report:
   <FLEET_REPORT_LABEL>[ (<FLEET_REPORT_REASON>)][; full report kept at
   <FLEET_REPORT_KEPT>]` to the printed summary), BR-12 (the helper's result,
   exit status included, never changes the terminal condition, a gate, a
@@ -836,7 +837,7 @@ None. T1 uses inline inputs; T2 builds disposable repositories and a stub
 | Kept copies accumulate | High | Low | Small files in one folder; safe to delete; retention is out of scope (D7) |
 | Agents skip `check` and send invalid input | Low | Low | `send` validates too and records `not_delivered` with the copy kept |
 | A credential or local configuration value reaches the report | Low | High | D8 step 2 refuses credential shapes before anything is kept or sent; D10 limits the report to the run summary; the residual case (a shapeless local value) is covered by the run-side rule only |
-| The secret check rejects ordinary wording | Med | Low | The sanitizer also matches some ordinary wording (V23: `basic <word>`, `bearer <word>`, `sk-` words); a match yields `not_delivered` (fail-safe, BR-12 keeps the run outcome), and `check --full-report` names the field before sending so the run rewords it (D10) |
+| The secret check rejects ordinary wording | Med | Low | The sanitizer also matches some ordinary wording (V23; the shapes are listed in D8 step 2); a match yields `not_delivered` (fail-safe, BR-12 keeps the run outcome), and `check --full-report` names the field before sending so the run rewords it (D10) |
 
 ### Rollback
 
