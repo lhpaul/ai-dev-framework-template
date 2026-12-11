@@ -1,0 +1,1051 @@
+{
+ "producer": "GitHub GraphQL API, pullRequest.userContentEdits",
+ "repository": "lhpaul/ai-dev-framework-template",
+ "captured": "2026-12-11",
+ "query": "one aliased pullRequest(number:N){number body userContentEdits(first:5){totalCount nodes{id editedAt diff}}} per PR #2282-#2318 (30 most recent PRs)",
+ "redaction": "diff text replaced by its length, first line and shape flags",
+ "prs": [
+  {
+   "pr": 2318,
+   "totalRevisions": 22,
+   "nodes": [
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnn3HNc8AAAABTsZy-A",
+     "editedAt": "2026-12-11T21:50:37Z",
+     "diffIsNull": false,
+     "diffLength": 6543,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": true,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnn3HNc8AAAABTsYKAQ",
+     "editedAt": "2026-12-11T21:49:04Z",
+     "diffIsNull": false,
+     "diffLength": 6543,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnn3HNc8AAAABTsWNJA",
+     "editedAt": "2026-12-11T21:47:15Z",
+     "diffIsNull": false,
+     "diffLength": 6543,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnn3HNc8AAAABTsUfOQ",
+     "editedAt": "2026-12-11T21:45:39Z",
+     "diffIsNull": false,
+     "diffLength": 6543,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnn3HNc8AAAABTsRc0w",
+     "editedAt": "2026-12-11T21:42:57Z",
+     "diffIsNull": false,
+     "diffLength": 6543,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    }
+   ]
+  },
+  {
+   "pr": 2317,
+   "totalRevisions": 2,
+   "nodes": [
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnnlQfs8AAAABTrQg9g",
+     "editedAt": "2026-12-11T20:45:32Z",
+     "diffIsNull": false,
+     "diffLength": 5243,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": true,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnnlQfs8AAAABTrQg8g",
+     "editedAt": "2026-12-11T20:42:58Z",
+     "diffIsNull": false,
+     "diffLength": 5137,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    }
+   ]
+  },
+  {
+   "pr": 2315,
+   "totalRevisions": 0,
+   "nodes": []
+  },
+  {
+   "pr": 2314,
+   "totalRevisions": 4,
+   "nodes": [
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnjp7Ps8AAAABTnHaEQ",
+     "editedAt": "2026-12-11T17:03:23Z",
+     "diffIsNull": false,
+     "diffLength": 4095,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": true,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnjp7Ps8AAAABTnDJGw",
+     "editedAt": "2026-12-11T17:00:03Z",
+     "diffIsNull": false,
+     "diffLength": 3934,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnjp7Ps8AAAABTm971w",
+     "editedAt": "2026-12-11T16:55:50Z",
+     "diffIsNull": false,
+     "diffLength": 3934,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnjp7Ps8AAAABTm971A",
+     "editedAt": "2026-12-11T16:52:27Z",
+     "diffIsNull": false,
+     "diffLength": 3810,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    }
+   ]
+  },
+  {
+   "pr": 2313,
+   "totalRevisions": 0,
+   "nodes": []
+  },
+  {
+   "pr": 2312,
+   "totalRevisions": 0,
+   "nodes": []
+  },
+  {
+   "pr": 2311,
+   "totalRevisions": 3,
+   "nodes": [
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnhmoz88AAAABTlzoVA",
+     "editedAt": "2026-12-11T15:57:55Z",
+     "diffIsNull": false,
+     "diffLength": 12511,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": true,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnhmoz88AAAABTkyGGw",
+     "editedAt": "2026-12-11T15:07:30Z",
+     "diffIsNull": false,
+     "diffLength": 8880,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnhmoz88AAAABTkyGFA",
+     "editedAt": "2026-12-11T15:02:37Z",
+     "diffIsNull": false,
+     "diffLength": 7249,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    }
+   ]
+  },
+  {
+   "pr": 2310,
+   "totalRevisions": 16,
+   "nodes": [
+    {
+     "id": "UCE_lAHORWAxaM8AAAABngFzTM8AAAABTkEOUg",
+     "editedAt": "2026-12-11T14:31:47Z",
+     "diffIsNull": false,
+     "diffLength": 9148,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": true,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABngFzTM8AAAABTkDS9Q",
+     "editedAt": "2026-12-11T14:31:03Z",
+     "diffIsNull": false,
+     "diffLength": 9148,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABngFzTM8AAAABTj_dGA",
+     "editedAt": "2026-12-11T14:27:55Z",
+     "diffIsNull": false,
+     "diffLength": 9064,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABngFzTM8AAAABTj96yQ",
+     "editedAt": "2026-12-11T14:26:39Z",
+     "diffIsNull": false,
+     "diffLength": 9015,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABngFzTM8AAAABTj5aig",
+     "editedAt": "2026-12-11T14:23:02Z",
+     "diffIsNull": false,
+     "diffLength": 8915,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    }
+   ]
+  },
+  {
+   "pr": 2309,
+   "totalRevisions": 7,
+   "nodes": [
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnfC8wM8AAAABTiiSUg",
+     "editedAt": "2026-12-11T13:08:57Z",
+     "diffIsNull": false,
+     "diffLength": 3701,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": true,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnfC8wM8AAAABTibjSA",
+     "editedAt": "2026-12-11T13:03:19Z",
+     "diffIsNull": false,
+     "diffLength": 3609,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnfC8wM8AAAABTiYMAA",
+     "editedAt": "2026-12-11T13:00:25Z",
+     "diffIsNull": false,
+     "diffLength": 3653,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnfC8wM8AAAABTiSvDg",
+     "editedAt": "2026-12-11T12:55:23Z",
+     "diffIsNull": false,
+     "diffLength": 3486,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnfC8wM8AAAABTiLdyg",
+     "editedAt": "2026-12-11T12:48:53Z",
+     "diffIsNull": false,
+     "diffLength": 3296,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    }
+   ]
+  },
+  {
+   "pr": 2307,
+   "totalRevisions": 3,
+   "nodes": [
+    {
+     "id": "UCE_lAHORWAxaM8AAAABndJp1s8AAAABTgY2nA",
+     "editedAt": "2026-12-11T11:05:18Z",
+     "diffIsNull": false,
+     "diffLength": 21911,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": true,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABndJp1s8AAAABTgMhCg",
+     "editedAt": "2026-12-11T10:53:26Z",
+     "diffIsNull": false,
+     "diffLength": 18835,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABndJp1s8AAAABTgMhCA",
+     "editedAt": "2026-12-11T10:47:58Z",
+     "diffIsNull": false,
+     "diffLength": 18829,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    }
+   ]
+  },
+  {
+   "pr": 2306,
+   "totalRevisions": 9,
+   "nodes": [
+    {
+     "id": "UCE_lAHORWAxaM8AAAABncs_Tc8AAAABTiiywA",
+     "editedAt": "2026-12-11T13:09:25Z",
+     "diffIsNull": false,
+     "diffLength": 9922,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": true,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABncs_Tc8AAAABTh6zAQ",
+     "editedAt": "2026-12-11T12:33:54Z",
+     "diffIsNull": false,
+     "diffLength": 9774,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABncs_Tc8AAAABThmDLA",
+     "editedAt": "2026-12-11T12:14:58Z",
+     "diffIsNull": false,
+     "diffLength": 9625,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABncs_Tc8AAAABTf9zgA",
+     "editedAt": "2026-12-11T10:40:02Z",
+     "diffIsNull": false,
+     "diffLength": 9481,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABncs_Tc8AAAABTf7gfw",
+     "editedAt": "2026-12-11T10:37:58Z",
+     "diffIsNull": false,
+     "diffLength": 9287,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    }
+   ]
+  },
+  {
+   "pr": 2305,
+   "totalRevisions": 6,
+   "nodes": [
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnRJH8c8AAAABTTdEFQ",
+     "editedAt": "2026-12-10T21:15:00Z",
+     "diffIsNull": false,
+     "diffLength": 8542,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": true,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnRJH8c8AAAABTTT3Mg",
+     "editedAt": "2026-12-10T21:07:54Z",
+     "diffIsNull": false,
+     "diffLength": 8278,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnRJH8c8AAAABTTRMVQ",
+     "editedAt": "2026-12-10T21:05:51Z",
+     "diffIsNull": false,
+     "diffLength": 8167,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnRJH8c8AAAABTTNldg",
+     "editedAt": "2026-12-10T21:03:09Z",
+     "diffIsNull": false,
+     "diffLength": 7730,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnRJH8c8AAAABTS-CIg",
+     "editedAt": "2026-12-10T20:50:53Z",
+     "diffIsNull": false,
+     "diffLength": 7109,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    }
+   ]
+  },
+  {
+   "pr": 2304,
+   "totalRevisions": 2,
+   "nodes": [
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnPRgWM8AAAABTRAu_Q",
+     "editedAt": "2026-12-10T19:13:53Z",
+     "diffIsNull": false,
+     "diffLength": 20966,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": true,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnPRgWM8AAAABTRAu-g",
+     "editedAt": "2026-12-10T19:06:17Z",
+     "diffIsNull": false,
+     "diffLength": 18175,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    }
+   ]
+  },
+  {
+   "pr": 2303,
+   "totalRevisions": 34,
+   "nodes": [
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnN7c6c8AAAABTSnYvQ",
+     "editedAt": "2026-12-10T20:33:01Z",
+     "diffIsNull": false,
+     "diffLength": 21402,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": true,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnN7c6c8AAAABTSkiLg",
+     "editedAt": "2026-12-10T20:30:49Z",
+     "diffIsNull": false,
+     "diffLength": 20991,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnN7c6c8AAAABTShc1g",
+     "editedAt": "2026-12-10T20:28:23Z",
+     "diffIsNull": false,
+     "diffLength": 20422,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnN7c6c8AAAABTSW9gw",
+     "editedAt": "2026-12-10T20:20:10Z",
+     "diffIsNull": false,
+     "diffLength": 19777,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnN7c6c8AAAABTSUDsQ",
+     "editedAt": "2026-12-10T20:17:55Z",
+     "diffIsNull": false,
+     "diffLength": 19379,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    }
+   ]
+  },
+  {
+   "pr": 2302,
+   "totalRevisions": 3,
+   "nodes": [
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnMsE2M8AAAABTOKD5w",
+     "editedAt": "2026-12-10T16:54:28Z",
+     "diffIsNull": false,
+     "diffLength": 8932,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": true,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnMsE2M8AAAABTOEb_A",
+     "editedAt": "2026-12-10T16:50:26Z",
+     "diffIsNull": false,
+     "diffLength": 7631,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnMsE2M8AAAABTOEb9w",
+     "editedAt": "2026-12-10T16:44:22Z",
+     "diffIsNull": false,
+     "diffLength": 5525,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    }
+   ]
+  },
+  {
+   "pr": 2301,
+   "totalRevisions": 3,
+   "nodes": [
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnLSHI88AAAABTNDFMg",
+     "editedAt": "2026-12-10T16:04:37Z",
+     "diffIsNull": false,
+     "diffLength": 5854,
+     "firstLine": "Closes #1809",
+     "fullBody": true,
+     "equalsCurrentBody": true,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnLSHI88AAAABTM_i1A",
+     "editedAt": "2026-12-10T16:02:18Z",
+     "diffIsNull": false,
+     "diffLength": 5854,
+     "firstLine": "Closes #1809",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnLSHI88AAAABTM_izw",
+     "editedAt": "2026-12-10T15:34:43Z",
+     "diffIsNull": false,
+     "diffLength": 4672,
+     "firstLine": "Closes #1809",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    }
+   ]
+  },
+  {
+   "pr": 2300,
+   "totalRevisions": 9,
+   "nodes": [
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnLQKCc8AAAABTP8itw",
+     "editedAt": "2026-12-10T18:22:38Z",
+     "diffIsNull": false,
+     "diffLength": 8622,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": true,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnLQKCc8AAAABTN9IMw",
+     "editedAt": "2026-12-10T16:45:15Z",
+     "diffIsNull": false,
+     "diffLength": 8621,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnLQKCc8AAAABTNgAUw",
+     "editedAt": "2026-12-10T16:24:40Z",
+     "diffIsNull": false,
+     "diffLength": 8620,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnLQKCc8AAAABTNZufA",
+     "editedAt": "2026-12-10T16:20:17Z",
+     "diffIsNull": false,
+     "diffLength": 8619,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnLQKCc8AAAABTNTO4A",
+     "editedAt": "2026-12-10T16:15:40Z",
+     "diffIsNull": false,
+     "diffLength": 8478,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    }
+   ]
+  },
+  {
+   "pr": 2298,
+   "totalRevisions": 7,
+   "nodes": [
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnImXQ88AAAABTJ2YoQ",
+     "editedAt": "2026-12-10T13:39:20Z",
+     "diffIsNull": false,
+     "diffLength": 5699,
+     "firstLine": "Refs #1809",
+     "fullBody": true,
+     "equalsCurrentBody": true,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnImXQ88AAAABTJx9XQ",
+     "editedAt": "2026-12-10T13:35:55Z",
+     "diffIsNull": false,
+     "diffLength": 5699,
+     "firstLine": "Refs #1809",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnImXQ88AAAABTJuhLw",
+     "editedAt": "2026-12-10T13:33:17Z",
+     "diffIsNull": false,
+     "diffLength": 5699,
+     "firstLine": "Refs #1809",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnImXQ88AAAABTJq6pw",
+     "editedAt": "2026-12-10T13:30:33Z",
+     "diffIsNull": false,
+     "diffLength": 5699,
+     "firstLine": "Refs #1809",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnImXQ88AAAABTJmZIw",
+     "editedAt": "2026-12-10T13:27:03Z",
+     "diffIsNull": false,
+     "diffLength": 5601,
+     "firstLine": "Refs #1809",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    }
+   ]
+  },
+  {
+   "pr": 2297,
+   "totalRevisions": 0,
+   "nodes": []
+  },
+  {
+   "pr": 2296,
+   "totalRevisions": 9,
+   "nodes": [
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnHMKSc8AAAABTLMDeQ",
+     "editedAt": "2026-12-10T14:41:33Z",
+     "diffIsNull": false,
+     "diffLength": 8694,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": true,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnHMKSc8AAAABTLKzOw",
+     "editedAt": "2026-12-10T14:40:40Z",
+     "diffIsNull": false,
+     "diffLength": 8555,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnHMKSc8AAAABTKbNuA",
+     "editedAt": "2026-12-10T14:06:58Z",
+     "diffIsNull": false,
+     "diffLength": 8525,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnHMKSc8AAAABTKZVxA",
+     "editedAt": "2026-12-10T14:05:37Z",
+     "diffIsNull": false,
+     "diffLength": 8185,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABnHMKSc8AAAABTISENQ",
+     "editedAt": "2026-12-10T12:19:37Z",
+     "diffIsNull": false,
+     "diffLength": 8094,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    }
+   ]
+  },
+  {
+   "pr": 2295,
+   "totalRevisions": 0,
+   "nodes": []
+  },
+  {
+   "pr": 2294,
+   "totalRevisions": 6,
+   "nodes": [
+    {
+     "id": "UCE_lAHORWAxaM8AAAABm5VbbM8AAAABS5EDKA",
+     "editedAt": "2026-12-09T20:57:25Z",
+     "diffIsNull": false,
+     "diffLength": 7540,
+     "firstLine": "Implementation plan for #2276 (head-bound human waiver for a `codex-github` revi",
+     "fullBody": true,
+     "equalsCurrentBody": true,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABm5VbbM8AAAABS5AOlg",
+     "editedAt": "2026-12-09T20:54:26Z",
+     "diffIsNull": false,
+     "diffLength": 7540,
+     "firstLine": "Implementation plan for #2276 (head-bound human waiver for a `codex-github` revi",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABm5VbbM8AAAABS44xqg",
+     "editedAt": "2026-12-09T20:48:38Z",
+     "diffIsNull": false,
+     "diffLength": 7163,
+     "firstLine": "Implementation plan for #2276 (head-bound human waiver for a `codex-github` revi",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABm5VbbM8AAAABS4yJsg",
+     "editedAt": "2026-12-09T20:43:22Z",
+     "diffIsNull": false,
+     "diffLength": 6773,
+     "firstLine": "Implementation plan for #2276 (head-bound human waiver for a `codex-github` revi",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABm5VbbM8AAAABS4sEvQ",
+     "editedAt": "2026-12-09T20:38:31Z",
+     "diffIsNull": false,
+     "diffLength": 6773,
+     "firstLine": "Implementation plan for #2276 (head-bound human waiver for a `codex-github` revi",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    }
+   ]
+  },
+  {
+   "pr": 2292,
+   "totalRevisions": 2,
+   "nodes": [
+    {
+     "id": "UCE_lAHORWAxaM8AAAABm2KwlM8AAAABS1Eq5Q",
+     "editedAt": "2026-12-09T17:41:32Z",
+     "diffIsNull": false,
+     "diffLength": 4831,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": true,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABm2KwlM8AAAABS1Eq4w",
+     "editedAt": "2026-12-09T17:38:06Z",
+     "diffIsNull": false,
+     "diffLength": 3124,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    }
+   ]
+  },
+  {
+   "pr": 2291,
+   "totalRevisions": 4,
+   "nodes": [
+    {
+     "id": "UCE_lAHORWAxaM8AAAABm18A_88AAAABS08D6g",
+     "editedAt": "2026-12-09T17:34:53Z",
+     "diffIsNull": false,
+     "diffLength": 5921,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": true,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABm18A_88AAAABS04djw",
+     "editedAt": "2026-12-09T17:32:17Z",
+     "diffIsNull": false,
+     "diffLength": 5815,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABm18A_88AAAABS00cXQ",
+     "editedAt": "2026-12-09T17:29:15Z",
+     "diffIsNull": false,
+     "diffLength": 5563,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABm18A_88AAAABS00cWg",
+     "editedAt": "2026-12-09T17:25:44Z",
+     "diffIsNull": false,
+     "diffLength": 4968,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    }
+   ]
+  },
+  {
+   "pr": 2290,
+   "totalRevisions": 0,
+   "nodes": []
+  },
+  {
+   "pr": 2289,
+   "totalRevisions": 0,
+   "nodes": []
+  },
+  {
+   "pr": 2288,
+   "totalRevisions": 3,
+   "nodes": [
+    {
+     "id": "UCE_lAHORWAxaM8AAAABmuwLYc8AAAABStpgGg",
+     "editedAt": "2026-12-09T11:49:50Z",
+     "diffIsNull": false,
+     "diffLength": 5940,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": true,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABmuwLYc8AAAABStUgvQ",
+     "editedAt": "2026-12-09T11:31:21Z",
+     "diffIsNull": false,
+     "diffLength": 4359,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABmuwLYc8AAAABStUgtw",
+     "editedAt": "2026-12-09T11:25:35Z",
+     "diffIsNull": false,
+     "diffLength": 2417,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    }
+   ]
+  },
+  {
+   "pr": 2287,
+   "totalRevisions": 0,
+   "nodes": []
+  },
+  {
+   "pr": 2283,
+   "totalRevisions": 8,
+   "nodes": [
+    {
+     "id": "UCE_lAHORWAxaM8AAAABmEu6zc8AAAABSsH0eg",
+     "editedAt": "2026-12-09T10:27:52Z",
+     "diffIsNull": false,
+     "diffLength": 22617,
+     "firstLine": "Closes #2208",
+     "fullBody": true,
+     "equalsCurrentBody": true,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABmEu6zc8AAAABSELODQ",
+     "editedAt": "2026-12-07T20:14:13Z",
+     "diffIsNull": false,
+     "diffLength": 21239,
+     "firstLine": "Closes #2208",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABmEu6zc8AAAABSEKB1w",
+     "editedAt": "2026-12-07T20:13:19Z",
+     "diffIsNull": false,
+     "diffLength": 20471,
+     "firstLine": "Closes #2208",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABmEu6zc8AAAABSBVhXg",
+     "editedAt": "2026-12-07T17:53:16Z",
+     "diffIsNull": false,
+     "diffLength": 18999,
+     "firstLine": "Closes #2208",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABmEu6zc8AAAABSBTwQA",
+     "editedAt": "2026-12-07T17:51:53Z",
+     "diffIsNull": false,
+     "diffLength": 18367,
+     "firstLine": "Closes #2208",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    }
+   ]
+  },
+  {
+   "pr": 2282,
+   "totalRevisions": 3,
+   "nodes": [
+    {
+     "id": "UCE_lAHORWAxaM8AAAABmCojGc8AAAABR8ec4Q",
+     "editedAt": "2026-12-07T14:11:50Z",
+     "diffIsNull": false,
+     "diffLength": 4587,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": true,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABmCojGc8AAAABR8WwYg",
+     "editedAt": "2026-12-07T14:06:40Z",
+     "diffIsNull": false,
+     "diffLength": 3916,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    },
+    {
+     "id": "UCE_lAHORWAxaM8AAAABmCojGc8AAAABR8WwWw",
+     "editedAt": "2026-12-07T14:06:27Z",
+     "diffIsNull": false,
+     "diffLength": 3913,
+     "firstLine": "## Summary",
+     "fullBody": true,
+     "equalsCurrentBody": false,
+     "olderThanPrevious": true
+    }
+   ]
+  }
+ ]
+}

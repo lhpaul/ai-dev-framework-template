@@ -55,7 +55,7 @@ says otherwise.
 | V14 Protocol 91 push sites (Rule 6 discharge points) | `grep -n 'Push\|push' docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md` read against the step headings | Step 7a multi-reviewer rules (parent applies fixes, commits and pushes); Step 7 `needs_fixes` result row ("dispatch the matching fixer agent, wait for a push"); Step 7 `### Inline fix rule` item 3 (push); Step 7 fixer-dispatch instruction block ("When dispatching a fixer agent, include the following explicit instruction"); Step 8 `red` row (fixer push); Step 9 Feedback Loop item 4 ("Push fixes"); Step 5 Resume Rules. Protocol 93 push sites: `### Inline fix rule` and `### Fixer agent batching rule (mandatory)` (post-push SHA check). Code review protocol push site: `grep -n 'Commit and push' docs/workflow/development-workflow/protocols/03-review-implementation-protocol.md` finds line 39, in the "If invoked in a fix loop for a pushed branch or open PR" bullets. |
 | V15 DSH child hand-off today | `sed -n '/^\*\*Resolve, pass, and record\*\*/,/^$/p' docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md` | The parent passes provider, model and effort to the dispatch backend and records the route in the Work Item Runner Summary. Nothing puts the route in the child's handoff, so D4 adds that. `tests/test-dsh-model-routing.sh` covers Protocol 91, `integrations/dsh.md` and `agent-model-config.md`. |
 | V16 PR body edit history (D2 `add --pr`) | `gh api graphql -f query='query{repository(owner:"lhpaul",name:"ai-dev-framework-template"){pullRequest(number:2318){userContentEdits(first:4){totalCount nodes{editedAt diff}}}}}'`, run before and after two body edits made about two seconds apart on this item's own plan PR (2026-12-11) | Nodes are newest first; `last:` returns the oldest. The first node's `diff` equals the current body after `\r\n` normalization, so `diff` holds a revision's full text. The two edits produced two separate nodes (21:31:44 and 21:31:46), so rapid edits by one author are not merged. If GitHub ever merges them, the helper finds no node equal to its write and reports `conflict` (`revision_not_found`); nothing is lost silently. |
-| V17 Edit-history sample (Rule 1) | One inline `gh api graphql -f query='query{repository(owner:"lhpaul",name:"ai-dev-framework-template"){p2318:pullRequest(number:2318){number body userContentEdits(first:5){totalCount nodes{id editedAt diff}}} …}}'`, with one aliased `pullRequest` per PR #2282–#2318 (30 PRs), run 2026-12-11 | 22 PRs have history; 87 nodes were examined; one variant (see Rule 1). PRs, with total revisions and newest node: #2318 (22, `UCE_lAHORWAxaM8AAAABnn3HNc8AAAABTsZy-A`), #2317 (2, `UCE_lAHORWAxaM8AAAABnnlQfs8AAAABTrQg9g`), #2314 (4, `UCE_lAHORWAxaM8AAAABnjp7Ps8AAAABTnHaEQ`), #2311 (3, `UCE_lAHORWAxaM8AAAABnhmoz88AAAABTlzoVA`), #2310 (16, `UCE_lAHORWAxaM8AAAABngFzTM8AAAABTkEOUg`), #2309 (7, `UCE_lAHORWAxaM8AAAABnfC8wM8AAAABTiiSUg`), #2307 (3, `UCE_lAHORWAxaM8AAAABndJp1s8AAAABTgY2nA`), #2306 (9, `UCE_lAHORWAxaM8AAAABncs_Tc8AAAABTiiywA`), #2305 (6, `UCE_lAHORWAxaM8AAAABnRJH8c8AAAABTTdEFQ`), #2304 (2, `UCE_lAHORWAxaM8AAAABnPRgWM8AAAABTRAu_Q`), #2303 (34, `UCE_lAHORWAxaM8AAAABnN7c6c8AAAABTSnYvQ`), #2302 (3, `UCE_lAHORWAxaM8AAAABnMsE2M8AAAABTOKD5w`), #2301 (3, `UCE_lAHORWAxaM8AAAABnLSHI88AAAABTNDFMg`), #2300 (9, `UCE_lAHORWAxaM8AAAABnLQKCc8AAAABTP8itw`), #2298 (7, `UCE_lAHORWAxaM8AAAABnImXQ88AAAABTJ2YoQ`), #2296 (9, `UCE_lAHORWAxaM8AAAABnHMKSc8AAAABTLMDeQ`), #2294 (6, `UCE_lAHORWAxaM8AAAABm5VbbM8AAAABS5EDKA`), #2292 (2, `UCE_lAHORWAxaM8AAAABm2KwlM8AAAABS1Eq5Q`), #2291 (4, `UCE_lAHORWAxaM8AAAABm18A_88AAAABS08D6g`), #2288 (3, `UCE_lAHORWAxaM8AAAABmuwLYc8AAAABStpgGg`), #2283 (8, `UCE_lAHORWAxaM8AAAABmEu6zc8AAAABSsH0eg`), #2282 (3, `UCE_lAHORWAxaM8AAAABmCojGc8AAAABR8ec4Q`). #2315, #2313, #2312, #2297, #2295, #2290, #2289 and #2287 have no history. The PRs and their histories are durable GitHub records. |
+| V17 Edit-history sample (Rule 1) | One inline `gh api graphql -f query='query{repository(owner:"lhpaul",name:"ai-dev-framework-template"){p2318:pullRequest(number:2318){number body userContentEdits(first:5){totalCount nodes{id editedAt diff}}} …}}'`, with one aliased `pullRequest` per PR #2282–#2318 (30 PRs), run 2026-12-11 | 22 PRs have history; 87 nodes were examined; one variant (see Rule 1). PRs, with total revisions and newest node: #2318 (22, `UCE_lAHORWAxaM8AAAABnn3HNc8AAAABTsZy-A`), #2317 (2, `UCE_lAHORWAxaM8AAAABnnlQfs8AAAABTrQg9g`), #2314 (4, `UCE_lAHORWAxaM8AAAABnjp7Ps8AAAABTnHaEQ`), #2311 (3, `UCE_lAHORWAxaM8AAAABnhmoz88AAAABTlzoVA`), #2310 (16, `UCE_lAHORWAxaM8AAAABngFzTM8AAAABTkEOUg`), #2309 (7, `UCE_lAHORWAxaM8AAAABnfC8wM8AAAABTiiSUg`), #2307 (3, `UCE_lAHORWAxaM8AAAABndJp1s8AAAABTgY2nA`), #2306 (9, `UCE_lAHORWAxaM8AAAABncs_Tc8AAAABTiiywA`), #2305 (6, `UCE_lAHORWAxaM8AAAABnRJH8c8AAAABTTdEFQ`), #2304 (2, `UCE_lAHORWAxaM8AAAABnPRgWM8AAAABTRAu_Q`), #2303 (34, `UCE_lAHORWAxaM8AAAABnN7c6c8AAAABTSnYvQ`), #2302 (3, `UCE_lAHORWAxaM8AAAABnMsE2M8AAAABTOKD5w`), #2301 (3, `UCE_lAHORWAxaM8AAAABnLSHI88AAAABTNDFMg`), #2300 (9, `UCE_lAHORWAxaM8AAAABnLQKCc8AAAABTP8itw`), #2298 (7, `UCE_lAHORWAxaM8AAAABnImXQ88AAAABTJ2YoQ`), #2296 (9, `UCE_lAHORWAxaM8AAAABnHMKSc8AAAABTLMDeQ`), #2294 (6, `UCE_lAHORWAxaM8AAAABm5VbbM8AAAABS5EDKA`), #2292 (2, `UCE_lAHORWAxaM8AAAABm2KwlM8AAAABS1Eq5Q`), #2291 (4, `UCE_lAHORWAxaM8AAAABm18A_88AAAABS08D6g`), #2288 (3, `UCE_lAHORWAxaM8AAAABmuwLYc8AAAABStpgGg`), #2283 (8, `UCE_lAHORWAxaM8AAAABmEu6zc8AAAABSsH0eg`), #2282 (3, `UCE_lAHORWAxaM8AAAABmCojGc8AAAABR8ec4Q`). #2315, #2313, #2312, #2297, #2295, #2290, #2289 and #2287 have no history. Every examined node is in the committed redacted capture `v17-edit-history-sample.json` in this development folder. |
 
 Rule outcomes for this plan revision:
 
@@ -84,7 +84,12 @@ Rule outcomes for this plan revision:
       (same opening line as the body), and no `diff` is null.
     - Saturation: the variant repeated in all 22 PRs, from 2 to 34
       revisions each, so later occurrences added no new variant.
-    - Locators: V17 lists each PR with its newest node id and timestamp.
+    - Locators: every one of the 87 nodes is listed, with PR number, node
+      id, `editedAt`, `diff` length, first line and shape flags, in the
+      committed redacted capture
+      `docs/specs/developments/20261211174104_2111-model-used-pr-body/v17-edit-history-sample.json`.
+      GitHub lets authors delete revisions from an edit history, so the
+      capture, not the live history, is the durable record.
   - **Adequacy rationale**: the design depends on three properties: full
     text in `diff`, the newest revision matching the live body, and a usable
     order. The sample covers short and long histories and bodies edited by
@@ -92,14 +97,18 @@ Rule outcomes for this plan revision:
     itself uses. Its known gap is revisions saved from the GitHub web
     editor, and deleted revisions. The design does not depend on those
     classes behaving the same way, because of the tolerance below.
-  - **Tolerance** (D2 step 5): the helper sorts nodes by `editedAt` itself
-    rather than trusting list order. It stops with `conflict` whenever an
-    observed property fails:
+  - **Relied on as stable**: newest-first list order (it selects the page
+    and the history head), full revision text in `diff`, and the newest
+    node matching the live body. All three are observed in V16 and V17, not
+    contractual.
+  - **Tolerance** (D2 step 5): the helper checks each relied-on property on
+    every read and stops with `conflict` whenever one fails:
     - no node equals its own write (a `diff` that is a patch rather than
       full text lands here): `revision_not_found`;
     - a null `diff` where a revision is needed: `revision_not_found`;
-    - two of the nodes it compares sharing one `editedAt` (order
-      ambiguous): `history_ambiguous`.
+    - nodes not in strictly descending `editedAt` order, including ties:
+      `history_unordered`. An oldest-first page therefore never feeds a
+      stale floor or repair base.
     None of these can lose data silently; each is recorded by D4 and never
     stops a run.
 - **Rule 2**: Satisfied. Each fact is asserted once, in the decision (D1–D7)
@@ -248,7 +257,8 @@ Rule outcomes for this plan revision:
     no conditional body edit. It does keep every revision of a PR body: the
     GraphQL `pullRequest.userContentEdits` connection returns one node per
     revision, newest first, with the opening body as the oldest node, and
-    each node's `diff` field holds that revision's full text (V16). The
+    each node's `diff` field has been observed to hold that revision's full
+    text (V16, V17; not contractual, see the Rule 1 tolerance). The
     helper uses that history to detect an overwrite, repair it once, and
     otherwise report it.
 
@@ -263,7 +273,7 @@ Rule outcomes for this plan revision:
        (`gh pr view --json body`) as `F` and compute the `add` result on it.
        Before that body read, record the history head with one inline
        `gh api graphql -f query=…` call for
-       `userContentEdits(first: 1) { nodes { id } }`: the `id` of the newest
+       `userContentEdits(first: 1) { nodes { id editedAt } }`: the `id` of the newest
        node, or none when the history is empty. Reading the head first means
        any revision written after it, including the helper's own, is newer
        than the head.
@@ -279,13 +289,13 @@ Rule outcomes for this plan revision:
        is `W`, and `E` is `F`.
     5. Read the newest revisions with one inline
        `gh api graphql -f query=…` call for
-       `userContentEdits(first: 21) { pageInfo { hasNextPage } nodes { id diff } }`,
+       `userContentEdits(first: 21) { pageInfo { hasNextPage } nodes { id editedAt diff } }`,
        using the owner and name resolved in step 1. Line endings are
-       normalized before every comparison. The helper sorts the returned
-       nodes by `editedAt`, newest first, instead of trusting list order
-       (Rule 1 tolerance). When the nodes it compares (the match, `P` and
-       `N`) share an `editedAt` value, their order is ambiguous: stop with
-       `conflict` (`history_ambiguous`).
+       normalized before every comparison. The design relies on
+       newest-first list order for choosing the page and the head (Rule 1).
+       The helper checks it on every read: the returned nodes must be in
+       strictly descending `editedAt` order. Any tie or out-of-order pair
+       stops with `conflict` (`history_unordered`).
        - Find the newest node whose text equals `W`, considering only nodes
          newer than the floor, so an older revision with identical text
          never matches. The floor starts at the history head recorded in
@@ -375,7 +385,7 @@ Rule outcomes for this plan revision:
     | `gh_failed` | `gh_error` | `4` | a `gh` call failed, or any guard exit other than `0`, `1` or `2` (exit `4`, `branch_unknown`, cannot occur because `--expected-branch` is always passed) |
     | `gh_failed` | `guard_usage` | `4` | the guard exited `2` (a helper defect) |
     | `ownership_refused` | `not_owned` | `5` | the guard exited `1`; no write |
-    | `conflict` | `revision_not_found`, `history_truncated`, `history_ambiguous`, `concurrent_writes`, `repair_unreadable` or `repair_overwritten` | `6` | the write could not be verified or repaired |
+    | `conflict` | `revision_not_found`, `history_truncated`, `history_unordered`, `concurrent_writes`, `repair_unreadable` or `repair_overwritten` | `6` | the write could not be verified or repaired |
 
     The helper never rolls back another writer's text. How a caller handles
     a non-zero exit is stated once, in D4.
@@ -609,10 +619,9 @@ section, AC11).
      result `created`);
    - an older node with text identical to the write, below the recorded
      history head (not matched);
-   - history nodes served out of `editedAt` order (sorted by the helper;
-     same result as in order);
-   - the match and `P` sharing one `editedAt` (`conflict`,
-     `history_ambiguous`);
+   - history nodes served out of `editedAt` order (`conflict`,
+     `history_unordered`);
+   - two nodes sharing one `editedAt` (`conflict`, `history_unordered`);
    - a `diff` that is a patch rather than full text (no node matches;
      `conflict`, `revision_not_found`);
    - a null `diff` on the `P` candidate, behind one node identical to the
