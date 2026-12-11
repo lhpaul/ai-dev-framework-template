@@ -208,91 +208,103 @@ Rule outcomes for this plan revision:
     edit (plan review; local-ai-reviewer lost-update findings). GitHub offers
     no conditional body edit. It does keep every revision of a PR body: the
     GraphQL `pullRequest.userContentEdits` connection returns one node per
-    revision, newest first, and each node's `diff` field holds that
-    revision's full text (V16). The helper uses that history to detect an
-    overwrite and repair it.
+    revision, newest first, with the opening body as the oldest node, and
+    each node's `diff` field holds that revision's full text (V16). The
+    helper uses that history to detect an overwrite, repair it once, and
+    otherwise report it.
 
     Definitions: `F` is the body first read; `W` is the text of this
     invocation's most recent write; the expected predecessor `E` is `F`
-    before the first write and the previous `W` before each repair write.
+    before the first write and the first write's text before the repair.
 
     1. Read the live body (`gh pr view --json body`) as `F` and compute the
        `add` result on it.
     2. When the result is `unchanged` or `unreadable`, stop with that result
-       and write nothing. This short-circuit applies only here, before the
-       first write.
+       and write nothing.
     3. Run `pr-ownership-guard.sh --pr N --expected-branch B [--repo
        OWNER/NAME]` (found beside the helper), passing `--repo` through
        whenever the helper got one, so the guard checks the same PR the
        helper reads and writes. The helper captures the guard's stdout and
-       stderr and discards them. Guard exit `1` (`not_owned`) stops with
-       `ownership_refused` (exit `5`). Guard exit `2` (usage error) is a
-       helper defect: exit `4` with `MODEL_USED_REASON=guard_usage`. Any
-       other non-zero guard exit, such as `3` (`pr_unresolved`), is a `gh`
-       failure (exit `4`, `MODEL_USED_REASON=gh_failed`).
+       stderr and discards them. The guard's exit code maps to a result in
+       the table below.
     4. Write `F` plus the new entry with `gh pr edit --body-file`; this text
        is `W`, and `E` is `F`.
     5. Read the newest revisions with one inline
-       `gh api graphql -f query=…` call for `userContentEdits(first: 20)`,
-       using `--repo`'s owner and name when given. Find the newest node whose
-       text equals `W` (line endings normalized). The node just after it in
-       the list is the predecessor `P`. When no older node exists, `P` is
-       the body the PR was opened with.
+       `gh api graphql -f query=…` call for
+       `userContentEdits(first: 21) { pageInfo { hasNextPage } nodes { diff } }`,
+       using `--repo`'s owner and name when given. Line endings are
+       normalized before every comparison.
+       - Find the newest node whose text equals `W`. When none matches,
+         re-read once after one second. When it is still missing, stop with
+         `conflict` (`revision_not_found`).
+       - The predecessor `P` is the first older node whose text differs from
+         `W`, skipping identical consecutive revisions. Two invocations that
+         wrote byte-identical text therefore both see the shared base. When
+         the matched node is the last on the page and `hasNextPage` is true,
+         `P` is on the next page; stop with `conflict` (`history_truncated`).
        - `P` equals `E`: no other write landed between the read and this
-         write. Report the result relative to `F` (`created` or `appended`),
-         even after repairs.
-       - `P` differs from `E`: another writer, agent or human, wrote in
-         between, and this write overwrote it. Build the repair body: `P`
-         plus the new entry, or `P` unchanged when `P` already holds an
-         entry with the same identity. Set `E` to the current `W`, write
-         the repair body (it becomes the new `W`), and repeat step 5. A
-         repair write is never skipped as `unchanged`, because its purpose
-         is to restore `P`'s text.
-       - No node equals `W`: re-read once after one second. When it is
-         still missing, the write cannot be verified. Stop with `conflict`
-         (exit `6`, `MODEL_USED_REASON=revision_not_found`).
+         write. Report the result relative to `F` (`created` or `appended`).
+       - `P` differs from `E` after the first write: another writer, agent
+         or human, wrote in between and this write overwrote it. Build the
+         repair body: `P` plus the new entry, or `P` itself when it already
+         holds an entry with the same identity. When the repair body equals
+         `W`, report success without writing. Otherwise set `E` to `W`,
+         write the repair body (it becomes the new `W`) and repeat step 5
+         once.
+       - `P` differs from `E` after the repair write: the repair itself was
+         overwritten. Stop with `conflict` (`repair_overwritten`). The helper
+         writes at most twice, so a chain of repairs cannot drop an entry
+         that an earlier repair restored.
 
-       Matching on identical text is safe: when another writer produced a
-       byte-identical body, the live body is the same whichever node
-       matches.
+    Guarantee: a helper write that overwrites another helper's or a human's
+    edit is either repaired, so the overwritten text and entries come back,
+    or reported as `conflict` by at least one invocation. Every overwritten
+    revision stays in the PR's edit history, so nothing is destroyed.
 
-    The repair duty sits with whichever writer wrote last, and every writer
-    checks. When two helper invocations race, the later writer sees the
-    earlier one's revision as its predecessor and rebuilds on it. The earlier
-    writer finds its own expected predecessor and stops. No interleaving of
-    helper writes loses an entry without one of them reporting `conflict`.
-    A human edit made from a page loaded before the helper's write can still
-    overwrite the entry, because a browser does not run this check. That
-    edit is the human's own change to the description (D1 lets a human edit
-    rows), and the overwritten revision stays in GitHub's edit history.
+    Two writers do not run this check, and their overwrites are accepted
+    residual risk:
+    - a human editing from a page loaded before a helper write. That edit is
+      the human's own change to the description (D1 lets a human edit rows);
+    - Protocol 91 Step 8a's `## Pre-merge Setup` body rewrite, a
+      read-modify-write that this item does not change. Protocol 91 runs it
+      only after fixer pushes, and their `add --pr` calls, have finished, so
+      it does not overlap a helper write within one item run.
 
-    The helper writes at most three times in total (the first write plus
-    two repairs). When step 5 still finds a foreign predecessor after the
-    third write, it stops with `conflict` (exit `6`,
-    `MODEL_USED_REASON=repair_limit`). Every revision it did not restore
-    stays in the PR's edit history, so nothing is destroyed. A `gh` failure
-    at any step exits `4` (`MODEL_USED_RESULT=gh_failed`), as for
-    `read --pr`. `add --pr` prints nothing on stdout. On stderr it prints
-    exactly one `MODEL_USED_RESULT=` line, plus `MODEL_USED_REASON=` for
-    `unreadable`, `ownership_refused`, `gh_failed`, `guard_usage` and
-    `conflict`. It never rolls back another writer's text.
+    Results, reasons and exit codes (`add --pr` prints nothing on stdout; on
+    stderr it prints exactly one `MODEL_USED_RESULT=` line, and a
+    `MODEL_USED_REASON=` line whenever the table gives a reason):
 
-    How a caller handles a non-zero result is stated once, in D4.
+    | Result | Reason | Exit | When |
+    | --- | --- | --- | --- |
+    | `created`, `appended` | none | `0` | written and verified, possibly after one repair |
+    | `unchanged` | none | `0` | identity already present at the first read |
+    | `usage` | `bad_option` | `2` | invalid options; no `gh` call |
+    | `unreadable` | parser reason (D2 parsing rules) | `3` | no write |
+    | `gh_failed` | `gh_error` | `4` | a `gh` call failed or the guard exited `3` or any code other than `0`, `1` or `2` |
+    | `gh_failed` | `guard_usage` | `4` | the guard exited `2` (a helper defect) |
+    | `ownership_refused` | `not_owned` | `5` | the guard exited `1`; no write |
+    | `conflict` | `revision_not_found`, `history_truncated` or `repair_overwritten` | `6` | the write could not be verified or repaired |
+
+    The helper never rolls back another writer's text. How a caller handles
+    a non-zero exit is stated once, in D4.
 
     **Concurrency safety** (Protocol 02 concurrent-event signal: the live PR
     body is shared mutable state that several agents can write). Each item
     maps to a Testing Strategy scenario 3 stub-`gh` case:
     - Shared-state guard: write, check the predecessor against the expected
-      one, repair on top of any overwritten revision, at most three writes.
-      Cases: clean write; an overwritten agent revision; an overwritten
-      human revision; an overwritten revision that already holds the entry;
-      a repair whose predecessor is the helper's own first write; `conflict`
-      after three writes; a missing own revision.
+      one, repair once on top of any overwritten revision, then report
+      `conflict` if the repair is overwritten. Cases: clean write; an
+      overwritten agent revision; an overwritten human revision; an
+      overwritten revision that already holds the entry; an overwritten
+      repair (`repair_overwritten`); a missing own revision; a truncated
+      history page.
     - Re-entrancy: each invocation is stateless; it holds no lock, file or
-      process between calls, so two concurrent invocations interact only
-      through the PR body and its history. Case: two invocations whose
-      writes interleave; the later writer repairs, the earlier stops, and
-      both entries end present.
+      process between calls, so concurrent invocations interact only through
+      the PR body and its history. Cases: two invocations whose writes
+      interleave (the later writer repairs, the earlier stops, both entries
+      end present); two invocations that write identical text (both report
+      `appended`, no repair); the three-writer interleaving in which a
+      repair is overwritten (at least one invocation reports `conflict`).
     - Deduplication: an identity match on the first read gives `unchanged`
       and no write. Case: re-adding an existing entry.
     - Cleanup at teardown: no listeners or background work. The only
@@ -300,12 +312,10 @@ Rule outcomes for this plan revision:
       on every exit path. Case: no file remains in the scratch directory
       after success, `conflict` or `gh_failed`.
     - Races at initialization and teardown: not applicable. There is no
-      start-up or shutdown phase; each call is one bounded sequence of
-      reads, writes and history checks.
-    - Error propagation: exit `0` (created, appended, unchanged), `2` (usage),
-      `3` (unreadable), `4` (`gh_failed` or `guard_usage`), `5`
-      (`ownership_refused`), `6` (`conflict`), each with exactly one
-      `MODEL_USED_RESULT=` stderr line. Case: one per exit code.
+      start-up or shutdown phase; each call is one bounded sequence of at
+      most two writes and their history checks.
+    - Error propagation: every row of the results table, each with exactly
+      one `MODEL_USED_RESULT=` stderr line. Case: one per row.
   - `read --body-file PATH|- | --pr N [--repo OWNER/NAME]` prints one JSON
     object `{"result": "recorded"|"not_recorded"|"unreadable", "reason":
     <code or null>, "entries": [...]}` and exits `0` for all three results.
@@ -361,9 +371,10 @@ Rule outcomes for this plan revision:
     implementation PR` at the end of Step 3, before `## Step 3.5`. It states
     the D1 rule's trigger and scope, which is the Rule 6 statement in
     "Factual claim evidence". It points to D1's recipe and adds that every
-    non-zero `add --pr` outcome (`unreadable`, `ownership_refused`,
-    `conflict`, `gh_failed`) is recorded in the Work Item Runner summary and
-    never stops the run.
+    non-zero `add --pr` exit (every non-zero row of D2's results table:
+    `usage`, `unreadable`, `gh_failed`, `ownership_refused`, `conflict`) is
+    recorded in the Work Item Runner summary with its reason and never stops
+    the run.
   - Protocol 91: add a one-line reference to that subsection at each
     Protocol 91 push site in V14:
     - the Step 7a "Multi-reviewer execution rules" paragraph;
@@ -472,10 +483,17 @@ section, AC11).
      re-read, then success);
    - a written revision missing from both history reads (`conflict`,
      `revision_not_found`);
-   - a history that shows a foreign predecessor after every write
-     (`conflict`, `repair_limit`, exactly three writes);
-   - a history longer than 20 revisions (the stub serves nodes newest
+   - a repair write that is itself overwritten (`conflict`,
+     `repair_overwritten`, exactly two writes);
+   - a history longer than 21 revisions (the stub serves nodes newest
      first and the helper still finds its own write);
+   - an own revision that is the last node on a page with `hasNextPage`
+     true (`conflict`, `history_truncated`);
+   - two invocations that write identical text (both `appended`, no
+     repair);
+   - three writers in which a repair is overwritten (the overwritten
+     repairer reports `conflict` with `repair_overwritten`, so the lost
+     entry is never silent);
    - an ownership-guard refusal (exit `5`, no write);
    - a `gh` failure (exit `4`, no write);
    - a guard usage error (exit `4`, `guard_usage`, no write);
@@ -573,7 +591,7 @@ not helper contracts.
 | A merge conflict with #2311 in Protocol 91 | Med | Low | The D4 subsection sits in Step 3, away from #2311's hunks. Rebase onto fresh `develop` before opening the PR. |
 | Agents record the parent's model or a tier as a model | Med | Med | D1's per-runner table and the never-guess rule; Unknown is always available |
 | A human edit makes the section unreadable and blocks a later `add` | Low | Low | `add` exits `3` without writing; D4 records it and continues; nothing blocks |
-| Concurrent body edits lose an update | Low | Low | `add --pr` checks the PR's edit history after each write and repairs on top of any revision it overwrote (D2), so a helper write never silently loses an interleaved helper write or a human edit it overwrote; the only unrepaired case ends in `conflict`. A human editing from a stale page can overwrite an entry; that is the human's own edit, and the old revision stays in GitHub's edit history. |
+| Concurrent body edits lose an update | Low | Low | `add --pr` checks the PR's edit history after each write, repairs once on top of any revision it overwrote, and otherwise reports `conflict` (D2). Unchecked writers, accepted as residual risk: a human editing from a stale page, and Protocol 91 Step 8a's body rewrite, which runs only after fixer pushes have finished. Overwritten revisions stay in GitHub's edit history. |
 | The edit-history check costs GraphQL quota | Low | Low | One small query per write. On quota exhaustion the helper exits `4` (`gh_failed`), which D4 records and never stops the run. |
 | The informational section is read as a gate | Low | Med | D7, and AC10's smoke step |
 
