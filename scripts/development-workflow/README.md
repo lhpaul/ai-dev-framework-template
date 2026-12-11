@@ -1529,6 +1529,79 @@ in the plan's development folder; a plan without one is a refactor plan.
   `tests/test-design-reference-surface-parity.sh` (spec and plan writer
   surfaces).
 
+### `fleet-report.sh`
+
+Turns a run's terminal condition into one Fleet report (#1744). Protocol 91
+Step 6, "Fleet report (sessions started by Fleet)", is the contract: when a
+run is under Fleet, how to fill the input, and how to record the outcome.
+Protocol 90 Step 6, "Fleet report for the batch", adds the batch rules. The
+Bash entry point requires `python3` and runs the standard-library module
+`fleet-report.py` as `python3 -I -B`. The helper reads no workflow
+configuration and no environment variable other than `PATH`, `HOME` and the
+test-only `FLEET_REPORT_SEND_TIMEOUT`; the `fleet` child inherits the
+caller's environment unchanged.
+
+<!-- workflow-shell-contract: bash -->
+```bash
+bash scripts/development-workflow/fleet-report.sh check --input report.json --full-report full-report.md --form structured
+bash scripts/development-workflow/fleet-report.sh send --input report.json --full-report full-report.md --form structured --project example-project
+```
+
+- **Input**: one JSON object with the keys `scope`, `row`, `detail`,
+  `blocker`, `options`, `recommendation`, `reason`, `links` and `items`, as
+  listed in Protocol 91 Step 6. Any other key is a problem.
+- **Text rules**: line breaks are collapsed to spaces; a GitHub pull request
+  or issue URL in text becomes `<repo>#<number>`, any other web address
+  becomes `(see full report)`, and a field that would start with `/` gets the
+  prefix `- `. The state, each blocker line, each option and the
+  recommendation are cut to 200 characters, the reason to 400 and a link label
+  to 40, each ending with `(see full report)` (lengths in UTF-16 code units,
+  as Fleet counts). Fleet itself drops an over-long label; the helper cuts it
+  and keeps it when it still passes Fleet's label rule. The detail and the
+  blocker may not hold internal codes, script names or workflow label names.
+- **Links**: only `https://github.com/<owner>/<repo>/(pull|issues)/<n>` links,
+  at most five, duplicates removed; any other entry, and any link past the
+  fifth, is counted in `FLEET_REPORT_LINKS_DROPPED`, as Fleet counts it.
+- **Size**: the report is measured as Fleet renders it, links block included,
+  and never sent above 3,900 characters. A batch above it loses its reason
+  (`FLEET_REPORT_REDUCED=reason_removed`, structured form), then blocker lines
+  (`lines_reduced`), ending with one line counting the items left out.
+- **Secret check**: before anything is kept or sent, the full report and every
+  input string (link URLs and labels included) pass through
+  `workflow-config-resolver.py redact-text`. Any change, or a sanitizer that
+  is missing, fails or times out, stops the send with nothing kept. The
+  sanitizer also matches some ordinary wording (`basic` or `bearer` before a
+  word, a word starting `sk-`, a secret-named word before a colon); reword it.
+- `check --input <file> [--form structured|prose] [--full-report <file>]`
+  prints `FLEET_REPORT_CHECK=ok|invalid`, one `FLEET_REPORT_PROBLEM=<text>`
+  line per problem (a field name, never a matched secret),
+  `FLEET_REPORT_CHARS=<n>`, `FLEET_REPORT_REDUCED=none|reason_removed|lines_reduced`,
+  a line `---` and, when `ok`, the payload it would send with the placeholder
+  location `~/.git/workflow-fleet-reports/check.md`. It writes no file. Exit
+  `0` ok, `1` invalid, `2` usage error.
+- `send --input <file> --full-report <file> --form structured|prose
+  [--project <fleet-project>] [--repo-root <dir>]` runs, in order: no
+  `--project` gives `not_applicable` (nothing kept or sent); the secret check;
+  keeping the full report; project and input validation; finding `fleet`;
+  one `fleet notify <project> <payload>`; and, when Fleet refuses it as too
+  long, one shorter retry. It prints `FLEET_REPORT_OUTCOME`
+  (`structured`, `prose`, `shortened`, `not_delivered` or `not_applicable`),
+  `FLEET_REPORT_LABEL`, `FLEET_REPORT_KEPT` (when a copy was kept),
+  `FLEET_REPORT_REASON` (`not_delivered` only, a fixed reason; Fleet's own
+  text is never copied) and `FLEET_REPORT_LINKS_DROPPED`. Exit `0` for every
+  delivery outcome, `2` for a usage error (nothing written, no command run),
+  `1` only for an unexpected internal error.
+- **Kept copy**: `<git common dir>/workflow-fleet-reports/<UTC time>-<project>-<scope>-<6 hex>.md`,
+  folder mode `0700`, file mode `0600`, created exclusively. It holds the full
+  report unchanged, a blank line and `Fleet report: <label>`. It is outside
+  version control and shared by every worktree of the clone; files
+  accumulate and the folder is always safe to delete.
+- Suites: `tests/test-fleet-report.sh` (end to end with a stub `fleet` on a
+  minimal `PATH`; it never runs the real command and first runs the unit
+  cases in `tests/test-fleet-report.py`).
+  `FLEET_REPORT_HELPER=<path>` and `FLEET_REPORT_PY=<path>` run them against
+  another copy (planted-violation proofs).
+
 ### `check-documentation-stage-alignment.sh`
 
 Checks that a `spec/*` or `implementation-plan/*` pull request contains only
