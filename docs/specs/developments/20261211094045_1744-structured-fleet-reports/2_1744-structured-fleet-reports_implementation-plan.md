@@ -633,7 +633,7 @@ lines, internal codes, URLs, labels), so the plan is parser-risk.
 | E3 | `t.me/join`, `t.me.` (match); `t.mex`, `at.me` (no match, negative) | only the first two replaced | `test_bare_tme_word_boundary` |
 | E4 | option `  /merge now` (leading spaces) and a blocker line 2 `/tmp` in a multi-line batch blocker | each such line prefixed `- `; `a/b` mid-line untouched | `test_slash_lines_prefixed_only_at_line_start` |
 | E5 | `https://github.com/o/r/pull/12/files` in text and in `links` | text: `(see full report)`; link dropped and counted | `test_github_url_with_extra_segment_not_a_link` |
-| E6 | links: leading-zero number, `http://`, trailing slash, repo `.`, case-only duplicate, an 11-digit number `12345678901` (dropped) next to a 10-digit `1234567890` (kept), six valid | only the first five valid unique links kept; dropped count matches; the 11-digit link never takes a slot | `test_link_validation_and_cap` |
+| E6 | links: leading-zero number, `http://`, trailing slash, repo `.`, case-only duplicate, an 11-digit number `12345678901` (dropped) placed first, then a 10-digit `1234567890` (kept, counted among the five) and five more valid | only the first five valid unique links kept; dropped count matches; the 11-digit link never takes a slot | `test_link_validation_and_cap` |
 | E7 | link label 40 characters (kept), 41 (cut), containing `.` or `:` or `@` (label dropped), emoji (label dropped) | as stated; link always kept | `test_label_rules` |
 | E8 | recommendation equal to an option after trimming; differing only by case | first `ok`; second a validation problem | `test_recommendation_must_repeat_option` |
 | E9 | option of 201 BMP characters | cut to 200 ending ` (see full report)` | `test_field_cut_with_marker` |
