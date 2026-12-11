@@ -48,6 +48,9 @@ Recommended model tier: `balanced`
    - Open the implementation at the same size and in the declared state, and
      compare by eye against the declaration's "What changes" note; a
      difference is Needs Revision. No pixel or comparison tooling.
+   - Capture each side from the page already opened at that size, after it
+     reaches the declared state; never re-open it with a one-shot screenshot
+     command, which starts a fresh page at the default size.
    - Console-error and accessibility checks run on every implementation page
      opened.
    - With no browser provider or no preview, the verdict is Skipped, naming
