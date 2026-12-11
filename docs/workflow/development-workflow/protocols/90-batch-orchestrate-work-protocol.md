@@ -2285,6 +2285,49 @@ Call out any sequential fallback caused by runner limitations so humans can dist
 
 **Retrospective timing**: Do **not** suggest a retrospective at this point. The batch is not fully complete yet — PRs that are `ready-for-human-review` still need human review and merge before the work is done.
 
+### Fleet report for the batch
+
+When Fleet started this session, the top-level batch run sends one Fleet
+report for the whole batch at its consolidated summary. It uses Protocol 91
+Step 6, "Fleet report (sessions started by Fleet)", for the start check, the
+fill rules, the `fleet-report.sh` calls and the `Fleet report` summary line,
+with the Batch Orchestration Summary (and its Ground-Truth Completion
+Verification evidence) as the full report. Its dispatched Work Item Runners
+send none: they carry `BATCH_CONTEXT=true` and return their summaries to the
+batch. A batch not under Fleet does nothing in this subsection.
+
+The input has `scope: "batch"`, a `reason`, optional top-level `links`, and
+one `items` entry per item with that item's `row`, `blocker` and `links`
+(no `options`, `recommendation` or `detail`: each item's choices stay in the
+full report). Each item's row is chosen in this order:
+
+1. When this protocol recorded a batch outcome for the item's pull request,
+   that outcome selects the row, even if the runner named another terminal
+   condition: `merged` uses `done`, `ready_human_merge` uses `review`, and
+   `merge_blocked` and `policy_inconsistent` use `stopped`.
+2. Otherwise the terminal condition the item's runner named selects its row
+   through Protocol 91's row table.
+3. When an item has several in-scope pull requests with different outcomes,
+   the item takes the first row in table order, among its pull requests' rows,
+   that needs the operator; when none needs the operator, it takes `done`.
+
+Pull requests reported as `out_of_scope` are not items of the batch: they are
+not counted and not linked as batch items, though a report may still link one
+its text names (for example as a dependency).
+
+The helper builds the state from the item counts per row, in table order with
+zero counts omitted, using these labels: `done`, `to review`, `blocked`,
+`need a decision`, `escalated`, `not started`, `stopped` (for example
+`3 done, 2 to review, 1 blocked`). The blocker has one line per item that
+needs the operator. When the report would pass Fleet's 3,900-character limit,
+the helper removes the reason first (structured form only) and then keeps as
+many blocker lines as fit, ending with one line saying how many more items
+need the operator.
+
+A batch that stops before it has any per-item outcome sends one report with
+`scope: "item"` and its own stop's row from Protocol 91's row table, options
+included when that row allows them.
+
 ---
 
 ## Step 6.5: Post-Merge Follow-up

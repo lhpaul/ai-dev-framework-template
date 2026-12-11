@@ -22,7 +22,9 @@ handoff preserves the confirmed item, base branch, guardrails, selected policy,
 and checkpoint state; the receiving context must not rerun the bounded prelude
 or re-prompt for the same confirmed policy. If Cursor cannot perform that
 handoff in the current environment, continue from `/run-item` in the current
-context and preserve all Protocol 91 stops.
+context and preserve all Protocol 91 stops. When Fleet started this session,
+this context sends the Fleet report after the handoff returns; the
+`item-orchestrator` subagent sends none.
 
 For portfolio-wide or ambiguous targets, use `/run-work` (portfolio scan) or
 `/run-epic` (bounded epic). `/run-item-work` is a deprecated compatibility alias
@@ -80,6 +82,7 @@ Key responsibilities:
   ready PR stops as `ready_human_merge` and no merge command is run. Stopping
   at readiness without a named blocker in a merge-granted run is
   `policy_inconsistent`
+- When Fleet started this session, the run also sends one Fleet report at its terminal condition; see Protocol 91 Step 6, Fleet report.
 - If the target is epic-like, stop and use `/run-epic` instead
 
 ---
