@@ -197,6 +197,7 @@ two addresses and the expected result "Error under the email field":
   and use the reached rule and the same-size rule (Protocol 04 §3b).
 - The comment gains a `### Declared states` table (Matches, Differs, Blocked)
   and the verdict `Blocked`.
+- Every row reached on both sides carries both screenshots side by side, mockup and implementation.
 - The verdicts follow Protocol 91's design review decision table.
 - The skill points to the same procedure.
 - `diff` shows only frontmatter differences.

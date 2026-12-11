@@ -215,7 +215,8 @@ Both files keep identical bodies (V3). Changes, in step order:
     `## Design Review Summary` is unchanged.
   - With declarations, a `### Declared states` table comes before today's
     sections. Columns: Mockup, Screen id, State id, Viewport, Mockup address,
-    Implementation address, Mockup, Implementation, Result.
+    Implementation address, Mockup screenshot, Implementation screenshot,
+    Result.
   - A Blocked comment lists one line per declaration: the declaration, the
     address tried, what was wrong and the action needed (Use Case 4).
 - **Frontend File Detection Reference.** Its sync sentence also names the
@@ -225,12 +226,17 @@ Both files keep identical bodies (V3). Changes, in step order:
   design review token in the P10 rule table.
 
 In the `### Declared states` table, every row whose declaration was reached
-on both sides carries both screenshots, mockup and implementation, side by
-side (a link to each capture satisfies this); a note replaces a screenshot
-only on a side that was not reached, and that row's result is then Blocked
-or Skipped with the reason. Outside that table, screenshots keep today's
-convention ("screenshot link or note"). No capture or comparison tool is
-added (AC12).
+on both sides carries both screenshots side by side, mockup and
+implementation (a link to each capture satisfies this). A note replaces a
+screenshot only on a side that could not be opened: a mockup side not
+reached (P4, BR6), where the row is Blocked with the reason, or an
+implementation that could not be opened (no preview or no browser
+provider), where the row is listed as not compared under the Skipped
+verdict (decision table row 6). An implementation page that opens but
+cannot be brought to the declared state still gets its screenshot, and the
+row is Differs (decision table row 7). Outside that table, screenshots keep
+today's convention ("screenshot link or note"). No capture or comparison
+tool is added (AC12).
 
 ### P6 — Shared Codex and DSH skill `workflow-design-reviewer` (D7, AC11)
 
