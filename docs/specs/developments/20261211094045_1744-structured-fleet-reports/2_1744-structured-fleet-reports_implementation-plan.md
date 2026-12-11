@@ -62,7 +62,7 @@ and builds JSON output.
 Two subcommands:
 
 ```text
-fleet-report.sh check --input <report.json> [--form structured|prose]
+fleet-report.sh check --input <report.json> [--form structured|prose] [--full-report <file>]
 fleet-report.sh send  --input <report.json> --full-report <file> --form structured|prose [--project <fleet-project>] [--repo-root <dir>]
 ```
 
@@ -70,7 +70,9 @@ fleet-report.sh send  --input <report.json> --full-report <file> --form structur
   the fixed placeholder location `~/.git/workflow-fleet-reports/check.md`
   (shorter than a real kept-file location, so `FLEET_REPORT_CHARS` can be
   below the size `send` computes; `send` applies D4 and D6 again with the real
-  location); it writes no file and runs no command. It prints
+  location), and runs the D8 step 2 secret check on every D2 text field and,
+  when `--full-report` is given, on that file's text; it writes no file and
+  runs no command other than that step's sanitizer. It prints
   `FLEET_REPORT_CHECK=ok` or `FLEET_REPORT_CHECK=invalid`, one
   `FLEET_REPORT_PROBLEM=<text>` line per problem, `FLEET_REPORT_CHARS=<n>`
   and `FLEET_REPORT_REDUCED=none|reason_removed|lines_reduced`, then a line
@@ -302,9 +304,13 @@ to step 8 (when a copy was kept) and prints the outcome:
    `FLEET_REPORT_KEPT` line, nothing sent, and the helper exits here. BR-11
    wins over BR-10 here: a report that may hold a secret is never copied to
    disk. The helper does not redact and continue, since a changed copy
-   would no longer be the run's full report. `check` runs the same check and
-   reports the problem `possible secret` with the field name, never the
-   matched text. Keep failure (unreadable `--full-report`, no Git
+   would no longer be the run's full report. The sanitizer also matches some
+   ordinary wording (V23): `basic` or `bearer` followed by any word, a word
+   starting `sk-`, and a secret-named word followed by a colon (`api_key:
+   handling`); the helper treats such a match the same way (fail-safe), and
+   D10 has the run reword it before sending. `check` runs the same check and
+   reports the problem `possible secret` with the field name (`full report`
+   for the `--full-report` text), never the matched text. Keep failure (unreadable `--full-report`, no Git
    common directory, write error) → `not_delivered`, reason "the full report
    could not be kept on this machine"; nothing sent and the helper exits
    here.
@@ -380,7 +386,8 @@ using that summary as the full report. When Cursor cannot hand off and
 - **Protocol 91**: a new subsection `### Fleet report (sessions started by
   Fleet)` at the end of Step 6, holding D9, the D3 row table (state label,
   needs operator, options), the steps (write the full report to a private
-  scratch file, write the D2 input, run `check`; on `invalid`, correct the
+  scratch file, write the D2 input, run `check` with `--full-report`; on
+  `invalid`, correct the
   input once and run `check` again; then run `send` exactly once whatever the
   last `check` said, since `send` records an invalid input as `not_delivered`
   and still keeps the copy; finally add `- Fleet report:
@@ -399,8 +406,10 @@ using that summary as the full report. When Cursor cannot hand off and
   (BR-5, BR-9); the full report and every field are built only from the
   Work Item Runner Summary, never from environment files, credentials or
   values read from `.ai-dev-workflow.local.*` (BR-11, AC15), and a
-  `possible secret` result from `check` is corrected by removing that
-  content, never by rewording around it; options appear only when the stop offers a real choice the
+  `possible secret` result from `check` is corrected by removing credential
+  content, never by rewording around it, while a match on ordinary wording
+  (V23, for example `basic tests`) is reworded, in the printed summary as
+  well when the field is `full report`; options appear only when the stop offers a real choice the
   run would act on, never invented, with the recommendation repeating one
   option (BR-6, Use Case 2); `links` holds this run's pull requests and
   issue, plus any pull request or issue the text names, operator-actionable
@@ -480,7 +489,7 @@ on 2026-12-11. Fleet sources were read at lhpaul/dev-fleet `develop`
 | V19 | Design assets | `gh issue view 1744 --json body --jq .body \| grep -i "design assets"`; `ls docs/specs/developments/20261211094045_1744-structured-fleet-reports/` | no heading; no `assets/` folder; the runbook has no fidelity step |
 | V20 | Open pull requests in this repository | `gh pr list --state open --json number,headRefName,baseRefName`; `gh pr view 2306 --json files` at 2026-12-11T13:34Z | one open PR, #2306 (`implementation-plan/2213-smoke-design-review-declared-states`), touching only its own plan and runbook |
 | V22 | Suites selected for the planned changed paths | `select-test-suites.sh --changed-files <scratch file listing every path in Layer-by-Layer Changes>` at `fc5e9bd5` | every V14 suite plus the suites whose `# covers:` declarations match the other planned paths: Protocols 90/91, `changelog.d/` and new `tests/test-*` files (among them `test-protocol-91-readiness-checklist.sh`, `test-step7a-surface-consistency.sh`, `test-run-bounded-prelude.sh`, `test-changelog-fragments.sh`, `test-check-sync-manifest-coverage.sh`); `test-fleet-report.sh` is not yet selected because it does not exist. Implementation Order step 6 re-derives and runs the full selection |
-| V23 | Existing sanitizer behavior | `printf '%s' <sample> \| python3 scripts/development-workflow/workflow-config-resolver.py redact-text` on 18 samples | Changes `password: x`, `token=abc123`, `Authorization: Bearer ...`, URL `user:pass@`, `ghp_...`, `sk-proj-...`, `xoxb-...`; leaves `risk-low and ask-first`, `- Tokens used: 1234`, `- Secrets: none needed`, `missing_required_secret_or_permission`, `RUN_ITEM_POLICY_CONFIRMED=1`, a GitHub pull URL and other summary lines unchanged; the function's docstring states it never reads configuration |
+| V23 | Existing sanitizer behavior | `printf '%s' <sample> \| python3 scripts/development-workflow/workflow-config-resolver.py redact-text` on each sample below | Changes `password: x`, `token=abc123`, `Authorization: Bearer ...`, URL `user:pass@`, `ghp_...`, `sk-proj-...`, `xoxb-...`; leaves `risk-low and ask-first`, `- Tokens used: 1234`, `- Secrets: none needed`, `missing_required_secret_or_permission`, `RUN_ITEM_POLICY_CONFIRMED=1`, a GitHub pull URL and other summary lines unchanged; also changes ordinary wording: `Added basic tests`, `the basic flow works`, `bearer of news`, `scripts like sk-learn`, `Fixed the api_key: handling`, `- Token: rotated in #1744`; the function's docstring states it never reads configuration |
 | V21 | Open pull requests on the Fleet contract files | `gh pr list --repo lhpaul/dev-fleet --state open`; `gh pr view <n> --repo lhpaul/dev-fleet --json files` filtered on `agent-report\|start-prompt\|cli/commands/notify\|telegram/handler`; `gh pr diff 265 --repo lhpaul/dev-fleet` at 2026-12-11T13:34Z | one open PR, lhpaul/dev-fleet#265 (head `f705f148`), changes only `closeConvention` in `start-prompt.ts` (line sessions: send the decision as an Agent Report v1 first, then `fleet blocked`); `notifyConvention`, the start sentence and `Agent Report v1` wording are untouched |
 
 ---
@@ -551,6 +560,7 @@ files are covered": V15.
 | Field limits | state, blocker lines, options, recommendation (200), reason (400), labels (40) of every report (D4) | helper cut; T1 E9, E10, E16 |
 | Reason removal and line reduction | batch reports above 3,900 only (D6) | helper reduction; T1 E14 |
 | Shorter retry | only when the first send was classified "refused as too long" (D8 step 7) | helper; T2 cases "too long then sent" and "too long twice" |
+| Secret check before anything is kept or sent | every `send` input and full report, and every `check` input and `--full-report` text (D8 step 2) | helper step 2; T2 secret-check cases; smoke Step 12 |
 | Outcome appended to the kept copy and printed summary | every `send` that reached D8 step 2 successfully | helper step 8; Protocol 91 summary line (D10); T2 kept-copy assertions |
 | Delivery never changes the run | every run under Fleet (BR-12) | Protocol 91 subsection text (D10); helper exit 0 for every delivery outcome (D1) |
 | Line-session close order | runs whose Fleet start convention also asks for `fleet done` / `fleet blocked` | Protocol 91 subsection (A7 note, D10) |
@@ -705,8 +715,11 @@ the stub's reply per call from a scripted file: `sent`, `not_sent`,
   `FLEET_REPORT_KEPT` line, stub not called, and the fabricated value
   absent from stdout and stderr; `check` on the same inputs prints
   `invalid` with `possible secret` and the field name only; a sanitizer
-  replaced by a failing stub → the same `not_delivered`; ordinary wording
-  such as `risk-low` and `ask-first` passes unchanged;
+  replaced by a failing stub → the same `not_delivered`; `check
+  --full-report` on a full report holding the token names the field `full
+  report`; `Added basic tests` in the reason → `check` `invalid` with
+  `possible secret` (the V23 false match, fail-safe); ordinary wording such
+  as `risk-low` and `ask-first` passes unchanged;
 - usage error → exit 2, nothing written, stub not called;
 - `check` prints `ok`/`invalid`, problems, size and payload, writes nothing.
 
@@ -774,7 +787,7 @@ classification, D6 reduction):
    key per item (D10 precedence). D8 classification: the "too long" row needs
    a non-zero exit and the "delivered" row exit 0, so they cannot both match;
    timeout is decided before exit status. D8 steps are first-match.
-2. **Missing states** — pass. Missing project, keep failure, invalid input,
+2. **Missing states** — pass. Missing project, possible secret, keep failure, invalid input,
    missing command, every send class, and the defensive oversize branch each
    end in a named outcome.
 3. **Precedence / order ambiguity** — pass. D8 lists the steps in order; D6
@@ -823,7 +836,7 @@ None. T1 uses inline inputs; T2 builds disposable repositories and a stub
 | Kept copies accumulate | High | Low | Small files in one folder; safe to delete; retention is out of scope (D7) |
 | Agents skip `check` and send invalid input | Low | Low | `send` validates too and records `not_delivered` with the copy kept |
 | A credential or local configuration value reaches the report | Low | High | D8 step 2 refuses credential shapes before anything is kept or sent; D10 limits the report to the run summary; the residual case (a shapeless local value) is covered by the run-side rule only |
-| The secret check rejects ordinary wording | Low | Low | The sanitizer matches only credential shapes; a false match yields `not_delivered` (fail-safe) and `check` names the field so the run can remove it |
+| The secret check rejects ordinary wording | Med | Low | The sanitizer also matches some ordinary wording (V23: `basic <word>`, `bearer <word>`, `sk-` words); a match yields `not_delivered` (fail-safe, BR-12 keeps the run outcome), and `check --full-report` names the field before sending so the run rewords it (D10) |
 
 ### Rollback
 
@@ -862,7 +875,8 @@ None. T1 uses inline inputs; T2 builds disposable repositories and a stub
 
 ```bash
 # Illustrative — adapt during implementation. Protocol 91 Step 6 call shape.
-./scripts/development-workflow/fleet-report.sh check --input "$SCRATCH/fleet-report.json" --form structured
+./scripts/development-workflow/fleet-report.sh check --input "$SCRATCH/fleet-report.json" \
+  --full-report "$SCRATCH/full-report.md" --form structured
 ./scripts/development-workflow/fleet-report.sh send --input "$SCRATCH/fleet-report.json" \
   --full-report "$SCRATCH/full-report.md" --project "<project from Fleet context>" --form structured
 ```

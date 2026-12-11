@@ -235,10 +235,22 @@ starts `Full report:`. Both report `FLEET_REPORT_CHARS` at most 3900.
 2. Run `check` on a `blocked` row input with the blocker
    `Fix architecture_decision via pr-review-loop.sh`.
 3. Compare a kept copy from Step 2 with `$S/full-report.md`.
+4. Write `$S/secret-report.md` holding the Step 0 text plus the line
+   `- Token: ghp_FAKEFAKEFAKE0000` (fabricated). Note the file count in
+   `$S/repo/.git/workflow-fleet-reports/`, empty `$S/stub-calls.log`, write
+   `sent` to `$S/stub-replies`, then run `"$H" check --input
+   "$S/decision.json" --full-report "$S/secret-report.md"` and `send` with the
+   same input and `--full-report "$S/secret-report.md"`, `--project
+   smoke-project`, `--form structured` and `--repo-root "$S/repo"`.
 
 **Expected result**: no configuration change; `FLEET_REPORT_CHECK=invalid`
 with problems naming the internal code and the script name; the kept copy is
-the full report plus one blank line and the outcome line only.
+the full report plus one blank line and the outcome line only. For the
+fabricated token: `check` reports `invalid` with `possible secret` naming
+`full report`; `send` prints `FLEET_REPORT_OUTCOME=not_delivered` with the
+reason `the report looked like it held a secret, so it was neither kept nor
+sent` and no `FLEET_REPORT_KEPT` line; the kept-copy count is unchanged, the
+stub was not called, and `ghp_FAKE` appears in no output.
 
 ### Step 13 (optional): A real run under Fleet
 
