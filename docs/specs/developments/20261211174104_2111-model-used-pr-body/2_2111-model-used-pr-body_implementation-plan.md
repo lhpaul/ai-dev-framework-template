@@ -221,21 +221,25 @@ Rule outcomes for this plan revision:
        `gh repo view --json owner,name`. Every later `gh` call, including the
        GraphQL history query, uses that one value. Read the live body
        (`gh pr view --json body`) as `F` and compute the `add` result on it.
-       Also record the history head: the `id` of the newest
-       `userContentEdits` node, or none when the history is empty.
+       Before that body read, record the history head with one inline
+       `gh api graphql -f query=…` call for
+       `userContentEdits(first: 1) { nodes { id } }`: the `id` of the newest
+       node, or none when the history is empty. Reading the head first means
+       any revision written after it, including the helper's own, is newer
+       than the head.
     2. When the result is `unchanged` or `unreadable`, stop with that result
        and write nothing.
-    3. Run `pr-ownership-guard.sh --pr N --expected-branch B [--repo
-       OWNER/NAME]` (found beside the helper), passing `--repo` through
-       whenever the helper got one, so the guard checks the same PR the
-       helper reads and writes. The helper captures the guard's stdout and
+    3. Run `pr-ownership-guard.sh --pr N --expected-branch B --repo
+       OWNER/NAME` (found beside the helper), always passing the repository
+       resolved in step 1, so the guard checks the same PR the helper reads
+       and writes. The helper captures the guard's stdout and
        stderr and discards them. The guard's exit code maps to a result in
        the table below.
     4. Write `F` plus the new entry with `gh pr edit --body-file`; this text
        is `W`, and `E` is `F`.
     5. Read the newest revisions with one inline
        `gh api graphql -f query=…` call for
-       `userContentEdits(first: 21) { pageInfo { hasNextPage } nodes { diff } }`,
+       `userContentEdits(first: 21) { pageInfo { hasNextPage } nodes { id diff } }`,
        using the owner and name resolved in step 1. Line endings are
        normalized before every comparison.
        - Find the newest node whose text equals `W`, considering only nodes
@@ -249,22 +253,22 @@ Rule outcomes for this plan revision:
          no such node exists on the page, stop with `conflict`:
          `history_truncated` when `hasNextPage` is true, otherwise
          `revision_not_found`.
-       - A node whose `diff` is null (a revision its author deleted from the
-         history) is never matched or used as `P`. When the matched node or
-         `P` would be such a node, stop with `conflict`
-         (`revision_not_found`).
+       - A node whose `diff` is null, for whatever reason, is skipped for
+         matching. When the first older node after the match has a null
+         `diff`, stop with `conflict` (`revision_not_found`).
        - `P` equals `E`: no other write landed between the read and this
-         write. Report the result relative to `F` (`created` or `appended`)
-         on the first write, or relative to `P` after a repair.
+         write. Report the result relative to `F` on the first write, or
+         relative to `R` after a repair (see below).
        - `P` differs from `E` after the first write: another writer, agent
-         or human, wrote in between and this write overwrote it. Build the
-         repair body by running `add` on `P`: `P` plus the new entry, or `P`
+         or human, wrote in between and this write overwrote it. Set `R`
+         to `P`, the overwritten revision. Build the repair body by running
+         `add` on `R`: `P` plus the new entry, or `P`
          itself when it already holds an entry with the same identity. When
          `add` on `P` gives `unreadable` (for example a human broke the
          table), write nothing more and stop with `conflict`
-         (`repair_unreadable`); `P` stays in the edit history. After a
-         repair, the reported result is computed against `P`: `created` when
-         `P` had no section, otherwise `appended`. When the repair body equals
+         (`repair_unreadable`); `R` stays in the edit history. After a
+         successful repair, the result is computed against `R`: `created`
+         when `R` had no section, otherwise `appended`. When the repair body equals
          `W`, report success without writing. Otherwise set `E` to `W`,
          write the repair body (it becomes the new `W`) and repeat step 5
          once.
@@ -486,7 +490,8 @@ section, AC11).
    body with two headings or bad rows stays byte-identical and exits `3`
    (AC4).
 3. `add --pr` against a stub `gh` first on `PATH` (no real GitHub call). The
-   stub serves a scripted body sequence for each case:
+   stub serves a scripted body sequence and history nodes, with ids,
+   newest first, for each case:
    - a clean single write;
    - an edit history whose predecessor is another agent's revision (repair
      on top of it; both entries end present, and that revision's other text
@@ -514,10 +519,11 @@ section, AC11).
      result `created`);
    - an older node with text identical to the write, below the recorded
      history head (not matched);
-   - a null `diff` on the matched node or on `P` (`conflict`,
+   - a null `diff` on the first older node after the match (`conflict`,
      `revision_not_found`);
-   - no `--repo`: the history query targets the repository that
-     `gh repo view` resolved, the same one `gh pr edit` writes;
+   - no `--repo`: the history query and the guard's `--repo` target the
+     repository that `gh repo view` resolved, the same one `gh pr edit`
+     writes;
    - two invocations that write identical text (both `appended`, no
      repair);
    - three writers in which a repair is overwritten (the overwritten
