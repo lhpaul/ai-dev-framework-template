@@ -148,10 +148,10 @@ holds five links.
 
 **Maps to**: AC6
 
-1. Run `check` on a `decision` row input with a 260-character option and a
-   600-character reason.
+1. Run `check` on a `decision` row input with a one-line blocker, a
+   260-character option and a 600-character reason.
 
-**Expected result**: the option is 200 characters ending ` (see full
+**Expected result**: `FLEET_REPORT_CHECK=ok`; the option is 200 characters ending ` (see full
 report)`; the reason is at most 400 characters and ends with
 `(see full report)` followed by the location placeholder;
 `FLEET_REPORT_CHARS` is at most 3900.
@@ -232,7 +232,8 @@ starts `Full report:`. Both report `FLEET_REPORT_CHARS` at most 3900.
 **Maps to**: AC12, AC14, AC15
 
 1. Run `git diff --stat origin/develop -- .ai-dev-workflow.yaml`.
-2. Run `check` with the blocker `Fix architecture_decision via pr-review-loop.sh`.
+2. Run `check` on a `blocked` row input with the blocker
+   `Fix architecture_decision via pr-review-loop.sh`.
 3. Compare a kept copy from Step 2 with `$S/full-report.md`.
 
 **Expected result**: no configuration change; `FLEET_REPORT_CHECK=invalid`

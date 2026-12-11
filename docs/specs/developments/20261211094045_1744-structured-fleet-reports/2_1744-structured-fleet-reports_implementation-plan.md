@@ -68,8 +68,9 @@ fleet-report.sh send  --input <report.json> --full-report <file> --form structur
 
 - `check` validates the input (D2, D3, D4) and builds the payload (D6) with
   the fixed placeholder location `~/.git/workflow-fleet-reports/check.md`
-  (the same length class as a real kept-file name, so the printed size is
-  representative); it writes no file and runs no command. It prints
+  (shorter than a real kept-file location, so `FLEET_REPORT_CHARS` can be
+  below the size `send` computes; `send` applies D4 and D6 again with the real
+  location); it writes no file and runs no command. It prints
   `FLEET_REPORT_CHECK=ok` or `FLEET_REPORT_CHECK=invalid`, one
   `FLEET_REPORT_PROBLEM=<text>` line per problem, `FLEET_REPORT_CHARS=<n>`
   and `FLEET_REPORT_REDUCED=none|reason_removed|lines_reduced`, then a line
@@ -159,7 +160,8 @@ copies it (D10) as the canonical workflow text.
   whose `\b` and `trim()` differ from Python defaults, so the helper uses
   `re.ASCII | re.IGNORECASE` for the word boundary and strips all leading
   whitespace (not only spaces) before the `/` test, using the same character
-  set as JavaScript `trim()`: Python whitespace plus U+FEFF. Before cutting, in every text
+  set as JavaScript `trim()`: the characters for which Python `str.isspace()`
+  is true, except U+001C–U+001F and U+0085, plus U+FEFF. Before cutting, in every text
   field (state detail, blocker lines, options, recommendation, reason) and in
   the whole prose body:
   1. a GitHub pull request or issue URL of the D5 shape is replaced by
@@ -642,7 +644,7 @@ lines, internal codes, URLs, labels), so the plan is parser-risk.
 | E18 | batch state counts in table order with zero counts omitted; `out_of_scope` is not an input | `3 done, 2 to review, 1 blocked` | `test_batch_state_counts` |
 | E19 | the D8 classification table rows, including an unknown exit-0 reply | each class as tabled | `test_classify_send` |
 | E20 | unknown input key; `scope` missing; batch with `options` | validation problems | `test_unknown_and_misplaced_keys` |
-| E21 | item blocker and batch item blocker holding line breaks; `ét.me`; an option `\t/tmp` (a tab, then `/`, at the start of the field); and `x\t/tmp` (negative: `/` not first) | collapsed to one line each; `ét.me` replaced (ASCII word boundary, as Fleet's JavaScript); `\t/tmp` becomes `- /tmp`; `x\t/tmp` untouched | `test_newlines_collapsed_and_js_boundaries` |
+| E21 | item blocker and batch item blocker holding line breaks; `ét.me`; an option `\t/tmp` (a tab, then `/`, at the start of the field); an option `\ufeff/tmp`; and `x\t/tmp` and `\x85/tmp` (negative: `/` not first, and U+0085 is not trimmed by JavaScript) | collapsed to one line each; `ét.me` replaced (ASCII word boundary, as Fleet's JavaScript); `\t/tmp` and `\ufeff/tmp` become `- /tmp`; `x\t/tmp` and `\x85/tmp` untouched | `test_newlines_collapsed_and_js_boundaries` |
 | E22 | project `smoke-project` and a 64-character slug (valid); `9abc`, `Abc`, a 65-character slug (invalid); link owner `-o`, `o-`, `o--p` (dropped) | as stated | `test_project_slug_and_owner_rule` |
 
 Suppression semantics: not applicable; the helper has no suppression
