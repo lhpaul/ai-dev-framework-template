@@ -324,7 +324,9 @@ Rule outcomes for this plan revision:
          body`) and require it to equal `N`. On a mismatch, re-read both
          once after one second and re-evaluate every step 5 check on the
          new page; when they still differ, the history lags behind the live
-         body: stop with `conflict` (`history_stale`). So `N` is the live body in
+         body: stop with `conflict` (`history_stale`). Each write's step 5
+         does at most one delayed re-read in total; a check that still fails
+         after it stops with its `conflict` reason. So `N` is the live body in
          every outcome below. The check
          has two sides: `P` against `E` (did this write overwrite someone?)
          and `N` against `W` (did someone overwrite this write after it
@@ -591,7 +593,9 @@ section, AC11).
    (AC4).
 3. `add --pr` against a stub `gh` first on `PATH` (no real GitHub call). The
    stub serves a scripted body sequence and history nodes, with ids,
-   newest first, for each case:
+   newest first, for each case. Every case's stub serves
+   `gh pr view --json body` equal to that read's newest history node,
+   unless the case tests `history_stale`:
    - a clean single write;
    - an edit history whose predecessor is another agent's revision (repair
      on top of it; both entries end present, and that revision's other text
@@ -638,8 +642,6 @@ section, AC11).
    - two nodes sharing one `editedAt` (`conflict`, `history_unordered`),
      including an interleaving of two writers in the same second. All other
      interleaving stubs use distinct timestamps;
-   - every interleaving stub also serves `gh pr view --json body` equal to
-     that read's newest history node, unless the case tests staleness;
    - a live body that differs from the newest history node on both reads
      (`conflict`, `history_stale`), and one that matches on the re-read
      (normal outcome);
