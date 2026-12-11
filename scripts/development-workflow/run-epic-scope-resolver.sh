@@ -373,17 +373,15 @@ fetch_prs_for_base() {
   printf '%s\n' "$cache_file"
 }
 
-# Optional team prefix between kind and issue id, matching
-# run-nested-artifact-guard.sh branch_matches_issue (e.g. ENG-, AB12-, lh-).
-# Kept as a jq fragment so head-search and base-scan filters stay aligned.
-HEAD_REF_TEAM_PREFIX_RE='(([A-Z][A-Z0-9]{1,7}|[a-z][a-z0-9])-)?'
-
+# HEAD_REF_TEAM_PREFIX_RE (optional team prefix between kind and issue id) and
+# HEAD_REF_IMPL_KIND_RE (the implementation subset that counts as a merged
+# implementation) live in workflow-lib.sh, sourced above, so this resolver and
+# the /run-item expected-risk evidence step share one definition (#1449).
+#
 # Workflow branch kinds that may carry an item's PR. feat/ is the feature/
 # alias (#1401), mirroring workflow-lib.sh branch_prefix(); kept here as jq
 # fragments because the filters run inside jq and cannot call the shell
-# helper (#2223). HEAD_REF_IMPL_KIND_RE is the implementation subset that
-# counts as a merged implementation.
-HEAD_REF_IMPL_KIND_RE='(feature|feat|fix|refactor|hotfix)'
+# helper (#2223).
 HEAD_REF_KIND_RE='(spec|implementation-plan|feature|feat|fix|refactor|hotfix)'
 # Prefixes probed by the gh search fallback; same set as HEAD_REF_KIND_RE.
 HEAD_REF_KIND_PREFIXES='spec implementation-plan feature feat fix refactor hotfix'

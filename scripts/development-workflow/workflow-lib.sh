@@ -5183,6 +5183,23 @@ workflow_branch_pr_evidence_single_item() {
   fi
 }
 
+# Branch-name patterns shared by run-epic-scope-resolver.sh and the /run-item
+# expected-risk evidence step (#1449). Moved here unchanged from the resolver
+# so both use one definition.
+#
+# Optional team prefix between kind and issue id, matching
+# run-nested-artifact-guard.sh branch_matches_issue (e.g. ENG-, AB12-, lh-).
+# Kept as a jq/ERE fragment so head-search and base-scan filters stay aligned.
+# shellcheck disable=SC2034 # consumed by scripts that source this library
+HEAD_REF_TEAM_PREFIX_RE='(([A-Z][A-Z0-9]{1,7}|[a-z][a-z0-9])-)?'
+
+# Implementation branch kinds. feat/ is the feature/ alias (#1401), mirroring
+# branch_prefix(); a jq/ERE fragment because the resolver's filters run inside
+# jq and cannot call the shell helper (#2223). This is the implementation
+# subset that counts as a merged implementation.
+# shellcheck disable=SC2034 # consumed by scripts that source this library
+HEAD_REF_IMPL_KIND_RE='(feature|feat|fix|refactor|hotfix)'
+
 # workflow_is_plan_document_path <path>
 #
 # True when path is an implementation-plan document under docs/specs/developments/.
