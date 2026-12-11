@@ -152,7 +152,8 @@ copies it (D10) as the canonical workflow text.
      `<repo>#<number>`;
   2. any other remaining match of `https?://\S*` or of a whitespace-delimited
      token containing a whole-word `t.me` is replaced by `(see full report)`;
-  3. a line whose first non-space character is `/` gets the prefix `- `.
+  3. a line whose first non-space character is `/` loses its leading spaces
+     and gets the prefix `- ` (so `  /merge` becomes `- /merge`).
   After cutting, the Fleet check runs again on every outgoing field; a field
   that fails is cut back to before the first offending match and re-checked
   until it passes (a cut can create `t.me` from `t.mex`; E11).
@@ -323,13 +324,14 @@ never sends a Fleet report (BR-13).
 - **Protocol 91**: a new subsection `### Fleet report (sessions started by
   Fleet)` at the end of Step 6, holding D9, the D3 row table (state label,
   needs operator, options), the steps (write the full report to a private
-  scratch file, write the D2 input, run `check` until `ok`, run `send` once,
-  add `- Fleet report: <FLEET_REPORT_LABEL>[ (<FLEET_REPORT_REASON>)]; full
-  report kept at <FLEET_REPORT_KEPT>` to the printed summary), BR-12 (the
-  helper's result never changes the terminal condition, a gate, a tracker
-  update or a merge decision), and A7. When `check` still reports `invalid`
-  after the run corrected its input once, the run runs `send` anyway; `send`
-  records `not_delivered` and keeps the copy. The Work Item Runner Summary
+  scratch file, write the D2 input, run `check`; on `invalid`, correct the
+  input once and run `check` again; then run `send` exactly once whatever the
+  last `check` said, since `send` records an invalid input as `not_delivered`
+  and still keeps the copy; finally add `- Fleet report:
+  <FLEET_REPORT_LABEL>[ (<FLEET_REPORT_REASON>)][; full report kept at
+  <FLEET_REPORT_KEPT>]` to the printed summary), BR-12 (the helper's result,
+  exit status included, never changes the terminal condition, a gate, a
+  tracker update or a merge decision), and A7. The Work Item Runner Summary
   template gains the optional `Fleet report` line, marked "only when under
   Fleet". Step 1's batch-context paragraph gains one sentence pointing to D9's
   start check.
