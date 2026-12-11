@@ -499,7 +499,8 @@ re-run listing plus the parity suite output, both recorded in the PR
 description before readiness. Every path the re-run lists must be one of:
 
 - a surface in L6 to L8 that the parity suite covers;
-- a historical runbook (`450-…`, `1282-…`);
+- a historical runbook (`450-…`, `1282-…`), or this item's own runbook
+  (`2213-…`), which V2 did not list because it was written after `67be4b29`;
 - `agent-model-config.md`, `design-assets.md` or Protocol 00, which are
   verified and not changed under L10's rationale.
 
