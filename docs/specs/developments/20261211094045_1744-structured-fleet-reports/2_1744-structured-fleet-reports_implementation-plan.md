@@ -87,6 +87,10 @@ fleet-report.sh send  --input <report.json> --full-report <file> --form structur
 The helper never prints the payload in `send`, never reads environment
 variables other than `PATH`, `HOME` and the test-only
 `FLEET_REPORT_SEND_TIMEOUT` (D8), and never reads workflow configuration.
+The `fleet` child process inherits the caller's environment unchanged (no
+`env=` override): Fleet's CLI reads `FLEET_CONFIG` / `HOME` for its node
+configuration and `TMUX` / `TMUX_PANE` to attach the report to its queue item
+(V2, `config-path.ts` and `notify.ts` `reportQueueItem`).
 
 ### D2 — Input contract
 
@@ -94,7 +98,11 @@ variables other than `PATH`, `HOME` and the test-only
 the protocols and the helper; the implementer must not rename or add keys.
 
 The input is one JSON object. Unknown keys are a validation problem (they
-catch typos).
+catch typos). In every text value (`detail`, `blocker`, each option,
+`recommendation`, `reason`, and each `items[].blocker`) line breaks are
+collapsed to single spaces before any other rule applies, so each field is one
+line; this is what bounds a single-item report (D6) and keeps one batch blocker
+line per item (D3).
 
 | Key | Scope | Type | Rule |
 | --- | --- | --- | --- |
@@ -102,9 +110,9 @@ catch typos).
 | `row` | item | a row key of D3 | required for `item` |
 | `detail` | item | string | optional; appended to the state label after `: ` |
 | `blocker` | item | string | required and not blank exactly when the D3 row needs the operator; absent or blank otherwise |
-| `options` | item | list of strings | allowed only on D3 rows marked "Options allowed"; at most three; none blank; no two equal after trimming |
+| `options` | item | list of strings | allowed only on D3 rows marked "Options allowed"; at most three; none blank; no two equal after trimming, checked both on the input and after D4 sanitizing and cutting (Fleet drops a trimmed duplicate) |
 | `recommendation` | item | string | allowed only when `options` is present; must equal one option after trimming (D4 cut applies to both identically) |
-| `reason` | both | string | required, not blank; newlines are collapsed to spaces |
+| `reason` | both | string | required, not blank |
 | `links` | both | list of URL strings or `{"url", "label"}` objects | optional; validated by D5 |
 | `items` | batch | list of objects with `row`, `blocker`, `links` | required for `batch`, not empty; each entry follows the item rules for those three keys; `options`, `recommendation` and `detail` are not accepted in a batch (spec A6) |
 
@@ -145,7 +153,10 @@ copies it (D10) as the canonical workflow text.
   surrogate pair.
 - **Web addresses (BR-7)**: the helper mirrors Fleet's own check (V2: the
   pattern `https?://` or a whole-word `t.me`, case-insensitive, and any line
-  whose first non-space character is `/`). Before cutting, in every text
+  whose first non-whitespace character is `/`). Fleet's check is JavaScript,
+  whose `\b` and `trim()` differ from Python defaults, so the helper uses
+  `re.ASCII | re.IGNORECASE` for the word boundary and strips all leading
+  whitespace (not only spaces) before the `/` test. Before cutting, in every text
   field (state detail, blocker lines, options, recommendation, reason) and in
   the whole prose body:
   1. a GitHub pull request or issue URL of the D5 shape is replaced by
@@ -178,7 +189,9 @@ copies it (D10) as the canonical workflow text.
 
 - A link is accepted only when its URL matches Fleet's own shape exactly
   (V2): `https://github.com/<owner>/<repo>/(pull|issues)/<n>`, owner 1–39 of
-  `[A-Za-z0-9-]`, repo 1–100 of `[A-Za-z0-9._-]` and not `.` or `..`, `<n>`
+  `[A-Za-z0-9-]` that also passes Fleet's owner rule (starts with a letter or
+  digit, no leading, trailing or doubled `-`; `links.ts` `OWNER`), repo 1–100
+  of `[A-Za-z0-9._-]` and not `.` or `..`, `<n>`
   without a leading zero, nothing after the number. Any other entry is
   dropped and counted in `FLEET_REPORT_LINKS_DROPPED`; it is not a
   validation problem, matching Fleet's own behavior.
@@ -224,9 +237,8 @@ copies it (D10) as the canonical workflow text.
   reports the step reached. A prose report keeps its `Full report:` line.
 - **Single item**: within the D4 limits a single-item report cannot exceed the
   hard limit (E15 proves the maximal case). If the computed size is still
-  above 3,900, nothing is sent and the outcome is `not_delivered` with the
-  reason "the report could not be made short enough"; this is a defensive
-  branch only.
+  above 3,900, nothing is sent (D8 step 5 records the outcome); this is a
+  defensive branch only.
 - **Shorter report (Use Case 5)**: structured: `status`, `blocked_on`,
   `recommendation` and `links` only; prose: the state and blocker lines only.
   It is built from the same reduced fields as the first report.
@@ -268,12 +280,16 @@ to step 8 (when a copy was kept) and prints the outcome:
    common directory, write error) → `not_delivered`, reason "the full report
    could not be kept on this machine"; nothing sent and the helper exits
    here.
-3. Validate `--project` (`^[a-z0-9][a-z0-9-]{0,62}$`, Fleet's slug form, V2)
-   and the input (D2–D4). A problem → `not_delivered`, reason "the report
-   input or project name was not valid"; nothing sent.
+3. Validate `--project` (`^[a-z][a-z0-9-]{0,63}$`, Fleet's project slug:
+   lowercase kebab-case, 1–64 characters, `slugSchema` in
+   `node/config/schema.ts`, V2) and the input (D2–D4). A problem →
+   `not_delivered`, reason "the report input or project name was not valid";
+   nothing sent.
 4. Resolve `fleet` with `shutil.which`. Missing → `not_delivered`, reason
    "the Fleet command is not available".
-5. Build the first report in `--form` (D6) and run
+5. Build the first report in `--form` (D6). A single-item report still above
+   3,900 (the D6 defensive branch) → `not_delivered`, reason "the report could
+   not be made short enough"; nothing sent. Otherwise run
    `[fleet, "notify", <project>, <payload>]` with no shell, stdin closed, a
    timeout of `FLEET_REPORT_SEND_TIMEOUT` seconds (default 60, above Fleet's
    own 30-second notify timeout, V2).
@@ -319,6 +335,15 @@ from an environment variable, repository configuration or the command alone,
 and never passes another project. A dispatched runner (BATCH_CONTEXT=true)
 never sends a Fleet report (BR-13).
 
+**Send owner.** The context that performed this start check is the one that
+sends, exactly once. When `/run-item` hands the item off internally (Cursor's
+`/run-item` → `item-orchestrator` handoff, `.cursor/commands/run-item.md`
+lines 17-25, V12), the receiving subagent does not get Fleet's start
+convention and sends nothing; the `/run-item` context sends the report at the
+terminal condition from the Work Item Runner Summary the handoff returns,
+using that summary as the full report. When Cursor cannot hand off and
+`/run-item` continues in its own context, that context sends as usual.
+
 ### D10 — Workflow text and surface edits
 
 - **Protocol 91**: a new subsection `### Fleet report (sessions started by
@@ -331,7 +356,8 @@ never sends a Fleet report (BR-13).
   <FLEET_REPORT_LABEL>[ (<FLEET_REPORT_REASON>)][; full report kept at
   <FLEET_REPORT_KEPT>]` to the printed summary), BR-12 (the helper's result,
   exit status included, never changes the terminal condition, a gate, a
-  tracker update or a merge decision), and A7. The Work Item Runner Summary
+  tracker update or a merge decision), D9's send-owner rule, and A7. The
+  Work Item Runner Summary
   template gains the optional `Fleet report` line, marked "only when under
   Fleet". Step 1's batch-context paragraph gains one sentence pointing to D9's
   start check.
@@ -350,7 +376,10 @@ never sends a Fleet report (BR-13).
   summary guidance: "When Fleet started this session, the run also sends one
   Fleet report at its terminal condition; see Protocol 91 Step 6, Fleet
   report." (`/run-item` surfaces) or "… see Protocol 90 Step 6, Fleet report
-  for the batch." (`/run-items` surfaces):
+  for the batch." (`/run-items` surfaces). `.cursor/commands/run-item.md`
+  adds to its handoff paragraph: "When Fleet started this session, this
+  context sends the Fleet report after the handoff returns; the
+  `item-orchestrator` subagent sends none." The surfaces:
   - `.claude/commands/run-item.md`, `.cursor/commands/run-item.md`,
     `.agents/skills/run-item/SKILL.md`;
   - `.claude/commands/run-items.md`, `.cursor/commands/run-items.md`,
@@ -364,8 +393,10 @@ never sends a Fleet report (BR-13).
   (`.claude/commands/run-item-work.md`, `.cursor/commands/run-item-work.md`,
   `.agents/skills/run-item-work/SKILL.md`, each "identical behavior" and
   pointing to `/run-item`, V12); the Claude Code and Cursor
-  `item-orchestrator` agents (dispatched subagents, which do not receive
-  Fleet's start convention; BR-13); the `orchestrator` agents and the
+  `item-orchestrator` agents (dispatched subagents or `/run-item` handoff
+  receivers, which do not receive Fleet's start convention; the context that
+  dispatched or handed off sends, per D9's send-owner rule); the
+  `orchestrator` agents and the
   `workflow-orchestrator` skills (the `/run-work` scan surfaces, out of scope
   per the spec; a batch they execute follows Protocol 90 Step 6).
 
@@ -380,25 +411,26 @@ on 2026-12-11. Fleet sources were read at lhpaul/dev-fleet `develop`
 | ID | Check | Command / query | Result |
 | --- | --- | --- | --- |
 | V1 | Repo revision and base | `git rev-parse --short HEAD`; `git rev-parse --abbrev-ref HEAD` | `fc5e9bd5` (the spec merge, PR #2309) on `implementation-plan/1744-structured-fleet-reports` |
-| V2 | Fleet contract at a pinned commit | `gh api repos/lhpaul/dev-fleet/commits/develop --jq .sha`; then `gh api "repos/lhpaul/dev-fleet/contents/<path>?ref=f7a1f674156a25c596df7c3e399605e6588cc0e4" --jq .content \| base64 -d` for `packages/fleet/src/server/telegram/agent-report/{schema,render-agent-report,links}.ts`, `packages/fleet/src/server/triage/{digest,report-decision}.ts`, `packages/fleet/src/server/telegram/handler.ts`, `packages/fleet/src/node/tmux/start-prompt.ts`, `packages/fleet/src/cli/commands/notify.ts`, `packages/fleet/src/cli/main.ts`, `packages/fleet/src/node/api/node-api-client.ts` | fields `status`, `blocked_on`, `options`, `recommendation`, `why`, `links` (schema.ts); recognized only with a non-blank `status` or `blocked_on`; body prefixes `Status: `, `Blocked on: `, `Options:`, `<i>. `, ` (recommended)`, `Recommend: `, `Why: ` (render-agent-report.ts); `AGENT_REPORT_MAX_BODY = 3900` counted as `rendered.body.length + linksChars` and refused, never cut (handler.ts 1893-1917); links: at most 5, block at most 280, label at most 40, label pattern `^[\p{L}\p{N} _\-#()',!?]+$`, URL pattern `^https://github\.com/([A-Za-z0-9-]{1,39})/([A-Za-z0-9._-]{1,100})/(pull\|issues)/([1-9][0-9]{0,9})$`, block line `\n<PR\|Issue> <repo>#<n>[ · <label>]` (links.ts); web-address check `/https?:\/\/\|\bt\.me\b/i` plus any line whose trim starts with `/` (digest.ts 79-84); start sentence `You are running under Fleet, in the "<project>" project on this machine.` and the phrase `Agent Report v1` (start-prompt.ts); CLI prints `Sent to the "<project>" chat.` or `Not sent (...)` with exit 0, and `Error: <message> (<code>)` with exit 1 (notify.ts, main.ts 130-138); notify client timeout `NODE_API_NOTIFY_TIMEOUT_MS = 30_000` |
+| V2 | Fleet contract at a pinned commit | `gh api repos/lhpaul/dev-fleet/commits/develop --jq .sha`; then `gh api "repos/lhpaul/dev-fleet/contents/<path>?ref=f7a1f674156a25c596df7c3e399605e6588cc0e4" --jq .content \| base64 -d` for `packages/fleet/src/server/telegram/agent-report/{schema,render-agent-report,links}.ts`, `packages/fleet/src/server/triage/{digest,report-decision}.ts`, `packages/fleet/src/server/telegram/handler.ts`, `packages/fleet/src/node/tmux/start-prompt.ts`, `packages/fleet/src/cli/commands/notify.ts`, `packages/fleet/src/cli/main.ts`, `packages/fleet/src/node/api/node-api-client.ts`, `packages/fleet/src/node/config/schema.ts`, `packages/fleet/src/shared/config-path.ts` | fields `status`, `blocked_on`, `options`, `recommendation`, `why`, `links` (schema.ts); recognized only with a non-blank `status` or `blocked_on`; body prefixes `Status: `, `Blocked on: `, `Options:`, `<i>. `, ` (recommended)`, `Recommend: `, `Why: ` (render-agent-report.ts); `AGENT_REPORT_MAX_BODY = 3900` counted as `rendered.body.length + linksChars` and refused, never cut (handler.ts 1893-1917); links: at most 5, block at most 280, label at most 40, label pattern `^[\p{L}\p{N} _\-#()',!?]+$`, URL pattern `^https://github\.com/([A-Za-z0-9-]{1,39})/([A-Za-z0-9._-]{1,100})/(pull\|issues)/([1-9][0-9]{0,9})$`, block line `\n<PR\|Issue> <repo>#<n>[ · <label>]` (links.ts); web-address check `/https?:\/\/\|\bt\.me\b/i` plus any line whose trim starts with `/` (digest.ts 79-84); start sentence `You are running under Fleet, in the "<project>" project on this machine.` and the phrase `Agent Report v1` (start-prompt.ts); CLI prints `Sent to the "<project>" chat.` or `Not sent (...)` with exit 0, and `Error: <message> (<code>)` with exit 1 (notify.ts, main.ts 130-138); notify client timeout `NODE_API_NOTIFY_TIMEOUT_MS = 30_000`; project slug `^[a-z][a-z0-9-]*$`, 1–64 characters (`slugSchema`, schema.ts 31-35); owner rule `OWNER` (links.ts); CLI reads `FLEET_CONFIG` (config-path.ts 15) and `TMUX` / `TMUX_PANE` (`reportQueueItem`, notify.ts) |
 | V3 | Template flag, repository mode, design opt-in | `grep -n "is_template" .ai-dev-workflow.yaml`; `bash -c 'source scripts/development-workflow/workflow-lib.sh && workflow_repository_mode "$PWD"'`; `bash -c 'source scripts/development-workflow/workflow-lib.sh && workflow_design_opt_in "$PWD"'` | line 299 `is_template: true`; `WORKFLOW_MODE=single_repo`; `DESIGN_OPT_IN=not_opted_in` |
 | V4 | Protocol 91 anchors | `grep -n "^## Step 6: Notify Humans\|^### Batch context indicator\|terminal conditions" docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md` | Step 6 at 1801 with the summary template 1805-1823; batch context indicator 479; the six terminal conditions 446-455 match the D3 rows other than `stopped` |
 | V5 | Protocol 90 anchors | `grep -n "^## Step 6: Notify Humans\|ready_human_merge\|policy_inconsistent" docs/workflow/development-workflow/protocols/90-batch-orchestrate-work-protocol.md` | Step 6 at 2208; per-PR outcomes `merged`, `merge_blocked`, `policy_inconsistent`, `ready_human_merge`, `out_of_scope` defined 1758-1767 |
 | V6 | No existing Fleet support | `git grep -n -i "fleet" fc5e9bd5 -- scripts .claude .cursor .agents .codex .github docs/workflow AGENTS.md REVIEW.md .ai-dev-workflow.yaml` | no match |
 | V7 | `fleet` on this machine | `command -v fleet` | `/opt/homebrew/bin/fleet`; never invoked by this plan (a real `fleet notify` messages the operator); tests use a stub (Testing Strategy) |
-| V8 | Expected implementation risk | `run-epic-risk-classifier.sh --paths-only --input <scratch file listing every path in Layer-by-Layer Changes> --json` | `risk: medium`; medium paths are only `fleet-report.sh` (workflow script) and `fleet-report.py` (uncategorized); every other path is `low`; no floor path |
+| V8 | Expected implementation risk | `run-epic-risk-classifier.sh --paths-only --input <scratch JSON {"pr_number": 1, "changed_files": [every path in Layer-by-Layer Changes]}> --json` | `risk: medium`; medium paths are only `fleet-report.sh` (workflow script) and `fleet-report.py` (uncategorized); every other path is `low`; no floor path |
 | V9 | Wrapper pattern precedent | `sed -n 1,30p scripts/development-workflow/design-reference-check.sh`; `grep -n "python3 -I -B" scripts/development-workflow/design-reference-check.sh` | Bash 3.2 wrapper resolving its folder, requiring `python3`, running `python3 -I -B <name>.py` |
 | V10 | Durable local state precedent | `git grep -n "git-common-dir" fc5e9bd5 -- scripts/development-workflow/workflow-merge-budget.py`; `sed -n 1313p scripts/development-workflow/README.md`; `git grep -n -i "XDG_STATE_HOME\|\.local/state" fc5e9bd5 -- scripts docs/workflow` | `workflow-merge-budget.py` 161 resolves the common dir; README 1313 "The journal remains under `<owner-git-common-dir>/workflow-merge-budget/<session-id>/state.json`"; no XDG state usage anywhere |
 | V11 | Suite discovery | `sed -n 11,30p scripts/development-workflow/select-test-suites.sh`; `sed -n 1,25p scripts/development-workflow/tests/test-design-reference-check.sh` | a suite `test-<name>.sh` without `# covers:` covers `<name>.sh` and `<name>.py`; only `test-*.sh` files are suites, so a `.py` suite is run by its `.sh` driver, as `test-design-reference-check.sh` does |
 | V12 | Entry and mirror surfaces | `ls .claude/commands .cursor/commands \| grep run-item`; `ls .agents/skills \| grep -E "run-item\|orchestrator"`; `ls .codex/skills \| grep orchestrator`; `ls .claude/agents .cursor/agents \| grep orchestrator`; `grep -n -i "identical\|run-item\.md\|run-item/SKILL" .claude/commands/run-item-work.md .cursor/commands/run-item-work.md .agents/skills/run-item-work/SKILL.md` | commands `run-item.md`, `run-item-work.md`, `run-items.md` in both `.claude/commands` and `.cursor/commands`; skills `run-item`, `run-item-work`, `run-items`, `workflow-item-orchestrator`, `workflow-orchestrator` in `.agents/skills`; `workflow-item-orchestrator`, `workflow-orchestrator` in `.codex/skills`; agents `item-orchestrator.md`, `orchestrator.md` in both agent folders; all three `run-item-work` surfaces state identical behavior and point to `/run-item` |
 | V13 | Codex skill copies | `diff .agents/skills/workflow-item-orchestrator/SKILL.md .codex/skills/workflow-item-orchestrator/SKILL.md`; same for `workflow-orchestrator` | both pairs identical |
-| V14 | Tests that read the edited surfaces | `grep -ln "commands/run-item\.md\|commands/run-items\.md\|skills/run-item/SKILL\|skills/run-items/SKILL\|workflow-item-orchestrator/SKILL" scripts/development-workflow/tests/* scripts/lint/*` | `test-cross-cutting-plan-assumption-contract.sh`, `test-cursor-dispatch-profile-pointers.sh`, `test-cursor-model-pin-guidance.sh`, `test-hub-worker-preflight.sh`, `test-may-merge-terminal-contract.sh`, `test-pr-review-loop-cycles-labels.sh`, `test-workflow-agent-product-repo-guidance.sh`, `test-worktree-recipe.sh`; all are re-run after the edits (Implementation Order step 6) |
+| V14 | Tests that read the edited entry surfaces (protocol readers: V22) | `grep -ln "commands/run-item\.md\|commands/run-items\.md\|skills/run-item/SKILL\|skills/run-items/SKILL\|workflow-item-orchestrator/SKILL" scripts/development-workflow/tests/* scripts/lint/*` | `test-cross-cutting-plan-assumption-contract.sh`, `test-cursor-dispatch-profile-pointers.sh`, `test-cursor-model-pin-guidance.sh`, `test-hub-worker-preflight.sh`, `test-may-merge-terminal-contract.sh`, `test-pr-review-loop-cycles-labels.sh`, `test-workflow-agent-product-repo-guidance.sh`, `test-worktree-recipe.sh` |
 | V15 | Sync coverage for new files | `sed -n 73,76p sync-manifest.yaml`; `sed -n 109,112p sync-manifest.yaml`; `grep -n "changelog.d" sync-manifest.yaml` | `docs/workflow/` and `scripts/development-workflow/` are listed with glob `**/*`; `changelog.d/` is listed (309); item runbooks under `docs/testing/workflow/` are not listed by convention |
 | V16 | Operational labels named in AGENTS.md | `grep -n "ready-for-human-review\|multi-issue-intentional\|integration-branch:<slug>" AGENTS.md` | the D4 label list is taken from AGENTS.md "Tracker Classification" and "Closing Keywords" paragraphs |
 | V17 | Executable shell snippets in protocols | `grep -n "workflow-shell-contract" docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md \| head -3` | protocols annotate executable snippets with `<!-- workflow-shell-contract: bash-zsh -->`; the new subsection follows it (D10) |
 | V18 | Changelog fragment form | `cat changelog.d/1449.added.expected-merge-risk-confirmation.md` | `- **Bold Title** (#N): description`, file `<issue>.<kind>.<slug>.md` |
 | V19 | Design assets | `gh issue view 1744 --json body --jq .body \| grep -i "design assets"`; `ls docs/specs/developments/20261211094045_1744-structured-fleet-reports/` | no heading; no `assets/` folder; the runbook has no fidelity step |
 | V20 | Open pull requests in this repository | `gh pr list --state open --json number,headRefName,baseRefName`; `gh pr view 2306 --json files` at 2026-12-11T13:34Z | one open PR, #2306 (`implementation-plan/2213-smoke-design-review-declared-states`), touching only its own plan and runbook |
+| V22 | Suites selected for the planned changed paths | `select-test-suites.sh --changed-files <scratch file listing every path in Layer-by-Layer Changes>` at `fc5e9bd5` | every V14 suite plus the suites whose `# covers:` declarations match the other planned paths: Protocols 90/91, `changelog.d/` and new `tests/test-*` files (among them `test-protocol-91-readiness-checklist.sh`, `test-step7a-surface-consistency.sh`, `test-run-bounded-prelude.sh`, `test-changelog-fragments.sh`, `test-check-sync-manifest-coverage.sh`); `test-fleet-report.sh` is not yet selected because it does not exist. Implementation Order step 6 re-derives and runs the full selection |
 | V21 | Open pull requests on the Fleet contract files | `gh pr list --repo lhpaul/dev-fleet --state open`; `gh pr view <n> --repo lhpaul/dev-fleet --json files` filtered on `agent-report\|start-prompt\|cli/commands/notify\|telegram/handler`; `gh pr diff 265 --repo lhpaul/dev-fleet` at 2026-12-11T13:34Z | one open PR, lhpaul/dev-fleet#265 (head `f705f148`), changes only `closeConvention` in `start-prompt.ts` (line sessions: send the decision as an Agent Report v1 first, then `fleet blocked`); `notifyConvention`, the start sentence and `Agent Report v1` wording are untouched |
 
 ---
@@ -462,10 +494,10 @@ files are covered": V15.
 | Obligation | Governed scope | Discharge point |
 | --- | --- | --- |
 | A Fleet report is sent only when under Fleet | top-level `/run-item` and `/run-items` runs whose start convention names a project and whose `command -v fleet` succeeded at start (D9) | Protocol 91 / 90 Step 6 subsections (D10); helper step 1 (`not_applicable` without `--project`, D8); T2 case "no project" |
-| A dispatched runner sends none | every Protocol 91 run with `BATCH_CONTEXT=true` and every dispatched subagent | Protocol 91 subsection D9 text; Protocol 90 subsection (D10); smoke Step 9 text review |
+| A dispatched runner sends none; the context that ran the start check sends | every Protocol 91 run with `BATCH_CONTEXT=true`, every dispatched subagent, and the Cursor `/run-item` → `item-orchestrator` handoff receiver (D9 send owner) | Protocol 91 subsection D9 text; Protocol 90 subsection and `.cursor/commands/run-item.md` sentence (D10); smoke Step 9 text review |
 | A blocker is present exactly when the row needs the operator | every `item` input and every `items[]` entry (D2, D3) | helper validation; T1 E-row cases for each row key |
 | Options only on rows that allow them, at most three, recommendation matches | `item` inputs (D2) | helper validation; T1 cases |
-| Text rules (BR-7) | every outgoing text field and the whole prose body, after cutting (D4) | helper final check; T1 E1-E7, E11 |
+| Text rules (BR-7) | every outgoing text field and the whole prose body, after cutting (D4) | helper final check; T1 E1-E7, E11, E21 |
 | Field limits | state, blocker lines, options, recommendation (200), reason (400), labels (40) of every report (D4) | helper cut; T1 E9, E10, E16 |
 | Reason removal and line reduction | batch reports above 3,900 only (D6) | helper reduction; T1 E14 |
 | Shorter retry | only when the first send was classified "refused as too long" (D8 step 7) | helper; T2 cases "too long then sent" and "too long twice" |
@@ -529,7 +561,7 @@ the same surfaces is `Stale or conflicting` and stops before file edits.
       the Step 6 subsection (D10).
 - [ ] The entry surfaces listed in D10, one sentence each; the two
       `workflow-item-orchestrator/SKILL.md` copies stay identical.
-- [ ] `scripts/development-workflow/README.md`: a `### fleet-report.sh` section
+- [ ] `scripts/development-workflow/README.md`: a ``### `fleet-report.sh` `` section
       (see Documentation Updates).
 
 ### Runbook and release notes
@@ -592,6 +624,8 @@ lines, internal codes, URLs, labels), so the plan is parser-risk.
 | E18 | batch state counts in table order with zero counts omitted; `out_of_scope` is not an input | `3 done, 2 to review, 1 blocked` | `test_batch_state_counts` |
 | E19 | the D8 classification table rows, including an unknown exit-0 reply | each class as tabled | `test_classify_send` |
 | E20 | unknown input key; `scope` missing; batch with `options` | validation problems | `test_unknown_and_misplaced_keys` |
+| E21 | item blocker and batch item blocker holding line breaks; `ét.me` and `x\t/tmp` (tab before `/`) | collapsed to one line each; `ét.me` replaced (ASCII word boundary, as Fleet's JavaScript); the tab-led `/` line prefixed | `test_newlines_collapsed_and_js_boundaries` |
+| E22 | project `smoke-project` and a 64-character slug (valid); `9abc`, `Abc`, a 65-character slug (invalid); link owner `-o`, `o-`, `o--p` (dropped) | as stated | `test_project_slug_and_owner_rule` |
 
 Suppression semantics: not applicable; the helper has no suppression
 directives.
@@ -608,7 +642,8 @@ the stub's reply per call from a scripted file: `sent`, `not_sent`,
   too long twice) and `not_applicable` (no `--project`, stub present and
   never called — AC13);
 - argv: exactly `notify <project> <payload>`, the named project only, one
-  call per run except exactly two for the too-long retry;
+  call per run except exactly two for the too-long retry; the stub sees the
+  caller's `FLEET_CONFIG` and `TMUX_PANE` values unchanged (D1);
 - the kept copy: under `<common dir>/workflow-fleet-reports/`, mode `0600`,
   folder `0700`, content equal to the full report plus the outcome line and
   nothing else (AC15); a worktree of the disposable repository keeps its
@@ -625,7 +660,7 @@ the stub's reply per call from a scripted file: `sent`, `not_sent`,
 | AC2 | T1 E1, T2 `review` case; smoke Step 3 |
 | AC3 | T1 E8, E17; smoke Step 1 |
 | AC4 | T1 E13 (every row); smoke Step 4 |
-| AC5 | T1 E1-E7, E11; smoke Step 5 |
+| AC5 | T1 E1-E7, E11, E21; smoke Step 5 |
 | AC6 | T1 E9, E10, E14, E16; smoke Step 6 |
 | AC7 | T1 E16; T2 kept-copy assertions; smoke Steps 2 and 8 |
 | AC8 | Protocol text (D9, D10); T2 `not_applicable`; smoke Steps 7 and 9 |
@@ -633,7 +668,7 @@ the stub's reply per call from a scripted file: `sent`, `not_sent`,
 | AC10 | T2 failure cases; D10 text; smoke Step 10 |
 | AC11 | T1 E14; Protocol 90 subsection; smoke Steps 9 and 11 |
 | AC12 | V6; no configuration change; smoke Step 12 |
-| AC13 | T2 `not_applicable` with stub present; argv project assertion; smoke Step 7 |
+| AC13 | T2 `not_applicable` with stub present; argv project assertion; D9 send-owner text; smoke Steps 7 and 9 |
 | AC14 | T1 E12; smoke Step 12 |
 | AC15 | T2 kept-copy content; D8 fixed reasons; smoke Step 12 |
 | AC16 | T1 E18; Protocol 90 subsection; smoke Step 11 |
@@ -650,6 +685,7 @@ against the real helper, on real inputs:
 - P4: reason removal skipped in batch reduction → E14 fails.
 - P5: `not_applicable` branch removed (send without `--project` reaches the
   stub) → T2 AC13 case fails.
+- P6: line-break collapsing removed or the Unicode `\b` used → E21 fails.
 
 ### Concurrent-event-source addendum
 
@@ -707,8 +743,8 @@ None. T1 uses inline inputs; T2 builds disposable repositories and a stub
 
 ## Documentation Updates
 
-- [ ] `scripts/development-workflow/README.md` — add a `### fleet-report.sh`
-      section after `### design-reference-check.sh`: purpose, the two
+- [ ] `scripts/development-workflow/README.md` — add a ``### `fleet-report.sh` ``
+      section after ``### `design-reference-check.sh` ``: purpose, the two
       subcommands, the input keys (pointing to Protocol 91 Step 6 for the
       contract), outputs, exit codes, the kept-copy folder, and the suites.
 - [ ] No other project doc: `AGENTS.md`, `docs/project/` and
@@ -762,7 +798,7 @@ None. T1 uses inline inputs; T2 builds disposable repositories and a stub
 2. Write `fleet-report.py` (D2–D8) and `fleet-report.sh` (D1).
 3. Write T1 `test-fleet-report.py` and T2 `test-fleet-report.sh`; run
    `bash scripts/development-workflow/tests/test-fleet-report.sh` until green;
-   run the P1–P5 planted proofs and record fail/pass output in the PR.
+   run the P1–P6 planted proofs and record fail/pass output in the PR.
    Commit.
 4. Edit Protocol 91 (Step 6 subsection, summary line, Step 1 pointer) and
    Protocol 90 (Step 6 subsection) per D10, copying D3's rows and labels
@@ -770,10 +806,11 @@ None. T1 uses inline inputs; T2 builds disposable repositories and a stub
 5. Edit the entry surfaces listed in D10; confirm
    `diff .agents/skills/workflow-item-orchestrator/SKILL.md .codex/skills/workflow-item-orchestrator/SKILL.md`
    prints nothing. Commit.
-6. Re-run the V14 suites, `bash scripts/development-workflow/tests/test-check-sync-manifest-coverage.sh`,
-   `python3 scripts/lint/workflow-shell-snippet-lint.py --base-ref origin/develop`,
-   and `bash scripts/development-workflow/select-test-suites.sh --changed-files -`
-   fed the changed paths (confirm `test-fleet-report.sh` is selected).
+6. Feed the branch's changed paths (`git diff --name-only origin/develop...HEAD`)
+   to `bash scripts/development-workflow/select-test-suites.sh --changed-files -`,
+   confirm `test-fleet-report.sh` and every V14 and V22 suite are selected, and
+   run every selected suite; then run
+   `python3 scripts/lint/workflow-shell-snippet-lint.py --base-ref origin/develop`.
 7. Update `scripts/development-workflow/README.md` (Documentation Updates) and,
    if the helper's wording differs from the runbook, the runbook; walk the
    runbook with the stub. Commit.
@@ -787,6 +824,6 @@ None. T1 uses inline inputs; T2 builds disposable repositories and a stub
 9. Run markdownlint and the heuristic lint on the changed Markdown files.
 
 **Residual verification**: the implementation PR's evidence before readiness
-is the T1/T2 output, the planted-proof fail/pass pairs, the V14 suite re-runs,
-the classifier result for the final changed-file list (expected `medium`,
-V8), and the D10 surface diff, which must show exactly the files D10 lists.
+is the T1/T2 output, the planted-proof fail/pass pairs,
+the step 6 selected-suite runs, the classifier result for the final
+changed-file list (expected `medium`, V8), and the D10 surface diff, which must show exactly the files D10 lists.

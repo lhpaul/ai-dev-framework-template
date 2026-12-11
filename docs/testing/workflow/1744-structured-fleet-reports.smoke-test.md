@@ -11,7 +11,8 @@
 ## Prerequisites
 
 - [ ] A checkout of this repository on the implementation branch (or on
-      `develop` after merge), with `python3` and `git` on `PATH`.
+      `develop` after merge), with `python3` and `git` on `PATH`. Run every
+      step from the repository root (Step 0 builds `$H` from `$PWD`).
 - [ ] Steps 0 to 12 never run the real `fleet` command: they put a stub
       `fleet` first on `PATH` and check it before any send. A real
       `fleet notify` messages the operator's phone.
@@ -130,9 +131,9 @@ label (`Done`, `Ready for your review`, `Blocked`, `Needs a decision`,
 
 **Maps to**: AC5
 
-1. Run `check` with a blocker holding a GitHub pull request URL, a reason
-   holding `https://example.com/x` and `t.me/abc`, and an option starting
-   with `/`; add seven links, two of them invalid.
+1. Run `check` on a `decision` row input with a blocker holding a GitHub
+   pull request URL, a reason holding `https://example.com/x` and `t.me/abc`,
+   and an option starting with `/`; add seven links, two of them invalid.
 
 **Expected result**: the pull request URL reads `<repo>#<n>`; the other
 addresses read `(see full report)`; the option starts with `- /`; `links`
@@ -142,7 +143,8 @@ holds five links.
 
 **Maps to**: AC6
 
-1. Run `check` with a 260-character option and a 600-character reason.
+1. Run `check` on a `decision` row input with a 260-character option and a
+   600-character reason.
 
 **Expected result**: the option is 200 characters ending ` (see full
 report)`; the reason is at most 400 characters and ends with
@@ -180,15 +182,22 @@ followed by the kept file's location.
 **Expected result**: the run is under Fleet only when its start convention
 names a project and `command -v fleet` succeeded at start; a run with
 `BATCH_CONTEXT=true` sends none; a batch sends one report; a run not under
-Fleet adds nothing to its summary.
+Fleet adds nothing to its summary; the context that ran the start check
+sends, so when Cursor's `/run-item` hands off to `item-orchestrator` the
+`/run-item` context sends after the handoff returns and the subagent sends
+none (`.cursor/commands/run-item.md` says the same).
 
 ### Step 10: A failed send never changes the outcome of the run
 
 **Maps to**: AC10
 
-1. Run `send` with the reply sequences `too_long sent`, `too_long too_long`,
-   `not_sent`, `error`, and `hang` (with `FLEET_REPORT_SEND_TIMEOUT=1`), and
-   once with `PATH="$S/py:/usr/bin:/bin"` (no `fleet`).
+1. Run `send` with `$S/decision.json`, `--full-report "$S/full-report.md"`,
+   `--project smoke-project`,
+   `--form structured` and `--repo-root "$S/repo"`, writing one reply per line
+   to `$S/stub-replies` before each run, for the reply sequences
+   `too_long sent`, `too_long too_long`, `not_sent`, `error`, and `hang`
+   (with `FLEET_REPORT_SEND_TIMEOUT=1`), and once with
+   `PATH="$S/py:/usr/bin:/bin"` (no `fleet`).
 
 **Expected result**: `shortened` (two calls, the second without `options`
 and `why`), then `not_delivered` for every other case with a fixed reason
