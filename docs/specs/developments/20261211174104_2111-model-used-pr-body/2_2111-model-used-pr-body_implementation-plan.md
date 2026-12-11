@@ -263,7 +263,9 @@ Rule outcomes for this plan revision:
     edit (plan review; local-ai-reviewer lost-update findings). GitHub offers
     no conditional body edit. It does keep every revision of a PR body: the
     GraphQL `pullRequest.userContentEdits` connection returns one node per
-    revision, newest first, with the opening body as the oldest node, and
+    revision, newest first, with the opening body as the oldest node (a
+    PR's first edit adds two nodes; V17 screen: no sampled PR has exactly
+    one node), and
     each node's `diff` field has been observed to hold that revision's full
     text (V16, V17; not contractual, see the Rule 1 tolerance). The
     helper uses that history to detect an overwrite, repair it once, and
@@ -309,21 +311,20 @@ Rule outcomes for this plan revision:
        - Find the newest node whose text equals `W`, considering only nodes
          newer than the floor, so an older revision with identical text
          never matches. The floor starts at the history head recorded in
-         step 1 and moves up to the matched node after each write whose node is matched,
+         step 1 (with no recorded head, every node is above the floor) and
+         moves up to the matched node after each write whose node is matched,
          so a repair write must match a node newer than the first write's. When none matches,
          re-read once after one second. When it is still missing, stop with
          `conflict` (`revision_not_found`).
        - The predecessor `P` is the first older node whose text differs from
-         `W`, skipping identical consecutive revisions. Two invocations that
+         `W`, skipping identical consecutive revisions. On a PR's first
+         edit, `P` is normally the opening-body node (see the D2 intro). Two invocations that
          wrote byte-identical text therefore both see the shared base. When
          no such node exists on the page and `hasNextPage` is true, stop
          with `conflict` (`history_truncated`). When no such node exists and
          `hasNextPage` is false, the page is the whole history:
          - First write on a PR whose history was empty at step 1 (no
-           recorded head): GitHub records the opening body as the oldest node
-           on a PR's first edit (V17: no sampled PR has exactly one node), so
-           `P` is normally that node. When the history instead holds only
-           nodes equal to `W`, no other edit happened since step 1, because
+           recorded head): when the history holds only nodes equal to `W`, no other edit happened since step 1, because
            any other edit adds a node with different text; `P` is taken to be
            `F` and the check continues.
          - Any other case: stop with `conflict` (`revision_not_found`).
@@ -829,7 +830,10 @@ These six revisions are the Rule 1 counted sample. Each is embedded
 verbatim, unredacted: it is this repository's own public PR text and
 holds no protected content. Each is fenced with `~~~~text`. A reader can
 compare each one with the PR's live edit history while the revision
-exists, and with this capture after it is deleted.
+exists, and with this capture after it is deleted. Length and sha256 are
+computed over the live `diff` after `\r\n` is normalized to `\n`. The
+newest #2292 revision ends with one extra trailing blank line that the
+fence cannot show, so its fenced copy is one character shorter.
 
 #### #2309, node `UCE_lAHORWAxaM8AAAABnfC8wM8AAAABTiiSUg`, 2026-12-11T13:08:57Z
 
@@ -1134,11 +1138,14 @@ Refs #1813
 ~~~~
 
 ### Supplementary screen (metadata, not counted)
+
+This screen is supplementary metadata and is not part of the counted
+sample; Rule 1 durability rests on the counted occurrences above.
+
 Producer: GitHub GraphQL API, `pullRequest.userContentEdits`, repository
 `lhpaul/ai-dev-framework-template`, captured 2026-12-11 with the V17 query
-(newest five nodes per PR). GitHub lets authors delete revisions, so each
-occurrence is embedded here as a redacted capture rather than only linked.
-Redaction is for size only; the content is not protected.
+(newest five nodes per PR). Text is reduced to metadata for size only;
+the content is not protected.
 
 Each capture keeps the output's relevant shape:
 
