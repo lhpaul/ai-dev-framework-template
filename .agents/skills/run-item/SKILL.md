@@ -121,6 +121,8 @@ advances exactly one non-epic item through Protocol 91.
     `--require-review-summary true` and `--require-review-threads true` (helper
     defaults are false). Treat `discrepancy` and `unavailable_required` as
     non-terminal and re-enter the relevant Protocol 91 gate.
+    When Fleet started this session, the run also sends one Fleet report at its
+    terminal condition; see Protocol 91 Step 6, Fleet report.
 
 > **Deprecated alias**: `$run-item-work` / `/run-item-work` resolves to the same
 > behavior for legacy invocations.

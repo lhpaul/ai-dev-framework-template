@@ -64,6 +64,7 @@ The prelude command flags mirror this command's scope flags (`--target`, `--issu
   ready PR stops as `ready_human_merge` and no merge command is run. Stopping
   at readiness without a named blocker in a merge-granted run is
   `policy_inconsistent`
+- When Fleet started this session, the run also sends one Fleet report at its terminal condition; see Protocol 91 Step 6, Fleet report.
 - Epic-like targets → use `/run-epic` instead
 
 ---

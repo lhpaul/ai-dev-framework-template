@@ -89,6 +89,8 @@ Recommended model tier: `balanced`
     and `--require-review-threads true` (helper defaults are false). A
     `discrepancy` or `unavailable_required` result is non-terminal; return to the
     matching Protocol 91 gate instead of reporting success.
+    When Fleet started this session, the run also sends one Fleet report at its
+    terminal condition; see Protocol 91 Step 6, Fleet report.
 21. **Foreground loop execution — never background-and-yield**: Protocol 91
     Step 7 and Step 8 define the mandatory foreground-execution rule for
     `pr-review-loop.sh` and `pr-ci-loop.sh` (run each to completion in-turn;
