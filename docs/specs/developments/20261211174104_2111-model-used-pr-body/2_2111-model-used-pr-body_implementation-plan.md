@@ -179,6 +179,12 @@ Rule outcomes for this plan revision:
     - An unreadable section exits `3`, prints `MODEL_USED_RESULT=unreadable`
       and `MODEL_USED_REASON=<code>` on stderr and nothing on stdout, so a
       caller cannot write a half-edited body.
+    - Evaluation order, first match wins: the entry options are validated
+      first, exactly as for `render` (usage error, exit `2`). Then the body is
+      classified with the `read` rules: `unreadable`, then `not_recorded`
+      (gives `created`). For a `recorded` body, the result is `unchanged`
+      when an entry with the same identity exists, otherwise `appended`. An
+      empty body counts as `not_recorded`.
   - `read --body-file PATH|- | --pr N [--repo OWNER/NAME]` prints one JSON
     object `{"result": "recorded"|"not_recorded"|"unreadable", "reason":
     <code or null>, "entries": [...]}` and exits `0` for all three results.
