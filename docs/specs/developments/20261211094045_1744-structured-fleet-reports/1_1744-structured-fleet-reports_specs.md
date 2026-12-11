@@ -98,8 +98,9 @@ example, the delegated merge completed and cleanup was verified).
 2. The run keeps a copy of the full report in a file on the machine running
    the item.
 3. The run sends one Fleet report: the state in plain words, no blocker, the
-   links of the pull requests and the issue it names, and, when room allows, a
-   one-line reason that ends with where the full report is kept.
+   links of the pull requests and the issue it names, and a one-line reason
+   that ends with where the full report is kept (unless the size rule, BR-9,
+   removed the reason).
 
 **Postconditions**: The operator's phone shows the state first. Nothing in the
 report asks the operator to act.
@@ -251,17 +252,24 @@ failed Fleet report.
 - **BR-9 — Size.** The run writes each field short, aiming for a first
   screen of about 600 characters; that target guides wording and never
   removes a field. The hard limit is 3,900 characters in one report. Only
-  when a report would exceed the hard limit does the run drop content: the
-  reason first, then the options other than the recommended one. It never
-  drops the state, the blocker or the recommendation, and never splits a
-  report into several messages.
+  when a report would exceed the hard limit does the run reduce it, in this
+  order, stopping as soon as it fits: (1) remove the reason; (2) remove the
+  options other than the recommended one; (3) for a batch, keep only as many
+  per-item blocker lines as fit and end the blocker with how many more items
+  need the operator and that the full report lists them; (4) cut the blocker
+  and then the state to fit, ending each cut field with "(see full report)".
+  The state, the blocker and the recommendation are never removed as fields,
+  the result is never above the hard limit, and a report is never split into
+  several messages.
 - **BR-10 — Full report kept on the machine.** Under Fleet, the run keeps a
   copy of its full report in a file on the machine that ran the item, outside
-  version control, and names that file in the reason line when room allows.
+  version control, and names that file at the end of the reason line unless
+  the size rule (BR-9) removed the reason.
   The run sends nothing more of the full report to Fleet.
 - **BR-11 — No secrets.** A Fleet report and the kept full report contain only
-  what the run summary already contains. Neither may carry a credential,
-  token or local configuration value.
+  what the run summary already contains, plus the two additions this spec
+  defines: the kept file's location and the Fleet report outcome. Neither may
+  carry a credential, token or local configuration value.
 - **BR-12 — Delivery never decides the outcome.** Whether the Fleet report was
   delivered never changes the terminal condition, a gate result, a tracker
   update, or a merge decision. A failed delivery is recorded in the full
@@ -369,19 +377,20 @@ form is available and in prose otherwise; it then records the outcome:
       that ends needing a product or architecture decision sends at most three options and a recommendation
       that repeats one option's text exactly, so Fleet marks it as
       recommended.
-- [ ] AC4: For each row of the terminal condition mapping, the report's state
+- [ ] AC4: For a single-item run, for each row of the terminal condition
+      mapping, the report's state
       starts with that row's state label, and it carries a blocker exactly
       when the row says the condition needs the operator; a condition not in
       the table produces the "Any other stop" row.
 - [ ] AC5: No text field of any Fleet report contains a web address, and the
       links list holds at most five GitHub pull request or issue links.
-- [ ] AC6: A report whose content would exceed 3,900 characters is reduced by
-      dropping the reason, then the options other than the recommended one,
-      and is never sent above 3,900 characters; the state, blocker and
-      recommendation remain.
+- [ ] AC6: A report whose content would exceed 3,900 characters is reduced
+      in the BR-9 order, stopping as soon as it fits, and is never sent above
+      3,900 characters; the state, blocker and recommendation remain present
+      as fields, and a cut field ends with "(see full report)".
 - [ ] AC7: Under Fleet, the full report is kept in a file on the machine,
-      outside version control, and the reason line names that file when room
-      allows.
+      outside version control, and the reason line ends with that file's
+      location whenever the reason was not removed under BR-9.
 - [ ] AC8: A run not under Fleet sends no Fleet report, keeps no extra copy,
       and produces the same summary as before this item.
 - [ ] AC9: A run under Fleet whose start convention does not describe the
@@ -403,8 +412,9 @@ form is available and in prose otherwise; it then records the outcome:
 - [ ] AC14: The state and blocker of every Fleet report contain no stop names,
       label names or script names; the full report still carries them.
 - [ ] AC15: Neither a Fleet report nor the kept full report contains a
-      credential, token or local configuration value, or any content the run
-      summary does not already contain.
+      credential, token or local configuration value, or any content beyond
+      the run summary plus the kept file's location and the Fleet report
+      outcome.
 - [ ] AC16: A batch run's state counts its items per mapping row with the
       batch count labels, and a pull request reported as out of scope is
       neither counted nor linked.
