@@ -54,7 +54,7 @@ says otherwise.
 | V13 Surfaces that restate Protocol 93's fixer push (Rule 4, D6 enumeration) | `grep -rl "93-automated-reviewer-loop-protocol\|fixer push" .claude .cursor .agents .codex` | `.claude/agents/automated-reviewer-loop.md`, `.cursor/agents/automated-reviewer-loop.md`, `.claude/commands/run-reviewer-loop.md`, `.cursor/commands/run-reviewer-loop.md`, `.codex/skills/workflow-reviewer-loop/SKILL.md` (and its `.agents` symlink, V5) |
 | V14 Protocol 91 push sites (Rule 6 discharge points) | `grep -n 'Push\|push' docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md` read against the step headings | Step 7a multi-reviewer rules (parent applies fixes, commits and pushes); Step 7 `needs_fixes` result row ("dispatch the matching fixer agent, wait for a push"); Step 7 `### Inline fix rule` item 3 (push); Step 7 fixer-dispatch instruction block ("When dispatching a fixer agent, include the following explicit instruction"); Step 8 `red` row (fixer push); Step 9 Feedback Loop item 4 ("Push fixes"); Step 5 Resume Rules. Protocol 93 push sites: `### Inline fix rule` and `### Fixer agent batching rule (mandatory)` (post-push SHA check). Code review protocol push site: `grep -n 'Commit and push' docs/workflow/development-workflow/protocols/03-review-implementation-protocol.md` finds line 39, in the "If invoked in a fix loop for a pushed branch or open PR" bullets. |
 | V15 DSH child hand-off today | `sed -n '/^\*\*Resolve, pass, and record\*\*/,/^$/p' docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md` | The parent passes provider, model and effort to the dispatch backend and records the route in the Work Item Runner Summary. Nothing puts the route in the child's handoff, so D4 adds that. `tests/test-dsh-model-routing.sh` covers Protocol 91, `integrations/dsh.md` and `agent-model-config.md`. |
-| V16 PR body edit history (D2 `add --pr`) | `gh api graphql -f query='query{repository(owner:"lhpaul",name:"ai-dev-framework-template"){pullRequest(number:2318){body userContentEdits(last:3){nodes{editedAt diff}}}}}'` | `userContentEdits` returns one node per body revision. The newest node's `diff` equals the current body after `\r\n` normalization, so `diff` holds a revision's full text, not a patch. |
+| V16 PR body edit history (D2 `add --pr`) | `gh api graphql -f query='query{repository(owner:"lhpaul",name:"ai-dev-framework-template"){pullRequest(number:2318){userContentEdits(first:4){totalCount nodes{editedAt diff}}}}}'`, run before and after two body edits made about two seconds apart on this item's own plan PR (2026-12-11) | Nodes are newest first; `last:` returns the oldest. The first node's `diff` equals the current body after `\r\n` normalization, so `diff` holds a revision's full text. The two edits produced two separate nodes (21:31:44 and 21:31:46), so rapid edits by one author are not merged. If GitHub ever merges them, the helper finds no node equal to its write and reports `conflict` (`revision_not_found`); nothing is lost silently. |
 
 Rule outcomes for this plan revision:
 
@@ -204,18 +204,23 @@ Rule outcomes for this plan revision:
       when an entry with the same identity exists, otherwise `appended`. An
       empty body counts as `not_recorded`.
   - `add --pr N --expected-branch B [--repo OWNER/NAME] [same entry options]`
-    updates a live PR body in place without losing a concurrent edit (plan
-    review; local-ai-reviewer lost-update findings). GitHub offers no
-    conditional body edit. It does keep every revision of a PR body: the
-    GraphQL `pullRequest.userContentEdits` connection returns each revision's
-    full text in its `diff` field, newest first (V16). The helper uses that
-    history to detect an overwrite and repair it.
+    updates a live PR body in place without silently losing a concurrent
+    edit (plan review; local-ai-reviewer lost-update findings). GitHub offers
+    no conditional body edit. It does keep every revision of a PR body: the
+    GraphQL `pullRequest.userContentEdits` connection returns one node per
+    revision, newest first, and each node's `diff` field holds that
+    revision's full text (V16). The helper uses that history to detect an
+    overwrite and repair it.
 
-    Each attempt runs these steps:
-    1. Read the live body (`gh pr view --json body`) and compute the `add`
-       result on it. Call this body the base.
+    Definitions: `F` is the body first read; `W` is the text of this
+    invocation's most recent write; the expected predecessor `E` is `F`
+    before the first write and the previous `W` before each repair write.
+
+    1. Read the live body (`gh pr view --json body`) as `F` and compute the
+       `add` result on it.
     2. When the result is `unchanged` or `unreadable`, stop with that result
-       and write nothing.
+       and write nothing. This short-circuit applies only here, before the
+       first write.
     3. Run `pr-ownership-guard.sh --pr N --expected-branch B [--repo
        OWNER/NAME]` (found beside the helper), passing `--repo` through
        whenever the helper got one, so the guard checks the same PR the
@@ -225,66 +230,78 @@ Rule outcomes for this plan revision:
        helper defect: exit `4` with `MODEL_USED_REASON=guard_usage`. Any
        other non-zero guard exit, such as `3` (`pr_unresolved`), is a `gh`
        failure (exit `4`, `MODEL_USED_REASON=gh_failed`).
-    4. Write the base plus the new entry with `gh pr edit --body-file`.
-    5. Read the edit history (one inline `gh api graphql -f query=…` call
-       for `userContentEdits(last: 20)`, with `--repo`'s owner and name when
-       given). Find the newest revision equal to what this attempt wrote
-       (line endings normalized), and the revision just before it, called
-       the predecessor. When there is no earlier revision, the predecessor
-       is the body the PR was opened with.
-       - Predecessor equal to the base: no other write landed between this
-         attempt's read and its write. Report `created` or `appended`.
-       - Predecessor different from the base: another writer, agent or
-         human, wrote in between, and this attempt overwrote it. Take the
-         predecessor as the new base, re-apply the entry on top of it, and
-         start the next attempt from step 2. The other writer's text and
-         entries come back, because the repair writes on top of their
-         revision.
-       - The written revision is not in the history yet (eventual
-         consistency): re-read the history once after one second, then
-         treat it like a different predecessor.
+    4. Write `F` plus the new entry with `gh pr edit --body-file`; this text
+       is `W`, and `E` is `F`.
+    5. Read the newest revisions with one inline
+       `gh api graphql -f query=…` call for `userContentEdits(first: 20)`,
+       using `--repo`'s owner and name when given. Find the newest node whose
+       text equals `W` (line endings normalized). The node just after it in
+       the list is the predecessor `P`. When no older node exists, `P` is
+       the body the PR was opened with.
+       - `P` equals `E`: no other write landed between the read and this
+         write. Report the result relative to `F` (`created` or `appended`),
+         even after repairs.
+       - `P` differs from `E`: another writer, agent or human, wrote in
+         between, and this write overwrote it. Build the repair body: `P`
+         plus the new entry, or `P` unchanged when `P` already holds an
+         entry with the same identity. Set `E` to the current `W`, write
+         the repair body (it becomes the new `W`), and repeat step 5. A
+         repair write is never skipped as `unchanged`, because its purpose
+         is to restore `P`'s text.
+       - No node equals `W`: re-read once after one second. When it is
+         still missing, the write cannot be verified. Stop with `conflict`
+         (exit `6`, `MODEL_USED_REASON=revision_not_found`).
+
+       Matching on identical text is safe: when another writer produced a
+       byte-identical body, the live body is the same whichever node
+       matches.
 
     The repair duty sits with whichever writer wrote last, and every writer
-    checks. So when two helper invocations race, the later writer always
-    sees the earlier one's revision as its predecessor and rebuilds on it.
-    No interleaving of helper writes loses an entry. A human edit made from
-    a page loaded before the helper's write can overwrite the entry,
-    because a browser does not run this check. That edit is the human's own
-    change to the description (D1 lets a human edit rows), and the
-    overwritten revision stays in GitHub's edit history.
+    checks. When two helper invocations race, the later writer sees the
+    earlier one's revision as its predecessor and rebuilds on it. The earlier
+    writer finds its own expected predecessor and stops. No interleaving of
+    helper writes loses an entry without one of them reporting `conflict`.
+    A human edit made from a page loaded before the helper's write can still
+    overwrite the entry, because a browser does not run this check. That
+    edit is the human's own change to the description (D1 lets a human edit
+    rows), and the overwritten revision stays in GitHub's edit history.
 
-    After three attempts the helper reports `MODEL_USED_RESULT=conflict`
-    (exit `6`) and writes nothing further. Every revision it did not
-    preserve is still in the PR's edit history, so nothing is destroyed. A
-    `gh` failure at any step exits `4` (`MODEL_USED_RESULT=gh_failed`), as
-    for `read --pr`. `add --pr` prints nothing on stdout. On stderr it prints
+    The helper writes at most three times in total (the first write plus
+    two repairs). When step 5 still finds a foreign predecessor after the
+    third write, it stops with `conflict` (exit `6`,
+    `MODEL_USED_REASON=repair_limit`). Every revision it did not restore
+    stays in the PR's edit history, so nothing is destroyed. A `gh` failure
+    at any step exits `4` (`MODEL_USED_RESULT=gh_failed`), as for
+    `read --pr`. `add --pr` prints nothing on stdout. On stderr it prints
     exactly one `MODEL_USED_RESULT=` line, plus `MODEL_USED_REASON=` for
-    `unreadable`, `ownership_refused`, `gh_failed` and `guard_usage`. It
-    never rolls back another writer's text.
+    `unreadable`, `ownership_refused`, `gh_failed`, `guard_usage` and
+    `conflict`. It never rolls back another writer's text.
 
     How a caller handles a non-zero result is stated once, in D4.
 
     **Concurrency safety** (Protocol 02 concurrent-event signal: the live PR
     body is shared mutable state that several agents can write). Each item
     maps to a Testing Strategy scenario 3 stub-`gh` case:
-    - Shared-state guard: write, then verify the predecessor in the edit
-      history, then repair on top of any overwritten revision, at most three
-      attempts. Cases: clean attempt; an overwritten agent revision;
-      an overwritten human revision; `conflict`.
+    - Shared-state guard: write, check the predecessor against the expected
+      one, repair on top of any overwritten revision, at most three writes.
+      Cases: clean write; an overwritten agent revision; an overwritten
+      human revision; an overwritten revision that already holds the entry;
+      a repair whose predecessor is the helper's own first write; `conflict`
+      after three writes; a missing own revision.
     - Re-entrancy: each invocation is stateless; it holds no lock, file or
       process between calls, so two concurrent invocations interact only
       through the PR body and its history. Case: two invocations whose
-      writes interleave (the second writes between the first's read and
-      write); the later writer repairs, and both entries end present.
-    - Deduplication: an identity match on the live body gives `unchanged` and
-      no write. Case: re-adding an existing entry.
+      writes interleave; the later writer repairs, the earlier stops, and
+      both entries end present.
+    - Deduplication: an identity match on the first read gives `unchanged`
+      and no write. Case: re-adding an existing entry.
     - Cleanup at teardown: no listeners or background work. The only
       temporary file is the private body file passed to `gh pr edit`, removed
       on every exit path. Case: no file remains in the scratch directory
       after success, `conflict` or `gh_failed`.
     - Races at initialization and teardown: not applicable. There is no
-      start-up or shutdown phase; each call is one bounded read, write and
-      history check.
+      start-up or shutdown phase; each call is one bounded sequence of
+      reads, writes and history checks.
     - Error propagation: exit `0` (created, appended, unchanged), `2` (usage),
       `3` (unreadable), `4` (`gh_failed` or `guard_usage`), `5`
       (`ownership_refused`), `6` (`conflict`), each with exactly one
@@ -441,21 +458,30 @@ section, AC11).
    (AC4).
 3. `add --pr` against a stub `gh` first on `PATH` (no real GitHub call). The
    stub serves a scripted body sequence for each case:
-   - a clean single attempt;
+   - a clean single write;
    - an edit history whose predecessor is another agent's revision (repair
      on top of it; both entries end present, and that revision's other text
      is kept);
    - an edit history whose predecessor is a human free-text edit (repair;
      the human text is kept);
+   - an overwritten revision that already holds the entry (repair writes
+     that revision unchanged; the result is still `appended`);
+   - a repair write whose predecessor is the helper's own first write
+     (success after one repair; result `appended`);
    - a written revision missing from the first history read (one delayed
      re-read, then success);
-   - a history that shows an overwrite on every attempt (`conflict`, exit
-     `6`, with at most three writes);
+   - a written revision missing from both history reads (`conflict`,
+     `revision_not_found`);
+   - a history that shows a foreign predecessor after every write
+     (`conflict`, `repair_limit`, exactly three writes);
+   - a history longer than 20 revisions (the stub serves nodes newest
+     first and the helper still finds its own write);
    - an ownership-guard refusal (exit `5`, no write);
    - a `gh` failure (exit `4`, no write);
    - a guard usage error (exit `4`, `guard_usage`, no write);
-   - two invocations whose writes interleave (the later writer repairs;
-     both entries end present);
+   - two invocations whose writes interleave (the later writer repairs, the
+     earlier stops; both entries end present). The stub always serves
+     history nodes newest first, as GitHub does (V16);
    - re-adding an existing entry (`unchanged`, no write);
    - an unreadable live body (exit `3`, no write);
    - a usage error (exit `2`, no `gh` call);
@@ -547,7 +573,7 @@ not helper contracts.
 | A merge conflict with #2311 in Protocol 91 | Med | Low | The D4 subsection sits in Step 3, away from #2311's hunks. Rebase onto fresh `develop` before opening the PR. |
 | Agents record the parent's model or a tier as a model | Med | Med | D1's per-runner table and the never-guess rule; Unknown is always available |
 | A human edit makes the section unreadable and blocks a later `add` | Low | Low | `add` exits `3` without writing; D4 records it and continues; nothing blocks |
-| Concurrent body edits lose an update | Low | Low | `add --pr` checks the PR's edit history after each write and repairs on top of any revision it overwrote (D2), so no interleaving of helper writes, and no human edit a helper write overwrites, is lost. A human editing from a stale page can overwrite an entry; that is the human's own edit, and the old revision stays in GitHub's edit history. |
+| Concurrent body edits lose an update | Low | Low | `add --pr` checks the PR's edit history after each write and repairs on top of any revision it overwrote (D2), so a helper write never silently loses an interleaved helper write or a human edit it overwrote; the only unrepaired case ends in `conflict`. A human editing from a stale page can overwrite an entry; that is the human's own edit, and the old revision stays in GitHub's edit history. |
 | The edit-history check costs GraphQL quota | Low | Low | One small query per write. On quota exhaustion the helper exits `4` (`gh_failed`), which D4 records and never stops the run. |
 | The informational section is read as a gate | Low | Med | D7, and AC10's smoke step |
 
