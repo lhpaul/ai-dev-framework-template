@@ -2369,8 +2369,10 @@ In an opted-in repository ([Declared states](#declared-states-opted-in-repositor
   because it compared nothing. The latest `## Design Review Summary` comment
   on the PR whose verdict is not `Skipped` decides the hold; with none,
   nothing is held.
-- A surface that returns `No review` posts no comment; the runner continues
-  as in Path A.
+- A surface that returns `No review` posts no comment and does not clear an
+  earlier `Blocked` or `Needs Revision`: the same latest non-`Skipped`
+  comment still decides the hold. With no hold, the runner continues as in
+  Path A.
 - A verdict line that is missing, or names none of `Approved`,
   `Needs Revision`, `Skipped` and `Blocked`, holds readiness. The runner
   invokes the surface once more; a second unparseable result escalates to a
