@@ -243,8 +243,10 @@ Rule outcomes for this plan revision:
        using the owner and name resolved in step 1. Line endings are
        normalized before every comparison.
        - Find the newest node whose text equals `W`, considering only nodes
-         newer than the history head recorded in step 1, so an older
-         revision with identical text never matches. When none matches,
+         newer than the floor, so an older revision with identical text
+         never matches. The floor starts at the history head recorded in
+         step 1 and moves up to the matched node after each verified write,
+         so a repair write must match a node newer than the first write's. When none matches,
          re-read once after one second. When it is still missing, stop with
          `conflict` (`revision_not_found`).
        - The predecessor `P` is the first older node whose text differs from
@@ -254,8 +256,9 @@ Rule outcomes for this plan revision:
          `history_truncated` when `hasNextPage` is true, otherwise
          `revision_not_found`.
        - A node whose `diff` is null, for whatever reason, is skipped for
-         matching. When the first older node after the match has a null
-         `diff`, stop with `conflict` (`revision_not_found`).
+         matching. When the `P` candidate (the first older node not
+         identical to `W`) has a null `diff`, stop with `conflict`
+         (`revision_not_found`).
        - `P` equals `E`: no other write landed between the read and this
          write. Report the result relative to `F` on the first write, or
          relative to `R` after a repair (see below).
@@ -268,8 +271,7 @@ Rule outcomes for this plan revision:
          table), write nothing more and stop with `conflict`
          (`repair_unreadable`); `R` stays in the edit history. After a
          successful repair, the result is computed against `R`: `created`
-         when `R` had no section, otherwise `appended`. When the repair body equals
-         `W`, report success without writing. Otherwise set `E` to `W`,
+         when `R` had no section, otherwise `appended`. Set `E` to `W`,
          write the repair body (it becomes the new `W`) and repeat step 5
          once.
        - `P` differs from `E` after the repair write: the repair itself was
@@ -519,8 +521,11 @@ section, AC11).
      result `created`);
    - an older node with text identical to the write, below the recorded
      history head (not matched);
-   - a null `diff` on the first older node after the match (`conflict`,
-     `revision_not_found`);
+   - a null `diff` on the `P` candidate, behind one node identical to the
+     write (`conflict`, `revision_not_found`);
+   - a repair body equal to `R` whose repair node is missing from the first
+     history read (the moved floor prevents matching the original `R`
+     node; one delayed re-read, then success);
    - no `--repo`: the history query and the guard's `--repo` target the
      repository that `gh repo view` resolved, the same one `gh pr edit`
      writes;
