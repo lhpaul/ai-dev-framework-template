@@ -399,8 +399,10 @@ using that summary as the full report. When Cursor cannot hand off and
     `.agents/skills/run-items/SKILL.md`;
   - `.agents/skills/workflow-item-orchestrator/SKILL.md` and
     `.codex/skills/workflow-item-orchestrator/SKILL.md` (kept byte-identical,
-    V13), because the Codex `/run-item` path loads this skill in the session
-    Fleet started.
+    V13), because Codex can also run Protocol 91 directly through this skill
+    (the AGENTS.md "Advance One Item" row lists it beside the `/run-item`
+    alias), in the session Fleet started; the `/run-item` alias skill itself
+    does not delegate to it (`.agents/skills/run-item/SKILL.md` step 4).
 - **No edit** (they already defer to the protocols and never run in the
   session Fleet started, or are out of scope): the `/run-item-work` aliases
   (`.claude/commands/run-item-work.md`, `.cursor/commands/run-item-work.md`,

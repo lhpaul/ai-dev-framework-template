@@ -32,6 +32,10 @@
 | Stub call log | `$S/stub-calls.log` |
 | Fleet project | `smoke-project` |
 
+Every item input file below is one JSON object with `scope` `item` and a
+non-blank `reason`, plus the keys the step names; a step that omits them
+would make `check` report them missing.
+
 ---
 
 ## Smoke Test Steps
@@ -98,7 +102,8 @@ and `links`.
 `FLEET_REPORT_LABEL=Structured report sent`. The call log has one line,
 starting `notify smoke-project {`; the payload has a `status` starting
 `Done`, no `blocked_on`, three links, and a `why` ending with the kept file's
-location. The kept file is under `$S/repo/.git/workflow-fleet-reports/`, has
+location. The kept file is under `$S/repo/.git/workflow-fleet-reports/` (on
+macOS the printed path may start with `/private`, the resolved form of `$S`), has
 mode `0600`, and holds the full report followed by the line
 `Fleet report: Structured report sent`.
 
@@ -106,7 +111,7 @@ mode `0600`, and holds the full report followed by the line
 
 **Maps to**: AC2
 
-1. Write `$S/review.json` with `row` `review`, the blocker
+1. Write `$S/review.json` with `scope` `item`, `row` `review`, a `reason`, the blocker
    `Review and merge ai-dev-framework-template#2310`, and that pull request's
    link.
 2. Run `"$H" check --input "$S/review.json"`.
