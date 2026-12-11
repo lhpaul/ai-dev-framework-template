@@ -161,8 +161,11 @@ summary.
 2. The batch sends one Fleet report for the whole batch: a state that counts
    the items by outcome, a blocker when any item needs the operator, and links
    to the pull requests and issues of the items that need the operator first.
-3. When more items need the operator than fit, the blocker says how many and
-   the report points at the full report for the rest.
+   The blocker has one short line per item that needs the operator, each that
+   item's blocker from the mapping.
+3. When those lines do not all fit within the size rule (BR-9), the blocker
+   keeps as many as fit, says how many more items need the operator, and
+   points at the full report for the rest.
 
 **Postconditions**: One report per batch, not one per item.
 
@@ -216,9 +219,9 @@ failed Fleet report.
 - **BR-1 — Under Fleet.** A run is under Fleet only when Fleet's start
   convention for this session says so and names the project, and Fleet's
   command is available when the run starts. A command that disappears later
-  is a failed send (Use Case 5), not a change of mode. A run never guesses it is under Fleet from anything
-  else, and never sends a Fleet report to a project other than the one Fleet
-  named.
+  is a failed send (Use Case 5), not a change of mode. A run never guesses it
+  is under Fleet from anything else, and never sends a Fleet report to a
+  project other than the one Fleet named.
 - **BR-2 — Shape, not cadence.** The run sends one Fleet report when it
   reaches a terminal condition, the same point at which it writes its run
   summary today. This item adds no other reporting moments and removes none
@@ -242,8 +245,9 @@ failed Fleet report.
   Pull requests and issues are named by repository and number in the text and
   linked through the links list.
 - **BR-8 — Links.** At most five links, each a GitHub pull request or issue of
-  this run's item or items, operator-actionable ones first (for a batch, items
-  that need the operator first).
+  this run's item or items or one the report's text names (for example the
+  dependency in a blocked report), operator-actionable ones first (for a
+  batch, items that need the operator first).
 - **BR-9 — Size.** The run aims for a first screen of about 600 characters
   and never sends more than 3,900 characters in one report. To fit, it drops
   the reason first, then the options other than the recommended one, and
@@ -276,7 +280,13 @@ Exactly one row applies to a single-item run, chosen by the terminal condition
 the run names in its summary. When a run names a condition not listed here,
 the "Any other stop" row applies.
 
-| Terminal condition (as the run names it today) | Needs the operator | State (display text, example) | Blocker (display text, example) | Options |
+The state starts with the row's state label exactly (`Done`, `Ready for your
+review`, `Blocked`, `Needs a decision`, `Escalated`, `Not started` or
+`Stopped`); short detail may follow after a colon, as in the `Done` row. The
+blocker column describes the content of the blocker; its wording is an
+example.
+
+| Terminal condition (as the run names it today) | Needs the operator | State (label, with example detail) | Blocker (content, example wording) | Options |
 | --- | --- | --- | --- | --- |
 | Delegated merge completed, cleanup and tracker verified | No | `Done: <item> merged` | none | none |
 | Pull request ready, waiting on human review or merge | Yes | `Ready for your review` | `Review and merge <repo>#<PR>` | none |
@@ -293,7 +303,7 @@ and `merge_blocked` and `policy_inconsistent` use the "Any other stop" row.
 Pull requests reported as `out_of_scope` are not items of the batch and are
 not counted or linked. The batch state counts the items per row with these
 short labels, in table order and omitting zero counts: `done`, `to review`,
-`need a decision`, `blocked`, `escalated`, `not started`, `stopped` (for
+`blocked`, `need a decision`, `escalated`, `not started`, `stopped` (for
 example `3 done, 2 to review, 1 blocked`). The batch report has a blocker
 when at least one item needs the operator and carries no options (see A6).
 A batch that stops before it has per-item outcomes reports its own stop with
@@ -312,8 +322,9 @@ the single-item rows.
 | `not_applicable` | Not under Fleet | No Fleet report sent; behavior as today |
 
 The full report records exactly one of these display labels as the Fleet
-report outcome when the run is under Fleet. When the run is not under Fleet it
-records nothing new.
+report outcome when the run is under Fleet. When the run is not under Fleet the
+outcome is `not_applicable` and the run records nothing new: that label is
+never written to the full report (AC8).
 
 **Decision order** (evaluated top to bottom; the first match wins):
 
@@ -347,16 +358,17 @@ form is available and in prose otherwise; it then records the outcome:
 - [ ] AC1: A single-item run under Fleet with the structured form available
       that ends with a completed delegated merge sends one structured report
       with a state, no blocker, and the links of its pull requests and issue.
-- [ ] AC2: A single-item run under Fleet that ends waiting on human review or
-      merge sends one structured report whose blocker names the pull request
+- [ ] AC2: A single-item run under Fleet with the structured form available
+      that ends waiting on human review or merge sends one structured report whose blocker names the pull request
       by repository and number, and whose links include that pull request.
-- [ ] AC3: A single-item run under Fleet that ends needing a product or
-      architecture decision sends at most three options and a recommendation
+- [ ] AC3: A single-item run under Fleet with the structured form available
+      that ends needing a product or architecture decision sends at most three options and a recommendation
       that repeats one option's text exactly, so Fleet marks it as
       recommended.
-- [ ] AC4: Each row of the terminal condition mapping produces the state and
-      blocker that row describes; a condition not in the table produces the
-      "Any other stop" row.
+- [ ] AC4: For each row of the terminal condition mapping, the report's state
+      starts with that row's state label, and it carries a blocker exactly
+      when the row says the condition needs the operator; a condition not in
+      the table produces the "Any other stop" row.
 - [ ] AC5: No text field of any Fleet report contains a web address, and the
       links list holds at most five GitHub pull request or issue links.
 - [ ] AC6: A report whose content would exceed 3,900 characters is reduced by
@@ -370,12 +382,14 @@ form is available and in prose otherwise; it then records the outcome:
       and produces the same summary as before this item.
 - [ ] AC9: A run under Fleet whose start convention does not describe the
       structured report sends a plain-prose report that starts with the state
-      and the blocker.
+      and, when the condition needs the operator, the blocker.
 - [ ] AC10: A refused or failed Fleet report does not change the terminal
       condition, and the full report records the Fleet report outcome.
 - [ ] AC11: A batch run under Fleet sends exactly one report for the batch,
       with counts by outcome and a blocker when any item needs the operator;
-      the item runners it dispatches send none.
+      the item runners it dispatches send none. When the per-item blocker
+      lines do not fit within the size rule, the blocker states how many more
+      items need the operator and points at the full report.
 - [ ] AC12: A downstream repository that does not use Fleet needs no
       configuration change and sees no behavior change.
 - [ ] AC13: A session whose start convention does not say it runs under Fleet
