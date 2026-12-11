@@ -13,7 +13,8 @@
 - [ ] A checkout of this repository on the implementation branch (or on
       `develop` after merge), with `python3` and `git` on `PATH`.
 - [ ] Run every step from the repository root.
-- [ ] Only Step 6 calls GitHub (`gh` authenticated, read-only).
+- [ ] Only Step 6 calls GitHub (`gh` authenticated). Step 6 makes one body
+      edit, on this item's own implementation PR.
 
 ---
 
@@ -136,9 +137,15 @@
 **Maps to**: AC11
 
 1. Run `python3 "$H" read --pr <implementation PR number>`.
+2. Run `python3 "$H" add --pr <implementation PR number> --expected-branch <implementation branch> --stage "Review fix" --runner Codex --how-known unknown --reason "smoke test entry"; echo "exit=$?"`, then repeat Step 6.1.
 
-**Expected result**: `recorded`, with an `Implementation` entry naming the
-runner and model that authored the PR.
+**Expected result**:
+
+- Step 6.1 returns `recorded`, with an `Implementation` entry naming the
+  runner and model that authored the PR.
+- Step 6.2 prints `exit=0` and `MODEL_USED_RESULT=appended`. The repeated
+  read returns `recorded` with both entries, and the rest of the PR body is
+  unchanged.
 
 ### Last Step: Clean up
 

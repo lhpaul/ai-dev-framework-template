@@ -205,9 +205,12 @@ Rule outcomes for this plan revision:
        result on it.
     2. When the result is `unchanged` or `unreadable`, stop with that result
        and write nothing.
-    3. Run `pr-ownership-guard.sh --pr N --expected-branch B` (found beside
-       the helper) and stop on a non-zero exit (`ownership_refused`, exit
-       `5`).
+    3. Run `pr-ownership-guard.sh --pr N --expected-branch B [--repo
+       OWNER/NAME]` (found beside the helper), passing `--repo` through
+       whenever the helper got one, so the guard checks the same PR the
+       helper reads and writes. Guard exit `1` (`not_owned`) stops with
+       `ownership_refused` (exit `5`). Any other non-zero guard exit, such as
+       `3` (`pr_unresolved`), is a `gh` failure (exit `4`).
     4. Re-read the live body. When it differs from the body read in step 1,
        a concurrent edit happened: discard the result and start the next
        attempt.
@@ -220,7 +223,10 @@ Rule outcomes for this plan revision:
 
     After three attempts the helper reports `MODEL_USED_RESULT=conflict`
     (exit `6`) and writes nothing further. A `gh` failure at any step exits
-    `4`, as for `read --pr`. It never rolls back another
+    `4` (`MODEL_USED_RESULT=gh_failed`), as for `read --pr`. `add --pr`
+    prints nothing on stdout. On stderr it prints exactly one
+    `MODEL_USED_RESULT=` line, plus `MODEL_USED_REASON=` for `unreadable`,
+    `ownership_refused` and `gh_failed`. It never rolls back another
     writer's text.
 
     The race window left between step 4 and step 5 is detected by step 6, so
@@ -230,8 +236,7 @@ Rule outcomes for this plan revision:
     overwritten. That risk is recorded in Risks & Mitigations; the section is
     informational.
 
-    D4 records `conflict`, `unreadable` and `ownership_refused` in the Work
-    Item Runner summary and continues: none of them stops a run.
+    How a caller handles a non-zero result is stated once, in D4.
   - `read --body-file PATH|- | --pr N [--repo OWNER/NAME]` prints one JSON
     object `{"result": "recorded"|"not_recorded"|"unreadable", "reason":
     <code or null>, "entries": [...]}` and exits `0` for all three results.
@@ -286,9 +291,10 @@ Rule outcomes for this plan revision:
   - Protocol 91: add `### Model Used entry after pushing to an open
     implementation PR` at the end of Step 3, before `## Step 3.5`. It states
     the D1 rule's trigger and scope, which is the Rule 6 statement in
-    "Factual claim evidence". It points to D1's recipe and adds that an
-    `unreadable` result is recorded in the Work Item Runner summary and never
-    stops the run.
+    "Factual claim evidence". It points to D1's recipe and adds that every
+    non-zero `add --pr` outcome (`unreadable`, `ownership_refused`,
+    `conflict`, `gh_failed`) is recorded in the Work Item Runner summary and
+    never stops the run.
   - Protocol 91: add a one-line reference to that subsection at each
     Protocol 91 push site in V14:
     - the Step 7a "Multi-reviewer execution rules" paragraph;
@@ -388,7 +394,10 @@ section, AC11).
    - a read-back that is missing the new entry (retry, then success);
    - a body that keeps changing (`conflict`, exit `6`, with at most three
      writes);
-   - an ownership-guard refusal (exit `5`, no write).
+   - an ownership-guard refusal (exit `5`, no write);
+   - a `gh` failure (exit `4`, no write);
+   - `--repo` given: the guard receives the same `--repo`, and every stub
+     `gh` call targets that repository.
 4. `read`: recorded, not recorded, unreadable, a heading inside a code fence,
    and a CRLF body (AC5).
 5. Docs: the D3–D6 edits exist and agree with D1, checked by the smoke
@@ -399,7 +408,8 @@ section, AC11).
 with `# covers:` for the helper) exercises:
 
 - every `render` validation branch, once each;
-- every `add` result, plus the unreadable refusal; every `add --pr` outcome (single attempt, retry after a changed re-read, retry after a lost read-back, `conflict`, ownership refusal, and a `gh` failure exiting `4`), against a stub `gh`;
+- every `add` result, plus the unreadable refusal;
+- every `add --pr` outcome in scenario 3, against a stub `gh`;
 - every `read` result and every parser edge case in the addendum below, once
   each.
 
