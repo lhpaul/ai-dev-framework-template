@@ -110,7 +110,11 @@ captured exact provider/model allowlist; pass provider/model together, and
 reasoning_effort only when configured. Record role, tier, requested route,
 SOURCE/SOURCE_FILE and actual route plus parent/child ids in the Work Item Runner
 Summary and review evidence. Re-resolve for each fresh dispatch; old evidence
-cannot establish a later child route.
+cannot establish a later child route. Also put the actual route in the child's
+handoff — provider and model, plus `reasoning_effort` when one was passed, or
+`inherited` for an inherited dispatch — so the child records its Model Used
+entry as Reported by runner (see
+[`model-used-section.md`](../model-used-section.md)).
 
 | Gate inputs | Allowed outcome | Required next action |
 | --- | --- | --- |
@@ -1723,6 +1727,32 @@ The Work Item Runner applies the same guard before its own PR mutations by
 number for this item, with `--expected-branch` set to the item branch. See
 Protocol 03 [PR Ownership Guard](./03-implement-development-protocol.md#pr-ownership-guard).
 
+### Model Used entry after pushing to an open implementation PR
+
+Every agent that pushes commits to an open implementation PR (`feature/*`,
+`fix/*`, `refactor/*`, `hotfix/*`, `backport/hotfix/*`, and product-repository
+implementation PRs) — a review fix, a CI fix, a resumed run, an inline fix by
+this runner, or any dispatched fixer — adds its own `## Model Used` entry right
+after the push and before the next reviewer-loop or CI-loop run:
+
+<!-- workflow-shell-contract: bash-zsh -->
+```bash
+python3 -I -B scripts/development-workflow/model-used-section.py add \
+  --pr <n> --expected-branch <item-branch> \
+  --stage "<Review fix|CI fix|Resume>" --runner "<runner>" \
+  --how-known <reported|configured|unknown> --model <model-id>
+```
+
+Choose the values, including `--how-known unknown --reason "<why>"` in place
+of `--model`, per [`model-used-section.md`](../model-used-section.md). Pass
+`--repo OWNER/NAME` for a product-repository PR. The helper runs the PR
+Ownership Guard itself. `spec/*` and `implementation-plan/*` PRs are out of
+scope until #2316.
+
+The entry is informational. Every non-zero exit (`usage`, `unreadable`,
+`gh_failed`, `ownership_refused`, `conflict`) is recorded in the Work Item
+Runner summary with its `MODEL_USED_REASON` and never stops the run.
+
 ---
 
 ## Step 3.5: Pre-flight Permission Self-Check (Subagent Runs Only)
@@ -1794,6 +1824,7 @@ When work already exists, resume rather than restart.
 - If a workflow branch already exists, use `workflow-next-action.sh --branch <branch>`
 - If a PR already exists, use `workflow-next-action.sh --pr <number>`
 - If labels indicate `needs-fixes`, enter the fix loop instead of reopening the stage from scratch
+- A resumed run that pushes to an open implementation PR adds its `Resume` entry with `model-used-section.py add` ([Model Used entry after pushing to an open implementation PR](#model-used-entry-after-pushing-to-an-open-implementation-pr))
 - If a run aborts mid-turn due to model quota, stream timeout, or runner unavailability, follow [`provider-contingency-runner-failover.md`](../provider-contingency-runner-failover.md) before manually changing PR labels or restarting from scratch
 
 The Work Item Runner owns the full control loop for this item until it reaches a terminal condition.
@@ -2492,7 +2523,7 @@ Before running any reviewers, classify the PR branch to determine which executio
 
 ### Multi-reviewer execution rules
 
-Run the selected Reachable internal reviewers **sequentially** in configured order (including an eligible explicit fallback, exactly once per pass). Each reviewer runs against `REVIEW.md`. Native reviewers may apply deterministic fixes and commit + push through their stage protocol. Cross-runner CLI reviewers remain read-only; the parent owns their fixes, commits, pushes, and required review reruns.
+Run the selected Reachable internal reviewers **sequentially** in configured order (including an eligible explicit fallback, exactly once per pass). Each reviewer runs against `REVIEW.md`. Native reviewers may apply deterministic fixes and commit + push through their stage protocol. Cross-runner CLI reviewers remain read-only; the parent owns their fixes, commits, pushes, and required review reruns. Whoever pushes a fix to an open implementation PR adds its Model Used entry with `model-used-section.py add` ([Model Used entry after pushing to an open implementation PR](#model-used-entry-after-pushing-to-an-open-implementation-pr)).
 
 Initialize `internal_review_cycle = 0` at the start of Step 7a. Increment each time the full Pass 1 → Pass 2 cycle is restarted (for implementation PRs) or the full reviewer list is restarted (for non-implementation PRs). Escalate to human when `internal_review_cycle` reaches `max_internal_review_cycles` (default: 5).
 
@@ -2986,7 +3017,7 @@ Interpret the result as follows:
 | `clean`                                 | Summary comment posted automatically by the script. If `ADVISORY_LABELS` is non-empty, document a disposition for each advisory finding and update the summary comment before proceeding — see "Advisory finding dispositions" in `93-automated-reviewer-loop-protocol.md`. Then continue to Step 7b (implementation PRs) → Step 8 → **Step 8a** (which contains the mandatory GraphQL `reviewThreads` pre-Check-4 gate). **Do NOT apply `ready-for-human-review` directly from this step** — `clean` from the script only means no blocking inline comments or `CHANGES_REQUESTED` reviews were found; it does NOT mean all review threads are resolved. The GraphQL check in Step 8a is the authoritative gate. |
 | `skipped`                               | Continue to Step 7b (implementation PRs) then Step 8 (no summary comment posted — Step 8c skips the check)                                                                                                                                                                                                                                                                                 |
 | `needs_fixes` with `REASON=head_moved_during_run` | The PR head changed while the reviewers ran, so the clean verdict describes a commit the PR has left. Nothing to fix and no fixer to dispatch: run Step 7 again for the current HEAD. Does not count toward `cycle`.                                                                                                                                                                           |
-| `needs_fixes` and `cycle < max_cycles`  | Summary comment posted or updated automatically by the script. Increment `cycle`, dispatch the matching fixer agent, wait for a push, then run Step 7 again                                                                                                                                                                                                                                |
+| `needs_fixes` and `cycle < max_cycles`  | Summary comment posted or updated automatically by the script. Increment `cycle`, dispatch the matching fixer agent, wait for a push (the fixer adds its entry with `model-used-section.py add`, see [Model Used entry](#model-used-entry-after-pushing-to-an-open-implementation-pr)), then run Step 7 again                                                                                                                                                                                                                        |
 | `needs_fixes` and `cycle >= max_cycles` | Summary comment posted or updated automatically by the script. Escalate to human                                                                                                                                                                                                                                                                                                          |
 | `needs_rerun` (exit code 3)             | (Reserved — not currently emitted.) Treat as `escalate` if encountered unexpectedly.                                                                                                                                                                                                                                                                                                      |
 | `waiting_on_reviewer` (exit code 4) with `NO_VERDICT_REWAIT=available` | No verdict yet (#1789): a reviewer's wait budget ran out with no verdict and no failure evidence. Re-run Step 7 **once, immediately**, with the same `PR_REVIEW_LOOP_RUN_ID`. Do not dispatch a fixer, do not increment `cycle`, and do not apply a readiness label. The re-run adopts the request the first run recorded and posts no duplicate review request. |
@@ -3078,7 +3109,9 @@ Before dispatching a fixer sub-agent, check whether ALL blocking findings are **
    are complete. Do not push after each individual fix or checkpoint commit.
    Use descriptive commit messages for the final local commit sequence.
    _(Push before resolving threads — if push fails, threads must not be falsely
-   marked resolved.)_
+   marked resolved.)_ After the push on an implementation PR, add this
+   runner's Model Used entry with `model-used-section.py add`
+   ([Model Used entry after pushing to an open implementation PR](#model-used-entry-after-pushing-to-an-open-implementation-pr)).
 4. Reply to each finding's review thread with the fix description and commit SHA.
 5. Resolve each addressed thread via the GraphQL `resolveReviewThread` mutation.
 6. **Increment `cycle`** (the same counter used in the sub-agent loop). Inline fix retries are bounded by `max_cycles` exactly like sub-agent retries — the inline path is a faster lane, not an unbounded one.
@@ -3127,6 +3160,11 @@ When dispatching a fixer agent, include the following explicit instruction:
 > 4. **Push once after all addressable fixes** — push only after all addressable
 >    fixes for the current reviewer-loop cycle are complete. Do not push after
 >    each individual fix or checkpoint commit.
+> 5. **Record your model** — on an implementation PR, right after the push, add
+>    your own Model Used entry with `model-used-section.py add --pr <n>
+>    --expected-branch <branch>` (stage `Review fix` or `CI fix`), choosing the
+>    values per `docs/workflow/development-workflow/model-used-section.md`.
+>    A non-zero exit is reported, never a reason to stop.
 >
 > Findings that cannot be addressed in this dispatch (e.g. require a human decision, are out of scope, or are genuinely contradictory) should be noted and left for human review. Do not skip a push just because one finding is unresolvable — push the rest.
 
@@ -3365,7 +3403,7 @@ Interpret the result as follows:
 | Result    | Action                                                                                                         |
 | --------- | -------------------------------------------------------------------------------------------------------------- |
 | `green`   | Proceed to Step 8a (label readiness checklist) → Step 8b (tracker status) → Step 8c (independent verification) |
-| `red`     | Apply `needs-fixes`, dispatch the matching fixer agent, wait for a push, then return to Step 7                 |
+| `red`     | Apply `needs-fixes`, dispatch the matching fixer agent, wait for a push (the fixer adds its `CI fix` entry with `model-used-section.py add`, see [Model Used entry](#model-used-entry-after-pushing-to-an-open-implementation-pr)), then return to Step 7 |
 | `timeout` | Escalate to human; do not apply `ready-for-human-review`                                                       |
 
 ---
@@ -4152,7 +4190,7 @@ a wait of its own (issue #1574).
   - If `PR is still a draft` (exit 1): Return to the ready-transition preflight; do not convert manually
   - If `missing ready-for-regression` on implementation PR (exit 2 from Check 2): The label has been applied by Check 2. **Do not continue to Check 3/4.** Re-run `pr-ci-loop.sh` (Step 8) first to wait for the e2e/regression workflow triggered by the label. Only re-enter Step 8a after CI is green again. This ensures the e2e/regression check completes before the PR is marked ready.
   - If `ready-for-regression not verified` on implementation PR (exit 3 from pre-Check-4 gate): Step 7b was not completed. Apply the label via Step 7b, run Step 8 (CI loop), and re-enter Step 8a from the beginning. This gate is a hard block — `ready-for-human-review` cannot be applied until `ready-for-regression` is verified present.
-  - If `unresolved review threads found` (exit 4 from GraphQL pre-Check-4 gate): The GraphQL query returned unresolved bot-authored review threads. Address the findings, push fixes, and re-enter Step 8a from the beginning. This gate is a hard block — `ready-for-human-review` cannot be applied until the GraphQL query confirms all threads are resolved. **Do not rely on self-tracked thread state** — the GraphQL query is the authoritative check.
+  - If `unresolved review threads found` (exit 4 from GraphQL pre-Check-4 gate): The GraphQL query returned unresolved bot-authored review threads. Address the findings, push fixes (adding the Model Used entry with `model-used-section.py add`, see [Model Used entry](#model-used-entry-after-pushing-to-an-open-implementation-pr)), and re-enter Step 8a from the beginning. This gate is a hard block — `ready-for-human-review` cannot be applied until the GraphQL query confirms all threads are resolved. **Do not rely on self-tracked thread state** — the GraphQL query is the authoritative check.
   - If `late-arriving review threads detected` (exit 6 from Step 8a.1 re-check): Unresolved review threads were discovered after the pre-Check-4 gate — a platform posted after the loop's verdict. Remove `ready-for-human-review`, add `needs-fixes`, and return to Step 7a.
   - If `reviewer-loop verdict not settled` (exit 12 from Check 0.6 / 0.6b): the latest Step 7 output is not in this environment, the loop's recheck was suppressed (`SKIP_POST_CLEAN_RECHECK`, `--compare`), the platform never submitted a review for this HEAD (`POST_CLEAN_NO_SUBMITTED_REVIEW=1`), the settle window ran out while the platform was still active (`POST_CLEAN_SETTLE_TIMEOUT=1`), the verdict describes a head the PR has moved past (`POST_CLEAN_HEAD_SHA` differs from the live head), `LOCAL_AI_CONFIGURED` was not carried forward, or `LOCAL_AI_HEAD_CURRENT` is not exactly `1` when `local-ai-reviewer` is configured. Do not apply `ready-for-human-review`. Re-run Step 7 for the current HEAD, export its `POST_CLEAN_*` and `LOCAL_AI_*` fields, and re-enter Step 8a from the beginning. If a second consecutive run reports `POST_CLEAN_SETTLE_TIMEOUT=1`, escalate to the human with reason `settle_never_quiet` rather than re-running again.
   - If `reviewer-loop summary missing or non-clean` (exit 7 from Check 0.5): The latest automated reviewer-loop summary comment is absent or its `Result:` line is not `clean`/`skipped`. Do not apply `ready-for-human-review`. For `RESULT=escalate`, `pending_timeout`, `timeout`, `needs_fixes`, or any other non-clean terminal result, escalate or re-enter Step 7 according to the reviewer-loop result.
@@ -4330,7 +4368,7 @@ When a human requests changes on a PR:
 1. Remove `ready-for-human-review`
 2. Add `needs-fixes`
 3. Address the feedback
-4. Push fixes
+4. Push fixes; on an implementation PR, add your Model Used entry with `model-used-section.py add` ([Model Used entry after pushing to an open implementation PR](#model-used-entry-after-pushing-to-an-open-implementation-pr))
 5. For spec and plan PRs, verify the PR description still contains a current `Document Quality Gate` log
 6. Run Step 7a (internal review gate) — all internal reviewers must approve before proceeding
 7. Run Step 7 (external automated reviewers)

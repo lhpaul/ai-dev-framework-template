@@ -1198,6 +1198,8 @@ Before dispatching a fixer sub-agent, check whether ALL blocking findings are **
 
    If verification fails after one retry, report a BLOCKED state, do not resolve any threads, and do not apply any readiness labels. This is a hard stop — do not proceed past this point until the push is confirmed.
 
+   - On an implementation PR, once the push is verified, add this runner's Model Used entry with `model-used-section.py add` (see [`model-used-section.md`](../model-used-section.md) and Protocol 91 Step 3, "Model Used entry after pushing to an open implementation PR"). A non-zero exit is reported, never a reason to stop.
+
 5. Reply to each finding's review thread with the fix description and commit SHA.
 6. Resolve each addressed thread via the GraphQL `resolveReviewThread` mutation.
 7. **Increment `cycle`** (the same counter used in the sub-agent loop). Inline fix retries are bounded by `max_cycles` exactly like sub-agent retries — the inline path is a faster lane, not an unbounded one.
@@ -1305,6 +1307,8 @@ Reviewer bots (e.g. Devin) start a new review cycle within 5–8 minutes of each
    ```
 
    If verification fails after one retry, report a BLOCKED state, do not resolve any threads, and do not apply any readiness labels. This is a hard stop — do not proceed past this point until the push is confirmed.
+
+6. **Record your model** — on an implementation PR, once the push is verified, add your own Model Used entry with `model-used-section.py add --pr <pr_number> --expected-branch <branch>` (stage `Review fix`), choosing the values per [`model-used-section.md`](../model-used-section.md). A non-zero exit is reported, never a reason to stop.
 
 Findings that cannot be addressed in this dispatch (e.g. require a human decision, are out of scope, or are genuinely contradictory) should be noted. Do not withhold the push for unresolvable findings — push all the fixes you can, then document what remains.
 
