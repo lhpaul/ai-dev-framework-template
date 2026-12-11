@@ -787,6 +787,7 @@ None. T1 uses inline inputs; T2 builds disposable repositories and a stub
 | A test invokes the real `fleet` and messages the operator | Low | Med | T2 runs with a minimal `PATH` whose `fleet` is the stub and asserts it before any case |
 | The internal-code check rejects legitimate wording | Med | Low | `check` names the problem so the run rewords; a repository reference `name#n` is exempt (E12) |
 | Kept copies accumulate | High | Low | Small files in one folder; safe to delete; retention is out of scope (D7) |
+| Agents skip `check` and send invalid input | Low | Low | `send` validates too and records `not_delivered` with the copy kept |
 
 ### Rollback
 
@@ -805,7 +806,6 @@ None. T1 uses inline inputs; T2 builds disposable repositories and a stub
   transcripts.
 - **Reports already sent to Fleet** cannot be recalled; they are ordinary
   chat messages, as today's prose reports are.
-| Agents skip `check` and send invalid input | Low | Low | `send` validates too and records `not_delivered` with the copy kept |
 
 ---
 
