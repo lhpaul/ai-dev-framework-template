@@ -2202,8 +2202,8 @@ BODY_FILE="$BODY_DIR/backport-body.md"
 {
   printf '%s\n\n' "Backports hotfix '[slug]' (merged to main) to keep develop in sync."
   printf '%s\n\n' "Closes the backport requirement for hotfix/[slug]."
-  python3 -I -B ./scripts/development-workflow/model-used-section.py render \
-    --stage Backport --runner "[runner]" \
+  python3 -I -B ./scripts/development-workflow/model-used-section.py \
+    render --stage Backport --runner "[runner]" \
     --how-known reported --model "[model-id]"
 } > "$BODY_FILE" || { rm -rf "$BODY_DIR"; exit 1; }
 gh pr create --draft --base develop \

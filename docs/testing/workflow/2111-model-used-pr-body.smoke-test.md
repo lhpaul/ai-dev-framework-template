@@ -132,7 +132,9 @@
     - `Multi-reviewer execution rules` (Step 7a);
     - the `needs_fixes` row;
     - inline fix rule item 3 (the push);
-    - `When dispatching a fixer agent`;
+    - the fixer-dispatch instruction block (`Push once after all addressable
+      fixes`, item 4 of the block quoted under `When dispatching a fixer
+      agent`);
     - the `red` row;
     - Step 8a exit-4 failure handling ("push fixes, and re-enter Step 8a");
     - `Push fixes` (Step 9);
@@ -153,9 +155,13 @@
 
 2. Run `sed -n '/^## Step 8a:/,/^## Step 8b:/p' docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md | grep -n -i "model used\|model-used-section"`.
    Protocol 91 as a whole legitimately mentions the section; its Step 8a
-   readiness checklist must not.
+   readiness checks must not.
 
-**Expected result**: no match for either command.
+**Expected result**: no match for Step 5.1. Step 5.2 finds exactly one match:
+the exit-4 failure-handling bullet ("push fixes (adding the Model Used entry
+… and re-enter Step 8a"), which tells the fixer to record its entry after
+pushing (D4). No Step 8a check, label condition or gate row mentions the
+section.
 
 ### Step 6: This item's own PR carries the section
 
