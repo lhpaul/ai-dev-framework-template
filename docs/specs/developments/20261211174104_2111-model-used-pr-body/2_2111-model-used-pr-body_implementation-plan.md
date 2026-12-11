@@ -246,7 +246,7 @@ Rule outcomes for this plan revision:
        - Find the newest node whose text equals `W`, considering only nodes
          newer than the floor, so an older revision with identical text
          never matches. The floor starts at the history head recorded in
-         step 1 and moves up to the matched node after each verified write,
+         step 1 and moves up to the matched node after each write whose node is matched,
          so a repair write must match a node newer than the first write's. When none matches,
          re-read once after one second. When it is still missing, stop with
          `conflict` (`revision_not_found`).
@@ -329,7 +329,7 @@ Rule outcomes for this plan revision:
     | `unchanged` | none | `0` | identity already present at the first read |
     | `usage` | `bad_option` | `2` | invalid options; no `gh` call |
     | `unreadable` | parser reason (D2 parsing rules) | `3` | no write |
-    | `gh_failed` | `gh_error` | `4` | a `gh` call failed or the guard exited `3` or any code other than `0`, `1` or `2` |
+    | `gh_failed` | `gh_error` | `4` | a `gh` call failed, or any guard exit other than `0`, `1` or `2` (exit `4`, `branch_unknown`, cannot occur because `--expected-branch` is always passed) |
     | `gh_failed` | `guard_usage` | `4` | the guard exited `2` (a helper defect) |
     | `ownership_refused` | `not_owned` | `5` | the guard exited `1`; no write |
     | `conflict` | `revision_not_found`, `history_truncated`, `concurrent_writes`, `repair_unreadable` or `repair_overwritten` | `6` | the write could not be verified or repaired |
