@@ -63,7 +63,7 @@ def dependency_references(text, slug_ids=None):
         return re.sub(r'^(?:[-*]|[0-9]+[.)])\s+', '', member.strip()).strip('[]`').strip()
 
     def absence_explanation(member):
-        return re.match(r'(?i)^none(?:\.\s+\S|\s+\(|\s+[—–]\s*\S|\s+(?:beyond|blocking|for|outstanding)\b|\s+that\s+block\b)', member)
+        return re.match(r'(?i)^none(?:\.\s+\S|\s+\(|\s+[—–]\s*\S|\s+(?:beyond|blocking|for|outstanding)\b|\s+open(?:\.(?:\s|$)|$)|\s+that\s+block\b)', member)
 
     def atomic(member):
         clean = normalized(member)
@@ -152,7 +152,10 @@ def dependency_references(text, slug_ids=None):
                 part = normalized(re.sub(r'(?i)(?:,|\band)\s*$', '', part.strip()))
                 if not part or re.fullmatch(r'(?i)none\.?', part) or absence_explanation(part):
                     continue
-                found = re.findall(r'#([1-9][0-9]*)\b', part)
+                # owner/repo#N names another repository's issue, never a local
+                # one; a member that is only such a ref stays unresolved.
+                local = re.sub(r'\b[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+#[0-9]+\b', ' ', part)
+                found = re.findall(r'#([1-9][0-9]*)\b', local)
                 if found:
                     references.update(int(n) for n in found)
                     continue
