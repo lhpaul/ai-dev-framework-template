@@ -877,6 +877,14 @@ class Fixture(unittest.TestCase):
             with self.assertRaisesRegex(scan.EvidenceIncomplete,'Unresolved dependency'):
                 scan.dependency_references('Dependencies: '+declaration)
         self.assertEqual(scan.dependency_references('Dependencies: #2 (foundation)'),{2})
+        # owner/repo#N is another repository's issue, never local issue N (#2320).
+        for declaration in ('None open. The Fleet side (lhpaul/dev-fleet#71 and its\nfollow-ups) is merged.',
+                            'None. The Fleet side (lhpaul/dev-fleet#71) is merged.'):
+            self.assertEqual(scan.dependency_references('Dependencies: '+declaration),set())
+        self.assertEqual(scan.dependency_references('Dependencies: #3 (after lhpaul/dev-fleet#71)'),{3})
+        for declaration in ('lhpaul/dev-fleet#71','#3, lhpaul/dev-fleet#71'):
+            with self.assertRaisesRegex(scan.EvidenceIncomplete,'Unresolved dependency'):
+                scan.dependency_references('Dependencies: '+declaration)
         # A consumer plan's 'None before implementation' is not one of the
         # template's explicit absence forms. Preserve the conservative parser
         # result rather than assuming every historical 'None' means no refs.
