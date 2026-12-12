@@ -63,7 +63,7 @@ def dependency_references(text, slug_ids=None):
         return re.sub(r'^(?:[-*]|[0-9]+[.)])\s+', '', member.strip()).strip('[]`').strip()
 
     def absence_explanation(member):
-        return re.match(r'(?i)^none(?:\.\s+\S|\s+\(|\s+[—–]\s*\S|\s+(?:beyond|blocking|for|open|outstanding)\b|\s+that\s+block\b)', member)
+        return re.match(r'(?i)^none(?:\.\s+\S|\s+\(|\s+[—–]\s*\S|\s+(?:beyond|blocking|for|outstanding)\b|\s+open(?:\.(?:\s|$)|$)|\s+that\s+block\b)', member)
 
     def atomic(member):
         clean = normalized(member)

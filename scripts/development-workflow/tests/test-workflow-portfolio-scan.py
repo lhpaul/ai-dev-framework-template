@@ -881,6 +881,10 @@ class Fixture(unittest.TestCase):
         for declaration in ('None open. The Fleet side (lhpaul/dev-fleet#71 and its\nfollow-ups) is merged.',
                             'None. The Fleet side (lhpaul/dev-fleet#71) is merged.'):
             self.assertEqual(scan.dependency_references('Dependencies: '+declaration),set())
+        self.assertEqual(scan.dependency_references('Dependencies: None open'),set())
+        # 'None open' is absence only when it ends the clause; listed refs survive.
+        for declaration in ('None open and #3','None open, #3','None open #3'):
+            self.assertEqual(scan.dependency_references('Dependencies: '+declaration),{3})
         self.assertEqual(scan.dependency_references('Dependencies: #3 (after lhpaul/dev-fleet#71)'),{3})
         for declaration in ('lhpaul/dev-fleet#71','#3, lhpaul/dev-fleet#71'):
             with self.assertRaisesRegex(scan.EvidenceIncomplete,'Unresolved dependency'):
