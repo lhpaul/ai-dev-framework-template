@@ -277,6 +277,11 @@ failure path; do not invent permission from catalog output. Invalid project
 policy blocks dispatch; post-dispatch/provider failures use ordinary stage
 failure handling and are never recast as successful inherited fallback.
 
+Also put the actual route in the child's handoff — provider and model, plus
+reasoning_effort when one was passed, or `inherited` for an inherited
+dispatch — so the child can record its `## Model Used` entry as Reported by
+runner (see [`model-used-section.md`](../model-used-section.md)).
+
 ### Headless default is separate
 
 Project `models.dsh` does not pick the headless review default or change fork

@@ -58,6 +58,7 @@ From this data, extract:
 - **Labels applied / missing**: were expected labels (`ready-for-human-review`, `needs-fixes`, `ready-for-regression`) applied correctly?
 - **Merge conflicts**: did the PR require conflict resolution?
 - **Automated reviewer findings**: CodeRabbit, Greptile, or other configured platforms (if visible in PR comments or reviews)
+- **Model used**: run `python3 -I -B scripts/development-workflow/model-used-section.py read --pr <number>` (add `--repo OWNER/NAME` for a product-repository PR) and report the section's entries, "not recorded", or "unreadable (<reason>)" (see [`model-used-section.md`](../model-used-section.md)). PRs merged before #2111 are expected to be "not recorded". When it is useful, relate models to review rounds and fix cycles. This adds no field to the retro metrics block.
 - **Reviewer-loop history**: read the latest script-owned
   `### Automated Reviewer Loop Summary` comment and parse the fenced
   `reviewer_loop_history.v1` JSON block before using timestamp heuristics.

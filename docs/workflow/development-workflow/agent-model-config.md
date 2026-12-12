@@ -294,6 +294,16 @@ This affects all future invocations until changed back.
 
 **Precedence**: When multiple agent locations exist (`.cursor/agents/`, `.claude/agents/`, `.codex/agents/`), Cursor uses `.cursor/agents/` first, then `.claude/agents/`, then `.codex/agents/`.
 
+### Recording the model in PR bodies
+
+Implementation PRs record the runner and model that wrote them in a
+`## Model Used` section (#2111). The assignments in this document are what an
+entry calls Configured, but only when they pin an exact model ID: the
+template's Claude aliases (`opus`, `sonnet`, `haiku`), Cursor `auto` and
+`inherit`, and Codex tiers are not exact, so they are recorded as Unknown with
+a reason. See [`model-used-section.md`](./model-used-section.md) for the
+format and the per-runner rules.
+
 ---
 
 ## Expected Run Durations
