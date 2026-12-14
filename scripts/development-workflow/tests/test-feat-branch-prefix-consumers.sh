@@ -222,6 +222,10 @@ check "compare metrics: feat/ row says feature" "yes" "$(grep -q '| *feature *|'
 } > "$TMP_ROOT/lint.diff"
 out="$(python3 "$ROOT/scripts/lint/workflow-shell-guard-lint.py" --diff-file "$TMP_ROOT/lint.diff" 2>&1)"; status=$?
 check "shell guard lint: unanchored grep feat/ is flagged" "flagged" "$([ "$status" -ne 0 ] && echo flagged || echo clean)"
+# Violation removed: the same line with the pattern anchored passes.
+sed 's#grep "feat/"#grep "^feat/"#' "$TMP_ROOT/lint.diff" > "$TMP_ROOT/lint-clean.diff"
+out="$(python3 "$ROOT/scripts/lint/workflow-shell-guard-lint.py" --diff-file "$TMP_ROOT/lint-clean.diff" 2>&1)"; status=$?
+check "shell guard lint: anchored grep ^feat/ passes" "clean" "$([ "$status" -eq 0 ] && echo clean || echo flagged)"
 
 prefixes="$(sed -n 's/^ *IN_SCOPE_PREFIXES: "\(.*\)"$/\1/p' "$ROOT/.github/workflows/pr-policy.yml")"
 check "pr-policy: feat/ is in scope of the reviewer-loop guard" "yes" "$(case " $prefixes " in *" feat/ "*) echo yes ;; *) echo no ;; esac)"
