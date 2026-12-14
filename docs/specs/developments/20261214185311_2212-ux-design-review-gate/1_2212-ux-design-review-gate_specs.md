@@ -137,7 +137,9 @@ review verdict.
 
 **Actor**: The plan reviewer or the code reviewer.
 **Preconditions**: The repository is opted in, and a declaration does not
-resolve, the declarations cannot be read, or a check cannot run.
+resolve, the declarations cannot be read, a feature's spec cannot be found,
+or a check cannot run. An invalid design block or an opt-in that cannot be
+read is reported Blocked the same way.
 
 **Steps**:
 
@@ -224,8 +226,8 @@ no new finding, label or severity rule applies.
   in `:root`, is blocking. The reviewer does not repeat by hand what the
   verification decides.
 - **BR10: Fast Track, hotfix and other pull requests with no spec or plan**
-  (D2). BR4 to BR7 do not apply. BR8 and BR9 apply when the diff touches the
-  design tree or the interface. This includes the mockup-only pull request
+  (D2). BR4 to BR7 do not apply. BR8 and BR9 apply when the change touches
+  the interface (BR3), a change to the design tree included. This includes the mockup-only pull request
   the framework defines for a mockup that lives with the product: a feature
   pull request for the mockup's own backlog item that changes only design
   tree files and its release-note fragment. It is reviewed under this rule,
@@ -240,7 +242,8 @@ no new finding, label or severity rule applies.
   before it looks for undeclared or unmapped entries, so a Broken answer does
   not clear them: the reviewer still compares the plan's mapping with the
   declared set and judges BR5 (plan review) or BR6 (code review) and BR7 for
-  every declaration that was read.
+  every declaration that was read. This holds whichever document is broken,
+  the spec's or the plan's, and in every Blocked row below.
 - **BR12: Automated reviewers do not decide the gate** (D1). Their findings
   are handled by the reviewer loop as any other finding. They do not report
   the gate Blocked because they cannot run a check, and their clean result
@@ -257,7 +260,7 @@ Rows are evaluated in order; the first match decides.
 | --- | --- | --- |
 | 1 | Not opted in | Nothing; no result line |
 | 2 | Invalid design block, or the opt-in cannot be read (BR1) | Blocked |
-| 3 | The declarations or the design section cannot be read (a missing design section included), the reference check cannot run, or, for a feature, the spec cannot be found or its check does not answer No screens affected or All references resolve (BR4, BR11) | Blocked; unlisted screens are still judged where the declared set was read (BR7) |
+| 3 | The declarations or the design section cannot be read (a missing design section included), the reference check cannot run, or, for a feature, the spec cannot be found or its check does not answer No screens affected or All references resolve (BR4, BR11) | Blocked; for every declaration that was read, BR5 and unlisted screens (BR7) are still judged (BR11) |
 | 4 | The reference check on the plan answers No screens affected, and the planned change does not touch the interface (BR3) | Result: No UI change |
 | 5 | Anything else | Reference check, BR5, BR7, and BR11 for each declaration |
 
@@ -274,7 +277,7 @@ neither.
 | 2 | Invalid design block, or the opt-in cannot be read (BR1) | Blocked |
 | 3 | No spec or plan by path, and the change does not touch the interface (BR3) | Result: No UI change |
 | 4 | No spec or plan by path, and the change touches the interface (BR3) | BR8 and BR9 (BR10) |
-| 5 | Feature or refactor whose declarations or mapping cannot be read (a missing design section included), or whose reference check cannot run, or a feature whose spec cannot be found or whose spec check does not answer No screens affected or All references resolve (BR4, BR11) | Blocked; BR8 and BR9 are still checked, and unlisted screens judged where the declared set was read (BR7) |
+| 5 | Feature or refactor whose declarations or mapping cannot be read (a missing design section included), or whose reference check cannot run, or a feature whose spec cannot be found or whose spec check does not answer No screens affected or All references resolve (BR4, BR11) | Blocked; BR8 and BR9 are still checked, and for every declaration that was read, BR6 and unlisted screens (BR7) are still judged (BR11) |
 | 6 | Feature or refactor whose reference check on the plan answers No screens affected, and the change does not touch the interface (BR3) | Result: No UI change |
 | 7 | Anything else | Reference check, BR6, BR7, BR8, BR9, and BR11 for each declaration |
 
@@ -375,7 +378,10 @@ example mockup.
 - [ ] AC9: A Fast Track change to the interface gets no screen or state
   mapping finding; a Fast Track change, or a feature or refactor whose
   reference checks answer No screens affected, that does not touch the
-  interface gets the result No UI change.
+  interface gets the result No UI change. A plan or a change that states no
+  screen is affected but changes a file under the design root touches the
+  interface and does not get No UI change; a spec with one broken
+  declaration still gets the mapping of its other declarations judged.
 
 ### Configuration and surfaces
 
