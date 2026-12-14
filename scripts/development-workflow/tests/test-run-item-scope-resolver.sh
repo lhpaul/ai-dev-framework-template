@@ -101,4 +101,18 @@ assert_contains "$capture_internal" "env:1" \
 assert_contains "$capture_internal" "args:<--items><124>" \
   "numeric --issue should be forwarded as a single internal item"
 
+# A development folder inherited from the template is refused as a target in any
+# other repository (#2308): its issue number belongs to the template.
+inherited="$(grep -m1 -E '^[0-9]{14}_[0-9]+-' "$ROOT_DIR/scripts/development-workflow/template-development-folders.txt")"
+consumer="$TMP_DIR/consumer"
+git init -q "$consumer"
+git -C "$consumer" remote add origin https://github.com/acme/product.git
+mkdir -p "$consumer/docs/specs/developments/$inherited"
+if (cd "$consumer" && PATH="$MOCK_BIN:$PATH" bash "$SCRIPT" \
+  --target "docs/specs/developments/$inherited" --json) >"$TMP_DIR/inherited.out" 2>&1; then
+  fail "an inherited development folder should be refused as a target"
+fi
+assert_contains "$TMP_DIR/inherited.out" "inherited from the framework template" \
+  "the refusal should say the folder was inherited from the template"
+
 printf 'run item scope resolver tests passed\n'

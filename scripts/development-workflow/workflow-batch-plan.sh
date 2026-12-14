@@ -585,6 +585,10 @@ for development_path in "${development_paths[@]}"; do
     continue
   fi
 
+  if workflow_inherited_development_folder "$development_path"; then
+    continue
+  fi
+
   slug="$(basename "$development_path" | sed 's/^[0-9]\{14\}_//')"
 
   # Skip development folders whose tracker status is terminal (Released, Merged,

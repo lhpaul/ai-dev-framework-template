@@ -367,6 +367,14 @@ Protocol 94 is the source of truth for frozen scope, record schema, retry
 semantics, observation handling, and exit behavior:
 [`94-batch-merge-protocol.md`](../../docs/workflow/development-workflow/protocols/94-batch-merge-protocol.md).
 
+### `template-development-folders.sh`
+
+Template repository only. `--check` names development folders missing from
+`template-development-folders.txt`; `--write` appends them (Protocol 05 runs it
+before a release). Outside the template, the listed folders are ignored by the
+portfolio scan, batch plan, state discovery and issue-number lookup, because
+their issue numbers belong to the template (#2308).
+
 ### `discover-workflow-state.sh`
 
 Prints a compact snapshot of the repository's workflow-related state.

@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# Development folders inherited from the template are ignored elsewhere (#2308).
+# covers: scripts/development-workflow/workflow-lib.sh
+# covers: scripts/development-workflow/workflow-portfolio-scan.py
+# covers: scripts/development-workflow/discover-workflow-state.sh
+# covers: scripts/development-workflow/template-development-folders.sh
+# covers: scripts/development-workflow/template-development-folders.txt
+set -euo pipefail
+
+SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel)"
+S="$REPO_ROOT/scripts/development-workflow"
+TMP_ROOT="$(mktemp -d)"
+trap 'rm -rf "$TMP_ROOT"' EXIT
+
+passed=0
+failed=0
+check() {
+  if [ "$2" = "$3" ]; then
+    passed=$((passed + 1))
+    echo "PASS: $1"
+  else
+    failed=$((failed + 1))
+    echo "FAIL: $1 - expected '$2', got '$3'"
+  fi
+}
+
+# A real entry of the list, so the case fails if the list loses it.
+INHERITED="$(grep -m1 -E '^[0-9]{14}_[0-9]+-' "$S/template-development-folders.txt")"
+rest="${INHERITED#*_}"
+NUMBER="${rest%%-*}"
+
+# new_repo <name> <origin-url>: a repository holding only the inherited folder.
+new_repo() {
+  local repo="$TMP_ROOT/$1" folder
+  git init -q "$repo"
+  git -C "$repo" remote add origin "$2"
+  folder="$repo/docs/specs/developments/$INHERITED"
+  mkdir -p "$folder"
+  printf '**Issue**: #%s\n' "$NUMBER" > "$folder/1_x_specs.md"
+  printf '%s\n' "$repo"
+}
+CONSUMER="$(new_repo consumer https://github.com/acme/product.git)"
+TEMPLATE="$(new_repo template https://github.com/LHPaul/AI-dev-framework-template)"
+ALIAS="$(new_repo alias git@github-work:lhpaul/ai-dev-framework-template.git)"
+
+number_of() {
+  bash -c 'source "$1/workflow-lib.sh"; extract_github_issue_number "$2"' _ "$S" "$1/docs/specs/developments/$2"
+}
+check "consumer: inherited folder has no issue number" "" "$(number_of "$CONSUMER" "$INHERITED")"
+check "template: the same folder keeps its number" "$NUMBER" "$(number_of "$TEMPLATE" "$INHERITED")"
+check "template through an SSH alias keeps its number" "$NUMBER" "$(number_of "$ALIAS" "$INHERITED")"
+
+OWN="20990101000000_${NUMBER}-own-work"
+mkdir -p "$CONSUMER/docs/specs/developments/$OWN"
+check "consumer: own folder keeps its number" "$NUMBER" "$(number_of "$CONSUMER" "$OWN")"
+
+# discover reads the repository holding the script, so run a copy from there.
+mkdir -p "$CONSUMER/scripts/development-workflow"
+find "$S" -maxdepth 1 -type f -exec cp {} "$CONSUMER/scripts/development-workflow/" \;
+listing="$(cd "$CONSUMER" && bash scripts/development-workflow/discover-workflow-state.sh 2>/dev/null | sed -n '/== development folders ==/,$p')" || true
+check "discover: lists the own folder only" "docs/specs/developments/$OWN" \
+  "$(printf '%s\n' "$listing" | grep '^docs/specs' || true)"
+
+# Portfolio scan local evidence, without network: ls-remote reads a local ref set.
+scan() {
+  python3 - "$S" "$1" "$NUMBER" <<'PY'
+import importlib.util, sys
+from pathlib import Path
+spec = importlib.util.spec_from_file_location('scan', Path(sys.argv[1]) / 'workflow-portfolio-scan.py')
+scan = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(scan)
+real = scan.run
+scan.run = lambda args, root: '' if args[1] == 'ls-remote' else real(args, root)
+try:
+    folder = scan.current_local_evidence(Path(sys.argv[2]))[0].get(int(sys.argv[3]), {})
+except scan.ReadError as exc:
+    print(f'error: {exc}')
+    raise SystemExit
+name = Path(folder.get('development_path', 'none')).name
+print(f"{name} spec={folder.get('spec')} duplicates={len(folder.get('duplicates', []))}")
+PY
+}
+check "scan: inherited folder does not collide with own work" "$OWN spec=False duplicates=0" "$(scan "$CONSUMER")"
+check "scan: template still reads its folder" "$INHERITED spec=True duplicates=0" "$(scan "$TEMPLATE")"
+mkdir -p "$CONSUMER/docs/specs/developments/20990102000000_${NUMBER}-second"
+check "scan: two own folders are reported, not fatal" "$OWN spec=False duplicates=2" "$(scan "$CONSUMER")"
+
+# Completeness script, on a copy of the scripts inside a fake template.
+mkdir -p "$TEMPLATE/scripts/development-workflow"
+cp "$S/workflow-lib.sh" "$S/template-development-folders.sh" "$S/template-development-folders.txt" \
+  "$TEMPLATE/scripts/development-workflow/"
+tool="$TEMPLATE/scripts/development-workflow/template-development-folders.sh"
+mkdir -p "$TEMPLATE/docs/specs/developments/20990101000000_9999-new"
+rc=0
+out="$(bash "$tool" --check)" || rc=$?
+check "check: an unlisted folder fails" "1 UNLISTED_FOLDER=20990101000000_9999-new" "$rc $(printf '%s\n' "$out" | head -1)"
+bash "$tool" --write >/dev/null
+check "write then check: complete" "TEMPLATE_FOLDERS_RESULT=complete" "$(bash "$tool" --check)"
+git -C "$TEMPLATE" remote set-url origin https://github.com/acme/product.git
+check "check: does nothing outside the template" "TEMPLATE_FOLDERS_RESULT=not_template" "$(bash "$tool" --check)"
+
+# Enforced for what reaches main, where repositories are created and synced
+# from; spec and plan PRs into develop do not have to touch the list.
+if [ "${GITHUB_BASE_REF:-${GITHUB_REF_NAME:-}}" = "main" ]; then
+  rc=0
+  out="$(bash "$S/template-development-folders.sh" --check)" || rc=$?
+  check "this checkout: every template folder is listed ($out)" "0" "$rc"
+fi
+
+echo "$passed passed, $failed failed"
+[ "$failed" -eq 0 ]

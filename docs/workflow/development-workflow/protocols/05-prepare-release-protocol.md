@@ -297,6 +297,19 @@ In `CHANGELOG.md`:
 
 ---
 
+**Template repository only** — keep the list of the template's development
+folders complete, and include the change in the release commit. Repositories
+created from the template ignore the listed folders (#2308):
+
+<!-- workflow-shell-contract: bash -->
+```bash
+bash scripts/development-workflow/template-development-folders.sh --write
+```
+
+Outside the template the command reports `not_template` and changes nothing.
+
+---
+
 ## Step 4: Bump Version in Manifests
 
 Update the version field in any manifest files that track it (e.g., `package.json`, `pyproject.toml`, `Cargo.toml`). Ask the human which files apply if it's not obvious.

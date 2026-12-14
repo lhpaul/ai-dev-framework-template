@@ -314,6 +314,9 @@ elif [ -n "$target_token" ]; then
       resolved_issue="$(issue_from_branch "$target_token")" || error_exit "could not extract issue number from branch $target_token"
       ;;
     dev_folder)
+      if workflow_inherited_development_folder "$target_token"; then
+        error_exit "development path $target_token was inherited from the framework template; its issue number does not belong to this repository"
+      fi
       resolved_issue="$(issue_from_development_path "$target_token")" || error_exit "could not resolve issue from development path $target_token"
       ;;
     *)
