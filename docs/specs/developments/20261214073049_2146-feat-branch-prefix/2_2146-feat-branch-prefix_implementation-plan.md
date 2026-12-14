@@ -35,7 +35,7 @@
 | Check | Command / query | Result |
 | --- | --- | --- |
 | Repo revision | `git rev-parse --short origin/develop` | `72f6f7b7` |
-| Prefix comparisons, all quoting forms | search S1 below | The sites in Layer-by-Layer changes. Other hits already list `feat`, are prose, construct a new `feature/` branch name, or (`workflow-batch-overlap.sh`) are a word list |
+| Prefix comparisons, all quoting forms | searches S1 and S5 below | The sites in Layer-by-Layer changes. Other hits already list `feat`, are prose, construct a new `feature/` branch name, or (`workflow-batch-overlap.sh`) are a word list |
 | Consumers of the edited units | searches S2 and S3 below | See Consumers of the edited units |
 | README sections naming prefixes | `grep -nE 'feature/|prefix' scripts/development-workflow/README.md` | Two sections concern a changed script: the `discover-workflow-state.sh` section (branch list) and the `validate-workflow-branch-name.sh` section; other hits are examples |
 
@@ -72,6 +72,15 @@ grep -nE 'workflow_branch_is_implementation|feat/|workflow_tracker_stage_for_bra
 
 S4 finds the helper call or the `feat/` arm in each of those three scripts (`local-ai-reviewer.sh` and `apply-readiness-labels.sh` call `workflow_branch_is_implementation`; `tracker-status-for.sh` resolves its stage through `workflow_tracker_stage_for_branch`, which lists `feat/`).
 
+S5, branch names built from a prefix variable:
+
+```bash
+grep -rnE 'feature/\$|feature/"\$|_prefix="(feature|refactor)"|prefix = .feature.|\$\{[a-z_]*prefix\}/' \
+  scripts/development-workflow --exclude-dir=tests
+```
+
+The S5 hits in `workflow-next-action.sh`, `workflow-batch-plan.sh`, `workflow-lib.sh`, `workflow-portfolio-scan.py` and `check-tracker-merge-mapping.sh` are sites this plan changes. The `run-epic-scope-resolver.sh` hit iterates a list that already includes `feat`.
+
 All searches were run at the repo revision above. The issue also lists `local-ai-reviewer.sh`, `apply-readiness-labels.sh` and `tracker-status-for.sh`; they already classify branches through the shared helpers, which include `feat/`, as search S4 shows.
 
 ---
@@ -97,6 +106,7 @@ All under `scripts/development-workflow/` unless a path is given. Behavior for e
 | `run-nested-artifact-guard.sh` | `branch_matches_issue`, `artifact_stage` | an existing `feat/` branch for the issue is not detected |
 | `discover-workflow-state.sh` | both `print_filtered_refs` patterns | branch is not listed |
 | `workflow-lib.sh` | `workflow_branch_ref_evidence`, `workflow_branch_pr_evidence_from_json`, `workflow_gh_pr_evidence` | branch and PR evidence read `none` |
+| `workflow-next-action.sh` | development-folder detection: the live-branch lookup and the merged-PR lookup, both keyed on `dev_prefix` (try `feat` as well when it is `feature`) | a Full Pipeline item reads Plan Ready and implementation is proposed again |
 | `post-merge-qa-scope.sh` | the two merged-PR jq filters | merged PR is left out of QA scope |
 | `validate-closing-keyword-scope.sh` | `IMPLEMENTATION_BRANCH_PREFIXES` | PR is not checked and not seen as a sibling owner |
 | `workflow-batch-plan.sh` | PR lookup by slug and by issue number | PR is not found |
@@ -142,6 +152,7 @@ Every unit changed above, derived with searches S2 and S3.
 | `branch_matches_issue`, `artifact_stage` (`run-nested-artifact-guard.sh`) | the guard's artifact listing and stage comparison | the branch is listed as an implementation artifact |
 | `print_filtered_refs` patterns (`discover-workflow-state.sh`) | that script's output only | the branch is listed |
 | Evidence helpers (`workflow-lib.sh`) | `workflow-batch-plan.sh` and `run-bounded-prelude.sh`, through `workflow_branch_pr_evidence` and its single-item form | evidence reads `present`, so a stale Backlog item with a `feat/` branch continues |
+| Development-folder detection (`workflow-next-action.sh`) | the same script's next-action decision | the existing branch or merged PR is found, so implementation is not proposed again |
 | Merged-PR filters (`post-merge-qa-scope.sh`) | that script's QA scope | the merged PR and its issue are in scope |
 | `IMPLEMENTATION_BRANCH_PREFIXES` (`validate-closing-keyword-scope.sh`) | `is_implementation_branch` and the ownership pattern in the same script, run by `closing-keyword-scope.yml` | the PR is checked |
 | PR lookup (`open_implementation_pr_metadata`, `workflow-batch-plan.sh`) | the batch plan's own rows | the open PR is reported |
