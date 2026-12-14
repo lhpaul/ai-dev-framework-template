@@ -33,6 +33,17 @@ INHERITED="$(grep -m1 -E '^[0-9]{14}_[0-9]+-' "$S/template-development-folders.t
 rest="${INHERITED#*_}"
 NUMBER="${rest%%-*}"
 
+# Offline ssh: only the "github-work" alias is configured to reach GitHub.
+mkdir -p "$TMP_ROOT/sshbin"
+cat > "$TMP_ROOT/sshbin/ssh" <<'MOCK_SSH'
+#!/usr/bin/env bash
+host="${*: -1}"
+[ "$host" = "github-work" ] && host=github.com
+printf 'hostname %s\n' "$host"
+MOCK_SSH
+chmod +x "$TMP_ROOT/sshbin/ssh"
+PATH="$TMP_ROOT/sshbin:$PATH"
+
 # new_repo <name> <origin-url>: a repository holding only the inherited folder.
 new_repo() {
   local repo="$TMP_ROOT/$1" folder
@@ -58,6 +69,19 @@ check "template through an SSH alias keeps its number" "$NUMBER" "$(number_of "$
 
 check "template through an ssh:// URL keeps its number" "$NUMBER" "$(number_of "$SSH_URL" "$INHERITED")"
 check "a same-named mirror on another host is a consumer" "" "$(number_of "$MIRROR" "$INHERITED")"
+for origin in git://server/lhpaul/ai-dev-framework-template.git git@server:lhpaul/ai-dev-framework-template.git; do
+  git -C "$MIRROR" remote set-url origin "$origin"
+  check "a dotless host that is not GitHub is a consumer: $origin" "" "$(number_of "$MIRROR" "$INHERITED")"
+  check "scan agrees for $origin" "False" "$(python3 -c '
+import importlib.util, sys
+from pathlib import Path
+spec = importlib.util.spec_from_file_location("scan", Path(sys.argv[1]) / "workflow-portfolio-scan.py")
+scan = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(scan)
+print(scan.is_framework_template(sys.argv[2].removesuffix(".git")))
+' "$S" "$origin")"
+done
+git -C "$MIRROR" remote set-url origin https://git.example.com/lhpaul/ai-dev-framework-template.git
 
 OWN="20990101000000_${NUMBER}-own-work"
 mkdir -p "$CONSUMER/docs/specs/developments/$OWN"

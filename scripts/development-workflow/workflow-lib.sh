@@ -4925,21 +4925,23 @@ _workflow_lowti_candidate_keys_json() {
 #
 # True when the origin remote of the repository holding <directory> is the
 # framework template itself. template.is_template is not used: a repository
-# created from the template inherits it. The host must be GitHub or an SSH alias
-# (github.com-<name>, or a name without a dot), so a same-named mirror elsewhere
-# is not mistaken for the template.
+# created from the template inherits it. The host must be GitHub, or an SSH
+# alias that `ssh -G` (a local configuration read) resolves to GitHub, so a
+# same-named mirror elsewhere is not mistaken for the template.
 workflow_repo_is_framework_template() {
-  local remote host path
-  remote="$(git -C "$1" config --get remote.origin.url 2>/dev/null | tr '[:upper:]' '[:lower:]')" || return 1
+  local remote host path ssh_form=false
+  remote="$(git -C "$1" config --get remote.origin.url 2>/dev/null)" || return 1
   remote="${remote%/}"
   remote="${remote%.git}"
   case "$remote" in
     *://*)
+      case "$remote" in ssh://* | git+ssh://*) ssh_form=true ;; esac
       host="${remote#*://}"
       host="${host%%/*}"
       path="${remote#*://*/}"
       ;;
     *:*)
+      ssh_form=true
       host="${remote%%:*}"
       path="${remote#*:}"
       ;;
@@ -4947,11 +4949,15 @@ workflow_repo_is_framework_template() {
   esac
   host="${host##*@}"
   host="${host%%:*}"
-  [ "$path" = "lhpaul/ai-dev-framework-template" ] || return 1
-  case "$host" in
-    github.com | ssh.github.com | github.com-*) return 0 ;;
-    "" | *.* | */*) return 1 ;;
-    *) return 0 ;;
+  [ "$(printf '%s' "$path" | tr '[:upper:]' '[:lower:]')" = "lhpaul/ai-dev-framework-template" ] || return 1
+  case "$(printf '%s' "$host" | tr '[:upper:]' '[:lower:]')" in
+    github.com | ssh.github.com) return 0 ;;
+    "") return 1 ;;
+  esac
+  [ "$ssh_form" = true ] || return 1
+  case "$(ssh -G -- "$host" 2>/dev/null | sed -n 's/^hostname //p')" in
+    github.com | ssh.github.com) return 0 ;;
+    *) return 1 ;;
   esac
 }
 

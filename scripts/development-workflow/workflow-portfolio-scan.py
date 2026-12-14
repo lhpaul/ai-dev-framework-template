@@ -257,20 +257,33 @@ def artifact_directory(root, value):
     return directory
 
 
-def inherited_folder_names(root):
-    """Template development folders, ignored outside the template (#2308).
+def is_framework_template(remote):
+    """Mirrors workflow-lib's workflow_repo_is_framework_template."""
+    match = re.fullmatch(r'(?:([A-Za-z+]+)://(?:[^/@]*@)?([^/:]+)(?::[0-9]+)?/|(?:[^/@:]*@)?([^/:]+):)'
+                         r'(?i:lhpaul/ai-dev-framework-template)', remote)
+    if not match:
+        return False
+    scheme, host = match[1], match[2] or match[3]
+    github = ('github.com', 'ssh.github.com')
+    if host.lower() in github:
+        return True
+    if scheme not in (None, 'ssh', 'git+ssh'):
+        return False
+    try:
+        config = subprocess.run(['ssh', '-G', '--', host], text=True, capture_output=True).stdout
+    except OSError:
+        return False
+    return any(line in (f'hostname {name}' for name in github) for line in config.splitlines())
 
-    Mirrors workflow-lib's workflow_inherited_development_folder.
-    """
+
+def inherited_folder_names(root):
+    """Template development folders, ignored outside the template (#2308)."""
     listing = SCRIPT_DIR / 'template-development-folders.txt'
     if not listing.is_file():
         return set()
     remote = subprocess.run(['git', 'config', '--get', 'remote.origin.url'], cwd=root, text=True,
-                            capture_output=True).stdout.strip().lower().rstrip('/').removesuffix('.git')
-    match = re.fullmatch(r'(?:[a-z+]+://(?:[^/@]*@)?([^/:]+)(?::[0-9]+)?/|(?:[^/@:]*@)?([^/:]+):)'
-                         r'lhpaul/ai-dev-framework-template', remote)
-    host = (match[1] or match[2]) if match else ''
-    if host and (host in ('github.com', 'ssh.github.com') or host.startswith('github.com-') or '.' not in host):
+                            capture_output=True).stdout.strip().rstrip('/').removesuffix('.git')
+    if is_framework_template(remote):
         return set()
     return {line for line in listing.read_text().splitlines() if line and not line.startswith('#')}
 
