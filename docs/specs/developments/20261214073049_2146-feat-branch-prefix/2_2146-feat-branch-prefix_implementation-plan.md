@@ -61,7 +61,18 @@ grep -rnE 'issue_from_branch|resolve_token|branch_matches_issue|artifact_stage|p
   scripts .github/workflows
 ```
 
-All three searches were run at the repo revision above. The issue also lists `local-ai-reviewer.sh`, `apply-readiness-labels.sh` and `tracker-status-for.sh`; #2183 fixed them after the issue was written.
+S4:
+
+```bash
+grep -nE 'workflow_branch_is_implementation|feat/|workflow_tracker_stage_for_branch' \
+  scripts/development-workflow/local-ai-reviewer.sh \
+  scripts/development-workflow/apply-readiness-labels.sh \
+  scripts/development-workflow/tracker-status-for.sh
+```
+
+S4 finds the helper call or the `feat/` arm in each of those three scripts (`local-ai-reviewer.sh` and `apply-readiness-labels.sh` call `workflow_branch_is_implementation`; `tracker-status-for.sh` resolves its stage through `workflow_tracker_stage_for_branch`, which lists `feat/`).
+
+All searches were run at the repo revision above. The issue also lists `local-ai-reviewer.sh`, `apply-readiness-labels.sh` and `tracker-status-for.sh`; they already classify branches through the shared helpers, which include `feat/`, as search S4 shows.
 
 ---
 
