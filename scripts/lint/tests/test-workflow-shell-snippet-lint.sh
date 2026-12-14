@@ -374,6 +374,32 @@ check binary_diff_passes 0 "$(cd "$mode_repo" && run_linter python3 "$LINTER" --
 )
 check mode_only_out_of_scope_passes 0 "$(cd "$mode_repo" && run_linter python3 "$LINTER" --base-ref HEAD~1)"
 
+# A new directory symlink in scope (issue #2213: the .agents/skills link to a
+# .codex skill folder) is a changed path that is not a readable file. The
+# linter must skip it, not crash with IsADirectoryError.
+symlink_repo="$TMP_DIR/symlink-repo"
+mkdir -p "$symlink_repo/.codex/skills/demo" "$symlink_repo/.agents/skills"
+(
+  cd "$symlink_repo"
+  git init -q .
+  git config user.email test@example.com
+  git config user.name Test
+  printf 'demo\n' > .codex/skills/demo/SKILL.md
+  git add -A
+  git commit -q -m seed
+  git branch -M develop
+  git checkout -q -b feat
+  ln -s ../../.codex/skills/demo .agents/skills/demo
+  git add -A
+  git commit -q -m dir-symlink
+)
+check directory_symlink_skipped 0 "$(cd "$symlink_repo" && run_linter python3 "$LINTER" --base-ref develop)"
+if grep -q "IsADirectoryError" "$TMP_DIR/last.out"; then
+  check directory_symlink_no_crash absent present
+else
+  check directory_symlink_no_crash absent absent
+fi
+
 # A hunk with no target header is different: it carries changed lines this
 # parser cannot attribute to a path, so it refuses rather than reporting zero.
 # A lone target header is the mirror case — a path with no lines behind it.

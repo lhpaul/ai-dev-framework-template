@@ -661,8 +661,9 @@ Protocol prefixes are stable family identifiers, not a promise of contiguous num
   hooks for graphical design references (not a visual-regression platform)
 - `docs/workflow/development-workflow/mockup-framework.md` — HTML Mockup
   Framework contract: design tree, repository types, token rules, README
-  sections, source-of-truth hierarchy and the `design` opt-in block, and how
-  specs and plans cite screens and states
+  sections, source-of-truth hierarchy and the `design` opt-in block, how
+  specs and plans cite screens and states, and how smoke and design review
+  open declared states
 
 ### Core Protocols
 

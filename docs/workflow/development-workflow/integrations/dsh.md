@@ -78,6 +78,7 @@ DSH has **no** in-repo per-role agent tree analogous to `.claude/agents/` or
 | Spec | `workflow-spec-reviewer` |
 | Plan | `workflow-plan-reviewer` |
 | Implementation | `workflow-code-reviewer` |
+| Design review (implementation PRs; acts only with the design block) | `workflow-design-reviewer` |
 
 For children in a DSH driving session, resolve optional project role/tier policy
 and pass the selected route through the subagent tool as described below.

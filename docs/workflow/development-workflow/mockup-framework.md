@@ -720,6 +720,21 @@ read, the check keeps today's result and says so in its reason. With the
 design root at the repository root (`root: .`), the project `README.md` is the
 design README, so a spec pull request may change it.
 
+### Smoke and design review
+
+In an opted-in repository, the declarations drive the smoke runbook and the
+design review of the implementation: each declared state is opened at every
+declared viewport with the controls off and compared with the implementation
+at the same size. A declared design that cannot be opened is reported
+Blocked, never approved.
+[Protocol 04 §3b](protocols/04-smoke-test-protocol.md#3b-declared-state-steps-opted-in-repositories)
+states how a declared state is opened and compared, and Protocol 91's
+[Declared states](protocols/91-orchestrate-work-protocol.md#declared-states-opted-in-repositories)
+subsection states how the design review is routed and decided. They use the
+[Address](#address), [Frames and viewports](#frames-and-viewports),
+[Chrome-off mode](#chrome-off-mode-and-captures) and
+[Test hooks](#test-hooks) sections below, unchanged.
+
 ## Viewer and shell
 
 A mockup page built on the shell shows the product full-bleed, with a pages

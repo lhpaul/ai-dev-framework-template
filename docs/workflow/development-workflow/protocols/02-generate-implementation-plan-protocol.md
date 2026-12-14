@@ -480,6 +480,36 @@ the order in [`design-assets.md`](../design-assets.md) (issue-body
 - If locations conflict, ask the human once which reference is authoritative.
   Sibling issues are never asset sources for this item.
 
+### Declared-state steps (opted-in repositories)
+
+This subsection applies only to a repository opted in to the HTML Mockup
+Framework. Reuse the opt-in outcome read in Step 3's
+[Design mapping](#design-mapping-opted-in-repositories); in a repository that
+is not opted in, nothing here applies.
+
+1. **One declared-state step per declaration.** For every declaration of the
+   plan's Design Mapping (the spec's declarations, or a refactor plan's own),
+   write one runbook step in the template's
+   `### Declared states (opted-in repositories only)` section. The step names
+   the mockup, the screen id and the state id (or whole screen), how to reach
+   the same screen and state in the implementation, and the expected result:
+   the declaration's "What changes" note.
+2. **One mockup address per declared viewport.** Read `viewports` (id, width,
+   height) and `frame` from the mockup's `mockup-manifest.js` under the design
+   root. Give one address for every declared viewport, in the canonical form
+   `<design root><mockup>/index.html#screen=<screen_id>&state=<state_id>&viewport=<viewport_id>&chrome=off`,
+   leaving out `state` for a whole screen and `viewport` when the mockup
+   declares none (one opening at full window). Show addresses in code spans.
+   How a smoke run opens and compares them is
+   [Protocol 04 §3b](04-smoke-test-protocol.md#3b-declared-state-steps-opted-in-repositories).
+3. **No affected screen.** When the Design Mapping says `No screens
+   affected.`, write no declared-state step; the section holds the one line
+   `No screens affected — no declared-state steps.`
+4. **Coverage gates readiness.** A declaration with no step, or a step that
+   lacks a declared viewport, is runbook incomplete: the plan is not ready
+   until the missing step is written, and a smoke run would report it
+   BLOCKED. Record the Document Quality Gate row (Step 5 item 7).
+
 ---
 
 ## Step 5: Git Execution
@@ -652,6 +682,14 @@ If no blocking human decision remains:
      `- Design references: All references resolve - 2 declarations checked at 1a2b3c4.`
      A row naming an older head is stale. A repository that is not opted in
      records no row.
+   - Declared-state steps (opted-in repositories only; see
+     [Declared-state steps](#declared-state-steps-opted-in-repositories)):
+     every declaration has one runbook step with one mockup address per
+     declared viewport, or the runbook holds the no-screen line. A missing
+     step or viewport means the plan is not ready. Recorded as one row, for
+     example
+     `- Declared-state steps: Checked - <n> declarations, <n> runbook steps, every declared viewport covered.`
+     A repository that is not opted in records no row.
    - Not-applicable rationale: any skipped checklist category has a brief
      rationale in the PR description log.
 
