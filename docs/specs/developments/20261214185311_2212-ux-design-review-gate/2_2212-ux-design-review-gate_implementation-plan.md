@@ -130,9 +130,10 @@ Tree verification answers: `conforms` and `no_mockups_found` pass;
 `invalid_configuration` and `not_opted_in` are Blocked.
 
 Any answer of the reference check or the tree verification that these two
-readings do not list, and any output that lacks the answer key
-(`DESIGN_REFERENCES` or `TREE_RESULT`), is a check that cannot run: the gate
-is Blocked. To judge BR8, the
+readings do not list, any `DESIGN_OPT_IN` other than `opted_in`,
+`not_opted_in` or `invalid`, and any output that lacks its answer key
+(`DESIGN_OPT_IN`, `DESIGN_REFERENCES` or `TREE_RESULT`), is a check that
+cannot run: the gate is Blocked. To judge BR8, the
 reviewer lists a manifest's ids with `mockup-manifest-verify.sh inventory
 <manifest>`.
 
@@ -196,8 +197,9 @@ gate:
 > **UX/design gate (opted-in repositories)**: on every pass, also apply
 > `REVIEW.md` → `UX/Design Gate (opted-in repositories)` and state
 > `UX/design gate: <result>`. Read the opt-in first with
-> `workflow_design_opt_in`; when the repository is not opted in, do nothing
-> and write no gate line.
+> `workflow_design_opt_in`, in the new detached checkout that section
+> requires; when the repository is not opted in, do nothing and write no gate
+> line.
 
 The Files to modify table lists the surfaces. Codex and DSH share one copy
 through the `.agents/skills/` symlinks (V5).
@@ -237,7 +239,8 @@ Cross-cutting checklist targets that do not change:
 
 ## Verification Log
 
-Run on 2026-12-14 at revision `0100f797`.
+Run on 2026-12-14 at revision `0100f797`. V1, V5 and V9 read the working
+tree, so they reproduce only in a checkout of that revision.
 
 | # | Command / query | Result |
 | --- | --- | --- |
@@ -248,9 +251,9 @@ Run on 2026-12-14 at revision `0100f797`.
 | V5 | `git ls-files -s .agents/skills/workflow-plan-reviewer .agents/skills/workflow-code-reviewer` | Both are symlinks (mode `120000`) |
 | V6 | `git grep -l -e 02-generate-implementation-plan-protocol -e 03-implement-development-protocol 0100f797 -- .claude/agents .cursor/agents .codex/skills` | The developer and tech-lead agents of both tools, and the `workflow-implementer` and `workflow-plan-writer` skills |
 | V7 | Read `evaluate` and `run` in `design-reference-check.py` and `cmd_tree` in `mockup-manifest-verify.py` | The check answers and output keys P2 uses; `broken` returns before the undeclared and unmapped comparisons; `tree` prints no checked head |
-| V8 | `git grep -n -A2 -e "path: REVIEW.md$" -e "path: scripts/development-workflow/$" 0100f797 -- sync-manifest.yaml`, and the `.claude`, `.cursor`, `.codex`, `.agents` and `docs/workflow` directory entries beside them | `REVIEW.md` is `shared`; the other trees are whole-directory `hub_only` entries |
+| V8 | `git grep -n -A2 -e "path: REVIEW.md$" -e "path: docs/workflow/$" -e "path: scripts/development-workflow/$" -e "path: [.]claude/agents/$" -e "path: [.]cursor/agents/$" -e "path: [.]cursor/commands/$" -e "path: [.]codex/skills/$" -e "path: [.]agents/skills/$" 0100f797 -- sync-manifest.yaml` | `REVIEW.md` is `shared`; the other seven trees are whole-directory `hub_only` entries (the extra `new_path: docs/workflow/` match at line 495 is a rename note, not an entry) |
 | V9 | `grep -n -A4 "runner:" .ai-dev-workflow.yaml` | `review.on_draft.runner` lists `claude` only |
-| V10 | `git grep -l -e covers 0100f797 -- "scripts/development-workflow/tests/test-design-*-parity.sh"` | The design parity suites: `test-design-reference-surface-parity.sh` and `test-design-review-declared-states-parity.sh` |
+| V10 | `git grep -l -e "" 0100f797 -- "scripts/development-workflow/tests/test-design-*-parity.sh"` | The design parity suites: `test-design-reference-surface-parity.sh` and `test-design-review-declared-states-parity.sh` |
 | V11 | `git grep -n -e "^## Plan Review Checklist" -e "^## Code Review Checklist" 0100f797 -- REVIEW.md` | The two checklists that get a bullet, at lines 149 and 292 |
 | V12 | `git grep -n -i "design mapping" 0100f797 -- docs/workflow/development-workflow/protocols/03-implement-development-protocol.md .claude/agents/developer.md` | No match (exit 1) |
 | V13 | In a disposable opted-in repository built from `template/design-scaffold/`, add a `.gitignore` entry for `design/mockups/local-only/`, commit, put a broken `mockup-manifest.js` there, then run `git status --porcelain` and the tree verification, in place and in a detached checkout | `git status` prints nothing; in place `TREE_RESULT=does_not_conform` with `MANIFEST_COUNT=2`; detached `conforms` with `MANIFEST_COUNT=1` |
