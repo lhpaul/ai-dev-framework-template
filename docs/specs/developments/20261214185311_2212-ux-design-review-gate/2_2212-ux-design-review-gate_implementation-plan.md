@@ -21,7 +21,12 @@ tool: the gate calls `design-reference-check.sh` and
 **Rationale**: All prose plus a token-presence suite, but it changes a
 readiness-relevant review gate across several mirrored surfaces.
 
-**Dependencies**: see the header.
+**Dependencies**: see the header. If the two design scripts or
+`workflow_design_opt_in` are missing from the implementation branch's base,
+implementation stops and reports it.
+
+**Reversal**: revert the implementation pull request; no data, configuration or
+stored state changes.
 
 This repository is not opted in (Verification Log V1), so this plan has no
 design mapping and the gate does nothing on the template's own reviews.
@@ -76,8 +81,9 @@ only, without changing Protocol 91.
 
 The gate section gives these commands and readings. `<tool-root>` is the
 checkout that holds the workflow scripts (the hub in `workflow_hub` mode) and
-`<root>` is a checkout of the item's artifact repository at the commit BR2
-names.
+`<root>` is a new detached checkout of the item's artifact repository at the
+commit BR2 names, made for the review in a new temporary directory (for example
+`git worktree add --detach <dir> <commit>`) and removed afterwards.
 
 <!-- workflow-shell-contract: bash -->
 ```bash
@@ -91,15 +97,14 @@ bash <tool-root>/scripts/development-workflow/mockup-manifest-verify.sh tree --r
 A command that exits 2, or cannot be run, is a check that cannot run: the gate
 is Blocked. A failed opt-in read is Blocked too (BR1).
 
-A reference check result counts only when `CHECKED_HEAD` is the reviewed
-commit and `CHECKED_CLEAN=true`. The opt-in read and the tree verification
-print neither, so each counts only when `git -C <root> rev-parse HEAD` is the
-reviewed commit and `git -C <root> status --porcelain -- .ai-dev-workflow.yaml
-<design root>` is empty, leaving out `<design root>` when the opt-in read names
-none. The opt-in helper reads the working tree's file, not the commit, so this
-holds for a Not opted in answer too. A result of any of the four commands that
-fails its condition here is a check that could not run at the reviewed commit:
-the gate is Blocked.
+All four commands read files from disk, so none of them runs in a working tree
+that someone edits: an untracked or ignored file there can change a result
+without appearing in `git status` (V13). The new checkout holds only committed
+files, which also covers the opt-in read and the tree verification, neither of
+which prints the commit it read. A reference check result counts only when
+`CHECKED_HEAD` is the reviewed commit and `CHECKED_CLEAN=true`. A checkout that
+cannot be made, or a reference result that fails that condition, is a check
+that could not run at the reviewed commit: the gate is Blocked.
 
 Reference check answers, when the opt-in read says Opted in:
 
@@ -228,6 +233,7 @@ Run on 2026-12-14 at revision `0100f797`.
 | V10 | `git ls-tree -r --name-only 0100f797 scripts/development-workflow/tests \| grep -E "test-design-.*-parity\.sh$"` | The design parity suites: `test-design-reference-surface-parity.sh` and `test-design-review-declared-states-parity.sh` |
 | V11 | `git grep -n -E "^## (Plan\|Code) Review Checklist" 0100f797 -- REVIEW.md` | The two checklists that get a bullet, at lines 149 and 292 |
 | V12 | `git grep -n -i "design mapping" 0100f797 -- docs/workflow/development-workflow/protocols/03-implement-development-protocol.md .claude/agents/developer.md` | No match (exit 1) |
+| V13 | In a disposable opted-in repository built from `template/design-scaffold/`, add a `.gitignore` entry for `design/mockups/local-only/`, commit, put a broken `mockup-manifest.js` there, then run `git status --porcelain` and the tree verification, in place and in a detached checkout | `git status` prints nothing; in place `TREE_RESULT=does_not_conform` with `MANIFEST_COUNT=2`; detached `conforms` with `MANIFEST_COUNT=1` |
 
 ---
 
@@ -259,7 +265,7 @@ The changes in Files to modify, following P1 to P5.
 | Allowed outcomes | Passed, Findings, Blocked, No UI change; no line when not opted in |
 | Required next action | Blocked and blocking findings: NEEDS REVISION until a later review reads the design at the new commit. Important: the contract's severity rule. No UI change and Passed: the rest of the review decides |
 | Row order and precedence | The spec's two ordered tables and its result order, copied into `REVIEW.md` |
-| Missing or malformed input | P2: any check that cannot run, a stale or unclean result, or a failed opt-in read is Blocked |
+| Missing or malformed input | P2: any check that cannot run, a checkout that cannot be made, a stale or unclean reference result, or a failed opt-in read is Blocked |
 | Mirror surfaces | The P5 files; `mockup-framework.md`; the parity suite |
 | Examples | The smoke test runbook's cases |
 

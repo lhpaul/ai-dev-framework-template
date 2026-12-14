@@ -50,10 +50,13 @@ the gate line, the findings and the verdict.
 
 **Maps to**: AC1
 
-1. Run the four commands of the gate section of `REVIEW.md` against `R`.
+1. Run the four commands of the gate section of `REVIEW.md` as it says, from a
+   new detached checkout of `R`'s commit.
+2. In `R` itself, ignore `design/mockups/local-only/`, commit, and put a broken
+   `mockup-manifest.js` there. Repeat item 1.
 
 **Expected result**: Opted in; both reference checks answer `resolved` with
-`CHECKED_CLEAN=true`; tree verification answers `conforms`.
+`CHECKED_CLEAN=true`; tree verification answers `conforms`, both times.
 
 ### Step 2: Unmapped declaration and unlisted screen at plan review
 
