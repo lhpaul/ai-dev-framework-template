@@ -677,16 +677,9 @@ if [ "$feature_branch_exists" -eq 0 ] && [ -n "$plan_file" ] && gh_available; th
   fi
   merged_count=0
   for head_prefix in $dev_prefixes; do
-    if [ "${#merged_pr_args[@]}" -gt 0 ]; then
-      if ! merged_count="$(gh pr list "${merged_pr_args[@]}" --state merged --head "${head_prefix}/$slug" --limit 100 --json number --jq 'length')"; then
-        echo "workflow-next-action.sh: warning: could not query merged PRs for ${head_prefix}/$slug; treating as not merged" >&2
-        merged_count=0
-      fi
-    else
-      if ! merged_count="$(gh pr list --state merged --head "${head_prefix}/$slug" --limit 100 --json number --jq 'length')"; then
-        echo "workflow-next-action.sh: warning: could not query merged PRs for ${head_prefix}/$slug; treating as not merged" >&2
-        merged_count=0
-      fi
+    if ! merged_count="$(gh pr list ${merged_pr_args[@]+"${merged_pr_args[@]}"} --state merged --head "${head_prefix}/$slug" --limit 100 --json number --jq 'length')"; then
+      echo "workflow-next-action.sh: warning: could not query merged PRs for ${head_prefix}/$slug; treating as not merged" >&2
+      merged_count=0
     fi
     [ "${merged_count:-0}" -eq 0 ] || break
   done

@@ -2,6 +2,25 @@
 # test-feat-branch-prefix-consumers.sh - feat/ behaves like feature/ on existing
 # branches at every consumer, and a new feat/ name is rejected (#2146).
 #
+# covers: scripts/development-workflow/run-item-scope-resolver.sh
+# covers: scripts/development-workflow/run-work-router.sh
+# covers: scripts/development-workflow/run-nested-artifact-guard.sh
+# covers: scripts/development-workflow/validate-branch-reuse.sh
+# covers: scripts/development-workflow/validate-workflow-branch-name.sh
+# covers: scripts/development-workflow/discover-workflow-state.sh
+# covers: scripts/development-workflow/workflow-lib.sh
+# covers: scripts/development-workflow/workflow-next-action.sh
+# covers: scripts/development-workflow/post-merge-qa-scope.sh
+# covers: scripts/development-workflow/validate-closing-keyword-scope.sh
+# covers: scripts/development-workflow/workflow-batch-plan.sh
+# covers: scripts/development-workflow/workflow-portfolio-scan.py
+# covers: scripts/development-workflow/pr-review-loop.sh
+# covers: scripts/development-workflow/check-tracker-merge-mapping.sh
+# covers: scripts/lint/workflow-shell-guard-lint.py
+# covers: .github/workflows/pr-policy.yml
+# covers: .github/workflows/closing-keyword-scope.yml
+# covers: .github/workflows/update-tracker-on-merge.yml
+#
 # FEAT_PREFIX_SOURCE_ROOT points the same cases at another checkout, to prove
 # that they fail without the change.
 
@@ -94,6 +113,11 @@ out="$(reuse feat/42-thing)"
 check "branch reuse: existing feat/ branch is compatible" "RESULT=compatible" "$(grep -m1 '^RESULT=' <<< "$out")"
 out="$(reuse feat/42-new)"; status=$?
 check "branch reuse: new feat/ name is rejected" "2 1" "$status $(grep -c 'new workflow branches use feature/' <<< "$out")"
+git -C "$repo" push -q origin trunk:refs/heads/feat/42-unfetched
+git -C "$repo" update-ref -d refs/remotes/origin/feat/42-unfetched
+out="$(reuse feat/42-unfetched)"
+check "branch reuse: unfetched remote feat/ branch is not rejected as new" "RESULT=verification_blocked" "$(grep -m1 '^RESULT=' <<< "$out")"
+git -C "$repo" push -q origin --delete feat/42-unfetched
 mkdir -p "$TMP_ROOT/badgit"
 printf '#!/usr/bin/env bash\ncase "$*" in *show-ref*) exit 128 ;; esac\nexec %s "$@"\n' "$(command -v git)" > "$TMP_ROOT/badgit/git"
 chmod +x "$TMP_ROOT/badgit/git"

@@ -94,8 +94,8 @@ jobs:
           REGRESSION_DISPATCH_ENABLED: ${{ vars.PR_POLICY_REGRESSION_DISPATCH_ENABLED || 'true' }}
           REGRESSION_WORKFLOW: ${{ vars.PR_POLICY_REGRESSION_WORKFLOW || 'e2e-regression.yml' }}
           # Override IN_SCOPE_PREFIXES in your repository to customise which branches
-          # are subject to implementation PR policy. Default covers the four standard
-          # implementation prefixes. Branches outside this list always pass the guard
+          # are subject to implementation PR policy. Default covers the standard
+          # implementation prefixes, including the feat/ alias of feature/. Branches outside this list always pass the guard
           # and never receive implementation-only regression labels.
           IN_SCOPE_PREFIXES: "feature/ feat/ fix/ refactor/ hotfix/"
         run: |

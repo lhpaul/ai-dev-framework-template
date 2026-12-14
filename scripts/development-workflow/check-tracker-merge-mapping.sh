@@ -9,7 +9,7 @@
 #   if [[ "$BRANCH" == spec/* ]];              → TARGET_STATUS="Spec Ready"
 #   elif [[ "$BRANCH" == implementation-plan/* → TARGET_STATUS="Plan Ready"
 #   elif [[ "$BRANCH" == feature/* || ...      → TARGET_STATUS="Merged"
-#     (covers feature/*, fix/*, refactor/*, hotfix/*)
+#     (covers feature/*, feat/*, fix/*, refactor/*, hotfix/*)
 #   elif [[ "$BRANCH" == develop-* ]];         → BRANCH_TYPE="graduation"
 #     (invokes graduation-closeout-from-merged-pr.sh closeout fallback)
 #

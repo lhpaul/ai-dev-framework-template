@@ -152,11 +152,11 @@ trigger error; that failure does not change the loop `RESULT` or exit code.
 The workflow uses the default implementation branch prefixes:
 
 ```text
-feature/   fix/   refactor/   hotfix/
+feature/   feat/   fix/   refactor/   hotfix/
 ```
 
-These match the four standard implementation branch types defined in the
-development workflow. Spec branches (`spec/`), plan branches
+These match the standard implementation branch types defined in the
+development workflow (`feat/` is the alias of `feature/`). Spec branches (`spec/`), plan branches
 (`implementation-plan/`), and all other non-implementation branches are excluded
 by default.
 
@@ -170,7 +170,7 @@ guard, edit the `IN_SCOPE_PREFIXES` environment variable in
 
 ```yaml
 env:
-  IN_SCOPE_PREFIXES: "feature/ fix/ refactor/ hotfix/ your-custom-prefix/"
+  IN_SCOPE_PREFIXES: "feature/ feat/ fix/ refactor/ hotfix/ your-custom-prefix/"
 ```
 
 No other changes are required to add or remove a prefix.
