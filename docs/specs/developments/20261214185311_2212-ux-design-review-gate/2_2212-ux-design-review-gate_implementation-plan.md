@@ -94,6 +94,9 @@ bash <tool-root>/scripts/development-workflow/design-reference-check.sh plan <pl
 bash <tool-root>/scripts/development-workflow/mockup-manifest-verify.sh tree --repo-root <root>
 ```
 
+`<spec>` and `<plan>` are the documents inside `<root>`; the reference check
+rejects a document outside its `--repo-root`.
+
 A command that exits 2, or cannot be run, is a check that cannot run: the gate
 is Blocked. A failed opt-in read is Blocked too (BR1).
 
@@ -135,14 +138,24 @@ found:
 
 | Head branch | Path | Documents expected |
 | --- | --- | --- |
-| `feature/*` or `feat/*` whose diff changes at least one design tree file and otherwise only `changelog.d/` fragments | Mockup-only pull request (BR10) | None |
+| `feature/<id>-<slug>-mockups` (or `feat/`) that meets every mockup-only condition below | Mockup-only pull request (BR10) | None |
 | Any other `feature/*` or `feat/*` | Feature | Spec and plan |
 | `refactor/*` | Refactor | Plan |
 | `fix/*`, `hotfix/*` | Fast Track, hotfix | None |
 | Anything else | Other | None |
 
-Rows are evaluated in order. "Design tree files" means what
-`mockup-framework.md` "Spec pull request contents" means by it.
+Rows are evaluated in order. A pull request is mockup-only when all of these
+hold, which is the identity `mockup-framework.md` "New screens and states"
+gives the mockup's own item; a pull request that fails one of them is read by
+the next row that matches:
+
+- the branch name ends in `-mockups` and `<id>` is its item;
+- `DESIGN_HOME` is the Product repository home;
+- the diff changes at least one design tree file and otherwise only
+  `changelog.d/` fragments ("design tree files" as "Spec pull request
+  contents" defines them);
+- item `<id>` has no spec or plan of its own: an item that has one is a
+  declaring item, whatever its branch is called.
 
 For a plan review the head branch is `implementation-plan/*`, so the path comes
 from the work item's type in the tracker, or from its brief when there is no

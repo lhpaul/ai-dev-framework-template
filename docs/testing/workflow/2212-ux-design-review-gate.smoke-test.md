@@ -123,11 +123,15 @@ case 1 also reports the unmapped declaration as its own blocking finding; case
    `feature/10-x-mockups` branch (the mockup's own item, never the declaring
    item 9), change only design tree files and add a `changelog.d/` fragment.
    Code review.
-3. With both documents stating `No screens affected.`, change a file under
+3. In the same copy, on a `feature/9-x` branch (the declaring item, which has a
+   spec and a plan), change only design tree files and add a `changelog.d/`
+   fragment. Code review.
+4. With both documents stating `No screens affected.`, change a file under
    `design/`. Plan review and code review.
 
 **Expected result**: No UI change; then no Blocked finding for missing
-documents, with the manifest checks run; then not No UI change.
+documents, with the manifest checks run; then not treated as mockup-only, with
+the reference checks run and the mapping judged; then not No UI change.
 
 ### Step 7: Not opted in
 
