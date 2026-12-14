@@ -728,8 +728,9 @@ Subcommands:
   --branch and --repo-root). Example:
     pr-review-loop.sh 123 --branch fix/123-example --repo-root /path/to/worktree \
       --retry-local-review-head <full-40-character-head-sha>
-  Known infrastructure failures, recorded local findings and a finding the
-  confirmation pass could not reproduce (local_finding_unconfirmed) qualify. Publish
+  Known infrastructure failures and recorded local findings qualify, as does a
+  local_finding_unconfirmed record (written by copies of this loop that run a
+  local-blocker confirmation pass; this one does not emit it). Publish
   relevant proof before retrying evidence-only findings; they remain pending
   until the configured reviewer verifies it. Each explicit invocation reserves
   a unique attempt before dispatch and spends one slot on both cycle axes,
