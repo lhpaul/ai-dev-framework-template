@@ -1,0 +1,344 @@
+# Mockup framework: UX/design gate in the review contract — Implementation Plan
+
+**Spec**: [1_2212-ux-design-review-gate_specs.md](1_2212-ux-design-review-gate_specs.md)
+**Smoke test runbook**: [2212-ux-design-review-gate.smoke-test.md](../../../testing/workflow/2212-ux-design-review-gate.smoke-test.md)
+**Depends on**: #2206 (manifest verification), #2209 (declarations and
+reference check) and #2211 (design opt-in block), all merged.
+
+---
+
+## Summary
+
+**Approach**: Documentation and agent-surface work plus one parity suite.
+`REVIEW.md` gains one gate section that holds the rules and the spec's two
+decision tables. The two review checklists and every internal plan review and
+code review surface point at it. No new workflow script, parser or capture
+tool: the gate calls `design-reference-check.sh` and
+`mockup-manifest-verify.sh` as they are.
+
+**Estimated complexity**: M
+
+**Rationale**: All prose plus a token-presence suite, but it changes a
+readiness-relevant review gate across several mirrored surfaces.
+
+**Dependencies**: see the header.
+
+This repository is not opted in (Verification Log V1), so this plan has no
+design mapping and the gate does nothing on the template's own reviews.
+
+---
+
+## Settled decisions
+
+The spec's D1 to D11 and BR1 to BR13 are inputs to this plan and are not
+restated or reopened here. **Decisiones 1A, 2A y 3A decididas por Luis el
+2026-12-14** (spec D1 to D3). D8 to D11 stand as merged.
+
+**Reviewer hosted: aplica el gate el agente que conduce la sesión, decidido
+por Luis el 2026-12-14 (opción A).** It governs the Step 7a passes whose
+configured reviewer is hosted (`coderabbit` or `codex-github`), for plan and
+implementation pull requests. It is consistent with D1: the hosted service
+may report findings, and the agent conducting the session applies the gate and
+records the gate result. P1 places the rule.
+
+---
+
+## Plan decisions
+
+### P1 — One home: a gate section in `REVIEW.md`
+
+A new section `## UX/Design Gate (opted-in repositories)` goes between
+`## Code Review Checklist` and `## Workflow Policy Review Checklist`. It is
+the only statement of the gate's rules. It holds, in this order:
+
+1. **Who decides**: spec D1 and BR12, plus the hosted-reviewer rule above. The
+   text is addressed to automated reviewers too, because they are told to
+   apply `REVIEW.md` in full: they may report findings, do not decide the
+   gate, write no gate line and never report Blocked for being unable to run a
+   check.
+2. **When it applies**: opted in (BR1) and the change touches the interface
+   (BR3).
+3. **How to read the evidence**: P2.
+4. **Which path the item is on**: P3.
+5. **Rules**: BR2 and BR4 to BR11, keeping their spec numbers so the tables'
+   references resolve.
+6. **The plan review table, the code review table and the gate result
+   table**, copied from the spec.
+7. **Severities and output**: P4.
+
+Both review checklists get one bullet that links to the section. The Code
+Review Checklist bullet sits in the checklist's introduction, above
+`### Pass 1: Spec Compliance`, and says that every pass evaluates the gate at
+the commit it reviews. That satisfies BR2 when a trivial fix restarts Pass 2
+only, without changing Protocol 91.
+
+### P2 — Reading the evidence
+
+The gate section gives these commands and readings. `<tool-root>` is the
+checkout that holds the workflow scripts (the hub in `workflow_hub` mode) and
+`<root>` is a checkout of the item's artifact repository at the commit BR2
+names.
+
+<!-- workflow-shell-contract: bash -->
+```bash
+# Illustrative — adapt during implementation
+bash -c 'source "$1/scripts/development-workflow/workflow-lib.sh" && workflow_design_opt_in "$2"' _ <tool-root> <root>
+bash <tool-root>/scripts/development-workflow/design-reference-check.sh spec <spec> --repo-root <root>
+bash <tool-root>/scripts/development-workflow/design-reference-check.sh plan <plan> --repo-root <root>
+bash <tool-root>/scripts/development-workflow/mockup-manifest-verify.sh tree --repo-root <root>
+```
+
+A command that exits 2, or cannot be run, is a check that cannot run: the gate
+is Blocked. A failed opt-in read is Blocked too (BR1).
+
+A reference check result counts only when `CHECKED_HEAD` is the reviewed
+commit and `CHECKED_CLEAN=true`. The tree verification prints neither, so it
+runs only when `git -C <root> status --porcelain -- <design root>
+.ai-dev-workflow.yaml` is empty at that commit. Otherwise the check could not
+run at the reviewed commit.
+
+Reference check answers, when the opt-in read says Opted in:
+
+| `DESIGN_REFERENCES` | Gate reading |
+| --- | --- |
+| `resolved`, `no_screens` | The document was read |
+| `broken` | Blocked, one finding per `DECLARATION_<n>` that does not resolve |
+| `section_missing`, `invalid_configuration`, `not_applicable` | Blocked |
+| `undeclared_reference`, `mapping_incomplete` | Ordinary blocking finding per `ACTION` line (BR11) |
+
+The check stops at the first of these problems, so on any answer other than
+`resolved` or `no_screens` the reviewer still compares the plan's mapping with
+the declared set (BR11). The declared set is the spec check's
+`DECLARATION_<n>` lines, or the plan check's for a refactor; a `broken` answer
+still prints every line.
+
+Tree verification answers: `conforms` and `no_mockups_found` pass;
+`does_not_conform` is a blocking finding that names each
+`MANIFEST_<n>_PROBLEM` and each `UNREADABLE_FOLDER` (BR9);
+`invalid_configuration` and `not_opted_in` are Blocked. To judge BR8, the
+reviewer lists a manifest's ids with `mockup-manifest-verify.sh inventory
+<manifest>`.
+
+### P3 — The item's path and documents (D10)
+
+The path comes from the pull request's head branch, never from the files
+found:
+
+| Head branch | Path | Documents expected |
+| --- | --- | --- |
+| `feature/*` or `feat/*` whose diff changes at least one design tree file and otherwise only `changelog.d/` fragments | Mockup-only pull request (BR10) | None |
+| Any other `feature/*` or `feat/*` | Feature | Spec and plan |
+| `refactor/*` | Refactor | Plan |
+| `fix/*`, `hotfix/*` | Fast Track, hotfix | None |
+| Anything else | Other | None |
+
+Rows are evaluated in order. "Design tree files" means what
+`mockup-framework.md` "Spec pull request contents" means by it.
+
+For a plan review the head branch is `implementation-plan/*`, so the path comes
+from the work item's type in the tracker, or from its brief when there is no
+tracker: a Refactor expects the plan only; any other item expects a spec and a
+plan.
+
+The documents are `1_<slug>_specs.md` and `2_<slug>_implementation-plan.md` in
+the item's development folder, the one Protocol 03 reads.
+
+### P4 — Findings and output
+
+| Finding | Severity |
+| --- | --- |
+| Any Blocked finding (labelled `Blocked`) | blocking |
+| Declaration with no implementation path or task (BR5) | blocking |
+| Declared change missing, or delivered elsewhere without a documented deviation (BR6) | blocking |
+| Unlisted screen or state the reviewer can name (BR7) | blocking |
+| Shared change whose affected screens cannot be determined (BR7) | important |
+| New or changed state no manifest holds (BR8) | blocking |
+| Manifest verification failed (BR9) | blocking |
+
+In an opted-in repository every internal plan review and code review writes
+one line, `UX/design gate: <result>`, with `<result>` one of the spec's four
+display labels.
+
+### P5 — One pointer paragraph on every internal review surface (BR13)
+
+Each surface below carries the same paragraph, and nothing else about the
+gate:
+
+> **UX/design gate (opted-in repositories)**: on every pass, also apply
+> `REVIEW.md` → `UX/Design Gate (opted-in repositories)` and state
+> `UX/design gate: <result>`. Read the opt-in first with
+> `workflow_design_opt_in`; when the repository is not opted in, do nothing
+> and write no gate line.
+
+The Files to modify table lists the surfaces. Codex and DSH share one copy
+through the `.agents/skills/` symlinks (V5).
+
+---
+
+## Files to modify
+
+| File | Change |
+| --- | --- |
+| `REVIEW.md` | The gate section (P1) and the two checklist bullets |
+| `.claude/agents/implementation-plan-reviewer.md` | P5 paragraph |
+| `.claude/agents/code-reviewer.md` | P5 paragraph |
+| `.cursor/agents/implementation-plan-reviewer.md` | P5 paragraph |
+| `.cursor/agents/code-reviewer.md` | P5 paragraph |
+| `.cursor/commands/review-implementation-plan.md` | P5 paragraph |
+| `.cursor/commands/review-code.md` | P5 paragraph |
+| `.codex/skills/workflow-plan-reviewer/SKILL.md` | P5 paragraph |
+| `.codex/skills/workflow-code-reviewer/SKILL.md` | P5 paragraph |
+| `docs/workflow/development-workflow/protocols/02-review-implementation-plan-protocol.md` | P5 paragraph |
+| `docs/workflow/development-workflow/protocols/03-review-implementation-protocol.md` | P5 paragraph |
+| `docs/workflow/development-workflow/mockup-framework.md` | New `### UX/design gate` subsection after "Smoke and design review": one short description and a link to `REVIEW.md` |
+| `scripts/development-workflow/tests/test-design-review-gate-parity.sh` | New suite (Testing Strategy) |
+| `changelog.d/2212.added.ux-design-review-gate.md` | New fragment |
+
+Cross-cutting checklist targets that do not change:
+
+| Target | Reason |
+| --- | --- |
+| `03-implement-development-protocol.md`, both `developer.md` agents, `workflow-implementer` skill | The gate is a review gate (D1). The implementer already follows the approved plan, which carries the mapping |
+| `02-generate-implementation-plan-protocol.md`, both `tech-lead.md` agents, `workflow-plan-writer` skill | #2209 already requires the mapping at plan authoring; no authoring rule changes |
+| `.agents/skills/code-review/SKILL.md` | An alias that follows the `workflow-code-reviewer` skill (V2) |
+| `.claude/commands/code-review.md` | A general pull request command that never reads `REVIEW.md` (V3); it is not a Step 7a surface |
+| Protocol 91, design review and smoke surfaces, `.ai-dev-workflow.yaml`, CI workflows, `sync-manifest.yaml`, checkpoint policy, the two design scripts | Out of the spec's scope; the existing sync entries already carry every framework file above (V8) |
+
+---
+
+## Verification Log
+
+Run on 2026-12-14 at revision `0100f797`.
+
+| # | Command / query | Result |
+| --- | --- | --- |
+| V1 | `bash -c 'source scripts/development-workflow/workflow-lib.sh && workflow_design_opt_in "$PWD"'` | `DESIGN_OPT_IN=not_opted_in` |
+| V2 | `git grep -l -E "02-review-implementation-plan-protocol\|03-review-implementation-protocol\|workflow-(plan\|code)-reviewer/SKILL" 0100f797 -- .claude .cursor .codex .agents` | `.agents/skills/code-review/SKILL.md`; `.claude/agents/` `code-reviewer.md` and `implementation-plan-reviewer.md`; `.cursor/agents/` the same two; `.cursor/commands/` `review-code.md` and `review-implementation-plan.md`; `.codex/skills/` `workflow-code-reviewer/SKILL.md` and `workflow-plan-reviewer/SKILL.md` |
+| V3 | `git grep -n -c "REVIEW.md" 0100f797 -- .claude/commands/code-review.md` | No match (exit 1) |
+| V4 | `git grep -n -i "UX/design gate" 0100f797 -- REVIEW.md .claude .cursor .codex .agents docs/workflow scripts` | No match (exit 1): no surface carries the gate today |
+| V5 | `git ls-files -s .agents/skills/workflow-plan-reviewer .agents/skills/workflow-code-reviewer` | Both are symlinks (mode `120000`) |
+| V6 | `git grep -l "02-generate-implementation-plan-protocol\|03-implement-development-protocol" 0100f797 -- .claude/agents .cursor/agents .codex/skills` | The developer and tech-lead agents of both tools, and the `workflow-implementer` and `workflow-plan-writer` skills |
+| V7 | Read `evaluate` and `run` in `design-reference-check.py` and `cmd_tree` in `mockup-manifest-verify.py` | The check answers and output keys P2 uses; `broken` returns before the undeclared and unmapped comparisons; `tree` prints no checked head |
+| V8 | `git grep -n -A2 -E "path: (REVIEW\.md\|scripts/development-workflow/)$" 0100f797 -- sync-manifest.yaml` and the `.claude`, `.cursor`, `.codex`, `.agents` and `docs/workflow` directory entries beside them | `REVIEW.md` is `shared`; the other trees are whole-directory `hub_only` entries |
+| V9 | `grep -n -A4 "runner:" .ai-dev-workflow.yaml` | `review.on_draft.runner` lists `claude` only |
+| V10 | `git ls-tree -r --name-only 0100f797 scripts/development-workflow/tests \| grep -E "test-design-.*-parity\.sh$"` | The design parity suites: `test-design-reference-surface-parity.sh` and `test-design-review-declared-states-parity.sh` |
+| V11 | `git grep -n -E "^## (Plan\|Code) Review Checklist" 0100f797 -- REVIEW.md` | The two checklists that get a bullet, at lines 149 and 292 |
+| V12 | `git grep -n -i "design mapping" 0100f797 -- docs/workflow/development-workflow/protocols/03-implement-development-protocol.md .claude/agents/developer.md` | No match (exit 1) |
+
+---
+
+## Cross-Cutting Operational Assumption Check
+
+**Result**: `Not applicable` — the plan relies on no environment target, linked
+resource, base branch change, artifact owner or configuration value that
+concurrent work could change.
+
+---
+
+## Layer-by-Layer Changes
+
+### Database / Backend / Frontend / Infrastructure
+
+None.
+
+### Review contract and agent surfaces
+
+The changes in Files to modify, following P1 to P5.
+
+---
+
+## Complex workflow decision-gate matrix
+
+| Element | Content |
+| --- | --- |
+| Gate inputs | Opt-in outcome; review stage (plan or code); the item's path (P3); whether the change touches the interface; reference check answers; tree verification answer; the diff or planned changes |
+| Allowed outcomes | Passed, Findings, Blocked, No UI change; no line when not opted in |
+| Required next action | Blocked and blocking findings: NEEDS REVISION until a later review reads the design at the new commit. Important: the contract's severity rule. No UI change and Passed: the rest of the review decides |
+| Row order and precedence | The spec's two ordered tables and its result order, copied into `REVIEW.md` |
+| Missing or malformed input | P2: any check that cannot run, a stale or unclean result, or a failed opt-in read is Blocked |
+| Mirror surfaces | The P5 files; `mockup-framework.md`; the parity suite |
+| Examples | The smoke test runbook's cases |
+
+---
+
+## Testing Strategy
+
+**Test types**: one automated consistency suite, and a manual smoke runbook.
+
+**Parity suite** `test-design-review-gate-parity.sh`, in the form of the two
+existing design parity suites, with `# covers:` lines for every file it reads
+and `DESIGN_GATE_PARITY_ROOT` to point it at a mutated copy (AC1, AC11,
+AC12). Coverage intent:
+
+- `REVIEW.md` holds the section, both checklist links, a distinctive token for
+  every row of the three tables, the output line, and the automated-reviewer
+  and hosted-reviewer rules.
+- Every P5 surface carries the pointer paragraph's section name, helper name,
+  output line and not-opted-in clause.
+- The two `.agents/skills/` symlinks resolve to the `.codex` copies.
+- `mockup-framework.md` has its subsection.
+
+The volume is proportionate: a token check over the surfaces AC12 names. It
+detects a surface that drops the gate, not whether a reviewer applies it.
+
+**Planted-violation proof** (in the implementation pull request): for the new
+suite, delete the pointer paragraph at a named file and line in a copy of the
+tree, run with `DESIGN_GATE_PARITY_ROOT` and record the failure naming that
+file; restore it and record the pass. Do the same once for one table row in
+`REVIEW.md`.
+
+**Reviewer behaviour** (AC2 to AC11): the gate is a reviewer's judgement, so
+it is exercised by the runbook in a disposable opted-in repository built from
+`template/design-scaffold/`, with an internal reviewer run against planted
+cases.
+
+**Regression** (AC13): run the new suite, the two design parity suites,
+`test-plan-authoring-rigor-mirror.sh` and every suite
+`select-test-suites.sh` selects for the changed files.
+
+**Smoke test runbook**:
+`docs/testing/workflow/2212-ux-design-review-gate.smoke-test.md`
+
+---
+
+## Seed Data
+
+None. The runbook builds its own disposable repository.
+
+---
+
+## Documentation Updates
+
+- [ ] `docs/workflow/development-workflow/mockup-framework.md` — the
+  subsection listed in Files to modify.
+- [ ] `REVIEW.md` — the deliverable itself.
+- `docs/project/`, `docs/best-practices/` and `AGENTS.md`: none; no command,
+  convention or architecture fact changes.
+
+---
+
+## Risks & Mitigations
+
+| Risk | Likelihood | Impact | Mitigation |
+| --- | --- | --- | --- |
+| A session with a hosted Step 7a reviewer never opens the gate section, because Protocol 91 is unchanged (spec D7) | Medium | Medium | `REVIEW.md` is the normalization layer for every pre-PR gate, and both review wrapper protocols carry the pointer. The template configures no hosted Step 7a reviewer (V9). If this proves weak, a Protocol 91 pointer is a separate owner decision |
+| Automated reviewers read the section and start deciding the gate | Medium | Low | The section's first item addresses them (P1) |
+| Product repositories in `workflow_hub` receive `REVIEW.md` without the scripts | Low | Low | The commands run from `<tool-root>` against the artifact repository (P2) |
+
+---
+
+## Implementation Order
+
+1. Add the gate section and the checklist bullets to `REVIEW.md` (P1 to P4);
+   copy the three tables from the spec and compare them row by row.
+2. Add the P5 paragraph to each surface in Files to modify.
+3. Add the `mockup-framework.md` subsection.
+4. Write the parity suite, run it, and record the planted-violation proofs.
+5. Add `changelog.d/2212.added.ux-design-review-gate.md`:
+
+   ```markdown
+   - **UX/design gate in the review contract** (#2212): in a repository opted in to the HTML Mockup Framework, the internal plan review and code review now check that declared screens and states are mapped and honoured, that unlisted screens are not changed, that new states exist in the manifest and that the manifest verification passes; a design that cannot be read is reported Blocked, never approved. Repositories without the `design` block see no change.
+   ```
+
+6. Run the regression suites, the markdown lint commands of `AGENTS.md` and
+   the smoke runbook.
