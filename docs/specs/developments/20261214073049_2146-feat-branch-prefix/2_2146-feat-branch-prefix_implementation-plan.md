@@ -101,7 +101,13 @@ The human chose option A on 2026-12-14 (Fleet decision D37): new branches use `f
 - `validate-branch-reuse.sh`: passes `--existing` when the branch exists locally or on the remote.
 - `run-nested-artifact-guard.sh`: passes `--existing` under the same condition.
 
-"Exists" means a local branch or a remote-tracking ref of that name, read when the caller runs. When neither read succeeds the branch counts as absent.
+Both callers determine existence before they call the validator, from the local branch and the branch on the remote, read when the caller runs. A read has three results: present, confirmed absent, or failed.
+
+| Existence read | Caller behavior with a `feat/` name |
+| --- | --- |
+| present | call the validator with `--existing` |
+| confirmed absent | call the validator without `--existing` (rejected) |
+| failed | stop with the caller's verification failure (`verification_blocked` in `validate-branch-reuse.sh`; the failed-ref-read stop in `run-nested-artifact-guard.sh`), never treat it as absent |
 
 | Name given to the validator | `--existing` | Outcome |
 | --- | --- | --- |
@@ -110,7 +116,7 @@ The human chose option A on 2026-12-14 (Fleet decision D37): new branches use `f
 | `feat/` with an invalid identifier or slug, or unsafe characters | either | exit `2`, the existing rejection for that defect |
 | any other name | either | unchanged |
 
-**Reversal**: revert the implementation PR. The change stores no data and renames no branch; a `feat/` branch accepted meanwhile stays usable through `branch_prefix`.
+**Reversal**: revert the implementation PR; it stores no data and renames no branch. The revert restores today's behavior, so both callers reject existing `feat/` branches again. Work on such a branch then continues on a `feature/` replacement branch through a normal PR.
 
 ### Consumers of the edited units
 
@@ -151,6 +157,7 @@ The GitHub workflow layer, because editing a non-test file under `.github/workfl
 1. For each row of the table, a `feat/` input gives the same result as the matching `feature/` input. This fails before the change and passes after it.
 2. A non-implementation or unknown prefix (for example `chore/`) keeps its current result.
 3. A new `feat/` name exits `2` and names `feature/`; an existing `feat/` branch passes `validate-branch-reuse.sh` and the nested-artifact guard.
+4. With a failing ref read, each caller reports its verification failure and not the naming rejection.
 
 **Coverage intent**: one `feat/` case per changed site, added to the site's existing suite, because each site is an independent comparison.
 
