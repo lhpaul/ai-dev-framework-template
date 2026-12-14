@@ -84,7 +84,7 @@ feature or a refactor.
 **Steps**:
 
 1. The reviewer runs the design reference check on the plan at the commit
-   under review.
+   under review, and for a feature on its spec too (BR4).
 2. The reviewer judges whether each mapped declaration's implementation paths
    and tasks exist in the plan and can build it.
 3. The reviewer judges whether any path or task in the plan would change a
@@ -190,7 +190,13 @@ no new finding, label or severity rule applies.
   references, or the plan's own declarations for a refactor. Plan review and
   code review of a feature or refactor run the reference check on the plan
   before any result, No UI change included, so a mapping the spec did not
-  declare is never skipped.
+  declare is never skipped. For a feature they also run it on the spec: the
+  check on a plan treats a plan with no spec beside it as a refactor plan, and
+  a spec without its section as declaring nothing, so the plan's answer alone
+  never shows that the spec was read. A feature whose
+  spec cannot be found, or whose spec check does not answer No screens
+  affected or All references resolve, is Blocked (D10, BR11), whatever the
+  plan's check answers.
 - **BR5: Every declaration is mapped.** At plan review, each declared screen
   and state has at least one implementation path and one task, both present in
   the plan and able to build the declared change.
@@ -208,7 +214,8 @@ no new finding, label or severity rule applies.
 - **BR8: New or changed states exist in the manifest** (D8). A state of the
   interface that the implementation adds or changes and that no manifest holds
   is blocking.
-- **BR9: The manifest verification passes** (D9). At code review a failed
+- **BR9: The manifest verification passes** (D9). At code review, whenever
+  the gate judges the change (code rows 4, 5 and 7 below), a failed
   verification, including tokens that a design-intent mockup does not mirror
   in `:root`, is blocking. The reviewer does not repeat by hand what the
   verification decides.
@@ -225,7 +232,11 @@ no new finding, label or severity rule applies.
   read or their section is missing; a referenced screen or state is malformed,
   does not resolve or cannot be checked; or a check the gate needs cannot run.
   A declaration the check reports as unmapped or undeclared was read: it is an
-  ordinary blocking finding, not Blocked.
+  ordinary blocking finding, not Blocked. The check reports Broken references
+  before it looks for undeclared or unmapped entries, so a Broken answer does
+  not clear them: the reviewer still compares the plan's mapping with the
+  declared set and judges BR5 (plan review) or BR6 (code review) and BR7 for
+  every declaration that was read.
 - **BR12: Automated reviewers do not decide the gate** (D1). Their findings
   are handled by the reviewer loop as any other finding. They do not report
   the gate Blocked because they cannot run a check, and their clean result
@@ -242,7 +253,7 @@ Rows are evaluated in order; the first match decides.
 | --- | --- | --- |
 | 1 | Not opted in | Nothing; no result line |
 | 2 | Invalid design block, or the opt-in cannot be read (BR1) | Blocked |
-| 3 | The declarations or the design section cannot be read (a missing design section included), or the reference check cannot run (BR11) | Blocked; unlisted screens are still judged (BR7) |
+| 3 | The declarations or the design section cannot be read (a missing design section included), the reference check cannot run, or, for a feature, the spec cannot be found or its check does not answer No screens affected or All references resolve (BR4, BR11) | Blocked; unlisted screens are still judged (BR7) |
 | 4 | The reference check on the plan answers No screens affected, and the plan alters nothing a user sees or does | Result: No UI change |
 | 5 | Anything else | Reference check, BR5, BR7, and BR11 for each declaration |
 
@@ -259,7 +270,7 @@ neither.
 | 2 | Invalid design block, or the opt-in cannot be read (BR1) | Blocked |
 | 3 | No spec or plan by path, and the diff touches neither the design tree nor the interface | Result: No UI change |
 | 4 | No spec or plan by path, and the diff touches either | BR8 and BR9 (BR10) |
-| 5 | Feature or refactor whose declarations or mapping cannot be read (a missing design section included), or whose reference check cannot run | Blocked; BR8 and BR9 are still checked, and unlisted screens judged (BR7) |
+| 5 | Feature or refactor whose declarations or mapping cannot be read (a missing design section included), or whose reference check cannot run, or a feature whose spec cannot be found or whose spec check does not answer No screens affected or All references resolve (BR4, BR11) | Blocked; BR8 and BR9 are still checked, and unlisted screens judged (BR7) |
 | 6 | Feature or refactor whose reference check on the plan answers No screens affected, and the diff touches neither the design tree nor the interface | Result: No UI change |
 | 7 | Anything else | Reference check, BR6, BR7, BR8, BR9, and BR11 for each declaration |
 
@@ -348,14 +359,19 @@ example mockup.
 - [ ] AC7: A declaration that names a state the manifest does not have yields
   a Blocked finding and the verdict NEEDS REVISION, never APPROVED; the same
   holds for an invalid design block, a missing design section and a check that
-  cannot run.
+  cannot run. When one declaration is broken, a declared `sign-in` / `invalid`
+  that the plan leaves unmapped still gets its own blocking finding in the
+  same review.
 - [ ] AC8: A feature whose spec or plan cannot be found is Blocked, not
   reviewed as Fast Track; a mockup-only pull request that changes only design
   tree files and its release-note fragment is not Blocked for having no spec
-  or plan and gets the manifest checks (BR8, BR9).
+  or plan and gets the manifest checks (BR8, BR9). A feature whose plan states
+  no screen is affected but whose spec has no design section is Blocked, at
+  plan review and at code review, not given No UI change.
 - [ ] AC9: A Fast Track change to the interface gets no screen or state
-  mapping finding; a Fast Track or item with no affected screen that does not
-  touch the interface gets the result No UI change.
+  mapping finding; a Fast Track change, or a feature or refactor whose
+  reference checks answer No screens affected, that does not touch the
+  interface gets the result No UI change.
 
 ### Configuration and surfaces
 
