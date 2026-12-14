@@ -2253,6 +2253,12 @@ Protocol 03 reads. Rows are evaluated in order; the first match decides:
 | G6 | Opted in | A spec, a plan, or both | Any | Invoke the design review surface with the spec and plan paths, even when no frontend file changed (D8). The surface applies decision table rows 3 to 8 |
 | G7 | The opt-in read fails (exit 2, no output) | Any | Any | Stop the gate. Fix the call and run the gate again, or escalate to a human when it cannot be fixed; never read the failure as Not opted in. No reviewer is dispatched meanwhile |
 
+Before any row lets the PR proceed (G1 to G6, Path A, `No review`, Fast
+Track), the runner reads the latest `## Design Review Summary` comment on the
+PR whose verdict is not `Skipped`. When it is `Blocked` or `Needs Revision`,
+the hold stays, whichever row matched now. A PR with no such comment proceeds
+as the row says.
+
 G6 includes an item that states no screen is affected (decision table row 4).
 The surface then reviews as today when frontend files changed. When none
 changed, it posts no comment and returns `No review`, and the runner
