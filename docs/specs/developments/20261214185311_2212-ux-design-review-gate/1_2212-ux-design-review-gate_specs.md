@@ -34,10 +34,10 @@ constraints here and are not reopened:
   This covers the Claude Code, Cursor, Codex and DSH review surfaces, in
   parity. The automated pull request reviewers (`pr-agent` and
   `local-ai-reviewer`) may report findings, but they do not decide the gate.
-  When the configured Step 7a reviewer is hosted (`coderabbit` or
-  `codex-github`), the agent conducting the session applies the gate and
-  records its result; the hosted service does not decide it (amendment decided
-  by Luis on 2026-12-14, option A).
+  When a configured Step 7a reviewer is hosted (`coderabbit` or
+  `codex-github`), the agent conducting the session applies the gate in its
+  place and records its result; the hosted service does not decide it
+  (amendment decided by Luis on 2026-12-14, option A).
 - **D2 (2A): A Fast Track change that touches the interface skips the screen
   and state mapping**, but its manifest and `:root` tokens are still reviewed
   when the diff touches the design tree or the interface.
@@ -316,7 +316,8 @@ gate again at the commit under review.
 
 - **Review output**: in an opted-in repository, every internal plan review and
   code review states one line, `UX/design gate: <result>`, and lists its
-  findings with the rest of the review.
+  findings with the rest of the review. For a hosted Step 7a reviewer, the
+  agent conducting the session records that line (D1).
 
 ## Template-Fit Check and Consumer Sync Impact
 
@@ -329,6 +330,7 @@ repository without it. The plan stage runs the check again.
 | `REVIEW.md` | Always synced | New conditional section; no change to any review. |
 | Review agents, commands and skills (Claude Code, Cursor, Codex, DSH) | Synced with their trees | Pointer to the conditional gate; no change. |
 | Framework contract page | Always synced | Describes the gate; no change. |
+| Protocol 91, Step 7a | Always synced | Hosted-reviewer paragraph that applies only when opted in; no change. |
 | Parity and content tests | Test material; placement decided in the plan | No design tree is created or changed. |
 
 No change to CI workflows, the repository's workflow configuration, the sync
@@ -405,9 +407,9 @@ example mockup.
 - [ ] AC13: No capture, comparison or new verification tooling is added, no
   review verdict is added, and the workflow test suites that passed before
   this change still pass.
-- [ ] AC14: Step 7a of Protocol 91 says that when the configured reviewer is
-  hosted, the agent conducting the session applies the gate and records its
-  result.
+- [ ] AC14: Step 7a of Protocol 91 says that, in an opted-in repository, when
+  a configured reviewer is hosted, the agent conducting the session applies
+  the gate in its place and records its result.
 
 ## Brief Coverage
 
