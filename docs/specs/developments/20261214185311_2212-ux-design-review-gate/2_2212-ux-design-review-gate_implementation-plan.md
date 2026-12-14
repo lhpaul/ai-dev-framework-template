@@ -92,10 +92,14 @@ A command that exits 2, or cannot be run, is a check that cannot run: the gate
 is Blocked. A failed opt-in read is Blocked too (BR1).
 
 A reference check result counts only when `CHECKED_HEAD` is the reviewed
-commit and `CHECKED_CLEAN=true`. The tree verification prints neither, so it
-runs only when `git -C <root> status --porcelain -- <design root>
-.ai-dev-workflow.yaml` is empty at that commit. Otherwise the check could not
-run at the reviewed commit.
+commit and `CHECKED_CLEAN=true`. The opt-in read and the tree verification
+print neither, so each counts only when `git -C <root> rev-parse HEAD` is the
+reviewed commit and `git -C <root> status --porcelain -- .ai-dev-workflow.yaml
+<design root>` is empty, leaving out `<design root>` when the opt-in read names
+none. The opt-in helper reads the working tree's file, not the commit, so this
+holds for a Not opted in answer too. A result of any of the four commands that
+fails its condition here is a check that could not run at the reviewed commit:
+the gate is Blocked.
 
 Reference check answers, when the opt-in read says Opted in:
 
@@ -113,7 +117,7 @@ the declared set (BR11). The declared set is the spec check's
 still prints every line.
 
 Tree verification answers: `conforms` and `no_mockups_found` pass;
-`does_not_conform` is a blocking finding that names each
+`does_not_conform` is a BR9 finding (severity in P4) that names each
 `MANIFEST_<n>_PROBLEM` and each `UNREADABLE_FOLDER` (BR9);
 `invalid_configuration` and `not_opted_in` are Blocked. To judge BR8, the
 reviewer lists a manifest's ids with `mockup-manifest-verify.sh inventory

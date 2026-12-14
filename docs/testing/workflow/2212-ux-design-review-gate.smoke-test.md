@@ -74,12 +74,16 @@ On a `feature/9-x` branch, run code review for each:
 
 1. A change that does not implement the declared state.
 2. A change that implements it outside the mapped path, undocumented.
-3. A shared token change whose affected screens cannot be determined.
+3. A change to a shared style file outside the design root (for example
+   `src/styles/shared.css`) whose affected screens cannot be determined.
+   `design/` is untouched, so the tree verification still answers `conforms`.
 4. A change that adds an interface state the manifest does not have.
 5. On a `fix/y` branch, the same added state.
+6. A change that adds an action a user can take on the `account` screen, which
+   no declaration covers.
 
-**Expected result**: blocking, blocking, important, blocking, blocking. The
-Fast Track case has no mapping finding.
+**Expected result**: blocking, blocking, important, blocking, blocking,
+blocking naming `account`. The Fast Track case has no mapping finding.
 
 ### Step 4: Token mirroring
 
@@ -96,7 +100,8 @@ finding on both.
 **Maps to**: AC7, AC8
 
 1. Add to the spec a second declaration naming a state the manifest does not
-   have, and delete the plan's row for `sign-in` / `invalid`. Plan review.
+   have, and replace the plan's row for `sign-in` / `invalid` with a row
+   mapping the new declaration. Plan review.
 2. Remove the spec's design section while the plan states
    `No screens affected.`. Plan review and code review.
 3. Delete the spec file on a feature branch. Code review.
@@ -111,8 +116,10 @@ case 1 also reports the unmapped declaration as its own blocking finding; case
 **Maps to**: AC8, AC9
 
 1. On a `fix/y` branch, change a script with no visible effect. Code review.
-2. On a `feature/9-x-mockups` branch, change only design tree files and add a
-   `changelog.d/` fragment. Code review.
+2. In a copy of `R` whose design block says `home: product`, on a
+   `feature/10-x-mockups` branch (the mockup's own item, never the declaring
+   item 9), change only design tree files and add a `changelog.d/` fragment.
+   Code review.
 3. With both documents stating `No screens affected.`, change a file under
    `design/`. Plan review and code review.
 
