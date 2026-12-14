@@ -41,11 +41,11 @@ if [ "${#missing[@]}" -eq 0 ]; then
   exit 0
 fi
 
-printf 'UNLISTED_FOLDER=%s\n' "${missing[@]}"
+printf 'UNLISTED_FOLDER=%s\n' ${missing[@]+"${missing[@]}"}
 if [ "$mode" = "--check" ]; then
   echo "TEMPLATE_FOLDERS_RESULT=incomplete"
   echo "Run: scripts/development-workflow/template-development-folders.sh --write"
   exit 1
 fi
-printf '%s\n' "${missing[@]}" >> "$list"
+printf '%s\n' ${missing[@]+"${missing[@]}"} >> "$list"
 echo "TEMPLATE_FOLDERS_RESULT=updated"
