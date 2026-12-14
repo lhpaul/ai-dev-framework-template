@@ -5,6 +5,7 @@
 # covers: scripts/development-workflow/discover-workflow-state.sh
 # covers: scripts/development-workflow/workflow-next-action.sh
 # covers: scripts/development-workflow/workflow-batch-plan.sh
+# covers: scripts/development-workflow/changelog-fragments.sh
 # covers: scripts/development-workflow/template-development-folders.sh
 # covers: scripts/development-workflow/template-development-folders.txt
 set -euo pipefail
@@ -124,6 +125,18 @@ out="$(bash "$tool" --check)" || rc=$?
 check "check: an unlisted folder fails" "1 UNLISTED_FOLDER=20990101000000_9999-new" "$rc $(printf '%s\n' "$out" | head -1)"
 bash "$tool" --write >/dev/null
 check "write then check: complete" "TEMPLATE_FOLDERS_RESULT=complete" "$(bash "$tool" --check)"
+# The CI gate: the command markdown-lint.yml runs, on a PR to main.
+cp "$S/changelog-fragments.sh" "$TEMPLATE/scripts/development-workflow/"
+gate() {
+  local rc=0
+  GITHUB_BASE_REF="$1" bash "$TEMPLATE/scripts/development-workflow/changelog-fragments.sh" validate >/dev/null 2>&1 || rc=$?
+  printf '%s\n' "$rc"
+}
+mkdir -p "$TEMPLATE/docs/specs/developments/20990103000000_9998-later"
+check "gate: an unlisted folder fails a PR to main" "1" "$(gate main)"
+check "gate: a PR to develop is not asked to list it" "0" "$(gate develop)"
+bash "$tool" --write >/dev/null
+check "gate: passes once the folder is listed" "0" "$(gate main)"
 git -C "$TEMPLATE" remote set-url origin https://github.com/acme/product.git
 check "check: does nothing outside the template" "TEMPLATE_FOLDERS_RESULT=not_template" "$(bash "$tool" --check)"
 
