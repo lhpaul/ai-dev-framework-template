@@ -4921,6 +4921,66 @@ _workflow_lowti_candidate_keys_json() {
   printf '%s\n' "${keys[@]}" | jq -R . | jq -sc .
 }
 
+# workflow_repo_is_framework_template <directory>
+#
+# True when the origin remote of the repository holding <directory> is the
+# framework template itself. template.is_template is not used: a repository
+# created from the template inherits it. The host must be GitHub, or an SSH
+# alias that `ssh -G` (a local configuration read) resolves to GitHub, so a
+# same-named mirror elsewhere is not mistaken for the template.
+workflow_repo_is_framework_template() {
+  local remote host path ssh_form=false
+  remote="$(git -C "$1" config --get remote.origin.url 2>/dev/null)" || return 1
+  remote="${remote%/}"
+  remote="${remote%.git}"
+  case "$remote" in
+    *://*)
+      case "$remote" in ssh://* | git+ssh://*) ssh_form=true ;; esac
+      host="${remote#*://}"
+      host="${host%%/*}"
+      path="${remote#*://*/}"
+      ;;
+    *:*)
+      ssh_form=true
+      host="${remote%%:*}"
+      path="${remote#*:}"
+      ;;
+    *) return 1 ;;
+  esac
+  host="${host##*@}"
+  host="${host%%:*}"
+  [ "$(printf '%s' "$path" | tr '[:upper:]' '[:lower:]')" = "lhpaul/ai-dev-framework-template" ] || return 1
+  case "$(printf '%s' "$host" | tr '[:upper:]' '[:lower:]')" in
+    github.com | ssh.github.com) return 0 ;;
+    "") return 1 ;;
+  esac
+  [ "$ssh_form" = true ] || return 1
+  case "$(ssh -G -- "$host" 2>/dev/null | sed -n 's/^hostname //p')" in
+    github.com | ssh.github.com) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# workflow_inherited_development_folder <development-folder-path>
+#
+# True when the folder is one of the template's own development folders seen
+# from any other repository (#2308). Its issue numbers belong to the template,
+# so it is evidence for nothing there.
+workflow_inherited_development_folder() {
+  local path="${1%/}" list line
+  list="$(workflow_script_dir)/template-development-folders.txt"
+  [ -f "$list" ] && [ -d "$path" ] || return 1
+  while IFS= read -r line || [ -n "$line" ]; do
+    if [ "$line" = "${path##*/}" ]; then
+      if workflow_repo_is_framework_template "$path"; then
+        return 1
+      fi
+      return 0
+    fi
+  done < "$list"
+  return 1
+}
+
 # extract_github_issue_number <development-folder-path>
 #
 # Extracts the GitHub issue number from the spec or plan markdown files in a
@@ -4929,7 +4989,8 @@ _workflow_lowti_candidate_keys_json() {
 #   **Issue**: [#NNN](...)
 # and also tries the folder slug prefix pattern (e.g. "291-some-slug" -> 291).
 #
-# Prints the bare numeric issue number, or an empty string when not found.
+# Prints the bare numeric issue number, or an empty string when not found, or
+# when the folder was inherited from the template (#2308).
 #
 # Relocated verbatim from workflow-batch-plan.sh (#1583) so
 # framework-mode-backlog-type-gate.sh's single-item folder resolution can
@@ -4938,6 +4999,11 @@ extract_github_issue_number() {
   local dev_path="$1"
   local doc_files=() issue_number="" line f slug
   local issue_pattern='^\*\*Issue\*\*:[[:space:]]*\[?#([0-9]+)'
+
+  if workflow_inherited_development_folder "$dev_path"; then
+    printf '\n'
+    return 0
+  fi
 
   while IFS= read -r f; do
     doc_files+=("$f")

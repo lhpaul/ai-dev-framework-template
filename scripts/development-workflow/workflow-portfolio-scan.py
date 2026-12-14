@@ -257,14 +257,46 @@ def artifact_directory(root, value):
     return directory
 
 
+def is_framework_template(remote):
+    """Mirrors workflow-lib's workflow_repo_is_framework_template."""
+    match = re.fullmatch(r'(?:([A-Za-z+]+)://(?:[^/@]*@)?([^/:]+)(?::[0-9]+)?/|(?:[^/@:]*@)?([^/:]+):)'
+                         r'(?i:lhpaul/ai-dev-framework-template)', remote)
+    if not match:
+        return False
+    scheme, host = match[1], match[2] or match[3]
+    github = ('github.com', 'ssh.github.com')
+    if host.lower() in github:
+        return True
+    if scheme not in (None, 'ssh', 'git+ssh'):
+        return False
+    try:
+        config = subprocess.run(['ssh', '-G', '--', host], text=True, capture_output=True).stdout
+    except OSError:
+        return False
+    return any(line in (f'hostname {name}' for name in github) for line in config.splitlines())
+
+
+def inherited_folder_names(root):
+    """Template development folders, ignored outside the template (#2308)."""
+    listing = SCRIPT_DIR / 'template-development-folders.txt'
+    if not listing.is_file():
+        return set()
+    remote = subprocess.run(['git', 'config', '--get', 'remote.origin.url'], cwd=root, text=True,
+                            capture_output=True).stdout.strip().rstrip('/').removesuffix('.git')
+    if is_framework_template(remote):
+        return set()
+    return {line for line in listing.read_text().splitlines() if line and not line.startswith('#')}
+
+
 def current_local_evidence(root):
     folders = {}
+    inherited = inherited_folder_names(root)
     base = root / 'docs/specs/developments'
     if not base.resolve().is_relative_to(root.resolve()):
         raise ReadError('Development artifact root is outside approved scope')
     if base.is_dir():
         for folder in sorted(base.iterdir()):
-            if not folder.is_dir():
+            if not folder.is_dir() or folder.name in inherited:
                 continue
             artifact_directory(root, str(folder.relative_to(root)))
             # Match workflow-lib's extract_github_issue_number: document first,
@@ -282,7 +314,10 @@ def current_local_evidence(root):
                     continue
                 number = int(match[1])
             if number in folders:
-                raise ReadError(f'Duplicate development folders for #{number}')
+                # Holds that one item (complete_record), not the whole scan.
+                folders[number].setdefault('duplicates', [folders[number]['development_path']]).append(
+                    str(folder.relative_to(root)))
+                continue
             folders[number] = {'development_path': str(folder.relative_to(root)),
                                'spec': any(folder.glob('1_*_specs.md')) or any(folder.glob('1_*_specs.doc.md')),
                                'plan': any(folder.glob('2_*_implementation-plan.md')) or any(folder.glob('2_*_implementation-plan.doc.md'))}
@@ -378,6 +413,8 @@ def complete_record(client, repo, issue, card, folders, branches, prs, root):
     except (ValueError, TypeError):
         raise EvidenceIncomplete('Incomplete Due date/creation evidence')
     folder = folders.get(number, {})
+    if 'duplicates' in folder:
+        raise EvidenceIncomplete(f'Duplicate development folders for #{number}: ' + ', '.join(folder['duplicates']))
     current_prs = [complete_pr(client, repo, pr, number) for pr in prs if issue_number((pr.get('head') or {}).get('ref', '')) == number]
     body = issue.get('body') or ''
     if not isinstance(body, str):

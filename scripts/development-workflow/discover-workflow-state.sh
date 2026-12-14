@@ -170,7 +170,9 @@ fi
 echo
 echo "== development folders =="
 if [ -d "docs/specs/developments" ]; then
-  find "docs/specs/developments" -mindepth 1 -maxdepth 1 -type d | sort
+  while IFS= read -r folder; do
+    workflow_inherited_development_folder "$folder" || printf '%s\n' "$folder"
+  done < <(find "docs/specs/developments" -mindepth 1 -maxdepth 1 -type d | sort)
 else
   echo "(none)"
 fi

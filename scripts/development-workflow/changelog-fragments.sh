@@ -374,6 +374,12 @@ case "$cmd" in
       esac
     done
     validate_fragments "$dir"
+    # A PR to main must list every template development folder (#2308). This
+    # command is the step markdown-lint.yml runs on each such PR that changes
+    # CHANGELOG.md or a development folder. Outside the template it is a no-op.
+    if [ "${GITHUB_BASE_REF:-}" = "main" ] && [ -f "$SCRIPT_DIR/template-development-folders.sh" ]; then
+      bash "$SCRIPT_DIR/template-development-folders.sh" --check
+    fi
     ;;
   list)
     dir="$REPO_ROOT/$FRAGMENT_DIR"

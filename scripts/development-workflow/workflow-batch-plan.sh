@@ -561,7 +561,7 @@ fi
 if [ "${#development_paths[@]}" -eq 0 ]; then
   if [ -d "docs/specs/developments" ]; then
     while IFS= read -r path; do
-      development_paths+=("$path")
+      workflow_inherited_development_folder "$path" || development_paths+=("$path")
     done < <(find "docs/specs/developments" -mindepth 1 -maxdepth 1 -type d | sort)
   fi
 fi
@@ -582,6 +582,11 @@ fi
 for development_path in "${development_paths[@]}"; do
   if [ ! -d "$development_path" ]; then
     echo "Skipping missing development path: $development_path" >&2
+    continue
+  fi
+
+  if workflow_inherited_development_folder "$development_path"; then
+    echo "Skipping inherited template development folder: $development_path" >&2
     continue
   fi
 
