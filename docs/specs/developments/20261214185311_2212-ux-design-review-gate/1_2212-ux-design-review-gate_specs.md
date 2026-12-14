@@ -34,6 +34,10 @@ constraints here and are not reopened:
   This covers the Claude Code, Cursor, Codex and DSH review surfaces, in
   parity. The automated pull request reviewers (`pr-agent` and
   `local-ai-reviewer`) may report findings, but they do not decide the gate.
+  When the configured Step 7a reviewer is hosted (`coderabbit` or
+  `codex-github`), the agent conducting the session applies the gate and
+  records its result; the hosted service does not decide it (amendment decided
+  by Luis on 2026-12-14, option A).
 - **D2 (2A): A Fast Track change that touches the interface skips the screen
   and state mapping**, but its manifest and `:root` tokens are still reviewed
   when the diff touches the design tree or the interface.
@@ -53,7 +57,9 @@ Taken from earlier items:
   brief, consistent with #1389 and #2213).
 - **D7: A blocked gate result uses the existing review verdict.** It is a
   blocking finding labelled Blocked, so the review verdict is NEEDS REVISION.
-  No verdict is added and the Work Item Runner's protocol does not change.
+  No verdict is added and the Work Item Runner's handling of verdicts does not
+  change. The one change to its protocol is a paragraph in Step 7a of Protocol
+  91 that states D1's hosted-reviewer rule (same amendment).
   It holds readiness like any blocking finding, following the release rule
   #2213 D10 set for Blocked.
 
@@ -250,7 +256,9 @@ no new finding, label or severity rule applies.
   does not satisfy the gate.
 - **BR13: Every internal review surface states the same rules.** The plan
   review and code review surfaces for Claude Code, Cursor, Codex and DSH point
-  at the one gate text in the review contract.
+  at the one gate text in the review contract. For a hosted Step 7a reviewer,
+  Step 7a of Protocol 91 tells the agent conducting the session to apply it
+  (D1).
 
 ### Plan review: what the gate does
 
@@ -397,6 +405,9 @@ example mockup.
 - [ ] AC13: No capture, comparison or new verification tooling is added, no
   review verdict is added, and the workflow test suites that passed before
   this change still pass.
+- [ ] AC14: Step 7a of Protocol 91 says that when the configured reviewer is
+  hosted, the agent conducting the session applies the gate and records its
+  result.
 
 ## Brief Coverage
 
@@ -431,7 +442,7 @@ example mockup.
 | O8 | AC7, AC8, BR11, D6, D7 |
 | O9 | AC13, BR9, D5 |
 | O10 | AC10, BR1, D4 |
-| O11 | AC12, BR13 |
+| O11 | AC12, AC14, BR13 |
 | O12 | Dependencies and Related Items |
 
 No objective is deferred.
