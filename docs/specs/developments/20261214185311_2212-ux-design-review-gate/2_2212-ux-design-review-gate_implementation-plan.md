@@ -12,7 +12,8 @@ reference check) and #2211 (design opt-in block), all merged.
 **Approach**: Documentation and agent-surface work plus one parity suite.
 `REVIEW.md` gains one gate section that holds the rules and the spec's two
 decision tables. The two review checklists and every internal plan review and
-code review surface point at it. No new workflow script, parser or capture
+code review surface point at it, and Protocol 91 Step 7a gains one paragraph for
+hosted reviewers (P6). No new workflow script, parser or capture
 tool: the gate calls `design-reference-check.sh` and
 `mockup-manifest-verify.sh` as they are.
 
@@ -37,14 +38,21 @@ design mapping and the gate does nothing on the template's own reviews.
 
 The spec's D1 to D11 and BR1 to BR13 are inputs to this plan and are not
 restated or reopened here. **Decisiones 1A, 2A y 3A decididas por Luis el
-2026-12-14** (spec D1 to D3). D8 to D11 stand as merged.
+2026-12-14** (spec D1 to D3). D8 to D11 stand as merged. D1, D7, BR13 and
+AC14 are read as amended by the spec amendment (#2329), which merges before
+this plan is implemented.
 
 **Reviewer hosted: aplica el gate el agente que conduce la sesión, decidido
 por Luis el 2026-12-14 (opción A).** It governs the Step 7a passes whose
 configured reviewer is hosted (`coderabbit` or `codex-github`), for plan and
 implementation pull requests. It is consistent with D1: the hosted service
 may report findings, and the agent conducting the session applies the gate and
-records the gate result. P1 places the rule.
+records the gate result. P1 places the rule and P6 puts it on the dispatch
+path.
+
+Párrafo en Protocol 91 Step 7a y enmienda de spec (reviewer hosted: aplica el
+gate el agente que conduce la sesión) autorizados por Luis el 2026-12-14
+(opción A), ciclo 5 de Step 7a.
 
 ---
 
@@ -75,7 +83,7 @@ Both review checklists get one bullet that links to the section. The Code
 Review Checklist bullet sits in the checklist's introduction, above
 `### Pass 1: Spec Compliance`, and says that every pass evaluates the gate at
 the commit it reviews. That satisfies BR2 when a trivial fix restarts Pass 2
-only, without changing Protocol 91.
+only, without changing how Protocol 91 restarts passes.
 
 ### P2 — Reading the evidence
 
@@ -204,6 +212,27 @@ gate:
 The Files to modify table lists the surfaces. Codex and DSH share one copy
 through the `.agents/skills/` symlinks (V5).
 
+### P6 — Protocol 91 Step 7a: the hosted-reviewer paragraph
+
+A hosted reviewer is dispatched straight from Protocol 91 and never reads a
+wrapper surface, so the instruction to the session agent goes on the dispatch
+path. This paragraph is added at the end of "Reviewer dispatch map", just
+above "### Branch-type detection" (V14), with no other change to the protocol:
+
+```markdown
+**UX/design gate with a hosted reviewer**: in a repository opted in to the
+HTML Mockup Framework, when a configured reviewer of a plan review or code
+review pass is hosted (`coderabbit` or `codex-github`), the agent conducting
+the session applies `REVIEW.md` → `UX/Design Gate (opted-in repositories)` on
+that pass and records `UX/design gate: <result>` in the Step 7a summary
+comment. The hosted service does not decide the gate. A Blocked or blocking
+gate result makes the pass `NEEDS REVISION`, whatever the hosted verdict is.
+```
+
+It lands in the same pull request as the `REVIEW.md` section it names. The
+documentation-stage alignment check does not allow a protocol change in a spec
+or plan pull request.
+
 ---
 
 ## Files to modify
@@ -221,6 +250,7 @@ through the `.agents/skills/` symlinks (V5).
 | `.codex/skills/workflow-code-reviewer/SKILL.md` | P5 paragraph |
 | `docs/workflow/development-workflow/protocols/02-review-implementation-plan-protocol.md` | P5 paragraph |
 | `docs/workflow/development-workflow/protocols/03-review-implementation-protocol.md` | P5 paragraph |
+| `docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md` | The P6 paragraph |
 | `docs/workflow/development-workflow/mockup-framework.md` | New `### UX/design gate` subsection after "Smoke and design review": one short description and a link to `REVIEW.md` |
 | `scripts/development-workflow/tests/test-design-review-gate-parity.sh` | New suite (Testing Strategy) |
 | `changelog.d/2212.added.ux-design-review-gate.md` | New fragment |
@@ -233,7 +263,7 @@ Cross-cutting checklist targets that do not change:
 | `02-generate-implementation-plan-protocol.md`, both `tech-lead.md` agents, `workflow-plan-writer` skill | #2209 already requires the mapping at plan authoring; no authoring rule changes |
 | `.agents/skills/code-review/SKILL.md` | An alias that follows the `workflow-code-reviewer` skill (V2) |
 | `.claude/commands/code-review.md` | A general pull request command that never reads `REVIEW.md` (V3); it is not a Step 7a surface |
-| Protocol 91, design review and smoke surfaces, `.ai-dev-workflow.yaml`, CI workflows, `sync-manifest.yaml`, checkpoint policy, the two design scripts | Out of the spec's scope; the existing sync entries already carry every framework file above (V8) |
+| Design review and smoke surfaces, `.ai-dev-workflow.yaml`, CI workflows, `sync-manifest.yaml`, checkpoint policy, the two design scripts | Out of the spec's scope; the existing sync entries already carry every framework file above (V8) |
 
 ---
 
@@ -257,6 +287,7 @@ tree, so they reproduce only in a checkout of that revision.
 | V11 | `git grep -n -e "^## Plan Review Checklist" -e "^## Code Review Checklist" 0100f797 -- REVIEW.md` | The two checklists that get a bullet, at lines 149 and 292 |
 | V12 | `git grep -n -i "design mapping" 0100f797 -- docs/workflow/development-workflow/protocols/03-implement-development-protocol.md .claude/agents/developer.md` | No match (exit 1) |
 | V13 | In a disposable opted-in repository built from `template/design-scaffold/`, add a `.gitignore` entry for `design/mockups/local-only/`, commit, put a broken `mockup-manifest.js` there, then run `git status --porcelain` and the tree verification, in place and in a detached checkout | `git status` prints nothing; in place `TREE_RESULT=does_not_conform` with `MANIFEST_COUNT=2`; detached `conforms` with `MANIFEST_COUNT=1` |
+| V14 | `git grep -n -e "^### Reviewer dispatch map" -e "^### Branch-type detection" 0100f797 -- docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md` | Two matches, lines 2596 and 2646: the P6 insertion point |
 
 ---
 
@@ -289,7 +320,7 @@ The changes in Files to modify, following P1 to P5.
 | Required next action | Blocked and blocking findings: NEEDS REVISION until a later review reads the design at the new commit. Important: the contract's severity rule. No UI change and Passed: the rest of the review decides |
 | Row order and precedence | The spec's two ordered tables and its result order, copied into `REVIEW.md` |
 | Missing or malformed input | P2: any check that cannot run, a checkout that cannot be made, a stale or unclean reference result, an unlisted answer or missing answer key, or a failed opt-in read is Blocked. P3: an item identity or type that cannot be read is never read as mockup-only or as expecting no documents |
-| Mirror surfaces | The P5 files; `mockup-framework.md`; the parity suite |
+| Mirror surfaces | The P5 files; Protocol 91 (P6); `mockup-framework.md`; the parity suite |
 | Examples | The smoke test runbook's cases |
 
 ---
@@ -309,6 +340,8 @@ AC12). Coverage intent:
 - Every P5 surface carries the pointer paragraph's section name, helper name,
   output line and not-opted-in clause.
 - The two `.agents/skills/` symlinks resolve to the `.codex` copies.
+- Protocol 91 has the P6 paragraph inside "Reviewer dispatch map", with both
+  hosted reviewer names, the section name and the output line (AC14).
 - `mockup-framework.md` has its subsection.
 
 The volume is proportionate: a token check over the surfaces AC12 names. It
@@ -354,7 +387,7 @@ None. The runbook builds its own disposable repository.
 
 | Risk | Likelihood | Impact | Mitigation |
 | --- | --- | --- | --- |
-| A session with a hosted Step 7a reviewer never opens the gate section, because Protocol 91 is unchanged (spec D7) | Medium | Medium | `REVIEW.md` is the normalization layer for every pre-PR gate, and both review wrapper protocols carry the pointer. The template configures no hosted Step 7a reviewer (V9). If this proves weak, a Protocol 91 pointer is a separate owner decision |
+| A session with a hosted Step 7a reviewer skips the P6 paragraph, which is an instruction and not a script check | Low | Medium | It sits on the dispatch path, the parity suite keeps it there, and the Step 7a summary comment shows whether the gate line is present. The template configures no hosted Step 7a reviewer (V9) |
 | Automated reviewers read the section and start deciding the gate | Medium | Low | The section's first item addresses them (P1) |
 | Product repositories in `workflow_hub` receive `REVIEW.md` without the scripts | Low | Low | The commands run from `<tool-root>` against the artifact repository (P2) |
 
@@ -365,7 +398,8 @@ None. The runbook builds its own disposable repository.
 1. Add the gate section and the checklist bullets to `REVIEW.md` (P1 to P4);
    copy the three tables from the spec and compare them row by row.
 2. Add the P5 paragraph to each surface in Files to modify.
-3. Add the `mockup-framework.md` subsection.
+3. Add the `mockup-framework.md` subsection and the P6 paragraph in Protocol
+   91.
 4. Write the parity suite, run it, and record the planted-violation proofs.
 5. Add `changelog.d/2212.added.ux-design-review-gate.md`:
 
