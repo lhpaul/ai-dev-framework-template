@@ -443,7 +443,7 @@ open_implementation_pr_metadata() {
   while IFS=$'\t' read -r number head labels; do
     [ -n "$head" ] || continue
     case "$head" in
-      feature/"$slug"|fix/"$slug"|refactor/"$slug"|hotfix/"$slug")
+      feature/"$slug"|feat/"$slug"|fix/"$slug"|refactor/"$slug"|hotfix/"$slug")
         print_kv PR_NUMBER "$number"
         print_kv PR_BRANCH "$head"
         print_kv PR_LABELS "$labels"
@@ -451,7 +451,7 @@ open_implementation_pr_metadata() {
         ;;
     esac
     if [ -n "$issue_number" ] \
-      && printf '%s\n' "$head" | grep -qE "^(feature|fix|refactor|hotfix)/([A-Z][A-Z0-9]*-)?${issue_number}-${slug_core_ere}$"; then
+      && printf '%s\n' "$head" | grep -qE "^(feature|feat|fix|refactor|hotfix)/([A-Z][A-Z0-9]*-)?${issue_number}-${slug_core_ere}$"; then
       print_kv PR_NUMBER "$number"
       print_kv PR_BRANCH "$head"
       print_kv PR_LABELS "$labels"

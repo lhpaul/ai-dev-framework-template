@@ -1291,14 +1291,14 @@ class Fixture(unittest.TestCase):
     def test_merged_implementation_reconciles_stale_backlog(self):
         development=self.artifact();slug=Path(development).name.split('_',1)[1]
         for status in ('Backlog','Plan Ready'):
-            for prefix in ('feature','fix','hotfix'):
+            for prefix in ('feature','feat','fix','hotfix'):
                 self.reset(active=1,statuses={'1':status},mergedHeads=[prefix+'/'+slug])
                 report=self.scan();row=report['classification'][0]
                 self.assertTrue(report['fullyRead'][0]['implementationMerged'])
                 self.assertEqual(row['category'],'HELD');self.assertEqual(row['action'],'reconcile-tracker')
                 self.assertFalse(report['recommendedCommand']);self.assertEqual(self.ledger()['graphql'],2)
                 closed=[call[-1] for call in self.ledger()['calls'] if 'pulls?state=closed' in call[-1]]
-                self.assertTrue(all('&head=fixture:' in endpoint for endpoint in closed));self.assertLessEqual(len(closed),3)
+                self.assertTrue(all('&head=fixture:' in endpoint for endpoint in closed));self.assertLessEqual(len(closed),4)  # feature, feat, fix, hotfix
         # Active branch/current PR evidence still takes precedence over retained merges.
         self.env['SCAN_FIXTURE_BRANCH']='fix/1-fixture'
         self.reset(active=1,mergedHeads=['fix/'+slug]);report=self.scan()

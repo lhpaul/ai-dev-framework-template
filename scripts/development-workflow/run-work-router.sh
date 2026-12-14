@@ -601,7 +601,7 @@ resolve_token() {
 
   # --- Branch token: known workflow branch prefix patterns ---
   case "$token" in
-    feature/*|fix/*|refactor/*|hotfix/*|spec/*|implementation-plan/*|plan/*)
+    feature/*|feat/*|fix/*|refactor/*|hotfix/*|spec/*|implementation-plan/*|plan/*)
       # Verify the branch exists locally or on the remote before accepting it.
       if git show-ref --verify --quiet "refs/remotes/origin/$token" 2>/dev/null || \
          git show-ref --verify --quiet "refs/heads/$token" 2>/dev/null; then

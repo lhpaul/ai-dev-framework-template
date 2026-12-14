@@ -374,7 +374,7 @@ Prints a compact snapshot of the repository's workflow-related state.
 What it does:
 
 - Shows `git status --short --branch`
-- Lists workflow branches (`spec/`, `implementation-plan/`, `feature/`, `refactor/`, `fix/`, `hotfix/`, `release/`)
+- Lists workflow branches (`spec/`, `implementation-plan/`, `feature/`, `feat/`, `refactor/`, `fix/`, `hotfix/`, `release/`)
 - Lists active git worktrees
 - Lists directories under `docs/specs/developments/` if they exist
 - Lists open pull requests, labels, and check summaries when `gh` is available
@@ -677,6 +677,12 @@ It accepts supported workflow prefixes with bare numeric tracker identifiers and
 rejects #, ?, ^, ~, :, backslash, and spaces with a compliant replacement
 example. It does not replace Git ref-format validation; it enforces the
 repository workflow convention before guarded creation and PR paths continue.
+
+New branches use `feature/`. A new `feat/` name exits `2` and names `feature/`;
+`--existing` accepts `feat/` for a branch that already exists.
+`validate-branch-reuse.sh` and `run-nested-artifact-guard.sh` pass it after
+confirming the branch exists, and report their own verification failure when a
+ref cannot be read.
 
 ### `run-nested-artifact-guard.sh`
 

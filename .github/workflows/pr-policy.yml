@@ -97,7 +97,7 @@ jobs:
           # are subject to implementation PR policy. Default covers the four standard
           # implementation prefixes. Branches outside this list always pass the guard
           # and never receive implementation-only regression labels.
-          IN_SCOPE_PREFIXES: "feature/ fix/ refactor/ hotfix/"
+          IN_SCOPE_PREFIXES: "feature/ feat/ fix/ refactor/ hotfix/"
         run: |
           set -euo pipefail
 

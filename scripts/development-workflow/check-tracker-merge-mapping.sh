@@ -100,7 +100,7 @@ expected_merge_status() {
   workflow_tracker_status_for_event merged "$stage"
 }
 
-for prefix in spec implementation-plan feature fix refactor hotfix; do
+for prefix in spec implementation-plan feature feat fix refactor hotfix; do
   if ! expected="$(expected_merge_status "$prefix")" || [ -z "$expected" ]; then
     echo "ERROR: canonical mapping has no merged status for branch '$prefix/*'"
     ERRORS=$((ERRORS + 1))

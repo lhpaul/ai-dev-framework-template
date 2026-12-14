@@ -93,7 +93,12 @@ if [ "$issue" -le 0 ]; then
 fi
 
 script_dir="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
-"$script_dir/validate-workflow-branch-name.sh" "$branch"
+# A feat/ name is accepted only for a branch that already exists (#2146); its
+# syntax is checked here and its existence once the refs have been read.
+case "$branch" in
+  feat/*) "$script_dir/validate-workflow-branch-name.sh" --existing "$branch" ;;
+  *) "$script_dir/validate-workflow-branch-name.sh" "$branch" ;;
+esac
 
 if ! git check-ref-format --branch "$branch" >/dev/null 2>&1; then
   printf 'ERROR: invalid workflow branch name: %s\n' "$branch" >&2
@@ -265,6 +270,16 @@ for ref_status in \
     exit "$exit_code"
   fi
 done
+
+# Confirmed absent (both reads succeeded above): a new feat/ name, so let the
+# validator reject it.
+case "$branch" in
+  feat/*)
+    if [ "$local_candidate_status" -ne 0 ] && [ "$remote_candidate_status" -ne 0 ]; then
+      "$script_dir/validate-workflow-branch-name.sh" "$branch"
+    fi
+    ;;
+esac
 
 if [ "$remote_base_status" -eq 0 ]; then
   base_source="remote"
