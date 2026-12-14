@@ -727,6 +727,16 @@ run_test "linear_single_scope" "LEA-233" "$(kv RESOLVED_SCOPE "$out")"
 run_test "linear_single_redirect" "/run-item LEA-233" "$(kv REDIRECT_COMMAND "$out")"
 run_test "linear_single_deferred" "yes" "$(kv TRACKER_READ_DEFERRED "$out")"
 run_test "linear_single_json_deferred" "true" "$(json_field trackerReadDeferred "$out")"
+
+# A ./-prefixed Linear target redirects with the
+# normalized identifier, and a bare ./ stays an explicit unresolvable target.
+out="$(linear_run "$LINEAR_CONFIG" ./LEA-233 --json)"
+run_test "linear_dotslash_mode" "redirect_item" "$(kv MODE "$out")"
+run_test "linear_dotslash_scope" "LEA-233" "$(kv RESOLVED_SCOPE "$out")"
+run_test "linear_dotslash_redirect" "/run-item LEA-233" "$(kv REDIRECT_COMMAND "$out")"
+out="$(linear_run "$LINEAR_CONFIG" ./ --json)"
+run_test "bare_dotslash_mode" "ambiguous" "$(kv MODE "$out")"
+run_test_contains "bare_dotslash_stop_reason" "could not be resolved" "$(kv STOP_REASON "$out")"
 run_test "linear_single_makes_no_tracker_probe" "0" \
   "$(grep -c '^gh \(issue\|pr\) view' "$CALL_LOG" || true)" # workflow-shell-guard: allow SH001 - grep -c exits 1 on a zero count
 

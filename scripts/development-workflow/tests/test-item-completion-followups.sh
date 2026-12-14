@@ -244,10 +244,10 @@ git -C "$repo" switch -q fix/1331-followups
 # Linear follow-up identifiers (#2221): <TEAM>-<number> is accepted beside GitHub numbers.
 export MOCK_PR_BODY=$'Fixes the thing.\n\nCloses #1331\nSee also LEA-124 (deferred).'
 export MOCK_PR_COMMITS=''
-out="$(check --pr 7 --followup LEA-123=fixed --followup LEA-124=deferred --followup 1895=deferred)"
+out="$(check --pr 7 --followup LEA-123=fixed --followup LEA-124=deferred --followup-observed-state LEA-124=Backlog --followup 1895=deferred)"
 expect_status "linear_and_github_dispositions_pass" 0 "$out"
 expect_row "linear_fixed_enumerated" "| followup.LEA-123 | verified | fixed in this PR; eligible to close on merge; closing keyword absent |" "$out"
-expect_row "linear_deferred_enumerated" "| followup.LEA-124 | verified | deferred to future PR; Linear follow-up, tracker state not read; not closed by PR (closing keyword absent) |" "$out"
+expect_row "linear_deferred_enumerated" "| followup.LEA-124 | verified | deferred to future PR; Linear follow-up, observed status=Backlog; not closed by PR (closing keyword absent) |" "$out"
 expect_row "github_row_unchanged_beside_linear" "| followup.#1895 | verified | deferred to future PR; open; not closed by PR (closing keyword absent) |" "$out"
 
 # Planted violation: PR body or a commit message closes a deferred Linear follow-up.
@@ -265,8 +265,75 @@ export MOCK_PR_COMMITS=''
 
 # A longer Linear number sharing the prefix, and a fenced example, are not matches.
 export MOCK_PR_BODY=$'Closes LEA-1245\n```\nCloses LEA-124\n```'
-out="$(check --pr 7 --followup LEA-124=deferred)"
+out="$(check --pr 7 --followup LEA-124=deferred --followup-observed-state LEA-124=Todo)"
 expect_status "linear_longer_number_and_fence_not_matched" 0 "$out"
+
+# A deferred Linear follow-up
+# verifies only with a recognized open status read through the Linear MCP.
+export MOCK_PR_BODY='See LEA-124 later.'
+out="$(check --pr 7 --followup LEA-124=deferred)"
+expect_status "linear_missing_status_fails_closed" 1 "$out"
+expect_row "linear_missing_status_row" "| followup.LEA-124 | unavailable_required | deferred; Linear follow-up; status not observed;" "$out"
+for terminal in Done Canceled Cancelled Merged released duplicate Completed " Done "; do
+  out="$(check --pr 7 --followup LEA-124=deferred --followup-observed-state "LEA-124=$terminal")"
+  expect_status "linear_terminal_status_blocks: $terminal" 1 "$out"
+  expect_row "linear_terminal_status_row: $terminal" "| followup.LEA-124 | discrepancy | deferred but observed status=$terminal; must remain open |" "$out"
+done
+for unknown in Shipped Archived "Won't Do"; do
+  out="$(check --pr 7 --followup LEA-124=deferred --followup-observed-state "LEA-124=$unknown")"
+  expect_status "linear_unknown_status_fails_closed: $unknown" 1 "$out"
+  expect_row "linear_unknown_status_row: $unknown" "| followup.LEA-124 | unavailable_required | deferred; observed status=$unknown is not a recognized" "$out"
+done
+for open_status in "Plan Ready" "In Development" started unstarted " backlog "; do
+  out="$(check --pr 7 --followup LEA-124=deferred --followup-observed-state "LEA-124=$open_status")"
+  expect_status "linear_open_status_verifies: $open_status" 0 "$out"
+  expect_row "linear_open_status_row: $open_status" "| followup.LEA-124 | verified | deferred to future PR; Linear follow-up, observed status=" "$out"
+done
+# Repeated statuses fail closed: any terminal one wins, whatever the order, and
+# differing open statuses are not resolved by order.
+for pair in "Backlog Done" "Done Backlog"; do
+  first="${pair% *}"; second="${pair#* }"
+  out="$(check --pr 7 --followup LEA-124=deferred --followup-observed-state "LEA-124=$first" --followup-observed-state "LEA-124=$second")"
+  expect_status "linear_repeated_terminal_wins: $pair" 1 "$out"
+  expect_row "linear_repeated_terminal_row: $pair" "| followup.LEA-124 | discrepancy | deferred but observed status=Done; must remain open |" "$out"
+done
+out="$(check --pr 7 --followup LEA-124=deferred --followup-observed-state LEA-124=Backlog --followup-observed-state LEA-124=Started)"
+expect_status "linear_conflicting_open_statuses_fail_closed" 1 "$out"
+expect_row "linear_conflicting_open_statuses_row" "| followup.LEA-124 | unavailable_required | deferred; observed status=Backlog / Started (conflicting) is not a recognized" "$out"
+out="$(check --pr 7 --followup LEA-124=deferred --followup-observed-state LEA-124=Todo --followup-observed-state LEA-124=Todo)"
+expect_status "linear_repeated_same_status_verifies" 0 "$out"
+out="$(check --pr 7 --followup LEA-124=deferred --followup-observed-state LEA-124=Backlog --followup-observed-state "LEA-124= backlog ")"
+expect_status "linear_repeated_status_case_and_padding_verifies" 0 "$out"
+out="$(check --pr 7 --followup LEA-124=deferred --followup-observed-state LEA-124=Todo --followup-observed-state LEA-124=Started --followup-observed-state LEA-124=Backlog)"
+expect_row "linear_three_conflicting_statuses_row" "| followup.LEA-124 | unavailable_required | deferred; observed status=Todo / Started (conflicting) is not a recognized" "$out"
+# A pipe in a status cannot break the table row.
+out="$(check --pr 7 --followup LEA-124=deferred --followup-observed-state "LEA-124=Won't|Do")"
+expect_status "linear_pipe_status_fails_closed" 1 "$out"
+expect_row "linear_pipe_status_row" "| followup.LEA-124 | unavailable_required | deferred; observed status=Won't\\|Do is not a recognized" "$out"
+# The status of another follow-up does not stand in for this one.
+out="$(check --pr 7 --followup LEA-124=deferred --followup-observed-state LEA-125=Todo)"
+expect_status "linear_other_id_status_not_used" 1 "$out"
+# Every Linear magic word closes it, even with an open status.
+for body in 'Completes LEA-124' 'completed LEA-124' 'Completing LEA-124' 'Fixes: LEA-124' 'fixing LEA-124' 'Closing LEA-124' 'resolving LEA-124' 'Resolves:LEA-124'; do
+  export MOCK_PR_BODY="$body"
+  out="$(check --pr 7 --followup LEA-124=deferred --followup-observed-state LEA-124=Todo)"
+  expect_status "linear_magic_word_blocks: $body" 1 "$out"
+  expect_row "linear_magic_word_row: $body" "| followup.LEA-124 | discrepancy | deferred but PR title, body or commit messages close it with a closing keyword |" "$out"
+done
+for body in 'Completes LEA-1245' 'Incomplete LEA-124' 'See LEA-124 for completing work'; do
+  export MOCK_PR_BODY="$body"
+  out="$(check --pr 7 --followup LEA-124=deferred --followup-observed-state LEA-124=Todo)"
+  expect_status "linear_magic_word_not_matched: $body" 0 "$out"
+done
+# A closing keyword still wins over an open status.
+export MOCK_PR_BODY='Closes LEA-124'
+out="$(check --pr 7 --followup LEA-124=deferred --followup-observed-state LEA-124=Todo)"
+expect_status "linear_keyword_beats_open_status" 1 "$out"
+for bad in LEA-124 LEA-124= "LEA-124=  " lea-124=Todo 124=Todo =Todo; do
+  out="$(check --pr 7 --followup-observed-state "$bad")"
+  expect_status "malformed_observed_state_rejected: $bad" 64 "$out"
+done
+export MOCK_PR_BODY=$'Closes LEA-1245\n```\nCloses LEA-124\n```'
 
 # A Linear deferred follow-up cannot be proven without the PR text.
 out="$(check --followup LEA-124=deferred)"

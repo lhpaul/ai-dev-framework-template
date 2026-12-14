@@ -837,8 +837,10 @@ What it does:
 - Records each filed follow-up issue's disposition through repeatable
   `--followup <issue|LINEAR-ID>=<fixed|deferred>` (#1331, Linear IDs such as
   `LEA-123` #2221): `deferred` issues must be open and not closed by the PR body;
-  `fixed` issues are listed as eligible to close. Linear state is not read, only
-  the closing-keyword check applies.
+  `fixed` issues are listed as eligible to close. A deferred Linear follow-up
+  also needs `--followup-observed-state <LINEAR-ID>=<status>` read through the
+  Linear MCP: only a recognized open status verifies it, a terminal one is a
+  `discrepancy`, and a missing or unrecognized one is `unavailable_required`.
 - Exits non-zero for any `discrepancy` or `unavailable_required` result.
 
 Use this when:
