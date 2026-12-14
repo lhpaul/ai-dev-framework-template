@@ -473,7 +473,9 @@ reviewer's context bundle carries) that the failing review saw.
 
 An explicit `--retry-local-review-head <full-lowercase-sha>` can request a fresh
 configured local review after infrastructure repair or publication of relevant
-proof for recorded findings. It never supplies a clean verdict itself.
+proof for recorded findings. A recorded `local_finding_unconfirmed` escalation
+(a finding the confirmation pass could not reproduce) does not block the retry.
+It never supplies a clean verdict itself.
 
 Each explicit retry reserves `local_review_retry_attempt: {id, head_sha, run_id}`
 in the existing v1 history before any platform dispatch. The UUID is new for

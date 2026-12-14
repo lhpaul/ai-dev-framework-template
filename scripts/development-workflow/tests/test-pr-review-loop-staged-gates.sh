@@ -1909,6 +1909,40 @@ run_test "2093_history_preserved" unknown \
   "$(printf '%s' "$_2093_history" | jq -r '.entries[0].platform_results[0].result')"
 unset _2093_history _2093_payload _2093_case _2093_expected
 
+# #2251: an unconfirmed local finding carries no confirmed verdict, so it must
+# not spend the head's explicit retry. History: the unconfirmed escalation, then
+# the failed_for_head refusal it caused.
+_2251_history="$(jq -cn --arg head "$_1656_guard_head" '{
+  schema:"reviewer_loop_history.v1", entries:[
+    {iteration:1, head_sha:$head, classification_head:$head,
+     result:"escalate", reason:"local_finding_unconfirmed",
+     local_second_pass_failed_head:$head},
+    {iteration:2, head_sha:$head, classification_head:$head,
+     result:"escalate", reason:"failed_for_head",
+     local_second_pass_failed_head:$head}]
+}')"
+_1656_reset_guard_globals
+_1656_guard_hist_payload="$_2251_history"
+retry_local_review_head="$_1656_guard_head"
+reviewer_loop_local_retry_allowed "$_2251_history" "$_1656_guard_head" && _st=0 || _st=1
+run_test "2251_unconfirmed_retry_allowed" "0" "$_st"
+if [ "$_st" -eq 0 ]; then
+  local_review_retry_head_record="$_1656_guard_head"
+  # shellcheck disable=SC2034 # Read by the sourced production second-pass guard.
+  local_review_retry_attempt_json="$(jq -cn --arg head "$_1656_guard_head" '{id:"00000000-0000-4000-8000-000000000004",head_sha:$head,run_id:"run-synthetic"}')"
+fi
+reviewer_loop_second_local_pass_before_ready_gate 1693 && _st=0 || _st=$?
+run_test "2251_unconfirmed_retry_proceeds" "0" "$_st"
+run_test "2251_unconfirmed_retry_dispatches" "1" "$local_second_pass"
+run_test "2251_unconfirmed_retry_reason" "explicit_retry" "$local_second_pass_reason"
+# Another reason on the same head still refuses the retry.
+reviewer_loop_local_retry_allowed \
+  "$(printf '%s' "$_2251_history" | jq '.entries[0].reason="synthetic_other"')" \
+  "$_1656_guard_head" && _st=0 || _st=1
+run_test "2251_other_reason_still_refused" "1" "$_st"
+retry_local_review_head=""
+unset _2251_history
+
 # #2153: when the draft dispatch already re-ran the local reviewer and the round
 # holds a clean evaluation of the current head, the explicit retry is consumed
 # at the ready gate and no identical second pass is dispatched.
