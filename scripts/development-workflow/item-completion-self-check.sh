@@ -36,7 +36,8 @@ without --pr, are unavailable_required. <issue> is a GitHub issue number or a
 Linear issue identifier (<TEAM>-<number>, for example LEA-123); malformed
 values are rejected. A Linear follow-up is not a GitHub issue, so gh cannot read
 its state: a deferred Linear follow-up is checked for a Linear magic word
-(close, fix, resolve and complete forms, including -ing and a ':' separator) in the
+(close, fix, resolve, complete and implement forms and "linear issue", with
+a ':' separator, lists and issue URLs) in the
 PR title, body or commit messages (discrepancy when present) and needs its
 status read through the Linear MCP as --followup-observed-state LEA-999=<status>. A terminal status (Merged, Released, Done,
 Canceled, Cancelled, Duplicate, Closed, Completed) is a discrepancy. Only a
@@ -1209,15 +1210,20 @@ if [ "${#followups[@]}" -gt 0 ]; then
             # Linear identifiers (<TEAM>-<number>) are not tied to a repository,
             # so a closing keyword followed by one counts as written. Emitted
             # upper-cased to match the --followup spelling. Every Linear magic
-            # word counts, including the complete and -ing forms and a ':'
-            # separator.
+            # word counts, a ':' separator too, and one word can close a list of
+            # issues ("Fixes LEA-1, LEA-2 and LEA-3"), written as identifiers or
+            # issue URLs.
+            l_words='close[sd]?|closing|fix(e[sd])?|fixing|resolve[sd]?|resolving|complete[sd]?|completing|implement(s|ed|ing)?|linear[[:space:]]+issue'
+            l_id='[A-Za-z][A-Za-z0-9]*-[0-9]+'
+            l_next="([[:space:]]*,[[:space:]]*(and[[:space:]]+|&[[:space:]]*)?|[[:space:]]+and[[:space:]]+|[[:space:]]*&[[:space:]]*)${l_id}"
             for l_src in "$followup_text_title_body" "$followup_text_commits"; do
-              l_stripped="$(printf '%s' "$l_src" | strip_fenced_pr_body_blocks)" || exit 1
+              l_stripped="$(printf '%s' "$l_src" | strip_fenced_pr_body_blocks \
+                | sed -E 's#<?https://linear\.app/[^/[:space:]]+/issue/([A-Za-z][A-Za-z0-9]*-[0-9]+)(/[^[:space:],>)]*)?>?#\1#g')" || exit 1
               l_status=0
-              l_hits="$(printf '%s' "$l_stripped" | grep -ioE "(^|[^[:alnum:]_])(close[sd]?|closing|fix(e[sd])?|fixing|resolve[sd]?|resolving|complete[sd]?|completing)[[:space:]:]+(issue[[:space:]]+)?[A-Za-z][A-Za-z0-9]*-[0-9]+")" || l_status=$?
+              l_hits="$(printf '%s' "$l_stripped" | grep -ioE "(^|[^[:alnum:]_])(${l_words})[[:space:]:]+(issues?[[:space:]]+)?${l_id}(${l_next})*")" || l_status=$?
               [ "$l_status" -le 1 ] || exit 1
               if [ -n "$l_hits" ]; then
-                printf '%s\n' "$l_hits" | grep -oE '[A-Za-z][A-Za-z0-9]*-[0-9]+$' | tr '[:lower:]' '[:upper:]' || exit 1
+                printf '%s\n' "$l_hits" | grep -oE "$l_id" | tr '[:lower:]' '[:upper:]' || exit 1
               fi
             done
           }

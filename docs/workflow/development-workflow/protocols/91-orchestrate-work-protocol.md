@@ -362,9 +362,9 @@ Terminal: `Merged`, `Released`, `Done`, `Canceled`, `Cancelled`, `Duplicate`,
 `Closed`, `Completed`. Anything else (possibly a custom terminal status) is
 never assumed open. The option may repeat: a terminal status wins whatever the
 order, and differing non-terminal statuses are conflicting. For a Linear
-follow-up the closing-keyword scan also covers every Linear magic word,
-including the `complete` and `-ing` forms and a `:` separator
-(`Fixes: LEA-1`).
+follow-up the closing-keyword scan covers every Linear magic word (the
+`close`, `fix`, `resolve`, `complete` and `implement` forms and `linear issue`),
+a `:` separator (`Fixes: LEA-1`), lists (`Closes LEA-1, LEA-2`) and issue URLs.
 
 Every claimed surface in the summary must be `verified`, `not_applicable`, or
 `unavailable_*` with a reason in that section. Use flags that match the state

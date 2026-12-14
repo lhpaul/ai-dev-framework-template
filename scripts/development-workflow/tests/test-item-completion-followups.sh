@@ -314,13 +314,19 @@ expect_row "linear_pipe_status_row" "| followup.LEA-124 | unavailable_required |
 out="$(check --pr 7 --followup LEA-124=deferred --followup-observed-state LEA-125=Todo)"
 expect_status "linear_other_id_status_not_used" 1 "$out"
 # Every Linear magic word closes it, even with an open status.
-for body in 'Completes LEA-124' 'completed LEA-124' 'Completing LEA-124' 'Fixes: LEA-124' 'fixing LEA-124' 'Closing LEA-124' 'resolving LEA-124' 'Resolves:LEA-124'; do
+for body in 'Completes LEA-124' 'completed LEA-124' 'Completing LEA-124' 'Fixes: LEA-124' 'fixing LEA-124' 'Closing LEA-124' 'resolving LEA-124' 'Resolves:LEA-124' \
+  'Implements LEA-124' 'implement LEA-124' 'implemented LEA-124' 'Implementing LEA-124' 'Linear issue LEA-124' \
+  'Closes LEA-123, LEA-124' 'Fixes LEA-123, LEA-9, and LEA-124' 'Resolves LEA-123 and LEA-124' 'Closes LEA-123 & LEA-124' \
+  'Fixes https://linear.app/acme/issue/LEA-124/some-title' 'Closes LEA-123, https://linear.app/acme/issue/LEA-124' \
+  'Fixes <https://linear.app/acme/issue/LEA-124/fix-utf-8>'; do
   export MOCK_PR_BODY="$body"
   out="$(check --pr 7 --followup LEA-124=deferred --followup-observed-state LEA-124=Todo)"
   expect_status "linear_magic_word_blocks: $body" 1 "$out"
   expect_row "linear_magic_word_row: $body" "| followup.LEA-124 | discrepancy | deferred but PR title, body or commit messages close it with a closing keyword |" "$out"
 done
-for body in 'Completes LEA-1245' 'Incomplete LEA-124' 'See LEA-124 for completing work'; do
+for body in 'Completes LEA-1245' 'Incomplete LEA-124' 'See LEA-124 for completing work' \
+  'Closes LEA-123. LEA-124 stays open' 'Fixes LEA-123, then revisit LEA-124' 'See https://linear.app/acme/issue/LEA-124' \
+  'Closes https://linear.app/acme/issue/LEA-123/follow-LEA-124'; do
   export MOCK_PR_BODY="$body"
   out="$(check --pr 7 --followup LEA-124=deferred --followup-observed-state LEA-124=Todo)"
   expect_status "linear_magic_word_not_matched: $body" 0 "$out"
