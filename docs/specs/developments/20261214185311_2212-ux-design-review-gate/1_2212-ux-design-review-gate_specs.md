@@ -115,8 +115,9 @@ is under review.
 2. For a feature or refactor, the reviewer reads the declarations and the
    mapping and runs the design reference check.
 3. The reviewer runs the manifest verification on the design tree.
-4. The reviewer judges whether the mapping is honoured, whether new or changed
-   states exist in the manifest and whether an unlisted screen changed.
+4. The reviewer judges whether new or changed states exist in the manifest
+   and, for a feature or refactor, whether the mapping is honoured and whether
+   an unlisted screen changed.
 5. The reviewer records the gate result and the findings.
 
 **Postconditions**: The gate result and its findings are part of the code
@@ -183,8 +184,8 @@ no new finding, label or severity rule applies.
 - **BR3: The change touches the interface** when the diff changes a file under
   the design root, when the item declares one or more screens, or when the
   change alters what a user sees or does. File names are a hint, not the rule.
-  An item that states no screen is affected but alters what a user sees is
-  judged under BR7.
+  An item that states no screen is affected but alters what a user sees or
+  does is judged under BR7.
 - **BR4: The declared set is read, never inferred.** It is the spec's design
   references, or the plan's own declarations for a refactor.
 - **BR5: Every declaration is mapped.** At plan review, each declared screen
@@ -239,7 +240,7 @@ Rows are evaluated in order; the first match decides.
 | 1 | Not opted in | Nothing; no result line |
 | 2 | Invalid design block, or the opt-in cannot be read (BR1) | Blocked |
 | 3 | The declarations or the design section cannot be read (a missing design section included), or the reference check cannot run (BR11) | Blocked; unlisted screens are still judged (BR7) |
-| 4 | The item states no screen is affected and the plan alters nothing a user sees | Result: No UI change |
+| 4 | The item states no screen is affected, and the plan maps none and alters nothing a user sees or does | Result: No UI change |
 | 5 | Anything else | Reference check, BR5, BR7, and BR11 for each declaration |
 
 ### Code review: what the gate does
@@ -267,8 +268,8 @@ The gate result is the first that applies.
 | --- | --- | --- |
 | Blocked | Any Blocked finding | NEEDS REVISION |
 | Findings | Any other gate finding | Follows the contract's existing severity rules |
-| Passed | The gate judged the change and found nothing | Decided by the rest of the review |
 | No UI change | Plan row 4, or code rows 3 and 6 | Decided by the rest of the review |
+| Passed | Any other case: the gate judged the change and found nothing | Decided by the rest of the review |
 
 ## Statuses / Enum Values
 
@@ -328,10 +329,11 @@ example mockup.
   declared screen and state has an implementation path and a task; a plan that
   omits the mapping of a declared `sign-in` / `invalid` gets a blocking
   finding.
-- [ ] AC3: A plan or an implementation that changes a screen no declaration
-  covers, and that the reviewer can name, gets a blocking finding; a shared
-  token or component change whose affected screens cannot be determined gets
-  an important finding.
+- [ ] AC3: On a feature or refactor, a plan or an implementation that changes
+  a screen no declaration covers, and that the reviewer can name, gets a
+  blocking finding, whether the change alters what a user sees or what a user
+  does; a shared token or component change whose affected screens cannot be
+  determined gets an important finding.
 - [ ] AC4: An implementation that lacks a declared change, or delivers it
   outside its mapped paths without documenting the deviation, gets a blocking
   finding.
