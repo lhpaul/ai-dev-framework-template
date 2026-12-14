@@ -50,9 +50,14 @@ ALIAS="$(new_repo alias git@github-work:lhpaul/ai-dev-framework-template.git)"
 number_of() {
   bash -c 'source "$1/workflow-lib.sh"; extract_github_issue_number "$2"' _ "$S" "$1/docs/specs/developments/$2"
 }
+MIRROR="$(new_repo mirror https://git.example.com/lhpaul/ai-dev-framework-template.git)"
+SSH_URL="$(new_repo sshurl ssh://git@github.com/lhpaul/ai-dev-framework-template.git)"
 check "consumer: inherited folder has no issue number" "" "$(number_of "$CONSUMER" "$INHERITED")"
 check "template: the same folder keeps its number" "$NUMBER" "$(number_of "$TEMPLATE" "$INHERITED")"
 check "template through an SSH alias keeps its number" "$NUMBER" "$(number_of "$ALIAS" "$INHERITED")"
+
+check "template through an ssh:// URL keeps its number" "$NUMBER" "$(number_of "$SSH_URL" "$INHERITED")"
+check "a same-named mirror on another host is a consumer" "" "$(number_of "$MIRROR" "$INHERITED")"
 
 OWN="20990101000000_${NUMBER}-own-work"
 mkdir -p "$CONSUMER/docs/specs/developments/$OWN"
@@ -97,6 +102,8 @@ PY
 }
 check "scan: inherited folder does not collide with own work" "$OWN spec=False duplicates=0" "$(scan "$CONSUMER")"
 check "scan: template still reads its folder" "$INHERITED spec=True duplicates=0" "$(scan "$TEMPLATE")"
+check "scan: template through an SSH alias reads its folder" "$INHERITED spec=True duplicates=0" "$(scan "$ALIAS")"
+check "scan: a same-named mirror ignores the folder" "none spec=None duplicates=0" "$(scan "$MIRROR")"
 mkdir -p "$CONSUMER/docs/specs/developments/20990102000000_${NUMBER}-second"
 check "scan: two own folders are reported, not fatal" "$OWN spec=False duplicates=2" "$(scan "$CONSUMER")"
 held="$(python3 -c '

@@ -4925,14 +4925,33 @@ _workflow_lowti_candidate_keys_json() {
 #
 # True when the origin remote of the repository holding <directory> is the
 # framework template itself. template.is_template is not used: a repository
-# created from the template inherits it. The host is ignored so SSH aliases work.
+# created from the template inherits it. The host must be GitHub or an SSH alias
+# (github.com-<name>, or a name without a dot), so a same-named mirror elsewhere
+# is not mistaken for the template.
 workflow_repo_is_framework_template() {
-  local remote
+  local remote host path
   remote="$(git -C "$1" config --get remote.origin.url 2>/dev/null | tr '[:upper:]' '[:lower:]')" || return 1
   remote="${remote%/}"
-  case "${remote%.git}" in
-    *[:/]lhpaul/ai-dev-framework-template) return 0 ;;
+  remote="${remote%.git}"
+  case "$remote" in
+    *://*)
+      host="${remote#*://}"
+      host="${host%%/*}"
+      path="${remote#*://*/}"
+      ;;
+    *:*)
+      host="${remote%%:*}"
+      path="${remote#*:}"
+      ;;
     *) return 1 ;;
+  esac
+  host="${host##*@}"
+  host="${host%%:*}"
+  [ "$path" = "lhpaul/ai-dev-framework-template" ] || return 1
+  case "$host" in
+    github.com | ssh.github.com | github.com-*) return 0 ;;
+    "" | *.* | */*) return 1 ;;
+    *) return 0 ;;
   esac
 }
 

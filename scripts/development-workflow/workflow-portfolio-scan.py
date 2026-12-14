@@ -267,7 +267,10 @@ def inherited_folder_names(root):
         return set()
     remote = subprocess.run(['git', 'config', '--get', 'remote.origin.url'], cwd=root, text=True,
                             capture_output=True).stdout.strip().lower().rstrip('/').removesuffix('.git')
-    if re.search(r'[:/]lhpaul/ai-dev-framework-template$', remote):
+    match = re.fullmatch(r'(?:[a-z+]+://(?:[^/@]*@)?([^/:]+)(?::[0-9]+)?/|(?:[^/@:]*@)?([^/:]+):)'
+                         r'lhpaul/ai-dev-framework-template', remote)
+    host = (match[1] or match[2]) if match else ''
+    if host and (host in ('github.com', 'ssh.github.com') or host.startswith('github.com-') or '.' not in host):
         return set()
     return {line for line in listing.read_text().splitlines() if line and not line.startswith('#')}
 
