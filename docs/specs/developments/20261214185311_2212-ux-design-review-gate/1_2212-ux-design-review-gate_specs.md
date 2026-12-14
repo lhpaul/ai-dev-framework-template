@@ -66,7 +66,8 @@ Derived by this spec from those sources, and open to override at spec review:
   or not the change under review introduced the failure.
 - **D10: An item whose path requires a spec or a plan is never treated as Fast
   Track because a document cannot be found.** A feature or refactor whose
-  declarations cannot be read is blocked.
+  declarations cannot be read is blocked. The mockup-only pull request is the
+  one feature pull request that expects neither (BR10).
 - **D11: A state of a declared screen that no declaration covers counts as
   unlisted**, under the D3 severity rule. A whole-screen declaration covers
   the screen's states.
@@ -109,7 +110,8 @@ is under review.
 **Steps**:
 
 1. The reviewer establishes the item's path (feature, refactor, Fast Track,
-   hotfix or other) and whether the change touches the interface.
+   hotfix, mockup-only pull request or other) and whether the change touches
+   the interface.
 2. For a feature or refactor, the reviewer reads the declarations and the
    mapping and runs the design reference check.
 3. The reviewer runs the manifest verification on the design tree.
@@ -171,7 +173,8 @@ no new finding, label or severity rule applies.
   versioned configuration of the item's artifact repository, the one that owns
   its spec and plan, on every review. Not opted in: nothing in this spec
   applies. Invalid configuration: the gate is Blocked and names every block
-  problem.
+  problem. An opt-in read that fails is never read as Not opted in: the gate
+  is Blocked.
 - **BR2: Evidence is read at the reviewed commit.** Declarations, mapping and
   design tree are read from the item's artifact repository: at the reviewed
   pull request's head when that repository holds the pull request, otherwise
@@ -208,7 +211,11 @@ no new finding, label or severity rule applies.
 - **BR10: Fast Track, hotfix and other pull requests with no spec or plan**
   (D2). BR4 to BR7 do not apply. BR8 and BR9 apply when the diff touches the
   design tree or the interface. This includes the mockup-only pull request
-  the framework defines for a mockup that lives with the product.
+  the framework defines for a mockup that lives with the product: a feature
+  pull request for the mockup's own backlog item that changes only design
+  tree files and its release-note fragment. It is reviewed under this rule,
+  not as a feature that expects a spec and a plan (D10). A feature pull
+  request that changes anything else is not mockup-only.
 - **BR11: Blocked is never approved** (D6, D7). The gate is Blocked when the
   design block is invalid; the declarations of a feature or refactor cannot be
   read or their section is missing; a referenced screen or state is malformed,
@@ -230,20 +237,22 @@ Rows are evaluated in order; the first match decides.
 | # | Situation | Gate does |
 | --- | --- | --- |
 | 1 | Not opted in | Nothing; no result line |
-| 2 | Invalid design block | Blocked |
-| 3 | The declarations or the design section cannot be read, or the reference check cannot run (BR11) | Blocked; unlisted screens are still judged (BR7) |
+| 2 | Invalid design block, or the opt-in cannot be read (BR1) | Blocked |
+| 3 | The declarations or the design section cannot be read (a missing design section included), or the reference check cannot run (BR11) | Blocked; unlisted screens are still judged (BR7) |
 | 4 | The item states no screen is affected and the plan alters nothing a user sees | Result: No UI change |
 | 5 | Anything else | Reference check, BR5, BR7, and BR11 for each declaration |
 
 ### Code review: what the gate does
 
 Rows are evaluated in order; the first match decides. The item's path, not the
-files found, says whether a spec or a plan is expected (D10).
+files found, says whether a spec or a plan is expected (D10). Fast Track,
+hotfix, the mockup-only pull request (BR10) and other pull requests expect
+neither.
 
 | # | Situation | Gate does |
 | --- | --- | --- |
 | 1 | Not opted in | Nothing; no result line |
-| 2 | Invalid design block | Blocked |
+| 2 | Invalid design block, or the opt-in cannot be read (BR1) | Blocked |
 | 3 | No spec or plan by path, and the diff touches neither the design tree nor the interface | Result: No UI change |
 | 4 | No spec or plan by path, and the diff touches either | BR8 and BR9 (BR10) |
 | 5 | Feature or refactor whose declarations or mapping cannot be read (a missing design section included), or whose reference check cannot run | Blocked; BR8 and BR9 are still checked, and unlisted screens judged (BR7) |
@@ -257,7 +266,7 @@ The gate result is the first that applies.
 | Result | When | Review verdict |
 | --- | --- | --- |
 | Blocked | Any Blocked finding | NEEDS REVISION |
-| Findings | Any other blocking or important gate finding | Follows the contract's existing severity rules |
+| Findings | Any other gate finding | Follows the contract's existing severity rules |
 | Passed | The gate judged the change and found nothing | Decided by the rest of the review |
 | No UI change | Plan row 4, or code rows 3 and 6 | Decided by the rest of the review |
 
@@ -336,7 +345,9 @@ example mockup.
   holds for an invalid design block, a missing design section and a check that
   cannot run.
 - [ ] AC8: A feature whose spec or plan cannot be found is Blocked, not
-  reviewed as Fast Track.
+  reviewed as Fast Track; a mockup-only pull request that changes only design
+  tree files and its release-note fragment is not Blocked for having no spec
+  or plan and gets the manifest checks (BR8, BR9).
 - [ ] AC9: A Fast Track change to the interface gets no screen or state
   mapping finding; a Fast Track or item with no affected screen that does not
   touch the interface gets the result No UI change.
