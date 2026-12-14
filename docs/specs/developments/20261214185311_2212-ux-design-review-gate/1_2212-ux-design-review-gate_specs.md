@@ -113,8 +113,10 @@ is under review.
    hotfix, mockup-only pull request or other) and whether the change touches
    the interface.
 2. For a feature or refactor, the reviewer reads the declarations and the
-   mapping and runs the design reference check.
-3. The reviewer runs the manifest verification on the design tree.
+   mapping and runs the design reference check on the plan, and for a feature
+   on its spec too (BR4).
+3. When the gate judges the change, the reviewer runs the manifest
+   verification on the design tree (BR9).
 4. The reviewer judges whether new or changed states exist in the manifest
    and, for a feature or refactor, whether the mapping is honoured and whether
    an unlisted screen changed.
@@ -183,7 +185,9 @@ no new finding, label or severity rule applies.
   older commit decides nothing.
 - **BR3: The change touches the interface** when the diff changes a file under
   the design root, when the item declares one or more screens, or when the
-  change alters what a user sees or does. File names are a hint, not the rule.
+  change alters what a user sees or does. At plan review, the diff is the
+  changes the plan sets out. File names are a hint, not the rule. Every row
+  below that asks whether a change touches the interface uses this definition.
   An item that states no screen is affected but alters what a user sees or
   does is judged under BR7.
 - **BR4: The declared set is read, never inferred.** It is the spec's design
@@ -253,8 +257,8 @@ Rows are evaluated in order; the first match decides.
 | --- | --- | --- |
 | 1 | Not opted in | Nothing; no result line |
 | 2 | Invalid design block, or the opt-in cannot be read (BR1) | Blocked |
-| 3 | The declarations or the design section cannot be read (a missing design section included), the reference check cannot run, or, for a feature, the spec cannot be found or its check does not answer No screens affected or All references resolve (BR4, BR11) | Blocked; unlisted screens are still judged (BR7) |
-| 4 | The reference check on the plan answers No screens affected, and the plan alters nothing a user sees or does | Result: No UI change |
+| 3 | The declarations or the design section cannot be read (a missing design section included), the reference check cannot run, or, for a feature, the spec cannot be found or its check does not answer No screens affected or All references resolve (BR4, BR11) | Blocked; unlisted screens are still judged where the declared set was read (BR7) |
+| 4 | The reference check on the plan answers No screens affected, and the planned change does not touch the interface (BR3) | Result: No UI change |
 | 5 | Anything else | Reference check, BR5, BR7, and BR11 for each declaration |
 
 ### Code review: what the gate does
@@ -268,10 +272,10 @@ neither.
 | --- | --- | --- |
 | 1 | Not opted in | Nothing; no result line |
 | 2 | Invalid design block, or the opt-in cannot be read (BR1) | Blocked |
-| 3 | No spec or plan by path, and the diff touches neither the design tree nor the interface | Result: No UI change |
-| 4 | No spec or plan by path, and the diff touches either | BR8 and BR9 (BR10) |
-| 5 | Feature or refactor whose declarations or mapping cannot be read (a missing design section included), or whose reference check cannot run, or a feature whose spec cannot be found or whose spec check does not answer No screens affected or All references resolve (BR4, BR11) | Blocked; BR8 and BR9 are still checked, and unlisted screens judged (BR7) |
-| 6 | Feature or refactor whose reference check on the plan answers No screens affected, and the diff touches neither the design tree nor the interface | Result: No UI change |
+| 3 | No spec or plan by path, and the change does not touch the interface (BR3) | Result: No UI change |
+| 4 | No spec or plan by path, and the change touches the interface (BR3) | BR8 and BR9 (BR10) |
+| 5 | Feature or refactor whose declarations or mapping cannot be read (a missing design section included), or whose reference check cannot run, or a feature whose spec cannot be found or whose spec check does not answer No screens affected or All references resolve (BR4, BR11) | Blocked; BR8 and BR9 are still checked, and unlisted screens judged where the declared set was read (BR7) |
+| 6 | Feature or refactor whose reference check on the plan answers No screens affected, and the change does not touch the interface (BR3) | Result: No UI change |
 | 7 | Anything else | Reference check, BR6, BR7, BR8, BR9, and BR11 for each declaration |
 
 ### Gate result
