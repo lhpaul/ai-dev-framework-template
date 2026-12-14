@@ -80,6 +80,17 @@ The human chose option A on 2026-12-14 (Fleet decision D37): new branches use `f
 - `validate-branch-reuse.sh`: passes `--existing` when the branch exists locally or on the remote.
 - `run-nested-artifact-guard.sh`: passes `--existing` under the same condition.
 
+"Exists" means a local branch or a remote-tracking ref of that name, read when the caller runs. When neither read succeeds the branch counts as absent.
+
+| Name given to the validator | `--existing` | Outcome |
+| --- | --- | --- |
+| `feat/` with a valid identifier and slug | no | exit `2`, message names `feature/` |
+| `feat/` with a valid identifier and slug | yes | accepted |
+| `feat/` with an invalid identifier or slug, or unsafe characters | either | exit `2`, the existing rejection for that defect |
+| any other name | either | unchanged |
+
+**Reversal**: revert the implementation PR. The change stores no data and renames no branch; a `feat/` branch accepted meanwhile stays usable through `branch_prefix`.
+
 ### Consumers of the edited units
 
 | Unit | Consumer | Outcome with an existing `feat/` branch |
