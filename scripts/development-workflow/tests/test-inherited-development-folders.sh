@@ -72,7 +72,7 @@ for script in workflow-next-action.sh workflow-batch-plan.sh; do
   out="$(cd "$CONSUMER" && WORKFLOW_SKIP_FETCH=1 bash "scripts/development-workflow/$script" \
     ${flag[@]+"${flag[@]}"} "docs/specs/developments/$INHERITED" 2>&1)" || rc=$?
   check "$script: does not act on an inherited folder" "yes" \
-    "$(case "$out" in *"inherited from the framework template"* | *"Skipping inherited template"*) echo yes ;; *) echo "no: rc=$rc $out" ;; esac)"
+    "$(case "$out" in (*"inherited from the framework template"* | *"Skipping inherited template"*) echo yes ;; (*) echo "no: rc=$rc $out" ;; esac)"
 done
 
 # Portfolio scan local evidence, without network: ls-remote reads a local ref set.
