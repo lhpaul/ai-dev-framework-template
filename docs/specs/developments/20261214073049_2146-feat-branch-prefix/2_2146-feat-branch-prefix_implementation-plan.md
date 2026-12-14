@@ -17,6 +17,19 @@
 
 ---
 
+## Rigor Rule Outcomes
+
+| Rule | Outcome | Evidence or rationale |
+| --- | --- | --- |
+| 1 Sampling an external output | Not applicable | No design depends on free text produced outside the project; the only input classified is a git branch name |
+| 2 One statement per fact | Satisfied | Sites, naming policy, consumers, exclusions and documentation edits each have one section |
+| 3 Counts of artifacts | Satisfied | The pairs of sites named in the site table are the hits of search S1 in those two files |
+| 4 Existence claims | Satisfied | Searches in the Verification Log |
+| 5 Composed call sites | Satisfied | Consumers of the edited units |
+| 6 Conditional obligations | Satisfied | The `--existing` condition names its callers; the README edits name their sections |
+
+---
+
 ## Verification Log
 
 | Check | Command / query | Result |
