@@ -127,7 +127,12 @@ still prints every line.
 Tree verification answers: `conforms` and `no_mockups_found` pass;
 `does_not_conform` is a BR9 finding (severity in P4) that names each
 `MANIFEST_<n>_PROBLEM` and each `UNREADABLE_FOLDER` (BR9);
-`invalid_configuration` and `not_opted_in` are Blocked. To judge BR8, the
+`invalid_configuration` and `not_opted_in` are Blocked.
+
+Any answer of the reference check or the tree verification that these two
+readings do not list, and any output that lacks the answer key
+(`DESIGN_REFERENCES` or `TREE_RESULT`), is a check that cannot run: the gate
+is Blocked. To judge BR8, the
 reviewer lists a manifest's ids with `mockup-manifest-verify.sh inventory
 <manifest>`.
 
@@ -155,12 +160,14 @@ the next row that matches:
   `changelog.d/` fragments ("design tree files" as "Spec pull request
   contents" defines them);
 - item `<id>` has no spec or plan of its own: an item that has one is a
-  declaring item, whatever its branch is called.
+  declaring item, whatever its branch is called. The reviewer decides this by
+  listing the development folders for `<id>` in `<root>`; when that listing
+  cannot be made, this condition fails.
 
 For a plan review the head branch is `implementation-plan/*`, so the path comes
 from the work item's type in the tracker, or from its brief when there is no
-tracker: a Refactor expects the plan only; any other item expects a spec and a
-plan.
+tracker: a Refactor expects the plan only; any other item, including one whose
+type cannot be read, expects a spec and a plan.
 
 The documents are `1_<slug>_specs.md` and `2_<slug>_implementation-plan.md` in
 the item's development folder, the one Protocol 03 reads.
@@ -278,7 +285,7 @@ The changes in Files to modify, following P1 to P5.
 | Allowed outcomes | Passed, Findings, Blocked, No UI change; no line when not opted in |
 | Required next action | Blocked and blocking findings: NEEDS REVISION until a later review reads the design at the new commit. Important: the contract's severity rule. No UI change and Passed: the rest of the review decides |
 | Row order and precedence | The spec's two ordered tables and its result order, copied into `REVIEW.md` |
-| Missing or malformed input | P2: any check that cannot run, a checkout that cannot be made, a stale or unclean reference result, or a failed opt-in read is Blocked |
+| Missing or malformed input | P2: any check that cannot run, a checkout that cannot be made, a stale or unclean reference result, an unlisted answer or missing answer key, or a failed opt-in read is Blocked. P3: an item identity or type that cannot be read is never read as mockup-only or as expecting no documents |
 | Mirror surfaces | The P5 files; `mockup-framework.md`; the parity suite |
 | Examples | The smoke test runbook's cases |
 
