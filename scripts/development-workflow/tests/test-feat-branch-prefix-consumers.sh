@@ -186,13 +186,12 @@ row="$(
 )"
 check "compare metrics: feat/ row says feature" "yes" "$(grep -q '| *feature *|' <<< "$row" && echo yes || echo no)"
 
-cat > "$TMP_ROOT/lint.diff" <<'DIFF'
-diff --git a/scripts/development-workflow/example.sh b/scripts/development-workflow/example.sh
---- a/scripts/development-workflow/example.sh
-+++ b/scripts/development-workflow/example.sh
-@@ -0,0 +1 @@
-+git branch --list | grep "feat/"
-DIFF
+# Built with printf so this file does not itself carry the flagged line.
+{
+  f=scripts/development-workflow/example.sh
+  printf 'diff --git a/%s b/%s\n--- a/%s\n+++ b/%s\n@@ -0,0 +1 @@\n' "$f" "$f" "$f" "$f"
+  printf '+git branch --list | grep "%s"\n' feat/
+} > "$TMP_ROOT/lint.diff"
 out="$(python3 "$ROOT/scripts/lint/workflow-shell-guard-lint.py" --diff-file "$TMP_ROOT/lint.diff" 2>&1)"; status=$?
 check "shell guard lint: unanchored grep feat/ is flagged" "flagged" "$([ "$status" -ne 0 ] && echo flagged || echo clean)"
 
