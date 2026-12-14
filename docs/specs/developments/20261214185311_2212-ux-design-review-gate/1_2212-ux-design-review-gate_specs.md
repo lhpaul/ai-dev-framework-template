@@ -187,7 +187,10 @@ no new finding, label or severity rule applies.
   An item that states no screen is affected but alters what a user sees or
   does is judged under BR7.
 - **BR4: The declared set is read, never inferred.** It is the spec's design
-  references, or the plan's own declarations for a refactor.
+  references, or the plan's own declarations for a refactor. Plan review and
+  code review of a feature or refactor run the reference check on the plan
+  before any result, No UI change included, so a mapping the spec did not
+  declare is never skipped.
 - **BR5: Every declaration is mapped.** At plan review, each declared screen
   and state has at least one implementation path and one task, both present in
   the plan and able to build the declared change.
@@ -240,7 +243,7 @@ Rows are evaluated in order; the first match decides.
 | 1 | Not opted in | Nothing; no result line |
 | 2 | Invalid design block, or the opt-in cannot be read (BR1) | Blocked |
 | 3 | The declarations or the design section cannot be read (a missing design section included), or the reference check cannot run (BR11) | Blocked; unlisted screens are still judged (BR7) |
-| 4 | The item states no screen is affected, and the plan maps none and alters nothing a user sees or does | Result: No UI change |
+| 4 | The reference check on the plan answers No screens affected, and the plan alters nothing a user sees or does | Result: No UI change |
 | 5 | Anything else | Reference check, BR5, BR7, and BR11 for each declaration |
 
 ### Code review: what the gate does
@@ -257,7 +260,7 @@ neither.
 | 3 | No spec or plan by path, and the diff touches neither the design tree nor the interface | Result: No UI change |
 | 4 | No spec or plan by path, and the diff touches either | BR8 and BR9 (BR10) |
 | 5 | Feature or refactor whose declarations or mapping cannot be read (a missing design section included), or whose reference check cannot run | Blocked; BR8 and BR9 are still checked, and unlisted screens judged (BR7) |
-| 6 | Feature or refactor that states no screen is affected, and the diff touches neither | Result: No UI change |
+| 6 | Feature or refactor whose reference check on the plan answers No screens affected, and the diff touches neither the design tree nor the interface | Result: No UI change |
 | 7 | Anything else | Reference check, BR6, BR7, BR8, BR9, and BR11 for each declaration |
 
 ### Gate result
