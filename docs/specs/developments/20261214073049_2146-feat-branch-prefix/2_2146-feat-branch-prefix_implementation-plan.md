@@ -110,7 +110,7 @@ All under `scripts/development-workflow/` unless a path is given. Behavior for e
 | `post-merge-qa-scope.sh` | the two merged-PR jq filters | merged PR is left out of QA scope |
 | `validate-closing-keyword-scope.sh` | `IMPLEMENTATION_BRANCH_PREFIXES` | PR is not checked and not seen as a sibling owner |
 | `workflow-batch-plan.sh` | PR lookup by slug and by issue number | PR is not found |
-| `workflow-portfolio-scan.py` | every `feature/` literal: the dependency patterns, `issue_number`, and each implementation-prefix tuple (define the tuple once) | the branch is not counted as implementation work, so the scan can propose starting it again |
+| `workflow-portfolio-scan.py` | every `feature/` literal: the dependency patterns, `issue_number`, and each implementation-prefix tuple (define the tuple once); the expected-head lookup of closed and merged PRs (`prefix` set to `feature` for a folder with a spec: also try `feat`) | the branch is not counted as implementation work, so the scan can propose starting it again |
 | `pr-review-loop.sh` | `append_compare_metrics_row` | metrics row says `other` |
 | `scripts/lint/workflow-shell-guard-lint.py` | `GREP_PREFIXES` | an unanchored `grep feat/` is not flagged |
 
