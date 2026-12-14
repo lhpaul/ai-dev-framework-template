@@ -122,6 +122,15 @@ git -C "$repo" update-ref -d refs/remotes/origin/feat/42-unfetched
 out="$(reuse feat/42-unfetched)"
 check "branch reuse: unfetched remote feat/ branch is not rejected as new" "RESULT=verification_blocked" "$(grep -m1 '^RESULT=' <<< "$out")"
 git -C "$repo" push -q origin --delete feat/42-unfetched
+# Fetched once, then gone from the remote: the stale tracking ref proves nothing.
+git -C "$repo" push -q origin trunk:refs/heads/feat/42-stale
+git -C "$repo" fetch -q origin
+out="$(reuse feat/42-stale)"
+check "branch reuse: remote-only feat/ branch that was fetched is compatible" "RESULT=compatible" "$(grep -m1 '^RESULT=' <<< "$out")"
+git -C "$TMP_ROOT/consumers/origin.git" update-ref -d refs/heads/feat/42-stale
+out="$(reuse feat/42-stale)"; status=$?
+check "branch reuse: stale tracking ref of a deleted feat/ branch is rejected as new" "2 1" "$status $(grep -c 'new workflow branches use feature/' <<< "$out")"
+git -C "$repo" update-ref -d refs/remotes/origin/feat/42-stale
 mkdir -p "$TMP_ROOT/badgit"
 printf '#!/usr/bin/env bash\ncase "$*" in *show-ref*) exit 128 ;; esac\nexec %s "$@"\n' "$(command -v git)" > "$TMP_ROOT/badgit/git"
 chmod +x "$TMP_ROOT/badgit/git"
@@ -209,7 +218,7 @@ row="$(
   workflow_diagnostic() { :; }
   workflow_repo_root() { echo "$TMP_ROOT/metrics"; }
   mkdir -p "$TMP_ROOT/metrics/docs/workflow"
-  append_compare_metrics_row 7 feat/42-thing "" clean >/dev/null 2>&1
+  append_compare_metrics_row 7 feat/42-thing clean local-ai-reviewer clean >/dev/null 2>&1
   cat "$TMP_ROOT/metrics/docs/workflow/retro-metrics-platforms.md" 2>/dev/null
 )"
 check "compare metrics: feat/ row says feature" "yes" "$(grep -q '| *feature *|' <<< "$row" && echo yes || echo no)"
@@ -228,7 +237,7 @@ out="$(python3 "$ROOT/scripts/lint/workflow-shell-guard-lint.py" --diff-file "$T
 check "shell guard lint: anchored grep ^feat/ passes" "clean" "$([ "$status" -eq 0 ] && echo clean || echo flagged)"
 
 prefixes="$(sed -n 's/^ *IN_SCOPE_PREFIXES: "\(.*\)"$/\1/p' "$ROOT/.github/workflows/pr-policy.yml")"
-check "pr-policy: feat/ is in scope of the reviewer-loop guard" "yes" "$(case " $prefixes " in *" feat/ "*) echo yes ;; *) echo no ;; esac)"
+check "pr-policy: feat/ is in scope of the reviewer-loop guard" "yes" "$(case " $prefixes " in (*" feat/ "*) echo yes ;; (*) echo no ;; esac)"
 pattern="$(grep -m1 -o "sed -nE 's#[^']*'" "$ROOT/.github/workflows/closing-keyword-scope.yml" | sed "s/^sed -nE '//; s/'$//")"
 check "closing-keyword workflow: sibling issue from feat/" "42" "$(echo feat/42-thing | sed -nE "$pattern")"
 detect="$(grep -m1 'elif .*"\$BRANCH" == feature/\*' "$ROOT/.github/workflows/update-tracker-on-merge.yml" | sed 's/^ *elif //; s/; then$//')"

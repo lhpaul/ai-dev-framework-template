@@ -271,26 +271,29 @@ for ref_status in \
   fi
 done
 
-# A feat/ name with no local or remote-tracking ref: ask the remote itself.
+# A feat/ name with no local branch: ask the remote itself. A remote-tracking
+# ref is not proof, because the branch may have been deleted since the last fetch.
 case "$branch" in
   feat/*)
-    if [ "$local_candidate_status" -ne 0 ] && [ "$remote_candidate_status" -ne 0 ]; then
+    if [ "$local_candidate_status" -ne 0 ]; then
       remote_heads=""
       if ! remote_heads="$(git -C "$repo_root" ls-remote --heads "$remote" "refs/heads/$branch" 2>/dev/null)"; then
         result="verification_blocked"
         reason="Remote '$remote' could not be read to confirm whether '$branch' exists"
         human_action="Restore access to remote '$remote' for item #$issue and retry the branch-reuse validation."
-      elif [ -n "$remote_heads" ]; then
+      elif [ -z "$remote_heads" ]; then
+        # Confirmed absent: a new feat/ name, so let the validator reject it.
+        "$script_dir/validate-workflow-branch-name.sh" "$branch"
+      elif [ "$remote_candidate_status" -ne 0 ]; then
         result="verification_blocked"
         reason="Branch '$branch' exists on remote '$remote' but has not been fetched"
         human_action="Run 'git fetch $remote' for item #$issue and retry the branch-reuse validation."
-      else
-        # Confirmed absent: a new feat/ name, so let the validator reject it.
-        "$script_dir/validate-workflow-branch-name.sh" "$branch"
       fi
-      exit_code=3
-      emit_output
-      exit "$exit_code"
+      if [ -n "${result:-}" ] && [ "$result" = "verification_blocked" ]; then
+        exit_code=3
+        emit_output
+        exit "$exit_code"
+      fi
     fi
     ;;
 esac
