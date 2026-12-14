@@ -146,14 +146,17 @@ Blocked.
 
 ### Step 8: Surfaces and regression
 
-**Maps to**: AC12, AC13
+**Maps to**: AC12, AC13, AC14
 
 1. Run `bash scripts/development-workflow/tests/test-design-review-gate-parity.sh`.
 2. Remove the pointer paragraph from one surface in a copy of the tree and run
    it again with `DESIGN_GATE_PARITY_ROOT` set to the copy.
-3. Run the regression suites the plan's Testing Strategy names.
+3. In another copy, remove the hosted-reviewer paragraph from Protocol 91's
+   "Reviewer dispatch map" and run the suite against it.
+4. Run the regression suites the plan's Testing Strategy names.
 
-**Expected result**: pass; then a failure naming that surface; then pass.
+**Expected result**: pass; then a failure naming that surface; then a failure
+naming Protocol 91; then pass.
 
 ---
 
@@ -176,3 +179,5 @@ Blocked.
 - [ ] AC11: automated reviewers do not decide the gate.
 - [ ] AC12: every surface points at the gate and the suite enforces it.
 - [ ] AC13: no new tooling or verdict; existing suites pass.
+- [ ] AC14: Protocol 91 Step 7a tells the session agent to apply the gate for
+  a hosted reviewer, and the suite enforces it.

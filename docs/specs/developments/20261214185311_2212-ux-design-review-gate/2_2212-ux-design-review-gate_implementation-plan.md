@@ -40,7 +40,8 @@ The spec's D1 to D11 and BR1 to BR13 are inputs to this plan and are not
 restated or reopened here. **Decisiones 1A, 2A y 3A decididas por Luis el
 2026-12-14** (spec D1 to D3). D8 to D11 stand as merged. D1, D7, BR13 and
 AC14 are read as amended by the spec amendment (#2329), which merges before
-this plan is implemented.
+this plan is implemented. If #2329 is not merged into the implementation
+branch's base when implementation starts, implementation stops and reports it.
 
 **Reviewer hosted: aplica el gate el agente que conduce la sesión, decidido
 por Luis el 2026-12-14 (opción A).** It governs the Step 7a passes whose
@@ -220,18 +221,20 @@ path. This paragraph is added at the end of "Reviewer dispatch map", just
 above "### Branch-type detection" (V14), with no other change to the protocol:
 
 ```markdown
-**UX/design gate with a hosted reviewer**: in a repository opted in to the
-HTML Mockup Framework, when a configured reviewer of a plan review or code
-review pass is hosted (`coderabbit` or `codex-github`), the agent conducting
-the session applies `REVIEW.md` → `UX/Design Gate (opted-in repositories)` on
-that pass and records `UX/design gate: <result>` in the Step 7a summary
-comment. The hosted service does not decide the gate. A Blocked or blocking
-gate result makes the pass `NEEDS REVISION`, whatever the hosted verdict is.
+**UX/design gate with a hosted reviewer**: when a configured reviewer of a
+plan review or code review pass is hosted (`coderabbit` or `codex-github`),
+the agent conducting the session applies
+`REVIEW.md` → `UX/Design Gate (opted-in repositories)` on that pass, reading
+the opt-in as that section says. In an opted-in repository it records
+`UX/design gate: <result>` in the Step 7a summary comment; otherwise it does
+nothing and writes no gate line. The hosted service does not decide the gate.
+A Blocked or blocking gate result makes the pass `NEEDS REVISION`, whatever
+the hosted verdict is.
 ```
 
 It lands in the same pull request as the `REVIEW.md` section it names. The
 documentation-stage alignment check does not allow a protocol change in a spec
-or plan pull request.
+or plan pull request (V15).
 
 ---
 
@@ -288,6 +291,7 @@ tree, so they reproduce only in a checkout of that revision.
 | V12 | `git grep -n -i "design mapping" 0100f797 -- docs/workflow/development-workflow/protocols/03-implement-development-protocol.md .claude/agents/developer.md` | No match (exit 1) |
 | V13 | In a disposable opted-in repository built from `template/design-scaffold/`, add a `.gitignore` entry for `design/mockups/local-only/`, commit, put a broken `mockup-manifest.js` there, then run `git status --porcelain` and the tree verification, in place and in a detached checkout | `git status` prints nothing; in place `TREE_RESULT=does_not_conform` with `MANIFEST_COUNT=2`; detached `conforms` with `MANIFEST_COUNT=1` |
 | V14 | `git grep -n -e "^### Reviewer dispatch map" -e "^### Branch-type detection" 0100f797 -- docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md` | Two matches, lines 2596 and 2646: the P6 insertion point |
+| V15 | `git grep -n -e "contain only the expected" 0100f797 -- scripts/development-workflow/check-documentation-stage-alignment.sh` | Line 19: the check accepts only documentation-stage artifacts on `spec/*` and `implementation-plan/*` pull requests, so a protocol file there is unexpected |
 
 ---
 
