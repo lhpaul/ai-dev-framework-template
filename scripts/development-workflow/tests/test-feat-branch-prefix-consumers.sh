@@ -92,7 +92,11 @@ check "scope resolver: feat/ target is a branch" "branch" "$out"
 out="$(cd "$repo" && eval "$(fn "$S/run-work-router.sh" resolve_token)"; tracker_provider() { echo github_projects; }; is_linear_identifier() { return 1; }; is_positive_int() { [[ "$1" =~ ^[0-9]+$ ]]; }; resolve_token feat/42-thing >/dev/null 2>&1; echo "${RESOLVED_KIND:-}")"
 check "work router: feat/ token is a branch" "branch" "$out"
 
-guard() { "$S/run-nested-artifact-guard.sh" --mode pre-create --issue 42 --repo-root "$repo" --approved-base trunk --expected-branch "$1" 2>&1; }
+# The guard also lists open PRs; answer "none" so the case needs no network.
+mkdir -p "$TMP_ROOT/nopr"
+printf '#!/usr/bin/env bash\necho "[]"\n' > "$TMP_ROOT/nopr/gh"
+chmod +x "$TMP_ROOT/nopr/gh"
+guard() { PATH="$TMP_ROOT/nopr:$PATH" "$S/run-nested-artifact-guard.sh" --mode pre-create --issue 42 --repo-root "$repo" --approved-base trunk --expected-branch "$1" 2>&1; }
 out="$(guard feature/42-thing)"
 check "nested guard: existing feat/ branch is a duplicate" "RESULT=blocked_duplicate" "$(grep -m1 '^RESULT=' <<< "$out")"
 out="$(guard feat/42-thing)"
