@@ -136,7 +136,7 @@ case "$EXPECTED_BRANCH" in
         exit 1
       fi
       # Confirmed absent: a new feat/ name, so let the validator reject it.
-      [ -n "$remote_heads" ] || "$BRANCH_NAME_VALIDATOR" "$EXPECTED_BRANCH"
+      [ -n "$remote_heads" ] || "$BRANCH_NAME_VALIDATOR" "$EXPECTED_BRANCH" || exit $?
     fi
     ;;
 esac
