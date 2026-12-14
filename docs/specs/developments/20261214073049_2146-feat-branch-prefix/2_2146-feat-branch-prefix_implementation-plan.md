@@ -57,14 +57,11 @@ All under `scripts/development-workflow/`. Behavior for every other prefix is un
 | `workflow-portfolio-scan.py` | branch patterns (dependency members and `issue_number`) | issue number and dependency are not derived |
 | `pr-review-loop.sh` | `append_compare_metrics_row` | metrics row says `other` |
 
-### `validate-workflow-branch-name.sh` — naming policy, needs the human's OK
+### `validate-workflow-branch-name.sh` — naming policy, decided
 
-The validator accepts `feature/` only. The question was sent to the human on 2026-12-14:
+The human chose option A on 2026-12-14 (Fleet decision D37): the validator keeps rejecting `feat/`, with a message that says so. New branches use `feature/`; `feat/` is only an alias for branches that already exist.
 
-- **A (recommended)**: keep rejecting `feat/` and say so: new branches use `feature/`; `feat/` is only an alias for branches that already exist.
-- **B**: accept `feat/` as a valid prefix.
-
-Implement only the option the human chose. With no answer, leave the validator unchanged, and the implementation PR says `Part of #2146` instead of closing it.
+- Add a specific error for a `feat/` input (same exit code `2`) that names `feature/` as the prefix to use.
 
 ### Out of scope
 
@@ -80,6 +77,7 @@ The two `.github/workflows` files. Editing them raises the PR to `high` risk und
 
 1. For each row of the table, a `feat/` input gives the same result as the matching `feature/` input. This fails before the change and passes after it.
 2. A non-implementation or unknown prefix (for example `chore/`) keeps its current result.
+3. `validate-workflow-branch-name.sh feat/12-x` exits `2` and names `feature/`.
 
 **Coverage intent**: one `feat/` case per changed site, added to the site's existing suite, because each site is an independent comparison.
 
@@ -110,6 +108,6 @@ None.
 
 1. Add the failing `feat/` cases.
 2. Change the shell sites, then the Python site.
-3. Apply the validator option the human chose, if any.
+3. Add the `feat/` error message to `validate-workflow-branch-name.sh`.
 4. Add `changelog.d/2146.fixed.feat-branch-prefix-consumers.md` with a `**Bold Title** (#2146):` bullet.
 5. File the follow-up issue for the two `.github/workflows` files.
