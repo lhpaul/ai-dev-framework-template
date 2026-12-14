@@ -177,7 +177,14 @@ resolve_token_kind() {
 }
 
 refuse_inherited_development_path() {
-  if workflow_inherited_development_folder "$1"; then
+  local folder="$1" root
+  # A target may be spelled from the repository root while the caller sits in a
+  # subdirectory, as resolve_token_kind accepts it.
+  if [ ! -d "$folder" ]; then
+    root="$(git rev-parse --show-toplevel 2>/dev/null)" || root=""
+    [ -z "$root" ] || folder="$root/$folder"
+  fi
+  if workflow_inherited_development_folder "$folder"; then
     error_exit "development path $1 was inherited from the framework template; its issue number does not belong to this repository"
   fi
 }

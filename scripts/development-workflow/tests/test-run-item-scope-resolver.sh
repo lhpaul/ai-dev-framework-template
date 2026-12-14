@@ -120,5 +120,15 @@ if (cd "$consumer" && PATH="$MOCK_BIN:$PATH" bash "$SCRIPT" \
 fi
 assert_contains "$TMP_DIR/inherited-dev.out" "inherited from the framework template" \
   "--development refusal should say the folder was inherited from the template"
+# A repository-relative path given from a subdirectory is refused the same way.
+mkdir -p "$consumer/src"
+for flag in --target --development; do
+  if (cd "$consumer/src" && PATH="$MOCK_BIN:$PATH" bash "$SCRIPT" \
+    "$flag" "docs/specs/developments/$inherited" --json) >"$TMP_DIR/inherited-sub.out" 2>&1; then
+    fail "$flag from a subdirectory should refuse an inherited development folder"
+  fi
+  assert_contains "$TMP_DIR/inherited-sub.out" "inherited from the framework template" \
+    "$flag from a subdirectory should say the folder was inherited from the template"
+done
 
 printf 'run item scope resolver tests passed\n'
