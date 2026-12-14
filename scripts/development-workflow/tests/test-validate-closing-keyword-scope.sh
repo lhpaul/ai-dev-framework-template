@@ -1313,7 +1313,7 @@ agreement_case 'Closes#16' 16 'canonical=[] fanout=[]'
 # the same reason the jq program is.
 branch_issue() {
   printf '%s' "$1" \
-    | sed -nE 's#^(feature|fix|refactor|hotfix|backport/hotfix)/([A-Za-z][A-Za-z0-9]*-)?([0-9]+)(-.*)?$#\3#p'
+    | sed -nE 's#^(feature|feat|fix|refactor|hotfix|backport/hotfix)/([A-Za-z][A-Za-z0-9]*-)?([0-9]+)(-.*)?$#\3#p'
 }
 check "the workflow reads a bare-number branch" "97" "$(branch_issue fix/97-slug)"
 check "the workflow reads an UPPERCASE team-prefixed branch" "98" "$(branch_issue feature/LH-98-slug)"

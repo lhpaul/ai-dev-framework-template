@@ -397,7 +397,7 @@ description_live_refs() {
 # issue, not the work that closes it.
 # --------------------------------------------------------------------------
 
-IMPLEMENTATION_BRANCH_PREFIXES='^(feature|fix|refactor|hotfix|backport/hotfix)/'
+IMPLEMENTATION_BRANCH_PREFIXES='^(feature|feat|fix|refactor|hotfix|backport/hotfix)/'
 # The team prefix is case-INSENSITIVE. The spec's own canonical example is
 # lowercase — `fix/lh-97-some-slug` — and an uppercase-only pattern would leave
 # every lowercase team-prefixed sibling invisible, which is the spec's stated

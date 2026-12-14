@@ -99,7 +99,12 @@ if ! is_positive_int "$ISSUE_NUMBER"; then
   die_usage "--issue must be a positive integer"
 fi
 [ -n "$EXPECTED_BRANCH" ] || die_usage "--expected-branch is required"
-"$BRANCH_NAME_VALIDATOR" "$EXPECTED_BRANCH"
+# A feat/ name is accepted only for a branch that already exists (#2146); its
+# syntax is checked here and its existence once the repository root is known.
+case "$EXPECTED_BRANCH" in
+  feat/*) "$BRANCH_NAME_VALIDATOR" --existing "$EXPECTED_BRANCH" ;;
+  *) "$BRANCH_NAME_VALIDATOR" "$EXPECTED_BRANCH" ;;
+esac
 case "$ALLOW_SPLIT" in
   true|false) ;;
   *) die_usage "--allow-split must be true or false" ;;
@@ -117,6 +122,25 @@ if [ ! -d "$REPO_ROOT" ]; then
   die_usage "--repo-root must be an existing directory"
 fi
 
+case "$EXPECTED_BRANCH" in
+  feat/*)
+    local_ref_status=0
+    git -C "$REPO_ROOT" show-ref --verify --quiet "refs/heads/$EXPECTED_BRANCH" || local_ref_status=$?
+    if [ "$local_ref_status" -ne 0 ]; then
+      remote_heads=""
+      if [ "$local_ref_status" -ne 1 ] \
+        || ! remote_heads="$(git -C "$REPO_ROOT" ls-remote --heads origin "refs/heads/$EXPECTED_BRANCH" 2>/dev/null)"; then
+        printf 'RESULT=scan_failed\n'
+        printf 'SCAN=expected_branch_existence\n'
+        printf 'REQUIRED_ACTION=Restore readable local and remote refs, then retry before nested artifact creation.\n'
+        exit 1
+      fi
+      # Confirmed absent: a new feat/ name, so let the validator reject it.
+      [ -n "$remote_heads" ] || "$BRANCH_NAME_VALIDATOR" "$EXPECTED_BRANCH" || exit $?
+    fi
+    ;;
+esac
+
 ARTIFACTS_FILE="$(mktemp)"
 CANONICAL_FILE="$(mktemp)"
 cleanup() {
@@ -126,13 +150,13 @@ trap cleanup EXIT
 
 branch_matches_issue() {
   local branch="$1"
-  [[ "$branch" =~ ^(feature|fix|refactor|hotfix|spec|implementation-plan|backport/hotfix)/(([A-Z][A-Z0-9]{1,7}|[a-z][a-z0-9])-)?${ISSUE_NUMBER}($|-) ]]
+  [[ "$branch" =~ ^(feature|feat|fix|refactor|hotfix|spec|implementation-plan|backport/hotfix)/(([A-Z][A-Z0-9]{1,7}|[a-z][a-z0-9])-)?${ISSUE_NUMBER}($|-) ]]
 }
 
 artifact_stage() {
   local branch="$1"
   case "$branch" in
-    feature/*|fix/*|refactor/*) printf 'implementation\n' ;;
+    feature/*|feat/*|fix/*|refactor/*) printf 'implementation\n' ;;
     spec/*) printf 'spec\n' ;;
     implementation-plan/*) printf 'plan\n' ;;
     hotfix/*) printf 'hotfix\n' ;;

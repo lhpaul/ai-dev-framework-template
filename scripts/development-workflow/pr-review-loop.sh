@@ -10443,7 +10443,7 @@ append_compare_metrics_row() {
   # Derive branch type from the branch name prefix.
   local branch_type
   case "$branch_name_arg" in
-    feature/*)            branch_type="feature" ;;
+    feature/*|feat/*)     branch_type="feature" ;;
     fix/*)                branch_type="fix" ;;
     refactor/*)           branch_type="refactor" ;;
     hotfix/*)             branch_type="hotfix" ;;

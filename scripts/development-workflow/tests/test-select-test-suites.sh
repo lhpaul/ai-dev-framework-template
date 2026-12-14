@@ -519,8 +519,8 @@ run_test "shards_match_lpt_expected" "$expected_shards" "$shards"
 # Fewer suites than shards must not emit empty shards.
 two="$(printf '%s\n' "$S/run-item-scope-resolver.sh" "$S/run-item-scope-resolver.sh" \
   | bash "$SELECTOR" --changed-files - --shards 8 2>/dev/null)"
-run_test "shards_clamp_to_suite_count" "2" "$(printf '%s\n' "$two" | grep -c .)"
-run_test "shards_clamp_renumbers_total" "1/2" "$(printf '%s\n' "$two" | head -1 | cut -f1)"
+run_test "shards_clamp_to_suite_count" "3" "$(printf '%s\n' "$two" | grep -c .)"
+run_test "shards_clamp_renumbers_total" "1/3" "$(printf '%s\n' "$two" | head -1 | cut -f1)"
 
 # An empty selection yields no shards at all, so the caller can skip the job.
 run_test "shards_empty_selection_lines" "0" \

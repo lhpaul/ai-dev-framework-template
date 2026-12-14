@@ -143,7 +143,7 @@ echo
 echo "== workflow branches =="
 branch_refs="$(git for-each-ref --format='%(refname:short)' refs/heads refs/remotes)"
 if [ -n "$branch_refs" ]; then
-  print_filtered_refs "$branch_refs" '(^|/)(spec|implementation-plan|feature|refactor|fix|hotfix|release)/'
+  print_filtered_refs "$branch_refs" '(^|/)(spec|implementation-plan|feature|feat|refactor|fix|hotfix|release)/'
 else
   echo "(none)"
 fi
@@ -152,7 +152,7 @@ if [ "$workflow_mode" = "workflow_hub" ] && [ -n "$target_local_path" ] && [ -d 
   echo "== product workflow branches =="
   product_branch_refs="$(git -C "$target_local_path" for-each-ref --format='%(refname:short)' refs/heads refs/remotes)"
   if [ -n "$product_branch_refs" ]; then
-    print_filtered_refs "$product_branch_refs" '(^|/)(feature|refactor|fix|hotfix)/'
+    print_filtered_refs "$product_branch_refs" '(^|/)(feature|feat|refactor|fix|hotfix)/'
   else
     echo "(none)"
   fi

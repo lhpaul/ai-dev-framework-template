@@ -5079,7 +5079,7 @@ workflow_branch_ref_evidence() {
     return 0
   fi
 
-  for prefix in spec implementation-plan feature fix refactor hotfix; do
+  for prefix in spec implementation-plan feature feat fix refactor hotfix; do
     while IFS= read -r ref; do
       [ -z "$ref" ] && continue
       if grep -qE "^([A-Za-z][A-Za-z0-9]{0,7}-)?${issue_number}(-|\$)" <<<"$ref"; then
@@ -5108,7 +5108,7 @@ workflow_branch_pr_evidence_from_json() {
   if ! count="$(printf '%s\n' "$prs_json" | jq -r --arg issue "$issue_number" '
     ((.open // []) + (.merged // []))
     | map(.headRefName // "")
-    | map(select(test("^(spec|implementation-plan|feature|fix|refactor|hotfix)/([A-Za-z][A-Za-z0-9]{0,7}-)?" + $issue + "(-|$)")))
+    | map(select(test("^(spec|implementation-plan|feature|feat|fix|refactor|hotfix)/([A-Za-z][A-Za-z0-9]{0,7}-)?" + $issue + "(-|$)")))
     | length
   ' 2>/dev/null)"; then
     printf 'unavailable\n'
@@ -5156,7 +5156,7 @@ workflow_gh_pr_evidence() {
     fi
   fi
   if ! count="$(printf '%s\n' "$prs_json" | jq -r --arg issue "$issue_number" '
-    [ .[] | (.headRefName // "") | select(test("^(spec|implementation-plan|feature|fix|refactor|hotfix)/([A-Za-z][A-Za-z0-9]{0,7}-)?" + $issue + "(-|$)")) ] | length
+    [ .[] | (.headRefName // "") | select(test("^(spec|implementation-plan|feature|feat|fix|refactor|hotfix)/([A-Za-z][A-Za-z0-9]{0,7}-)?" + $issue + "(-|$)")) ] | length
   ' 2>/dev/null)"; then
     printf 'unavailable\n'
     return 0

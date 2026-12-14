@@ -91,11 +91,11 @@ have_cmd() {
 
 issue_from_branch() {
   local b="$1"
-  if [[ "$b" =~ ^(fix|feature|hotfix|refactor)/([0-9]+)($|-) ]]; then
+  if [[ "$b" =~ ^(fix|feature|feat|hotfix|refactor)/([0-9]+)($|-) ]]; then
     printf '%s\n' "${BASH_REMATCH[2]}"
     return 0
   fi
-  if [[ "$b" =~ ^(fix|feature|hotfix|refactor)/([a-zA-Z]{2,6}-([0-9]+))($|-) ]]; then
+  if [[ "$b" =~ ^(fix|feature|feat|hotfix|refactor)/([a-zA-Z]{2,6}-([0-9]+))($|-) ]]; then
     printf '%s\n' "${BASH_REMATCH[3]}"
     return 0
   fi
@@ -164,7 +164,7 @@ resolve_token_kind() {
   fi
 
   case "$token" in
-    feature/*|fix/*|refactor/*|hotfix/*|spec/*|implementation-plan/*|plan/*)
+    feature/*|feat/*|fix/*|refactor/*|hotfix/*|spec/*|implementation-plan/*|plan/*)
       if git show-ref --verify --quiet "refs/remotes/origin/$token" 2>/dev/null \
         || git show-ref --verify --quiet "refs/heads/$token" 2>/dev/null; then
         printf 'branch'
