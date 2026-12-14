@@ -22,7 +22,7 @@
 | Rule | Outcome | Evidence or rationale |
 | --- | --- | --- |
 | 1 Sampling an external output | Not applicable | No design depends on free text produced outside the project; the only input classified is a git branch name |
-| 2 One statement per fact | Satisfied | Sites, naming policy, consumers, exclusions and documentation edits each have one section |
+| 2 One statement per fact | Satisfied | Sites, naming policy, consumers, merge risk and documentation edits each have one section |
 | 3 Counts of artifacts | Satisfied | The pairs of sites named in the site table are the hits of search S1 in those two files |
 | 4 Existence claims | Satisfied | Searches in the Verification Log |
 | 5 Composed call sites | Satisfied | Consumers of the edited units |
@@ -35,7 +35,7 @@
 | Check | Command / query | Result |
 | --- | --- | --- |
 | Repo revision | `git rev-parse --short origin/develop` | `72f6f7b7` |
-| Prefix comparisons, all quoting forms | search S1 below | The sites in Layer-by-Layer changes and in Out of scope. Other hits already list `feat`, are prose, construct a new `feature/` branch name, or (`workflow-batch-overlap.sh`) are a word list |
+| Prefix comparisons, all quoting forms | search S1 below | The sites in Layer-by-Layer changes. Other hits already list `feat`, are prose, construct a new `feature/` branch name, or (`workflow-batch-overlap.sh`) are a word list |
 | Consumers of the edited units | searches S2 and S3 below | See Consumers of the edited units |
 | README sections naming prefixes | `grep -nE 'feature/|prefix' scripts/development-workflow/README.md` | Two sections concern a changed script: the `discover-workflow-state.sh` section (branch list) and the `validate-workflow-branch-name.sh` section; other hits are examples |
 
@@ -132,19 +132,25 @@ Every unit changed above, derived with searches S2 and S3.
 | `print_filtered_refs` patterns (`discover-workflow-state.sh`) | that script's output only | the branch is listed |
 | Evidence helpers (`workflow-lib.sh`) | `workflow-batch-plan.sh` and `run-bounded-prelude.sh`, through `workflow_branch_pr_evidence` and its single-item form | evidence reads `present`, so a stale Backlog item with a `feat/` branch continues |
 | Merged-PR filters (`post-merge-qa-scope.sh`) | that script's QA scope | the merged PR and its issue are in scope |
-| `IMPLEMENTATION_BRANCH_PREFIXES` (`validate-closing-keyword-scope.sh`) | `is_implementation_branch` and the ownership pattern in the same script, run by `closing-keyword-scope.yml` | the PR is checked; the workflow's own fan-out is under Out of scope |
+| `IMPLEMENTATION_BRANCH_PREFIXES` (`validate-closing-keyword-scope.sh`) | `is_implementation_branch` and the ownership pattern in the same script, run by `closing-keyword-scope.yml` | the PR is checked |
 | PR lookup (`open_implementation_pr_metadata`, `workflow-batch-plan.sh`) | the batch plan's own rows | the open PR is reported |
 | `issue_number` and the prefix tuples (`workflow-portfolio-scan.py`) | the scan's ownership, dependency and dispatch checks, all inside the module | the branch counts as implementation work, so no second start is proposed |
 | `append_compare_metrics_row` (`pr-review-loop.sh`) | `--compare` metrics file only | the row says `feature` |
+| Workflow prefix lists | GitHub event handling; `check-tracker-merge-mapping.sh` reads the tracker workflow | `feat/` PRs get the same guard, fan-out and tracker transition as `feature/` |
 | `GREP_PREFIXES` (`workflow-shell-guard-lint.py`) | the lint's own check, run by `shellcheck.yml` | an unanchored `grep feat/` is flagged |
 
-### Out of scope
+### GitHub workflows
 
-The GitHub workflow layer, because editing a non-test file under `.github/workflows` raises the PR to `high` risk under the delegated merge classifier. One follow-up issue, filed by the implementation PR, covers:
+| File | Site | Today with a `feat/` branch |
+| --- | --- | --- |
+| `.github/workflows/pr-policy.yml` | `IN_SCOPE_PREFIXES` | the PR passes the reviewer-loop completion guard without reviewer evidence |
+| `.github/workflows/closing-keyword-scope.yml` | sibling fan-out issue extraction | sibling ownership evidence is not refreshed |
+| `.github/workflows/update-tracker-on-merge.yml` | the implementation-prefix condition and its messages | a merge does not set `Merged` or close the issue |
+| `scripts/development-workflow/check-tracker-merge-mapping.sh` | prefix loop that checks the mapping above | `feat/` is not checked |
 
-- `.github/workflows/pr-policy.yml` (`IN_SCOPE_PREFIXES`): a `feat/` PR skips the reviewer-loop completion guard. This is the most important of these.
-- `.github/workflows/closing-keyword-scope.yml`: sibling fan-out ignores `feat/` even after the validator script changes.
-- `.github/workflows/update-tracker-on-merge.yml`, together with `check-tracker-merge-mapping.sh`, which checks its prefix mapping.
+### Merge risk
+
+Editing a non-test workflow file classifies the implementation PR as `high` under the delegated merge classifier, so a human merges it. The workflow edits ship in the same PR as the script edits, so existing `feat/` branches are never enabled while the guard still passes them.
 
 ---
 
@@ -190,7 +196,6 @@ In `scripts/development-workflow/README.md`, the two sections named in the Verif
 ## Implementation Order
 
 1. Add the failing `feat/` cases.
-2. Change the shell sites, then the Python sites.
+2. Change the shell sites, then the Python sites, then **GitHub workflows**.
 3. Apply **Naming policy — decided**.
 4. Add `changelog.d/2146.fixed.feat-branch-prefix-consumers.md` with a `**Bold Title** (#2146):` bullet.
-5. File the follow-up issue described in **Out of scope**.
