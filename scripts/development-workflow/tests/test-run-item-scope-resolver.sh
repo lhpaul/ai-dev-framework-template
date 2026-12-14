@@ -114,5 +114,11 @@ if (cd "$consumer" && PATH="$MOCK_BIN:$PATH" bash "$SCRIPT" \
 fi
 assert_contains "$TMP_DIR/inherited.out" "inherited from the framework template" \
   "the refusal should say the folder was inherited from the template"
+if (cd "$consumer" && PATH="$MOCK_BIN:$PATH" bash "$SCRIPT" \
+  --development "docs/specs/developments/$inherited" --json) >"$TMP_DIR/inherited-dev.out" 2>&1; then
+  fail "--development should refuse an inherited development folder"
+fi
+assert_contains "$TMP_DIR/inherited-dev.out" "inherited from the framework template" \
+  "--development refusal should say the folder was inherited from the template"
 
 printf 'run item scope resolver tests passed\n'

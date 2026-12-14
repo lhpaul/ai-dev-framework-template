@@ -3,6 +3,8 @@
 # covers: scripts/development-workflow/workflow-lib.sh
 # covers: scripts/development-workflow/workflow-portfolio-scan.py
 # covers: scripts/development-workflow/discover-workflow-state.sh
+# covers: scripts/development-workflow/workflow-next-action.sh
+# covers: scripts/development-workflow/workflow-batch-plan.sh
 # covers: scripts/development-workflow/template-development-folders.sh
 # covers: scripts/development-workflow/template-development-folders.txt
 set -euo pipefail
@@ -62,6 +64,17 @@ listing="$(cd "$CONSUMER" && bash scripts/development-workflow/discover-workflow
 check "discover: lists the own folder only" "docs/specs/developments/$OWN" \
   "$(printf '%s\n' "$listing" | grep '^docs/specs' || true)"
 
+# The other readers, run from the copy of the scripts inside the consumer.
+for script in workflow-next-action.sh workflow-batch-plan.sh; do
+  flag=()
+  [ "$script" = workflow-next-action.sh ] && flag=(--development)
+  rc=0
+  out="$(cd "$CONSUMER" && WORKFLOW_SKIP_FETCH=1 bash "scripts/development-workflow/$script" \
+    ${flag[@]+"${flag[@]}"} "docs/specs/developments/$INHERITED" 2>&1)" || rc=$?
+  check "$script: does not act on an inherited folder" "yes" \
+    "$(case "$out" in *"inherited from the framework template"* | *"Skipping inherited template"*) echo yes ;; *) echo "no: rc=$rc $out" ;; esac)"
+done
+
 # Portfolio scan local evidence, without network: ls-remote reads a local ref set.
 scan() {
   python3 - "$S" "$1" "$NUMBER" <<'PY'
@@ -85,6 +98,20 @@ check "scan: inherited folder does not collide with own work" "$OWN spec=False d
 check "scan: template still reads its folder" "$INHERITED spec=True duplicates=0" "$(scan "$TEMPLATE")"
 mkdir -p "$CONSUMER/docs/specs/developments/20990102000000_${NUMBER}-second"
 check "scan: two own folders are reported, not fatal" "$OWN spec=False duplicates=2" "$(scan "$CONSUMER")"
+held="$(python3 -c '
+import importlib.util, sys
+from pathlib import Path
+spec = importlib.util.spec_from_file_location("scan", Path(sys.argv[1]) / "workflow-portfolio-scan.py")
+scan = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(scan)
+card = {"item_id": "i", "project_id": "p", "status": "Backlog", "type": "Bug"}
+try:
+    scan.complete_record(None, "acme/product", {"number": 7, "created_at": "2026-01-01T00:00:00Z"}, card,
+                         {7: {"duplicates": ["a", "b"]}}, {}, [], Path(sys.argv[2]))
+except scan.EvidenceIncomplete as exc:
+    print(exc)
+' "$S" "$CONSUMER")"
+check "scan: the duplicated item alone is held" "Duplicate development folders for #7: a, b" "$held"
 
 # Completeness script, on a copy of the scripts inside a fake template.
 mkdir -p "$TEMPLATE/scripts/development-workflow"

@@ -176,6 +176,12 @@ resolve_token_kind() {
   return 1
 }
 
+refuse_inherited_development_path() {
+  if workflow_inherited_development_folder "$1"; then
+    error_exit "development path $1 was inherited from the framework template; its issue number does not belong to this repository"
+  fi
+}
+
 issue_from_development_path() {
   local path="$1"
   local slug issue
@@ -314,9 +320,7 @@ elif [ -n "$target_token" ]; then
       resolved_issue="$(issue_from_branch "$target_token")" || error_exit "could not extract issue number from branch $target_token"
       ;;
     dev_folder)
-      if workflow_inherited_development_folder "$target_token"; then
-        error_exit "development path $target_token was inherited from the framework template; its issue number does not belong to this repository"
-      fi
+      refuse_inherited_development_path "$target_token"
       resolved_issue="$(issue_from_development_path "$target_token")" || error_exit "could not resolve issue from development path $target_token"
       ;;
     *)
@@ -335,6 +339,7 @@ elif [ -n "$pr_number" ]; then
   resolved_issue="$(issue_from_branch "$head")" || error_exit "could not extract issue from PR branch $head"
 elif [ -n "$development_path" ]; then
   item_input="$development_path"
+  refuse_inherited_development_path "$development_path"
   resolved_issue="$(issue_from_development_path "$development_path")" || error_exit "could not resolve issue from $development_path"
 fi
 

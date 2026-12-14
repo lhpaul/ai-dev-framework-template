@@ -597,6 +597,11 @@ if [ ! -d "$development_path" ]; then
   exit 66
 fi
 
+if workflow_inherited_development_folder "$development_path"; then
+  echo "Development path was inherited from the framework template and is not work in this repository: $development_path" >&2
+  exit 66
+fi
+
 spec_file=""
 for f in "$development_path"/1_*_specs.md "$development_path"/1_*_specs.doc.md; do
   [ -f "$f" ] && spec_file="$f" && break
