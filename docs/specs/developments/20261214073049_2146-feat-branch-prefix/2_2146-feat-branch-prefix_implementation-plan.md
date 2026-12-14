@@ -23,7 +23,8 @@
 | --- | --- | --- |
 | Repo revision | `git rev-parse --short origin/develop` | `72f6f7b7` |
 | Prefix comparisons, all quoting forms | search S1 below | The sites in Layer-by-Layer changes and in Out of scope. Other hits already list `feat`, are prose, construct a new `feature/` branch name, or (`workflow-batch-overlap.sh`) are a word list |
-| Consumers of the edited units | search S2 below | See Consumers of the edited units |
+| Consumers of the edited units | searches S2 and S3 below | See Consumers of the edited units |
+| README sections naming prefixes | `grep -nE 'feature/|prefix' scripts/development-workflow/README.md` | Two sections concern a changed script: the `discover-workflow-state.sh` section (branch list) and the `validate-workflow-branch-name.sh` section; other hits are examples |
 
 S1:
 
@@ -40,7 +41,14 @@ grep -rnE 'workflow_branch_(ref|pr)_evidence[a-z_]*|workflow_gh_pr_evidence|vali
   scripts docs .github
 ```
 
-Both searches were run at the repo revision above. The issue also lists `local-ai-reviewer.sh`, `apply-readiness-labels.sh` and `tracker-status-for.sh`; #2183 fixed them after the issue was written.
+S3:
+
+```bash
+grep -rnE 'issue_from_branch|resolve_token|branch_matches_issue|artifact_stage|print_filtered_refs|filter_(issues_referenced_by_)?merged_prs|is_implementation_branch|BRANCH_OWNS_ISSUE_PATTERN_PREFIX|open_implementation_pr_metadata|branch_identity|implementation_candidate|append_compare_metrics_row|GREP_PREFIXES|(run-item-scope-resolver|run-work-router|discover-workflow-state|post-merge-qa-scope|validate-closing-keyword-scope|workflow-batch-plan)\.sh|workflow-portfolio-scan\.py|workflow-shell-guard-lint\.py' \
+  scripts .github/workflows
+```
+
+All three searches were run at the repo revision above. The issue also lists `local-ai-reviewer.sh`, `apply-readiness-labels.sh` and `tracker-status-for.sh`; #2183 fixed them after the issue was written.
 
 ---
 
@@ -93,13 +101,23 @@ The human chose option A on 2026-12-14 (Fleet decision D37): new branches use `f
 
 ### Consumers of the edited units
 
-| Unit | Consumer | Outcome with an existing `feat/` branch |
+Every unit changed above, derived with searches S2 and S3.
+
+| Unit | Consumers | Outcome at the consumers with a `feat/` branch |
 | --- | --- | --- |
-| Name validator | `validate-branch-reuse.sh`, `run-nested-artifact-guard.sh` | accepted; their later checks decide |
-| Name validator | either caller, branch does not exist | rejected, so no new `feat/` branch passes |
+| Name validator | `validate-branch-reuse.sh`, `run-nested-artifact-guard.sh` | per the naming-policy table; their later checks decide |
 | Name validator | `security-advisory-classifier.sh` | lists the path only; no behavior |
-| Evidence helpers | `workflow-batch-plan.sh`, `run-bounded-prelude.sh` (through `workflow_branch_pr_evidence` and its single-item form) | evidence reads `present`, so a stale Backlog item with a `feat/` branch continues |
-| `issue_from_branch` | branch and PR target paths inside `run-item-scope-resolver.sh` | the issue number resolves |
+| `issue_from_branch`, `resolve_token_kind` (`run-item-scope-resolver.sh`) | its own branch and PR target paths; script run by `run-bounded-prelude.sh` | the target and issue number resolve |
+| `resolve_token` branch case (`run-work-router.sh`) | the router's own token loop | the token is kind `branch` |
+| `branch_matches_issue`, `artifact_stage` (`run-nested-artifact-guard.sh`) | the guard's artifact listing and stage comparison | the branch is listed as an implementation artifact |
+| `print_filtered_refs` patterns (`discover-workflow-state.sh`) | that script's output only | the branch is listed |
+| Evidence helpers (`workflow-lib.sh`) | `workflow-batch-plan.sh` and `run-bounded-prelude.sh`, through `workflow_branch_pr_evidence` and its single-item form | evidence reads `present`, so a stale Backlog item with a `feat/` branch continues |
+| Merged-PR filters (`post-merge-qa-scope.sh`) | that script's QA scope | the merged PR and its issue are in scope |
+| `IMPLEMENTATION_BRANCH_PREFIXES` (`validate-closing-keyword-scope.sh`) | `is_implementation_branch` and the ownership pattern in the same script, run by `closing-keyword-scope.yml` | the PR is checked; the workflow's own fan-out is under Out of scope |
+| PR lookup (`open_implementation_pr_metadata`, `workflow-batch-plan.sh`) | the batch plan's own rows | the open PR is reported |
+| `issue_number` and the prefix tuples (`workflow-portfolio-scan.py`) | the scan's ownership, dependency and dispatch checks, all inside the module | the branch counts as implementation work, so no second start is proposed |
+| `append_compare_metrics_row` (`pr-review-loop.sh`) | `--compare` metrics file only | the row says `feature` |
+| `GREP_PREFIXES` (`workflow-shell-guard-lint.py`) | the lint's own check, run by `shellcheck.yml` | an unanchored `grep feat/` is flagged |
 
 ### Out of scope
 
@@ -133,7 +151,10 @@ None.
 
 ## Documentation Updates
 
-- [ ] `scripts/development-workflow/README.md` — only where it lists accepted branch prefixes for a changed script.
+In `scripts/development-workflow/README.md`, the two sections named in the Verification Log:
+
+- [ ] `discover-workflow-state.sh`: add `feat/` to the listed branch prefixes.
+- [ ] `validate-workflow-branch-name.sh`: describe the `feat/` rejection and `--existing`.
 
 ---
 
