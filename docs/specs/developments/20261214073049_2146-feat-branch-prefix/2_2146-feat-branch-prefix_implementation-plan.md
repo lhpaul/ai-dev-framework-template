@@ -43,8 +43,8 @@ S1:
 
 ```bash
 grep -rnE "(^|[^A-Za-z_-])feature(/|\||\)| fix)|'feature'|\"feature\"" \
-  scripts/development-workflow/*.sh scripts/development-workflow/*.py \
-  scripts/lint/*.py .github/workflows hooks
+  scripts/development-workflow scripts/lint .github/workflows hooks \
+  --exclude-dir=tests
 ```
 
 S2:
