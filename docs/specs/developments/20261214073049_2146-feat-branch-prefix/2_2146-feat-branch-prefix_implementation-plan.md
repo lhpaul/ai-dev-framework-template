@@ -22,8 +22,23 @@
 | Check | Command / query | Result |
 | --- | --- | --- |
 | Repo revision | `git rev-parse --short origin/develop` | `72f6f7b7` |
-| Prefix comparisons, all quoting forms (S1) | `grep -rnE "(^\|[^A-Za-z_-])feature(/\|\\\|\|\)\| fix)\|'feature'\|\"feature\"" scripts/development-workflow/*.sh scripts/development-workflow/*.py scripts/lint/*.py .github/workflows hooks` | The sites in Layer-by-Layer changes and in Out of scope. Other hits already list `feat`, are prose, construct a new `feature/` branch name, or (`workflow-batch-overlap.sh`) are a word list |
-| Consumers of the edited units (S2) | `grep -rnE 'workflow_branch_(ref\|pr)_evidence[a-z_]*\|workflow_gh_pr_evidence\|validate-workflow-branch-name\|validate-branch-reuse\.sh\|run-nested-artifact-guard\.sh\|issue_from_branch' scripts docs .github` | See Consumers of the edited units |
+| Prefix comparisons, all quoting forms | search S1 below | The sites in Layer-by-Layer changes and in Out of scope. Other hits already list `feat`, are prose, construct a new `feature/` branch name, or (`workflow-batch-overlap.sh`) are a word list |
+| Consumers of the edited units | search S2 below | See Consumers of the edited units |
+
+S1:
+
+```bash
+grep -rnE "(^|[^A-Za-z_-])feature(/|\||\)| fix)|'feature'|\"feature\"" \
+  scripts/development-workflow/*.sh scripts/development-workflow/*.py \
+  scripts/lint/*.py .github/workflows hooks
+```
+
+S2:
+
+```bash
+grep -rnE 'workflow_branch_(ref|pr)_evidence[a-z_]*|workflow_gh_pr_evidence|validate-workflow-branch-name|validate-branch-reuse\.sh|run-nested-artifact-guard\.sh|issue_from_branch' \
+  scripts docs .github
+```
 
 Both searches were run at the repo revision above. The issue also lists `local-ai-reviewer.sh`, `apply-readiness-labels.sh` and `tracker-status-for.sh`; #2183 fixed them after the issue was written.
 
