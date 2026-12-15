@@ -53,9 +53,10 @@ Before writing any test code, read:
 - The **project testing README** — for environment setup, execution approach, known limitations, and troubleshooting
 - **Application source code** for the pages under test (e.g. component templates) to understand selectors, labels, routes, and UI library patterns
 - **Design assets** when the runbook or work item references them — discover via
-  [`design-assets.md`](../design-assets.md) (issue-body `## Design assets`,
-  tracker attachments, linked files, `<dev-folder>/assets/`). Absence of assets
-  is not a failure; do not invent a baseline.
+  the [discovery order](../design-assets.md#discovery-order-agents) in
+  `design-assets.md`, reading a living design source in the repository at the
+  branch under test, never from a stored copy. Absence of assets is not a
+  failure; do not invent a baseline.
 - **Declared screen states** in a repository opted in to the
   [HTML Mockup Framework](../mockup-framework.md): follow
   [§3b](#3b-declared-state-steps-opted-in-repositories), which reads the
@@ -88,17 +89,20 @@ For each runbook step, record:
 
 ### 3a. Design fidelity steps (when present)
 
-When the runbook includes expected-vs-actual fidelity steps against design
-assets:
+When the runbook includes expected-vs-actual fidelity steps against a design
+snapshot or a living design source:
 
 1. Execute them as a lightweight human/agent visual comparison (not pixel diff).
 2. Record PASS or FAIL like any other step.
-3. On FAIL, include expected-vs-actual detail naming the reference asset and what
-   differed in the UI under test.
+3. On FAIL, include expected-vs-actual detail naming the reference (the asset, or
+   the living design source's repository path and its screen and state ids when
+   given) and what differed in the UI under test.
 4. Do **not** treat design-reviewer as the primary fidelity gate; optional design
    review remains separate from these AC-driven smoke steps.
-5. If the runbook has no fidelity steps (no assets were discovered at plan time),
-   skip this subsection — missing assets are not a smoke failure.
+5. If the runbook has no fidelity steps (no fidelity step was called for at plan
+   time), skip this subsection — missing assets are not a smoke failure.
+6. A state the spec declares in an opted-in repository is compared under
+   [§3b](#3b-declared-state-steps-opted-in-repositories), not here.
 
 ### 3b. Declared-state steps (opted-in repositories)
 
