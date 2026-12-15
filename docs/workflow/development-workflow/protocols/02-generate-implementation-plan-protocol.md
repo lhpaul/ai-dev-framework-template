@@ -469,16 +469,25 @@ The runbook must cover all acceptance criteria from the spec (or from the work i
 ### Design-asset discovery and fidelity steps
 
 Before finalizing the runbook for UI-facing work, discover design assets using
-the order in [`design-assets.md`](../design-assets.md) (issue-body
-`## Design assets`, tracker attachments, linked files, `<dev-folder>/assets/`).
+the [discovery order](../design-assets.md#discovery-order-agents) in
+`design-assets.md`. Living design sources are read in the repository at the
+plan head, never from a stored copy.
 
-- **When assets exist**: include at least one expected-vs-actual fidelity step
-  that names the reference asset(s). Fidelity is a lightweight visual
-  comparison, not a pixel-diff platform.
+- **When assets exist**: Write fidelity steps by kind, as its Lightweight
+  fidelity checks section says: one naming each snapshot, and one naming any
+  other living design source by repository path (and screen and state ids
+  when its manifest conforms); a state the spec declares in an opted-in
+  repository gets only its declared-state step, and a screen or state the
+  spec does not declare, in an opted-in repository's mockup with a conforming
+  manifest, gets none. See
+  [Lightweight fidelity checks](../design-assets.md#lightweight-fidelity-checks).
+  Fidelity is a lightweight visual comparison, not a pixel-diff platform.
 - **When none exist**: omit fidelity steps; do **not** invent a baseline or
   fail the plan for missing mockups.
-- If locations conflict, ask the human once which reference is authoritative.
-  Sibling issues are never asset sources for this item.
+- If locations conflict: in an opted-in repository, the spec's declarations
+  decide which living screens and states are in scope; otherwise ask the
+  human once which reference is authoritative. Sibling issues are never asset
+  sources for this item.
 
 ### Declared-state steps (opted-in repositories)
 

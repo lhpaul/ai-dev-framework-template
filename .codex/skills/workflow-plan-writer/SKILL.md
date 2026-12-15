@@ -65,8 +65,13 @@ Recommended model tier: `premium`
 17. Before creating the plan branch or opening the plan PR for a tracker-backed item, run `run-nested-artifact-guard.sh` with required `--mode`, `--issue`, `--expected-branch`, `--approved-base`, plus the expected `implementation-plan/*` branch and approved artifact base. Stop on missing base, duplicate artifacts, wrong-base PRs, or scan failures.
 18. Keep implementation files off `implementation-plan/*` branches. Before plan PR readiness, Protocol 91 Step 8a must run `check-documentation-stage-alignment.sh`; a mismatch must be corrected or escalated before `ready-for-human-review`.
 19. Before writing or updating the smoke runbook, discover design assets per
-    `docs/workflow/development-workflow/design-assets.md`. When assets exist,
-    include at least one expected-vs-actual fidelity step; when none exist, omit
+    `docs/workflow/development-workflow/design-assets.md`. Write fidelity steps
+    by kind, as its Lightweight fidelity checks section says: one naming each
+    snapshot, and one naming any other living design source by repository path
+    (and screen and state ids when its manifest conforms); a state the spec
+    declares in an opted-in repository gets only its declared-state step, and a
+    screen or state the spec does not declare, in an opted-in repository's
+    mockup with a conforming manifest, gets none. When none exist, omit
     fidelity steps and do not invent a baseline.
 20. Design mapping (opted-in repositories only): follow protocol 02's
     `Design mapping (opted-in repositories)` subsection. First read only the
