@@ -99,14 +99,14 @@ repository, for example a mockup folder under the design tree.
    exported comp) are attached or staged as today.
 
 **Postconditions**: Exactly one backlog item exists. Its design assets
-section names each living source by path (and ids where a manifest exists)
-and each snapshot by its attachment or staged path.
+section names each living source by path (and ids where its manifest
+conforms) and each snapshot by its attachment or staged path.
 
 **Information shown**:
 
 - Which references were recorded as living sources and which as snapshots.
 - For each living source: the repository path, and the screen and state ids
-  when a manifest exists.
+  when its manifest conforms.
 
 **Actions available**:
 
@@ -392,18 +392,21 @@ reviewer configuration or checkpoint policy is needed.
   example references (a committed mockup folder with a conforming manifest, a
   committed HTML file with no manifest, an uncommitted local mockup, a mockup
   committed in another repository, a hosted link, a chat screenshot) reaches
-  rows 1 to 6 respectively, and the table says that a reference still waiting
-  for the human's answer never blocks item creation and is never copied.
+  rows 1 to 6 respectively. The convention says that a reference still
+  waiting for the human's answer never blocks item creation, is never copied,
+  and is listed under the spec's Open Questions at the spec stage.
 - [ ] AC3: The `## Design assets` issue-body template can express a living
-  source by repository path and, when a manifest exists, by screen and state
-  ids, with the note that it is cited and never copied; it still expresses
+  source by repository path and, when its manifest conforms, by screen and
+  state ids, with the note that it is cited and never copied; it still expresses
   tracker attachments, staged local paths and the development folder copy.
 - [ ] AC4: `design-assets.md` states the manifest preference (BR5): with a
   conforming manifest, references use screen and state ids, never page or
   image file names; a file name or path is used only without one.
 - [ ] AC5: The discovery order in `design-assets.md` lists the six steps of
   BR8, says living sources are read at the current head (BR7), says the
-  assets folder holds snapshots only, and states the conflict rule (BR9).
+  assets folder holds snapshots only, and states the conflict rule (BR9). It
+  also says that a living source missing at the current head is never
+  replaced by an older copy and leads to one question to the human.
 
 ### Copy and capture steps
 
@@ -412,7 +415,8 @@ reviewer configuration or checkpoint policy is needed.
   copied; the change is a one-sentence qualification (D7). The Claude and
   Cursor product manager agents and the Codex spec-writer skill say the same.
 - [ ] AC7: Walkthrough: for a work item whose design assets section names one
-  tracker screenshot and one committed mockup folder with a manifest,
+  tracker screenshot and one committed mockup folder with a conforming
+  manifest,
   following Protocol 01 and the convention leaves the assets folder holding
   only the screenshot, and the location note still names the mockup folder
   and its screen and state ids.
@@ -427,8 +431,9 @@ reviewer configuration or checkpoint policy is needed.
   repository is covered by the declared-state steps without a second
   asset-based step; an undeclared screen of an opted-in repository's mockup
   with a conforming manifest gets no step; any other living source gets a
-  step naming its path, and its ids when its manifest conforms. The smoke runbook
-  template's fidelity step can name either an asset or a living source.
+  step naming its path, and its ids when its manifest conforms. The smoke
+  runbook template's fidelity step can name either an asset or a living
+  source.
 - [ ] AC10: The convention still says fidelity checks are lightweight and not
   visual regression, and that the design reviewer is not the primary
   fidelity gate; the declared-state rules in Protocol 04 §3b and Protocol 91
