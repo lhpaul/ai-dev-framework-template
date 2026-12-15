@@ -485,9 +485,11 @@ plan head, never from a stored copy.
 - **When none exist**: omit fidelity steps; do **not** invent a baseline or
   fail the plan for missing mockups.
 - If locations conflict: in an opted-in repository, the spec's declarations
-  decide which living screens and states are in scope; otherwise ask the
-  human once which reference is authoritative. Sibling issues are never asset
-  sources for this item.
+  decide which living screens and states are in scope. Any other disagreement
+  between references for the same screen (for example a snapshot and a living
+  design source), in any repository, is settled by asking the human once which
+  reference is authoritative; never pick a fidelity baseline silently. Sibling
+  issues are never asset sources for this item.
 
 ### Declared-state steps (opted-in repositories)
 
