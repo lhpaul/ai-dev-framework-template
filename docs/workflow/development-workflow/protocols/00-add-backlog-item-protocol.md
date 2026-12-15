@@ -61,8 +61,9 @@ If any of the above are missing or contradictory, ask **targeted** clarifying qu
 ## Step 2b: Capture graphical design assets (when candidates are present)
 
 When the invocation includes candidate files (chat attachments, local paths,
-repository paths, or explicit mockup references), follow the canonical convention in
-[`design-assets.md`](../design-assets.md) before creating the item:
+repository paths, or explicit mockup references), follow the canonical
+convention in [`design-assets.md`](../design-assets.md) before creating the
+item:
 
 1. **Detect** candidate files from the invocation.
 2. **Classify** each file as likely design, clearly non-design, or ambiguous
@@ -82,9 +83,9 @@ repository paths, or explicit mockup references), follow the canonical conventio
    ask the human to attach manually; do **not** fail item creation solely because
    upload failed. Reliable binary attach is agent-driven for GitHub (see the
    attach recipe in `design-assets.md`); the shell helper creates the issue and
-   fields only. For each living design source, record a living design source by
-   its repository path (and screen and state ids when its manifest conforms)
-   without uploading it.
+   fields only. Never attach a living design source: record a living design
+   source by its repository path (and screen and state ids when its manifest
+   conforms) without uploading it.
 6. **Record** a `## Design assets` section in the item body (include it in the
    initial body or append after create) using the template in `design-assets.md`,
    listing snapshots and living design sources as the template shows (and any

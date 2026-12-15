@@ -154,7 +154,7 @@ Citing a design tree in another repository is not supported here (follow-up
 
 ## Storage layout
 
-A design reference is stored in exactly one of these modes:
+A stored design reference is in exactly one of these modes:
 
 | Code value | Display label | What it holds |
 | --- | --- | --- |
@@ -165,7 +165,8 @@ A design reference is stored in exactly one of these modes:
 Tracker attachment and Development folder copy hold **snapshots**. A reference
 that classification rows 3 and 4 cannot place yet is shown as **Waiting for
 classification** (`awaiting_classification`); it is in no storage mode until
-the human answers.
+the human answers. A linked reference (classification row 5) is recorded as a
+link only, as before, and is not stored in any mode.
 
 Always: the work item body carries a `## Design assets` section that lists
 every location and states that plan and smoke stages use them as fidelity

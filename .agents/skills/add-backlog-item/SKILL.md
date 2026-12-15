@@ -16,5 +16,5 @@ This is the Codex command-style alias for Claude Code `/add-backlog-item`.
    assets, clarify ambiguous files and references that cannot be classified
    once, attach or stage confirmed snapshots, record a living design source by
    its repository path (and screen and state ids when its manifest conforms)
-   without uploading it, and record a `## Design assets` body section. Do not invent assets when none are
-   supplied.
+   without uploading it, and record a `## Design assets` body section. Do not
+   invent assets when none are supplied.

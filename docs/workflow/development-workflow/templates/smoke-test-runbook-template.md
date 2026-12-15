@@ -70,10 +70,11 @@ Before running this smoke test:
 
 **Maps to**: [Acceptance criterion for UI fidelity, if any]
 
-1. Open the reference at the branch under test: a snapshot
-   (`[filename(s) under tracker attachments and/or <dev-folder>/assets/]`) or a
-   living design source (`[repository path]`, with `[screen_id]` and
-   `[state_id]` when its manifest conforms)
+1. Open the reference: a snapshot
+   (`[filename(s) under tracker attachments and/or <dev-folder>/assets/]`), or a
+   living design source opened in the repository at the branch under test
+   (`[repository path]`, with `[screen_id]` and `[state_id]` when its manifest
+   conforms)
 2. Compare the implemented UI against that reference (lightweight visual check; not pixel diff).
 3. Record PASS/FAIL with expected-vs-actual detail on failure.
 

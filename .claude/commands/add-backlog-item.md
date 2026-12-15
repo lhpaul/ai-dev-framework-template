@@ -23,5 +23,6 @@ Key responsibilities:
   files and references that cannot be classified, attach or stage confirmed
   snapshots (agent-driven for GitHub), record a living design source by its
   repository path (and screen and state ids when its manifest conforms) without
-  uploading it, and record a `## Design assets` body section. Do not invent assets when none are supplied.
+  uploading it, and record a `## Design assets` body section. Do not invent
+  assets when none are supplied.
 - Return the created item identifier, URL, and a short recap to the user.
