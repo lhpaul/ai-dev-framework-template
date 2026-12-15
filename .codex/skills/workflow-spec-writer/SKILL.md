@@ -43,7 +43,10 @@ Recommended model tier: `premium`
 11. When creating the development folder, discover design assets per
     `docs/workflow/development-workflow/design-assets.md`. If confirmed tracker
     design assets exist, copy or download them into `<dev-folder>/assets/` and
-    update the issue-body location note. Do not invent assets when none exist.
+    update the issue-body location note. Copy snapshots only: a living design
+    source is recorded by its place in the repository and never copied, and a
+    reference still waiting for classification is not copied and goes under the
+    spec's Open Questions. Do not invent assets when none exist.
 12. Design references (opted-in repositories only): follow protocol 01's
     `Design references (opted-in repositories)` subsection. First read only the
     opt-in with `workflow_design_opt_in`; when it is not Opted in nothing else

@@ -657,8 +657,10 @@ Protocol prefixes are stable family identifiers, not a promise of contiguous num
 ### Design Assets
 
 - `docs/workflow/development-workflow/design-assets.md` — capture, storage
-  (`<dev-folder>/assets/`), discovery order, and lightweight plan/smoke fidelity
-  hooks for graphical design references (not a visual-regression platform)
+  (tracker attachments and `<dev-folder>/assets/` snapshots; living design
+  sources cited by repository path, never copied), discovery order, and
+  lightweight plan/smoke fidelity hooks for graphical design references (not a
+  visual-regression platform)
 - `docs/workflow/development-workflow/mockup-framework.md` — HTML Mockup
   Framework contract: design tree, repository types, token rules, README
   sections, source-of-truth hierarchy and the `design` opt-in block, how

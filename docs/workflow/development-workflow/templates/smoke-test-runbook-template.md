@@ -62,13 +62,19 @@ Before running this smoke test:
 
 ### Step N (optional): Design fidelity — expected vs actual
 
-> Include this step **only** when design assets were discovered for the item
-> (see `docs/workflow/development-workflow/design-assets.md`). Omit entirely
-> when none exist — do not invent a baseline.
+> Include this step **only** when the fidelity rules of
+> `docs/workflow/development-workflow/design-assets.md` call for one (one step
+> per snapshot or living design source). A state the spec declares in an
+> opted-in repository is covered by the Declared states section instead. Omit
+> entirely when none exist — do not invent a baseline.
 
 **Maps to**: [Acceptance criterion for UI fidelity, if any]
 
-1. Open the reference asset(s): `[filename(s) under tracker attachments and/or <dev-folder>/assets/]`
+1. Open the reference: a snapshot
+   (`[filename(s) under tracker attachments and/or <dev-folder>/assets/]`), or a
+   living design source opened in the repository at the branch under test
+   (`[repository path]`, with `[screen_id]` and `[state_id]` when its manifest
+   conforms)
 2. Compare the implemented UI against that reference (lightweight visual check; not pixel diff).
 3. Record PASS/FAIL with expected-vs-actual detail on failure.
 
