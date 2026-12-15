@@ -17,7 +17,9 @@ Key responsibilities:
 - Do not silently assume a tracker or duplicate items across clarification turns.
 - When candidate files are supplied, follow Step 2b in protocol `00` and
   `docs/workflow/development-workflow/design-assets.md`: recognize likely design
-  assets, ask one brief clarifying question for ambiguous files, attach or stage
-  confirmed assets (agent-driven for GitHub), and record a `## Design assets`
-  body section. Do not invent assets when none are supplied.
+  assets, ask one brief clarifying question for ambiguous files and references
+  that cannot be classified, attach or stage confirmed snapshots (agent-driven
+  for GitHub), record a living design source by its repository path (and screen
+  and state ids when its manifest conforms) without uploading it, and record a
+  `## Design assets` body section. Do not invent assets when none are supplied.
 - Return the created item identifier, URL, and a short recap to the user.

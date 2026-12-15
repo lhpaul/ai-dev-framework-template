@@ -13,6 +13,8 @@ This is the Codex command-style alias for Claude Code `/add-backlog-item`.
 4. Follow the protocol exactly. Do not invent tracker-specific fields when the configured integration cannot be resolved.
 5. When candidate files are supplied, follow Step 2b and
    `docs/workflow/development-workflow/design-assets.md`: recognize likely design
-   assets, clarify ambiguous files once, attach or stage confirmed assets, and
-   record a `## Design assets` body section. Do not invent assets when none are
+   assets, clarify ambiguous files and references that cannot be classified
+   once, attach or stage confirmed snapshots, record a living design source by
+   its repository path (and screen and state ids when its manifest conforms)
+   without uploading it, and record a `## Design assets` body section. Do not invent assets when none are
    supplied.
