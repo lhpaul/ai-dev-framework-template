@@ -194,9 +194,15 @@ copy but not committed, or lives in another repository.
 3. For a source in another repository, the human says whether to treat it as
    a snapshot (copy it) or to record it as a pointer only.
 4. The agent records the answer in the design assets section and proceeds.
+   An uncommitted file the human says will be committed stays Waiting for
+   classification until it is committed in that repository; the first stage
+   that finds it committed records it as a living source (classification
+   rows 1 and 2).
 
-**Postconditions**: Each reference is recorded under one mode. Nothing is
-copied or cited as living before the human answers.
+**Postconditions**: Each reference is recorded under one mode, or stays
+Waiting for classification until its commit is found. Nothing is copied or
+cited as living before the human answers and, for a file still to be
+committed, before the commit exists.
 
 **Considerations**:
 
@@ -232,8 +238,9 @@ copied or cited as living before the human answers.
 - **BR5: Manifest ids over file names.** When a living source's mockup folder
   has a conforming manifest, the reference names the mockup folder and the
   screen id, and the state id when one state is meant, spelled as the
-  manifest spells them. It does not name page or image file names. A file
-  name or path is used only when the folder has no conforming manifest.
+  manifest spells them. It does not name page or image file names. A page
+  or image file name, or a path below the mockup folder, is used only when
+  the folder has no conforming manifest.
 - **BR6: The work item's design assets section can say both.** It lists
   snapshots (tracker attachments, staged local paths, the development folder
   copy) and living sources (repository path, and screen and state ids when
@@ -256,7 +263,8 @@ copied or cited as living before the human answers.
   5. The living sources named by steps 1 and 2, read in the repository at the
      current head (BR7).
   6. The development folder's assets folder, which holds snapshots only.
-  When nothing is found, the agent continues and invents no baseline.
+  When nothing is found, the agent continues and invents no baseline. A
+  reference still Waiting for classification is never used as a baseline.
 - **BR9: Conflicts.** In an opted-in repository, the spec's declarations
   decide which living screens and states are in scope (D10). Any other
   disagreement between references for the same screen is settled by asking
@@ -310,17 +318,22 @@ snapshot (row 6), which is today's behaviour.
 | --- | --- | --- | --- | --- |
 | 1 | Committed in that repository, in a mockup folder with a conforming manifest | Living design source | Mockup folder path, screen id, and state id when one state is meant (BR5) | Never (BR3) |
 | 2 | Committed in that repository, anywhere else (no manifest, or one that does not conform) | Living design source | Repository path of the file or folder | Never (BR3) |
-| 3 | In that repository's working copy, not committed | Waiting for classification | Local path, marked as waiting for the human's answer | Not before the answer; then row 1, 2 or 6 applies |
+| 3 | In that repository's working copy, not committed | Waiting for classification | Local path, marked as waiting for the human's answer | Never while waiting; after a snapshot answer, row 6 applies; after a "will be committed" answer, rows 1 and 2 apply once the commit exists |
 | 4 | Committed in another repository | Waiting for classification (D9) | Repository and path, marked as waiting for the human's answer | Only when the human says to treat it as a snapshot |
 | 5 | An external link that is not a repository file (a hosted page or a design-tool link) | Linked reference, unchanged from today | The link | No, as today |
 | 6 | Anything else handed in from outside: chat attachment, tracker upload, screenshot, photo, design-tool export, a local file outside every repository | Tracker attachment, then Development folder copy | Attachment name, or staged local path when upload failed | Yes, when the development folder exists (BR4) |
 
 Outcomes: rows 1, 2, 5 and 6 end in a recorded reference. Rows 3 and 4 wait
 for one human answer, asked together with any other open classification,
-and then end in row 1, 2 or 6, or in a pointer only (row 5 treatment). A
-reference still waiting never blocks backlog item creation. At the
-development-folder step it is not copied, stays marked as waiting, and the
-spec author lists it under the spec's Open Questions instead of guessing. In
+and then end in row 1, 2 or 6, or in a pointer only (row 5 treatment). An
+answer that an uncommitted file will be committed keeps the reference waiting
+until the file is committed in that repository; whichever stage first finds
+the commit records it under row 1 or 2, and until then no stage cites it. A
+reference still waiting never blocks backlog item creation and is never used
+as a fidelity baseline. At the development-folder step it is not copied,
+stays marked as waiting, and the spec author lists it under the spec's Open
+Questions instead of guessing; if it is never committed, it stays there for
+the human to settle at spec review. In
 an opted-in repository, a mockup whose manifest does not conform is still
 recorded by path under row 2, and the spec stage treats it under the #2209
 rules unchanged: a declaration on it cannot be checked and stops the stage.
@@ -345,9 +358,14 @@ storage mode until the human answers.
 
 - Tracker attachment → Development folder copy when the development folder
   is created or first used (BR4).
-- Waiting for classification → Living design source, Tracker attachment (or
-  Development folder copy when the folder exists), or a linked reference,
-  when the human answers.
+- Waiting for classification → Tracker attachment (or Development folder
+  copy when the folder exists) or a linked reference, when the human
+  answers.
+- Waiting for classification → Living design source only for an uncommitted
+  file the human says will be committed, and only once a stage finds it
+  committed in that repository. Until then it stays Waiting for
+  classification. A source in another repository never becomes a living
+  source under this item (D9).
 - No other transition leads into or out of Living design source: a living
   source is never copied, and a snapshot does not become a living source.
 
@@ -393,20 +411,26 @@ reviewer configuration or checkpoint policy is needed.
   committed HTML file with no manifest, an uncommitted local mockup, a mockup
   committed in another repository, a hosted link, a chat screenshot) reaches
   rows 1 to 6 respectively. The convention says that a reference still
-  waiting for the human's answer never blocks item creation, is never copied,
-  and is listed under the spec's Open Questions at the spec stage.
+  waiting for the human's answer never blocks item creation, is never copied
+  or used as a baseline, and is listed under the spec's Open Questions at the
+  spec stage; and that an uncommitted file the human says will be committed
+  stays waiting until a stage finds it committed, then becomes a living
+  source.
 - [ ] AC3: The `## Design assets` issue-body template can express a living
   source by repository path and, when its manifest conforms, by screen and
   state ids, with the note that it is cited and never copied; it still expresses
   tracker attachments, staged local paths and the development folder copy.
 - [ ] AC4: `design-assets.md` states the manifest preference (BR5): with a
   conforming manifest, references use screen and state ids, never page or
-  image file names; a file name or path is used only without one.
+  image file names (the mockup folder path is still named); a page or image
+  file name, or a path below the mockup folder, is used only without one.
 - [ ] AC5: The discovery order in `design-assets.md` lists the six steps of
   BR8, says living sources are read at the current head (BR7), says the
   assets folder holds snapshots only, and states the conflict rule (BR9). It
   also says that a living source missing at the current head is never
-  replaced by an older copy and leads to one question to the human.
+  replaced by an older copy and leads to one question to the human, except
+  for a screen or state declared in an opted-in repository, which the #2209
+  reference check decides (BR7).
 
 ### Copy and capture steps
 
