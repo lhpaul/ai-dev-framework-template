@@ -27,7 +27,10 @@ identical and in not disturbing the tokens the existing parity suites pin
 (V8, Risks R2).
 
 **Dependencies**: None open. #2206 and #1994 are closed, and #2211, #2209 and
-#2213 are merged (spec, "Dependencies and Related Items").
+#2213 are merged (spec, "Dependencies and Related Items"). If, at
+Implementation Order step 1, any of these is reopened or reverted on
+`develop`, stop before the first file edit and return the evidence to the
+parent orchestrator as `Stale or conflicting`.
 
 **Code-zone exclusion (binding)**: this item edits no file under
 `scripts/development-workflow/`, neither `REVIEW.md` nor
@@ -265,7 +268,10 @@ frontend and infrastructure layers are not affected.
 
 ### L1 — `docs/workflow/development-workflow/design-assets.md` (P1, P2, P4; AC1 to AC5, AC9, AC10, AC12)
 
-Rewrite in place, keeping the headings named in P2. Parts:
+Rewrite in place, keeping the headings named in P2. Reversal: every change
+in L1 to L12 is documentation with no data, state or migration, so reverting
+the implementation PR's merge commit restores today's convention exactly; no
+other undo step exists or is needed. Parts:
 
 0. **Intro**: say that references arrive as snapshots or as living design
    sources, link `mockup-framework.md` for the framework itself, and state
