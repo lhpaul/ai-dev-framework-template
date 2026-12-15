@@ -160,6 +160,7 @@ references were living and which were snapshots.
    | Tracker screenshot | A fidelity step naming the asset |
    | State the spec declares, opted-in repository | Declared-state step only |
    | Undeclared screen of an opted-in mockup with a conforming manifest | No step |
+   | Undeclared state of a declared screen, same mockup | No step |
    | Living HTML file in a repository that is not opted in | A fidelity step naming its path |
 
 2. Confirm B3 appears in Protocol 02 Step 4 and the three plan-writer

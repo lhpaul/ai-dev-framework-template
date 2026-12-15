@@ -103,9 +103,9 @@ or code markup goes inside a binding sentence.
   Lightweight fidelity checks section says: one naming each snapshot, and one
   naming any other living design source by repository path (and screen and
   state ids when its manifest conforms); a state the spec declares in an
-  opted-in repository gets only its declared-state step, and an undeclared
-  screen of an opted-in repository's mockup with a conforming manifest gets
-  none."
+  opted-in repository gets only its declared-state step, and a screen or
+  state the spec does not declare, in an opted-in repository's mockup with a
+  conforming manifest, gets none."
 - **B4 (smoke reading)**: "reading a living design source in the repository
   at the branch under test, never from a stored copy"
 
@@ -230,8 +230,9 @@ for it. Inputs a narrowed branch used to absorb go to:
   copied; a Waiting reference goes under the spec's Open Questions (B1).
 - **"When assets exist, include at least one fidelity step"**: a declared
   state in an opted-in repository goes to the declared-state step (Protocol
-  02 Step 4 "Declared-state steps", unchanged); an undeclared screen of a
-  conforming opted-in mockup gets no step (BR10 case 3); every other
+  02 Step 4 "Declared-state steps", unchanged); a screen or state the spec
+  does not declare, in a conforming opted-in mockup (including an undeclared
+  state of a declared screen), gets no step (BR10 case 3); every other
   reference keeps a fidelity step (BR10 cases 1 and 4).
 
 **Rule 6 — scoped obligations in this plan.**
