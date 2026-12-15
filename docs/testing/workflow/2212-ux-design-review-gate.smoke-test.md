@@ -56,7 +56,8 @@ the gate line, the findings and the verdict.
    `mockup-manifest.js` there. Repeat item 1.
 
 **Expected result**: Opted in; both reference checks answer `resolved` with
-`CHECKED_CLEAN=true`; tree verification answers `conforms`, both times.
+`CHECKED_CLEAN=true` and `CHECKED_HEAD` equal to the commit checked out for
+`<root>`; tree verification answers `conforms`, both times.
 
 ### Step 2: Unmapped declaration and unlisted screen at plan review
 

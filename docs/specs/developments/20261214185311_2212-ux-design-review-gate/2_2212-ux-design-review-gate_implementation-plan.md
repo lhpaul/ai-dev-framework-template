@@ -114,9 +114,11 @@ that someone edits: an untracked or ignored file there can change a result
 without appearing in `git status` (V13). The new checkout holds only committed
 files, which also covers the opt-in read and the tree verification, neither of
 which prints the commit it read. A reference check result counts only when
-`CHECKED_HEAD` is the reviewed commit and `CHECKED_CLEAN=true`. A checkout that
-cannot be made, or a reference result that fails that condition, is a check
-that could not run at the reviewed commit: the gate is Blocked.
+`CHECKED_HEAD` is the commit `<root>` was checked out at, the commit BR2 names
+(the PR head when the artifact repository holds the PR, otherwise the head of
+its base branch), and `CHECKED_CLEAN=true`. A checkout that cannot be made, or
+a reference result that fails that condition, is a check that could not run at
+the commit BR2 names: the gate is Blocked.
 
 Reference check answers, when the opt-in read says Opted in:
 
