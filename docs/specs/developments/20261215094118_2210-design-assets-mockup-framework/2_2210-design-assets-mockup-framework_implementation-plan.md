@@ -86,7 +86,8 @@ V11 records that no file links into `design-assets.md#…` today.
 
 Each sentence below is copied verbatim onto every surface the L-section names
 for it, so a reader comparing the Claude Code, Cursor and Codex/DSH copies
-finds the same words. Line wrapping may differ; words may not.
+finds the same words. Line wrapping may differ; words may not, and no link
+or code markup goes inside a binding sentence.
 
 - **B1 (spec-stage copy step, D7)**: "Copy snapshots only: a living design
   source is recorded by its place in the repository and never copied, and a
@@ -155,7 +156,7 @@ A documentation-only deliverable gets no custom parser or matcher (Gate B).
 | AC9 | L1 part 7, L6, L7 (B3), L10 | Step 7 |
 | AC10 | L1 part 7, L8 (Protocol 04 §3b untouched), code-zone exclusion | Step 7 |
 | AC11 | P1, P5, every L-section, residual search T3 | Step 8 |
-| AC12 | L1 parts 1 and 8 (row 6 is today's path; BR12) | Step 9 |
+| AC12 | L1 parts 0 and 1 (BR14; row 6 is today's path; BR12) | Step 9 |
 | AC13 | Code-zone exclusion, T1, T2 | Step 9 |
 
 Brief objectives O1 to O10 map through the spec's Coverage Matrix to these
@@ -174,7 +175,7 @@ and which fidelity step a reference gets. Both are defined in the spec
 | Gate | Inputs | Allowed outcomes | Required next action | Mirror surfaces | Examples |
 | --- | --- | --- | --- | --- | --- |
 | Classification (spec table, first match wins) | Where the reference, as supplied, lives; committed or not; which repository; manifest conforms (P4) | Living design source (rows 1, 2); Waiting for classification (rows 3, 4); Linked reference (row 5); Snapshot (row 6) | Record by path and ids; ask the human once; record the link; attach or stage then copy at the development-folder step | L1 (canonical); L2, L3 (capture, B2); L4, L5 (copy, B1) | The six examples of AC2, walked in runbook Step 2 |
-| Waiting for classification at the development-folder step | Human answer present or not; file committed or not | Not copied and listed under Open Questions; becomes row 1, 2 or 6 once the answer (and commit) exist | Spec author lists it under Open Questions; the first stage that finds the commit records it as living | L1 (canonical); L4, L5 (B1) | Uncommitted mockup answered "will be committed" |
+| Waiting for classification at the development-folder step | Human answer present or not; file committed or not | Not copied and listed under Open Questions; becomes row 1, 2 or 6, or a pointer only (row 5 treatment), once the answer (and, for a file to be committed, the commit) exist | Spec author lists it under Open Questions; the first stage that finds the commit records it as living | L1 (canonical); L4, L5 (B1) | Uncommitted mockup answered "will be committed" |
 | Fidelity step by kind (BR10, first match wins) | Snapshot or living; repository opted in; spec declares the state; manifest conforms | Step naming the asset; declared-state step only; no step; step naming path and ids | Plan writer writes the step; smoke tester executes it (§3a) or §3b | L1 (canonical); L6, L7 (B3); L8, L9 (B4); L10 | Runbook Step 7 case table |
 | Missing living source at the head | Source present at the head; state declared in an opted-in repository | Ask the human once; #2209 reference check decides | Ask once, never fall back to an older copy | L1 only (others point to it) | Runbook Step 4 |
 
@@ -266,6 +267,10 @@ frontend and infrastructure layers are not affected.
 
 Rewrite in place, keeping the headings named in P2. Parts:
 
+0. **Intro**: say that references arrive as snapshots or as living design
+   sources, link `mockup-framework.md` for the framework itself, and state
+   BR14 once: an item whose references are all snapshots follows today's
+   capture, copy, discovery and fidelity steps.
 1. **New `## Snapshots and living design sources` section**, after
    "Recognition heuristics" (recognition still runs first). It carries BR2
    (snapshot versus living source), the D8 scope sentence (applies whether or
@@ -286,7 +291,8 @@ Rewrite in place, keeping the headings named in P2. Parts:
    check). New `### Citing a living design source` subsection after it: BR5
    (mockup folder path plus screen id and, when one state is meant, state id,
    spelled as the manifest spells them; file names only without a conforming
-   manifest) and BR7 (read at the head the stage works on).
+   manifest). Which head a living source is read at is stated in part 6
+   only; this subsection links to it.
 4. **`## Issue-body template`**: add two `Locations` lines — living design
    sources (repository path; screen and state ids when the manifest conforms;
    "cited, never copied") and references waiting for classification (path and
@@ -312,8 +318,7 @@ Rewrite in place, keeping the headings named in P2. Parts:
 8. **`## Non-goals`**: add version pinning or drift detection for living
    references (D4), citing a living source in another repository (#2214), and
    retroactive clean-up of existing copies (BR9 applies when an agent meets
-   both). State BR14 once in the intro: an item whose references are all
-   snapshots follows today's steps.
+   both).
 
 ### L2 — `docs/workflow/development-workflow/protocols/00-add-backlog-item-protocol.md` (AC8)
 
@@ -361,10 +366,10 @@ In Step 4, `### Design-asset discovery and fidelity steps` (heading unchanged):
   [`design-assets.md`](../design-assets.md#discovery-order-agents) instead of
   restating the four locations, and says living design sources are read at
   the plan head, never from a stored copy.
-- "When assets exist" becomes B3, with "its Lightweight fidelity checks
-  section" linking to `../design-assets.md#lightweight-fidelity-checks`. Keep
-  the sentence that fidelity is a lightweight visual comparison, not a
-  pixel-diff platform.
+- "When assets exist" becomes B3 as plain text (no link markup inside the
+  sentence, so the T3 check matches it), followed by a separate link to
+  `../design-assets.md#lightweight-fidelity-checks`. Keep the sentence that
+  fidelity is a lightweight visual comparison, not a pixel-diff platform.
 - "When none exist" is unchanged.
 - The conflict bullet says that in an opted-in repository the spec's
   declarations decide (D10); otherwise ask the human once. The sibling-issue
@@ -584,9 +589,10 @@ group half done.
 
 None blocking. Two scope judgments are recorded for the reviewer:
 
-- **L11 (README index line)** is not named in the parent's file list but is
-  the convention's own index entry and restates the storage layout (BR13);
-  it is a one-line edit.
+- **L11 (README index line)** is outside the protocol, agent, skill and
+  template surfaces the item was scoped to, but it is the convention's own
+  index entry and restates the storage layout, and BR13 leaves the exact
+  surface list to the plan; it is a one-line edit.
 - **Protocol 08** is left as a pointer (P6). If a reviewer wants the
   merged-base head stated there as well, add it as a pointer to L1's
   discovery-order text rather than a restatement.
