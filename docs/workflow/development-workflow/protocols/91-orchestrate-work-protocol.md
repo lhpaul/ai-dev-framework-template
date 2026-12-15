@@ -297,7 +297,8 @@ bash ./scripts/development-workflow/item-completion-self-check.sh \
   [--require-review-summary true] \
   [--require-review-threads true] \
   [--expected-tracker-status "<status>"] \
-  [--followup <issue|LINEAR-ID>=<fixed|deferred>]...
+  [--followup <issue|LINEAR-ID>=<fixed|deferred>]... \
+  [--followup-observed-state <LINEAR-ID>=<status>]...
 ```
 
 **Follow-up issue disposition (issue #1331).** Before the merge step and in every
@@ -318,8 +319,9 @@ merge step and `post-merge-cleanup` close only `fixed` issues: the runner must
 not name a `deferred` issue in any closing keyword, and must not run an explicit
 close for it. The helper detects violations rather than preventing them. It reads
 each `deferred` GitHub issue live (a Linear identifier's state is not readable
-through GitHub, so only the PR-text scan applies to it, and its row says the
-tracker state was not read) and reports a `discrepancy` when it is closed or when
+through GitHub, so the runner passes the status it read through the Linear MCP as
+`--followup-observed-state <TEAM>-<N>=<status>`; see the Linear rows below) and
+reports a `discrepancy` when it is closed or when
 the PR title, body or commit messages close it (same closing-keyword reading
 `post-merge-cleanup.sh` uses, via `closing-keyword-lib.sh`), and
 `unavailable_required` when its state or the PR text cannot be read. The helper
@@ -347,9 +349,22 @@ reference counts, because a bare `#N` names a product-repository issue.
 | `deferred` | `OPEN` | PR text unreadable or scan failed | `unavailable_required` | Rerun; a failed scan is never read as "no closing keyword" |
 | `deferred` | `OPEN` | not run (`--pr` omitted) | `unavailable_required` | Rerun with `--pr`; for the cleanup claim pass the merged PR number |
 | any | n/a | tracker repository unresolvable | `unavailable_required` | Fix repository resolution, rerun |
-| `deferred`, Linear ID (`<TEAM>-<number>`) | not read (not a GitHub issue) | no closing keyword | `verified`, row says the tracker state was not read | Confirm the Linear issue stays open in the Linear tracker |
-| `deferred`, Linear ID | not read | closing keyword present | `discrepancy` | Remove the keyword from the PR body or commit message before merge |
-| `deferred`, Linear ID | not read | PR text unreadable or `--pr` omitted | `unavailable_required` | Rerun with `--pr` |
+| `deferred`, Linear ID (`<TEAM>-<number>`) | observed open (`--followup-observed-state`) | no closing keyword | `verified`, row names the observed status | None; keep open in Linear |
+| `deferred`, Linear ID | any | closing keyword present | `discrepancy` | Remove the keyword from the PR body or commit message before merge |
+| `deferred`, Linear ID | observed terminal | any | `discrepancy` | Stop; reopen only with human direction |
+| `deferred`, Linear ID | not observed, unrecognized, or conflicting | no closing keyword | `unavailable_required` | Read the status through the Linear MCP and rerun with `--followup-observed-state <TEAM>-<N>=<status>` |
+| `deferred`, Linear ID | not terminal | PR text unreadable or `--pr` omitted | `unavailable_required` | Rerun with `--pr` |
+
+Observed statuses are compared case-insensitively. Open: `Backlog`, `Triage`,
+`Todo`, the workflow statuses `Writing Spec` through `Development in Review`,
+`In Progress`, or the Linear state types `backlog`, `unstarted` and `started`.
+Terminal: `Merged`, `Released`, `Done`, `Canceled`, `Cancelled`, `Duplicate`,
+`Closed`, `Completed`. Anything else (possibly a custom terminal status) is
+never assumed open. The option may repeat: a terminal status wins whatever the
+order, and differing non-terminal statuses are conflicting. For a Linear
+follow-up the closing-keyword scan covers every Linear magic word (the
+`close`, `fix`, `resolve`, `complete` and `implement` forms and `linear issue`),
+a `:` separator (`Fixes: LEA-1`), lists (`Closes LEA-1, LEA-2`) and issue URLs.
 
 Every claimed surface in the summary must be `verified`, `not_applicable`, or
 `unavailable_*` with a reason in that section. Use flags that match the state

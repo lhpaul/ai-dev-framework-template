@@ -19,7 +19,8 @@ Usage:
     [--require-review-summary true|false] [--require-review-threads true|false] \
     [--tracker-required true|false] [--expected-tracker-status <status>] \
     [--changed-file-prefix <prefix>] [--claim <name|required|evidence>] \
-    [--followup <issue|LINEAR-ID>=<fixed|deferred>]...
+    [--followup <issue|LINEAR-ID>=<fixed|deferred>]... \
+    [--followup-observed-state <LINEAR-ID>=<status>]...
 
 Prints a stable Markdown section headed "## Ground-Truth Completion Verification".
 Rows are marked verified, not_applicable, unavailable_optional,
@@ -33,10 +34,19 @@ the PR body closes with a closing keyword (Closes/Fixes/Resolves #N), is a
 discrepancy. Deferred issues whose state or PR text cannot be read, or checked
 without --pr, are unavailable_required. <issue> is a GitHub issue number or a
 Linear issue identifier (<TEAM>-<number>, for example LEA-123); malformed
-values are rejected. A Linear follow-up is not a GitHub issue, so its state is
-not read: a deferred Linear follow-up is checked only for a closing keyword in
-the PR title, body or commit messages (discrepancy when present) and its row
-says the tracker state was not read. In workflow_hub mode the issue state is
+values are rejected. A Linear follow-up is not a GitHub issue, so gh cannot read
+its state: a deferred Linear follow-up is checked for a Linear magic word
+(close, fix, resolve, complete and implement forms and "linear issue", with
+a ':' separator, lists and issue URLs) in the
+PR title, body or commit messages (discrepancy when present) and needs its
+status read through the Linear MCP as --followup-observed-state LEA-999=<status>. A terminal status (Merged, Released, Done,
+Canceled, Cancelled, Duplicate, Closed, Completed) is a discrepancy. Only a
+recognized open status verifies (case-insensitive: Backlog, Triage, Todo,
+Writing Spec, Spec in Review, Spec Ready, Writing Plan, Plan in Review, Plan
+Ready, In Development, Development in Review, In Progress, or the Linear state
+types backlog, unstarted and started); a missing or unrecognized status is
+unavailable_required. The option may repeat: a terminal status wins whatever the
+order, and differing non-terminal statuses are unavailable_required. In workflow_hub mode the issue state is
 read from the tracker (hub) repository and only qualified <hub>#N references
 count as closing it.
 
@@ -73,6 +83,10 @@ expected_labels=()
 forbidden_labels=()
 claims=()
 followups=()
+# Linear follow-up statuses read through the Linear MCP, as parallel arrays
+# (Bash 3.2 has no maps).
+followup_observed_ids=()
+followup_observed_values=()
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -170,6 +184,17 @@ while [ "$#" -gt 0 ]; do
         exit 64
       fi
       followups+=("$2")
+      shift 2
+      ;;
+    --followup-observed-state)
+      require_option_value "$@"
+      if ! [[ "$2" =~ ^[A-Z][A-Z0-9]*-[1-9][0-9]*=.*[^[:space:]].*$ ]]; then
+        workflow_diagnostic "--followup-observed-state requires <LINEAR-ID>=<status>." >&2
+        usage >&2
+        exit 64
+      fi
+      followup_observed_ids+=("${2%%=*}")
+      followup_observed_values+=("${2#*=}")
       shift 2
       ;;
     -h|--help)
@@ -1076,6 +1101,52 @@ if [ -n "$issue" ]; then
   fi
 fi
 
+# Resolves the statuses observed for a Linear follow-up into
+# followup_observed (shown in the row) and followup_observed_kind (missing,
+# terminal, open or unknown). Fails closed on repeats: any terminal status
+# wins, and differing non-terminal statuses are unknown.
+followup_observed_resolve() {
+  local wanted="$1" idx=0 value kind followup_observed_conflict="false"
+  followup_observed=""
+  followup_observed_kind="missing"
+  while [ "$idx" -lt "${#followup_observed_ids[@]}" ]; do
+    if [ "${followup_observed_ids[$idx]}" = "$wanted" ]; then
+      value="${followup_observed_values[$idx]}"
+      kind="$(followup_observed_class "$value")"
+      if [ "$kind" = "terminal" ]; then
+        if [ "$followup_observed_kind" != "terminal" ]; then
+          followup_observed="$value"
+          followup_observed_kind="terminal"
+        fi
+      elif [ "$followup_observed_kind" = "missing" ]; then
+        followup_observed="$value"
+        followup_observed_kind="$kind"
+      elif [ "$followup_observed_kind" != "terminal" ] && [ "$followup_observed_conflict" = "false" ] \
+        && [ "$(followup_observed_normalize "$value")" != "$(followup_observed_normalize "$followup_observed")" ]; then
+        followup_observed="$followup_observed / $value (conflicting)"
+        followup_observed_kind="unknown"
+        followup_observed_conflict="true"
+      fi
+    fi
+    idx=$((idx + 1))
+  done
+}
+
+# Classifies an observed Linear status: terminal, open or unknown. Fails closed:
+# only a recognized open status (a workflow status before Merged, or a Linear
+# open state type) is open; anything unrecognized is unknown, never assumed open.
+followup_observed_normalize() {
+  printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//'
+}
+
+followup_observed_class() {
+  case "$(followup_observed_normalize "$1")" in
+    merged|released|done|canceled|cancelled|duplicate|closed|completed) printf 'terminal' ;;
+    backlog|triage|unstarted|started|todo|"writing spec"|"spec in review"|"spec ready"|"writing plan"|"plan in review"|"plan ready"|"in development"|"development in review"|"in progress") printf 'open' ;;
+    *) printf 'unknown' ;;
+  esac
+}
+
 if [ "${#followups[@]}" -gt 0 ]; then
   # Two repositories can be involved. The PR lives in the product repository
   # (repo_slug honours WORKFLOW_TARGET_GITHUB_REPO); follow-up issue numbers
@@ -1138,14 +1209,21 @@ if [ "${#followups[@]}" -gt 0 ]; then
             done
             # Linear identifiers (<TEAM>-<number>) are not tied to a repository,
             # so a closing keyword followed by one counts as written. Emitted
-            # upper-cased to match the --followup spelling.
+            # upper-cased to match the --followup spelling. Every Linear magic
+            # word counts, a ':' separator too, and one word can close a list of
+            # issues ("Fixes LEA-1, LEA-2 and LEA-3"), written as identifiers or
+            # issue URLs.
+            l_words='close[sd]?|closing|fix(e[sd])?|fixing|resolve[sd]?|resolving|complete[sd]?|completing|implement(s|ed|ing)?|linear[[:space:]]+issue'
+            l_id='[A-Za-z][A-Za-z0-9]*-[0-9]+'
+            l_next="([[:space:]]*,[[:space:]]*(and[[:space:]]+|&[[:space:]]*)?|[[:space:]]+and[[:space:]]+|[[:space:]]*&[[:space:]]*)${l_id}"
             for l_src in "$followup_text_title_body" "$followup_text_commits"; do
-              l_stripped="$(printf '%s' "$l_src" | strip_fenced_pr_body_blocks)" || exit 1
+              l_stripped="$(printf '%s' "$l_src" | strip_fenced_pr_body_blocks \
+                | sed -E 's#<?https://linear\.app/[^/[:space:]]+/issue/([A-Za-z][A-Za-z0-9]*-[0-9]+)(/[^[:space:],>)]*)?>?#\1#g')" || exit 1
               l_status=0
-              l_hits="$(printf '%s' "$l_stripped" | grep -ioE "(^|[^[:alnum:]_])(close[sd]?|fix(es|ed)?|resolve[sd]?)[[:space:]]+(issue[[:space:]]+)?[A-Za-z][A-Za-z0-9]*-[0-9]+")" || l_status=$?
+              l_hits="$(printf '%s' "$l_stripped" | grep -ioE "(^|[^[:alnum:]_])(${l_words})[[:space:]:]+(issues?[[:space:]]+)?${l_id}(${l_next})*")" || l_status=$?
               [ "$l_status" -le 1 ] || exit 1
               if [ -n "$l_hits" ]; then
-                printf '%s\n' "$l_hits" | grep -oE '[A-Za-z][A-Za-z0-9]*-[0-9]+$' | tr '[:lower:]' '[:upper:]' || exit 1
+                printf '%s\n' "$l_hits" | grep -oE "$l_id" | tr '[:lower:]' '[:upper:]' || exit 1
               fi
             done
           }
@@ -1179,15 +1257,23 @@ if [ "${#followups[@]}" -gt 0 ]; then
       fi
       followup_state=""
       if [ "$followup_is_linear" = "true" ]; then
-        # Linear state is not readable through gh: say so rather than claim "open".
+        # Linear state is not readable through gh: the runner passes the status
+        # it read through the Linear MCP, and anything else fails closed.
+        followup_observed_resolve "$followup_number"
         if [ "$followup_closing" = "present" ]; then
           add_row "$followup_surface" "discrepancy" "deferred but PR title, body or commit messages close it with a closing keyword" "gh pr view $pr_number --json body,title,commits"
+        elif [ "$followup_observed_kind" = "terminal" ]; then
+          add_row "$followup_surface" "discrepancy" "deferred but observed status=$followup_observed; must remain open" "--followup-observed-state $followup_number=$followup_observed"
         elif [ "$followup_text_ok" = "false" ]; then
           add_row "$followup_surface" "unavailable_required" "deferred; Linear follow-up; PR text unreadable: $followup_text_error" "gh pr view $pr_number --json body,title,commits"
         elif [ "$followup_text_ok" = "not_requested" ]; then
           add_row "$followup_surface" "unavailable_required" "deferred; Linear follow-up; closing keywords not checked because --pr was omitted" "--followup $followup requires --pr to prove the PR does not close it"
+        elif [ "$followup_observed_kind" = "missing" ]; then
+          add_row "$followup_surface" "unavailable_required" "deferred; Linear follow-up; status not observed; read it through the Linear MCP and pass --followup-observed-state $followup_number=<status>" "--followup-observed-state $followup_number=<status>"
+        elif [ "$followup_observed_kind" = "unknown" ]; then
+          add_row "$followup_surface" "unavailable_required" "deferred; observed status=$followup_observed is not a recognized open or terminal status; pass the workflow status or the Linear state type (backlog, unstarted, started, completed, canceled)" "--followup-observed-state $followup_number=<status>"
         else
-          add_row "$followup_surface" "verified" "deferred to future PR; Linear follow-up, tracker state not read; not closed by PR (closing keyword absent)" "gh pr view $pr_number --json body,title,commits"
+          add_row "$followup_surface" "verified" "deferred to future PR; Linear follow-up, observed status=$followup_observed; not closed by PR (closing keyword absent)" "--followup-observed-state $followup_number=$followup_observed; gh pr view $pr_number --json body,title,commits"
         fi
         continue
       fi
