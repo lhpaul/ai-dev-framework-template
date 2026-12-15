@@ -630,15 +630,20 @@ for t in "${raw_tokens[@]+"${raw_tokens[@]}"}"; do
     # Trim leading/trailing whitespace
     p="${p#"${p%%[![:space:]]*}"}"
     p="${p%"${p##*[![:space:]]}"}"
-    # Strip a leading ./ once, here, so RESOLVED_SCOPE and REDIRECT_COMMAND carry the
+    # Strip leading ./ prefixes here, so RESOLVED_SCOPE and REDIRECT_COMMAND carry the
     # same normalized token resolve_token() matches; otherwise "./LEA-233"
     # resolves but the emitted /run-item ./LEA-233 breaks the Linear lookup
     # downstream. A bare "./" keeps its prefix so it stays an explicit,
     # unresolvable target (ambiguous), not an empty one (no_target_scan).
-    p_stripped="${p#./}"
-    if [ -n "$p_stripped" ]; then
+    # Repeated prefixes ("././LEA-233") are stripped too, so resolve_token()
+    # never has a second ./ left to strip on its own.
+    while :; do
+      p_stripped="${p#./}"
+      if [ -z "$p_stripped" ] || [ "$p_stripped" = "$p" ]; then
+        break
+      fi
       p="$p_stripped"
-    fi
+    done
     if [ -n "$p" ]; then
       normalized_tokens+=("$p")
     fi
