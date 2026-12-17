@@ -2064,7 +2064,7 @@ blocks below include it, and prose instructions such as "post via
 mutation. Pass the same private scratch directory rule to every stage agent
 (see "Scratch Namespace and PR Ownership Rule for Dispatched Agents").
 
-Run this step immediately after opening a draft PR, and again after any push that addresses internal-review findings. Sync with the base branch (next section), then resolve availability and apply policy before anything else. Only a proceed verdict permits the draft-state pre-check, Design Review Gate, and configured-reviewer dispatch below; a blocking result dispatches no reviewer, including `design-reviewer`.
+Run this step immediately after opening a draft PR, and again after any push that addresses internal-review findings. Sync with the base branch first (next section). Then, before any reviewer or design dispatch, resolve availability and apply policy. Only a proceed verdict permits the draft-state pre-check, Design Review Gate, and configured-reviewer dispatch below; a blocking result dispatches no reviewer, including `design-reviewer`.
 
 ### Base sync (before the gate runs)
 
@@ -2085,6 +2085,8 @@ set -euo pipefail
 ./scripts/development-workflow/pr-ownership-guard.sh --pr <pr_number> --expected-branch <branch_name> || exit 1
 BASE_BRANCH=$(gh pr view <pr_number> --json baseRefName --jq '.baseRefName')
 [ -n "$BASE_BRANCH" ] || { echo "ERROR: could not read the PR base branch." >&2; exit 1; }
+[ "$(git rev-parse --abbrev-ref HEAD)" = "<branch_name>" ] || { echo "ERROR: this checkout is not on <branch_name>." >&2; exit 1; }
+git diff --quiet HEAD -- || { echo "ERROR: uncommitted changes; commit them before the base sync." >&2; exit 1; }
 git fetch origin "+refs/heads/${BASE_BRANCH}:refs/remotes/origin/${BASE_BRANCH}"
 if git merge-base --is-ancestor "origin/${BASE_BRANCH}" HEAD; then
   echo "Base sync: already up to date with origin/${BASE_BRANCH}"
@@ -2094,9 +2096,10 @@ else
 fi
 ```
 
-- **Merged cleanly**: re-run the checks the change needs, push with the verified
-  push in [Protocol 03, "Commit & Push"](03-implement-development-protocol.md#step-7-commit--push),
-  then start the gate at the new head.
+- **Merged cleanly**: re-run the checks the change needs, push, then start the
+  gate at the new head. Use the push step of the protocol and path that opened
+  the PR, under the same guardrails as any other push to the branch, and confirm
+  that the remote head matches the local one.
 - **Conflict**: resolve it on the item branch when the resolution is clear, then
   continue as above. Otherwise run `git merge --abort`, stop, and report the
   conflicting files.
