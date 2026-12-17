@@ -81,9 +81,11 @@ Derived by this spec, and open to override at spec review:
 ## Terms
 
 - **Design root**: the folder of the design tree, `design/` by default.
-- **Empty design root**: nothing exists at the design root, or it is a folder
-  that holds no file and no symbolic link at any depth. A design root that is
-  a symbolic link, or is under one, is never empty.
+- **Real folder**: a folder that is not a symbolic link.
+- **Empty design root**: nothing exists at the design root, or it is a real
+  folder that can be read in full and holds no file and no symbolic link at
+  any depth. A design root that is a symbolic link, or that has a symbolic
+  link or a file above it inside the repository, is never empty.
 - **Comparison report**: the list of differences one run finds.
 - **Pending difference**: a difference that keeps the opt-in from being
   recorded (BR5). Every other difference is a **layout difference** (BR6).
@@ -138,12 +140,12 @@ changed. The outcome is Adopted.
 **Actions available**:
 
 - Answer, correct an answer at the approval summary, refuse the viewer change
-  only, or stop at any point.
+  only, or stop at any point (BR20, BR21).
 
 **Considerations**:
 
-- A correction at the approval summary repeats the comparison when it changes
-  the design root, the repository type or an answer about pages.
+- A correction decides again everything that depends on the corrected answer,
+  then shows the summary again (BR20).
 - The changes reach the integration branch through the repository's normal
   pull request path. Adoption never merges.
 
@@ -223,6 +225,8 @@ were. No other file under the design root changed.
 
 - The viewer change is optional and independent of the opt-in: it can be made
   when the outcome is Pending differences or Already adopted.
+- The offer says that pages using a viewer of their own under other file names
+  keep using it, and that the change does not touch them.
 - After a change the agent tells the team to open a mockup to confirm it still
   looks right.
 
@@ -250,6 +254,8 @@ Pending differences when the tree no longer conforms.
 
 - Refusing the starter tree again leaves the repository as it was, and the
   outcome is Already adopted.
+- Stopping before the approval does not end the run early: the comparison and
+  the exit check still run and decide the outcome (BR21).
 
 ### Use Case 6: The design tree belongs in another repository
 
@@ -284,13 +290,14 @@ both places, and that moving it is the team's decision.
   where the design root is empty. It never edits, moves, renames or
   deletes any other file, including the project's screens, manifests, tokens
   and READMEs.
-- BR4 (answers): An answer outside the offered options is asked again. A
-  person who stops answering has declined; leaving only the question about
-  pages without a manifest open is not declining (BR5, item 3). The design
-  root follows the framework's rules for it. It must be an existing folder that
-  resolves inside the repository, or a path where nothing exists and no folder
-  above it inside the repository is a symbolic link; any other design root is
-  asked again. As in project
+- BR4 (answers): An answer outside the offered options is asked again. In a
+  repository with no block, a person who stops answering has declined (BR21
+  covers the other cases); leaving only the question about pages without a
+  manifest open is not declining (BR5, item 3). The design root follows the
+  framework's rules for it. It must be an existing folder that resolves inside
+  the repository, or a path where nothing exists and every existing part above
+  it inside the repository is a real folder. Any other design root, the
+  proposed default included, is asked again with the reason. As in project
   setup, the repository type is always Knowledge repo when the home is
   Knowledge repository: when the person confirmed another type, the agent says
   so, uses Knowledge repo and repeats the comparison before the summary.
@@ -306,11 +313,12 @@ both places, and that moving it is the team's decision.
      a folder above it within the design root, and the person has not said it
      is not a mockup. Pages are reported by folder. An unanswered question
      counts as a mockup.
-  4. The design root resolves outside the repository, is a broken symbolic
-     link, or exists and is not a folder; the mockups folder is a symbolic link
-     or not a folder; a folder under it is a symbolic link; or a folder under
-     the design root cannot be read. In each case the comparison would be
-     incomplete.
+  4. The design root resolves outside the repository, is a broken symbolic link
+     or is under one, exists and is not a folder, or has a file above it where
+     a folder is expected; the design root or a folder under it cannot be read;
+     the mockups folder is a symbolic link or not a folder; or a folder under
+     the mockups folder is a symbolic link. In each case the comparison would
+     be incomplete.
 
   The shared viewer folder is excluded from items 1 to 4, as it is from the
   verify script's tree check. When the design root is the repository root,
@@ -318,11 +326,12 @@ both places, and that moving it is the team's decision.
 - BR6 (layout differences): A missing design README, token file, mockups
   README, mockups folder or shared folder; a Framework section that is missing
   or differs from the template's; mockups placed differently from the chosen
-  repository type; and two layouts mixed in one tree are layout differences.
-  They are reported and never block the opt-in by themselves. A missing token
-  file also makes every Design intent manifest not conform, which is a pending
-  difference (BR5, item 1). When the template version cannot be read, the
-  report says the Framework sections were not compared.
+  repository type; and two layouts mixed in one tree are layout differences. A
+  file where a folder is expected, or a folder where a file is expected, counts
+  as missing. They are reported and never block the opt-in by themselves. A
+  missing token file also makes every Design intent manifest not conform, which
+  is a pending difference (BR5, item 1). When the template version cannot be
+  read, the report says the Framework sections were not compared.
 - BR7 (complete and actionable report): The report lists every difference of
   the run. Each entry names the file or folder, the place inside it when there
   is one, what was found, what was expected and how to correct it. Pending
@@ -342,7 +351,9 @@ both places, and that moving it is the team's decision.
 - BR10 (what is written): The block holds the home, the kind and, when it is
   not the default, the design root. Every other value of the workflow
   configuration is unchanged. When no configuration file exists, one is
-  created to hold the block.
+  created to hold the block. A configuration that is a symbolic link to a file
+  outside the repository is not extended (Outcome resolution, row 3), because
+  adoption writes only inside the repository (BR3).
 - BR11 (existing block): A valid block is never changed or removed. An invalid
   block is reported problem by problem for a person to repair. Changing the
   home or kind is a human edit outside adoption.
@@ -353,27 +364,30 @@ both places, and that moving it is the team's decision.
   design root, home and kind, and the verify script's tree check must answer
   Conforms or No mockups found. The report shows both answers.
 - BR14 (failed run): When a write fails, a check cannot run, the starter tree
-  this run copied does not conform, or the opt-in check does not report the
-  expected values, the run restores everything it wrote and the outcome is Not
-  completed. When the tree check does not conform
-  after this run wrote the block, the block is taken back and the outcome is
-  Pending differences. Anything that could not be restored is named.
+  this run copied does not conform, the opt-in check does not report the
+  expected values, or the person stops the run after approving, the run
+  restores everything it wrote and the outcome is Not completed. Restoring
+  returns each file to its earlier content and removes the files and folders
+  the run created. When the tree check does not conform after this run wrote
+  the block, the block is taken back and the outcome is Pending differences.
+  Anything that could not be restored is named.
 - BR15 (nothing changed since approval): Immediately before writing, rows 1
   to 4 are evaluated again, and a match decides the outcome with nothing
   written. Otherwise the files to be written are compared with what the person
   approved. If a file to be written has uncommitted changes, or the
   configuration, the manifests or the viewer files changed since the summary,
-  or the design root is no longer empty when the starter tree was approved,
-  nothing is written and the outcome is Not completed.
+  or the design root is no longer empty when the starter tree was approved, or
+  a symbolic link or a path of the wrong type now stands on the way to a file
+  to be written, nothing is written and the outcome is Not completed.
 
 ### Viewer and starter tree
 
 - BR16 (source): The viewer files and the starter tree come from a template
   version the report names. The person sees that version before approving. How
-  the version is obtained is decided in the plan. When the version
-  cannot be read, both are Not available. When only a file that one of them
-  needs is missing, that one is Not available. Adoption continues without what
-  is not available.
+  the version is obtained is decided in the plan. When the version cannot be
+  read, both are Not available. When only a file that one of them needs is
+  missing, that one is Not available. Adoption continues without what is not
+  available.
 - BR17 (both files together): The two viewer files are installed or updated
   together, never one alone.
 - BR18 (no harm to conforming mockups): When a manifest that conformed before
@@ -384,8 +398,44 @@ both places, and that moving it is the team's decision.
   rules: one repository-type layout, Framework sections unchanged, Project
   sections filled in. It is offered whenever the design root is empty and the
   tree belongs in this repository, also when the repository is already adopted
-  (D12). Adoption refers to those rules and does not restate
-  them. It includes the viewer files.
+  (D12). Adoption refers to those rules and does not restate them. It includes
+  the viewer files.
+
+### Corrections and stops
+
+- BR20 (corrections): Until the summary is settled (approved, or shown with
+  nothing to write), the person may correct any answer given in this run.
+  Everything that depends on it is decided again and the summary is shown
+  again. Only the last summary counts as approved.
+  - Design root: the comparison is repeated, the viewer state is decided for
+    the new root, and earlier answers about pages, the viewer change and the
+    starter tree no longer count. The agent asks about the new root's pages
+    and offers the change that applies to it.
+  - Repository type or an answer about pages: the comparison is repeated.
+  - Repository type, home or kind: an accepted starter tree follows the new
+    answer, and a product or app name it now needs is asked for.
+  - Home: when it stops being Knowledge repository, the repository type is
+    confirmed again (BR4).
+  - The place of the tree: when it becomes another repository, row 6 applies.
+
+  In an adopted repository the design root, home and kind come from the block
+  and are not corrected here (BR11).
+- BR21 (stops): What a stop does depends on when it happens.
+  - Before approval, with no block: the outcome is Declined and nothing is
+    written.
+  - Before approval, with a valid block: stopping only refuses the viewer
+    change or the starter tree, also when it was not offered yet. The
+    comparison and the exit check still run, and rows 7 to 9 decide. Open
+    questions about pages count as unanswered. Without a repository type, the
+    report says mockup placement was not compared, unless the home gives the
+    type (BR4).
+  - After approval, with or without a block: the agent stops writing, restores
+    what the run wrote and the outcome is Not completed (BR14).
+  - After a summary with nothing to write: there is nothing to refuse or
+    restore, so the remaining checks finish and decide the outcome.
+  - When the session is cut off and the agent cannot restore, the changes stay
+    uncommitted in the working copy. The next run judges the repository as it
+    finds it.
 
 ### Outcome resolution
 
@@ -396,25 +446,29 @@ first match decides.
 | --- | --- | --- | --- |
 | 1 | The repository is the template itself, by the same test project setup uses | Not offered | None |
 | 2 | The framework reference, the opt-in check or the verify script is missing from the repository | Not run (framework not available) | Run template sync first; a product repository driven by a workflow hub is not covered yet (D11) |
-| 3 | The workflow configuration exists but cannot be read; or it has no `design` block and is in a form project setup cannot safely extend | Not run (configuration unreadable) | Resolve the problem the report names, then run again: repair the configuration, rewrite it in block style when project setup cannot safely extend it, or fix the environment when the check could not run |
+| 3 | The workflow configuration exists but cannot be read; or it has no `design` block and is in a form project setup cannot safely extend, or is a symbolic link to a file outside the repository (BR10) | Not run (configuration unreadable) | Resolve the problem the report names, then run again: repair the configuration, rewrite it in block style when project setup cannot safely extend it, replace a symbolic link that leaves the repository with a file, or fix the environment when the check could not run |
 | 4 | The `design` block exists and is invalid | Not run (design block invalid) | Repair each named problem, then run again |
-| 5 | No block exists, and the person stops answering, stops the run or refuses the summary | Declined | None; adoption can run again |
+| 5 | No block exists, and the person stops answering, stops the run or refuses the summary before the summary is settled (approved, or shown with nothing to write) | Declined | None; adoption can run again |
 | 6 | No block exists, and the person answers that the tree does not live in this repository | Recorded for another repository | Run adoption or project setup there |
-| 7 | Files changed since approval (BR15), a write failed, a check could not run, the copied starter tree does not conform, or the opt-in check does not report the expected values (BR14) | Not completed | Resolve the named cause, then run again |
+| 7 | Something changed since approval (BR15), the person stopped the run after approving (BR21), a write failed, a check could not run, the copied starter tree does not conform, or the opt-in check does not report the expected values (BR14) | Not completed | Resolve the named cause, then run again |
 | 8 | At least one pending difference (BR5) remains in the run's last comparison, or the tree check does not conform | Pending differences | Correct the listed differences in the team's own pull request, then run again; when this run changed the viewer files, open a pull request with them |
 | 9 | The block existed before this run | Already adopted | Open a pull request when this run changed files; layout differences are optional work |
 | 10 | None of rows 1 to 9 apply | Adopted | Open the pull request with the changes |
 
 - **When the run starts**, only rows 1 to 4 are evaluated. A match ends the
   run before any question.
-- **From then until the summary is answered**, row 5 applies as soon as the
-  person stops or refuses, row 6 as soon as the person gives that answer, and
-  row 7 as soon as a check cannot run.
-- **After approval**, or after a summary with nothing to write, row 7 applies
-  as soon as its situation occurs. Rows 8 to 10 are decided by the checks made
-  after the last write, or by the run's last checks when nothing was written.
-- In an adopted repository a person who stops the run or refuses the summary
-  only refuses the viewer change or the starter tree, so rows 7 to 9 decide.
+- **From then until the summary is settled** (approved, or shown with nothing
+  to write), row 5 applies as soon as the person stops or refuses, row 6 as
+  soon as the person gives that answer, and row 7 as soon as a check cannot
+  run.
+- **After approval**, rows 1 to 4 are evaluated again immediately before
+  writing (BR15). From then on, or after a summary with nothing to write, row 7
+  applies as soon as its situation occurs. Rows 8 to 10 are decided by the
+  checks made after the last write, or by the run's last checks when nothing
+  was written.
+- In an adopted repository a person who stops the run before approval or
+  refuses the summary only refuses the viewer change or the starter tree, so
+  rows 7 to 9 decide, always after a comparison made in this run (BR21).
 - In a repository with no block, when the summary has nothing to write, the
   comparison shown with it is the run's last comparison.
 - Only checks made in the current run decide. An earlier run's report decides
@@ -422,12 +476,14 @@ first match decides.
 
 ### Viewer resolution
 
-The viewer state is decided once per run, before the approval summary, when
-the design root is not empty. Rows are evaluated in order and the
-first match decides. Rows 2 to 4 match only when every existing part of the
-path to the viewer files inside the repository is a real folder, and each
-viewer file that exists is a regular file. Otherwise row 5 applies, so a change
-never writes through a symbolic link or onto a path that is blocked.
+The viewer state is decided before the approval summary, when the design root
+is not empty. When a correction changes the design root, it is decided again
+for the new root, and only the last decision counts (BR20). Rows are evaluated
+in order and the first match decides. Rows 2 to 4 match only when every
+existing part of the path to the viewer files inside the repository is a real
+folder that can be read, and each viewer file that exists is a regular file
+that can be read. Otherwise row 5 applies, so a change never writes through a
+symbolic link or onto a path that is blocked.
 
 | # | Situation | Viewer state | Offered to the person |
 | --- | --- | --- | --- |
@@ -435,7 +491,7 @@ never writes through a symbolic link or onto a path that is blocked.
 | 2 | Neither viewer file exists | Missing | Install |
 | 3 | Both files are identical to the template version's | Current | Nothing |
 | 4 | Both files are identical to those of one earlier published template version | Earlier version | Update |
-| 5 | Anything else: an edited file, the project's own viewer, only one of the files, files from different versions, a symbolic link, a file where a folder is expected, or a version that cannot be established | Project's own | Nothing; the report says what differs and that the team may migrate to the template's viewer |
+| 5 | Anything else: an edited file, the project's own viewer, only one of the files, files from different versions, a symbolic link, a file where a folder is expected or the reverse, a path that cannot be read, or a version that cannot be established | Project's own | Nothing; the report says what differs and that the team may migrate to the template's viewer |
 
 ---
 
@@ -447,7 +503,8 @@ never writes through a symbolic link or onto a path that is blocked.
 - Home, kind, repository types, outcomes and viewer states are shown by their
   display labels. Code values appear only in the written configuration.
 - The approval summary lists the exact files to be written. When nothing would
-  be written, it says so and asks for no approval.
+  be written, it says so, asks for no approval and the run finishes its
+  checks; correcting an answer then takes a new run.
 - When pending differences exist, the summary says the block will not be
   written unless the approved viewer change resolves them.
 - The section's text is English, like the rest of the workflow documentation.
@@ -481,7 +538,7 @@ approval summary or the exit check):
 | `updated` | Updated | An earlier template version was replaced. |
 | `unchanged_current` | Already current | The files are the template version's. |
 | `unchanged_own` | Project's own, not changed | The files are not an unmodified template copy. |
-| `refused` | Not changed (refused) | The person refused the offered viewer change or starter tree. |
+| `refused` | Not changed (refused) | The person refused the offered viewer change or starter tree, or stopped before answering the offer or before it was made. |
 | `restored` | Not changed (restored) | The approved change was undone, or was not made because the run stopped first (BR14, BR15, BR18). |
 | `not_available` | Not available | The template version or a needed file could not be read. |
 
@@ -568,8 +625,9 @@ it.
 - [ ] AC6: A manifest outside the mockups folder, an unreadable folder, a
   symbolic link to a folder under the mockups folder and a mockups folder that
   is itself a symbolic link are each reported as a pending difference. In a
-  repository with a valid block, a design root that is a file, a broken
-  symbolic link or a link to a folder outside the repository is also reported
+  repository with a valid block, a design root that is a file, a path under a
+  file, a broken symbolic link, a path under one or a link to a folder outside
+  the repository is also reported
   as a pending difference, and the run ends as Pending differences.
 - [ ] AC7: A folder of HTML pages with no manifest is a pending difference
   when the person says they are mockups or leaves only that question
@@ -586,23 +644,26 @@ it.
   Opted in with those values and the tree check answers Conforms.
 - [ ] AC10: The same run with a design root other than the default writes that
   design root, and the opt-in check reports it. In a repository with no
-  configuration file, the run creates one holding the block.
+  configuration file, the run creates one holding the block. A named design
+  root that has a file or a symbolic link above it, with nothing at the path,
+  is asked again, and so is the default when it is not acceptable.
 - [ ] AC11: The repository of AC5 ends as Pending differences with no
   `design` block and every manifest byte-identical. After the manifests are
   corrected, a second run ends as Adopted.
 - [ ] AC12: A manifest that declares the kind not chosen in the block does not
   prevent Adopted.
 - [ ] AC13: In a repository with no block and an empty design root (nothing
-  there, or a folder with no files), accepting the
-  starter tree ends as Adopted with the tree check answering Conforms, and
-  refusing it ends as Adopted with the tree check answering No mockups found.
+  there, or a folder with no files), accepting the starter tree ends as Adopted
+  with the tree check answering Conforms, and refusing it ends as Adopted with
+  the tree check answering No mockups found.
 - [ ] AC14: In a repository with a valid block, a run asks for no design root,
   home or kind, leaves the block unchanged, and ends as Already adopted, or as
   Pending differences when a manifest no longer conforms. When the design root
   is empty, the run offers the starter tree: accepting it adds the tree, leaves
   the block unchanged and ends as Already adopted with the tree check answering
   Conforms; refusing it changes nothing and ends as Already adopted with the
-  tree check answering No mockups found.
+  tree check answering No mockups found. A run stopped at the repository type
+  question still compares the tree and ends by the same rows.
 - [ ] AC15: When the tree belongs in another repository, the run changes
   nothing, asks no kind question and ends as Recorded for another repository.
   When a tree exists here, the report says it is still here and that moving it
@@ -616,16 +677,24 @@ it.
 - [ ] AC17: With an unmodified earlier template version and the change
   approved, both files become the named template version's and the result is
   Updated.
-- [ ] AC18: With an edited viewer file, or only one of the two files, no
-  change is offered, the files are byte-identical afterwards and the result is
+- [ ] AC18: With an edited viewer file, or only one of the two files, no change
+  is offered, the files are byte-identical afterwards and the result is
   Project's own, not changed. The same holds when the shared folder is a
-  symbolic link, and nothing is written through the link, and when a file stands
-  where the mockups folder or the shared folder is expected.
+  symbolic link, and nothing is written through the link, and when a file
+  stands where the mockups folder or the shared folder is expected, or the
+  shared folder cannot be read.
 - [ ] AC19: With no readable template version, the viewer result is Not
   available and a repository with conforming manifests still ends as Adopted.
 - [ ] AC20: When a manifest that conformed stops conforming because of the
   viewer change, the previous viewer state is restored and the result is Not
   changed (restored).
+- [ ] AC25: When the design root is corrected at the approval summary, the
+  comparison, the viewer state and the offer are those of the new root, a
+  viewer of the project's own there is byte-identical afterwards, and nothing
+  is written under the first root.
+- [ ] AC26: When a file only the starter tree needs is missing from the
+  template version, the starter tree is not offered, the viewer result is Not
+  available and the run can still end as Adopted.
 
 ### Stops and safety
 
@@ -633,17 +702,24 @@ it.
   its outcome and next action: the template repository (Not offered), a
   repository without the verify script (Not run (framework not available)), an
   unparseable configuration, and a readable one with no `design` block that is
-  not in block style (both Not run (configuration unreadable), each with its
-  own correction), and an invalid block (Not run (design block invalid), naming
-  every problem).
+  not in block style or is a symbolic link to a file outside the repository
+  (all Not run (configuration unreadable), each with its own correction), and
+  an invalid block (Not run (design block invalid), naming every problem).
 - [ ] AC22: When a file to be written has uncommitted changes, or the
-  configuration changes between the summary and the write, nothing is written
-  and the outcome is Not completed.
+  configuration changes between the summary and the write, or a symbolic link
+  appears on the way to a file to be written, nothing is written and the
+  outcome is Not completed.
 - [ ] AC23: When the configuration write fails after a viewer change, the
   configuration and the viewer files return to their earlier content, the
   outcome is Not completed, and anything that could not be restored is named.
   When the verify script cannot run during the comparison, nothing is written
   and the outcome is Not completed.
+- [ ] AC27: A run stopped after the approval restores every file it wrote,
+  removes what it created and ends as Not completed, with and without a block
+  before the run.
+- [ ] AC28: When the tree check does not conform after the block was written,
+  the block is taken back, the configuration returns to its earlier content
+  and the outcome is Pending differences.
 - [ ] AC24: The workflow test suites that passed before this change still
   pass, and no CI workflow, reviewer configuration, checkpoint policy or the
   template's own workflow configuration changes.
@@ -673,8 +749,8 @@ it.
 | O1 | AC1, AC3, AC11, AC14, Outcome resolution |
 | O2 | AC5, AC6, AC7, AC8, BR5, BR6 |
 | O3 | AC4, AC5, AC11, BR3, BR7, D3 |
-| O4 | AC9, AC10, AC11, AC13, BR9, BR10, D4 |
-| O5 | AC16, AC17, AC18, AC19, AC20, Viewer resolution, D8 |
+| O4 | AC9, AC10, AC11, AC13, AC28, BR9, BR10, D4 |
+| O5 | AC16, AC17, AC18, AC19, AC20, AC25, AC26, BR20, Viewer resolution, D8 |
 | O6 | AC9, AC13, AC14, BR13 |
 | O7 | AC2, D5 |
 | O8 | AC1, D1 |
