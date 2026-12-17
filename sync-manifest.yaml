@@ -270,6 +270,11 @@ categories:
         runners unless the repository variable compares equal to 'true' under Actions'
         case-insensitive `==` (true/True/TRUE opt in; any other value or absence keeps
         the nightly off), and does not re-broaden pull_request to unfiltered.
+        Also preserve the template-sync skip in the select step: consumer pull
+        requests from feature/sync-template-* or chore/sync-template-* select no
+        suites (the template already ran them) unless the repository variable
+        WORKFLOW_TESTS_SKIP_TEMPLATE_SYNC is 'false'; the template repository
+        itself always runs them.
     - path: .github/workflows/markdown-lint.yml
       mode_scope: hub_only
       note: >
@@ -277,10 +282,18 @@ categories:
         package-manager setup (for example pnpm), so merge rather than overwrite (#1874)
     - path: .github/workflows/closing-keyword-scope.yml
       mode_scope: hub_only
-      note: advisory closing-keyword scope check run by validate-closing-keyword-scope.sh (#1874)
+      note: >
+        advisory closing-keyword scope check run by validate-closing-keyword-scope.sh (#1874).
+        Preserve the resolve-targets event gate when merging: labeled/unlabeled
+        start a runner only for the multi-issue-intentional opt-out label, and
+        edited only when body, title or base changed.
     - path: .github/workflows/pr-agent.yml
       mode_scope: shared
-      note: PR-Agent reviewer workflow; adopt only when pr-agent is a configured reviewer (#1874)
+      note: >
+        PR-Agent reviewer workflow; adopt only when pr-agent is a configured reviewer (#1874).
+        Preserve the workflow-level concurrency when merging: a newer push cancels
+        the older review of the same PR, a push never cancels a `/review`, and
+        other comments get a group of their own.
     - path: .github/workflows/claude-code-review.yml
       mode_scope: shared
       note: Claude Code Action reviewer workflow dispatched by claude-code-action-reviewer.sh; adopt only when that reviewer is configured (#1874)

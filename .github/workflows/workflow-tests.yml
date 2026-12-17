@@ -156,6 +156,11 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          # Consumers only: the template repository always runs its suites.
+          SKIP_TEMPLATE_SYNC: >-
+            ${{ github.repository != 'lhpaul/ai-dev-framework-template' &&
+              (vars.WORKFLOW_TESTS_SKIP_TEMPLATE_SYNC || 'true') || 'false' }}
         run: |
           set -euo pipefail
           selector=scripts/development-workflow/select-test-suites.sh
@@ -175,6 +180,21 @@ jobs:
             base_sha="$(git merge-base "refs/remotes/origin/$BASE_REF" HEAD)"
             echo "Diffing $base_sha..HEAD"
             git diff --name-only "$base_sha" HEAD > changed-files.txt
+            # Consumer repositories (Actions minutes): a template-sync pull
+            # request brings suites the template repository already ran
+            # against the same scripts, and its broad diff selects nearly all
+            # of them (~200 billed minutes per sync in one consumer). Select
+            # nothing for those branches unless the repository variable
+            # WORKFLOW_TESTS_SKIP_TEMPLATE_SYNC is 'false'. The select and
+            # result jobs still run, so the check is present and green.
+            case "$HEAD_REF" in
+              feature/sync-template-* | chore/sync-template-*)
+                if [ "$SKIP_TEMPLATE_SYNC" != "false" ]; then
+                  echo "Template-sync branch $HEAD_REF: no suites selected (set WORKFLOW_TESTS_SKIP_TEMPLATE_SYNC=false to run them)."
+                  : > changed-files.txt
+                fi
+                ;;
+            esac
             echo "Changed files:"
             sed 's/^/  /' changed-files.txt
             shards="$(bash "$selector" --changed-files changed-files.txt \

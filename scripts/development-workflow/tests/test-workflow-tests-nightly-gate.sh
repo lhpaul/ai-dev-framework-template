@@ -563,6 +563,100 @@ if grep -q '^ANY	workflow_dispatch	acme/product-repo	unset	True	True	ok$' <<< "$
 fi
 run_test "workflow_dispatch_not_gated_in_consumer" "yes" "$dispatch_ok"
 
+# ---------------------------------------------------------------------------
+# Template-sync skip (Actions minutes): consumer pull requests from
+# feature/sync-template-* and chore/sync-template-* select no suites unless
+# WORKFLOW_TESTS_SKIP_TEMPLATE_SYNC is 'false'; the template repository itself
+# always runs them. The step's env expression is EVALUATED and its shell
+# `case` block is EXECUTED against a changed-files fixture, so the assertion
+# follows the shipped logic rather than its wording.
+# ---------------------------------------------------------------------------
+GHA_EXPR="$SCRIPT_DIR/fixtures/gha-expr-eval.py"
+SYNC_TMP="$(mktemp -d)"
+trap 'rm -rf "$SYNC_TMP"' EXIT
+
+# template_sync_outcomes <workflow> — one line per case:
+#   <repo>|<var>|<head_ref>|skipped|kept
+template_sync_outcomes() {
+  python3 - "$1" "$GHA_EXPR" "$SYNC_TMP" <<'SYNC'
+import importlib.util, re, subprocess, sys, yaml
+from pathlib import Path
+spec = importlib.util.spec_from_file_location("gha", sys.argv[2])
+gha = importlib.util.module_from_spec(spec); spec.loader.exec_module(gha)
+tmp = Path(sys.argv[3])
+steps = yaml.safe_load(open(sys.argv[1]))["jobs"]["select"]["steps"]
+step = next(s for s in steps if s.get("id") == "select")
+expr = str(step.get("env", {}).get("SKIP_TEMPLATE_SYNC", ""))
+m = re.search(r'^( *)case "\$HEAD_REF" in\n.*?^\1esac\n', step["run"], re.M | re.S)
+if not expr or not m:
+    print("STRUCT|missing SKIP_TEMPLATE_SYNC env or HEAD_REF case block")
+    sys.exit(0)
+case_block = m.group(0)
+for repo in ("lhpaul/ai-dev-framework-template", "acme/product-repo"):
+    for var in (None, "true", "false", "FALSE"):
+        ctx = {"github": {"repository": repo}, "vars": {}}
+        if var is not None:
+            ctx["vars"]["WORKFLOW_TESTS_SKIP_TEMPLATE_SYNC"] = var
+        skip = gha.evaluate(expr, ctx)
+        for head in ("feature/sync-template-v0.54.0", "chore/sync-template-v0.54.0",
+                     "feature/123-sync-template-merge", "fix/42-thing"):
+            work = tmp / "case"; work.mkdir(exist_ok=True)
+            (work / "changed-files.txt").write_text("scripts/development-workflow/workflow-lib.sh\n")
+            subprocess.run(["bash", "-c", "set -euo pipefail\n" + case_block], cwd=work, check=True,
+                           stdout=subprocess.DEVNULL,
+                           env={"PATH": "/usr/bin:/bin", "HEAD_REF": head, "SKIP_TEMPLATE_SYNC": str(skip)})
+            kept = (work / "changed-files.txt").read_text().strip() != ""
+            print("%s|%s|%s|%s" % (repo, var or "unset", head, "kept" if kept else "skipped"))
+SYNC
+}
+
+template_sync_expected() {
+  local repo var head
+  for repo in lhpaul/ai-dev-framework-template acme/product-repo; do
+    for var in unset true false FALSE; do
+      for head in feature/sync-template-v0.54.0 chore/sync-template-v0.54.0 \
+        feature/123-sync-template-merge fix/42-thing; do
+        outcome=kept
+        case "$head" in
+          feature/sync-template-* | chore/sync-template-*)
+            # Template repo always runs; consumers skip unless var is 'false'
+            # (the shell compares case-sensitively, so 'FALSE' still skips).
+            if [ "$repo" != lhpaul/ai-dev-framework-template ] && [ "$var" != false ]; then
+              outcome=skipped
+            fi
+            ;;
+        esac
+        echo "$repo|$var|$head|$outcome"
+      done
+    done
+  done
+}
+
+sync_expected="$(template_sync_expected)"
+run_test "template_sync_skip_matrix" "$sync_expected" "$(template_sync_outcomes "$WORKFLOW_FILE" 2>&1)"
+
+# Planted violations: each must change the matrix outcome.
+for plant in \
+  "s/github.repository != 'lhpaul\/ai-dev-framework-template' \&\&/true \&\&/" \
+  "s/(vars.WORKFLOW_TESTS_SKIP_TEMPLATE_SYNC || 'true')/'true'/" \
+  "s/feature\/sync-template-\* | chore\/sync-template-\*)/*sync-template*)/"; do
+  planted="$SYNC_TMP/planted.yml"
+  sed "$plant" "$WORKFLOW_FILE" > "$planted"
+  if cmp -s "$WORKFLOW_FILE" "$planted"; then
+    run_test "template_sync_plant_applied: $plant" "changed" "unchanged"
+  else
+    caught=no
+    [ "$(template_sync_outcomes "$planted" 2>&1)" != "$sync_expected" ] && caught=yes
+    run_test "template_sync_plant_caught: $plant" "yes" "$caught"
+  fi
+done
+
+manifest_has_sync_skip=no
+if grep -qF "WORKFLOW_TESTS_SKIP_TEMPLATE_SYNC" "$MANIFEST_FILE"; then
+  manifest_has_sync_skip=yes
+fi
+run_test "sync_manifest_note_mentions_template_sync_skip" "yes" "$manifest_has_sync_skip"
+
 echo ""
 echo "Results: $pass passed, $fail failed"
 if [ "$fail" -ne 0 ]; then
