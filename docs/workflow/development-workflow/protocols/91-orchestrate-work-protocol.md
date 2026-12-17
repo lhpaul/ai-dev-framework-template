@@ -2074,7 +2074,10 @@ whole gate runs again. So bring the branch up to date **before** the gate runs.
 
 At the start of every full Step 7a run (the first one, and each restart from
 the beginning), with a clean working tree on the item branch, sync with the
-PR's own base branch (`develop`, `develop-<slug>`, or `main` for a hotfix):
+PR's own base branch (`develop`, `develop-<slug>`, or `main` for a hotfix).
+Run the block from the checkout of the repository that owns the PR. Outside
+single-repo mode, also pass `--repo <owner/name>` to the ownership guard and to
+`gh pr view`:
 
 <!-- workflow-shell-contract: bash-zsh -->
 ```bash
@@ -2091,12 +2094,15 @@ else
 fi
 ```
 
-- **Merged cleanly**: re-run the checks the change needs, push through the
-  normal verified push path, then start the gate at the new head.
+- **Merged cleanly**: re-run the checks the change needs, push with the verified
+  push in [Protocol 03, "Commit & Push"](03-implement-development-protocol.md#step-7-commit--push),
+  then start the gate at the new head.
 - **Conflict**: resolve it on the item branch when the resolution is clear, then
   continue as above. Otherwise run `git merge --abort`, stop, and report the
   conflicting files.
 - **Never** rebase or force-push to sync.
+- The sync is an ordinary branch update, not a review dispatch. It stays on the
+  branch even when the availability check below then blocks the gate.
 - **Do not sync in the middle of a run**: not between Pass 1 and Pass 2, and not
   before a Pass 2-only restart under the trivial-fix skip rule. Pass 1 never
   reviewed the incoming base changes, so its approval would not cover them.
