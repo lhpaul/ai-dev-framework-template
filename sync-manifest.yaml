@@ -270,11 +270,6 @@ categories:
         runners unless the repository variable compares equal to 'true' under Actions'
         case-insensitive `==` (true/True/TRUE opt in; any other value or absence keeps
         the nightly off), and does not re-broaden pull_request to unfiltered.
-        Also preserve the template-sync skip in the select step: consumer pull
-        requests from feature/sync-template-* or chore/sync-template-* select no
-        suites (the template already ran them) unless the repository variable
-        WORKFLOW_TESTS_SKIP_TEMPLATE_SYNC is 'false'; the template repository
-        itself always runs them.
     - path: .github/workflows/markdown-lint.yml
       mode_scope: hub_only
       note: >
