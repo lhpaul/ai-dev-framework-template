@@ -2064,7 +2064,48 @@ blocks below include it, and prose instructions such as "post via
 mutation. Pass the same private scratch directory rule to every stage agent
 (see "Scratch Namespace and PR Ownership Rule for Dispatched Agents").
 
-Run this step immediately after opening a draft PR, and again after any push that addresses internal-review findings. Resolve availability and apply policy first. Only a proceed verdict permits the draft-state pre-check, Design Review Gate, and configured-reviewer dispatch below; a blocking result dispatches no reviewer, including `design-reviewer`.
+Run this step immediately after opening a draft PR, and again after any push that addresses internal-review findings. Sync with the base branch (next section), then resolve availability and apply policy before anything else. Only a proceed verdict permits the draft-state pre-check, Design Review Gate, and configured-reviewer dispatch below; a blocking result dispatches no reviewer, including `design-reviewer`.
+
+### Base sync (before the gate runs)
+
+The gate's verdict binds to one commit. A merge from the base branch after
+`APPROVED` moves the head, the freshness guard refuses the old verdict, and the
+whole gate runs again. So bring the branch up to date **before** the gate runs.
+
+At the start of every full Step 7a run (the first one, and each restart from
+the beginning), with a clean working tree on the item branch, sync with the
+PR's own base branch (`develop`, `develop-<slug>`, or `main` for a hotfix):
+
+<!-- workflow-shell-contract: bash-zsh -->
+```bash
+set -euo pipefail
+./scripts/development-workflow/pr-ownership-guard.sh --pr <pr_number> --expected-branch <branch_name> || exit 1
+BASE_BRANCH=$(gh pr view <pr_number> --json baseRefName --jq '.baseRefName')
+[ -n "$BASE_BRANCH" ] || { echo "ERROR: could not read the PR base branch." >&2; exit 1; }
+git fetch origin "+refs/heads/${BASE_BRANCH}:refs/remotes/origin/${BASE_BRANCH}"
+if git merge-base --is-ancestor "origin/${BASE_BRANCH}" HEAD; then
+  echo "Base sync: already up to date with origin/${BASE_BRANCH}"
+else
+  git merge --no-edit "origin/${BASE_BRANCH}"
+  echo "Base sync: merged origin/${BASE_BRANCH}; re-verify, then push"
+fi
+```
+
+- **Merged cleanly**: re-run the checks the change needs, push through the
+  normal verified push path, then start the gate at the new head.
+- **Conflict**: resolve it on the item branch when the resolution is clear, then
+  continue as above. Otherwise run `git merge --abort`, stop, and report the
+  conflicting files.
+- **Never** rebase or force-push to sync.
+- **Do not sync in the middle of a run**: not between Pass 1 and Pass 2, and not
+  before a Pass 2-only restart under the trivial-fix skip rule. Pass 1 never
+  reviewed the incoming base changes, so its approval would not cover them.
+
+After `APPROVED`, do not merge the base branch only because it moved. Merge it
+only when the PR needs it: a merge conflict, a required up-to-date branch, or a
+CI failure already fixed on the base. Step 7a must then run again at the new
+head. That refusal is intended, because the merged result was never reviewed;
+do not use `MECHANICAL_DELTA:` to avoid it.
 
 ### Determining which reviewers to run
 
