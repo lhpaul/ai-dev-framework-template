@@ -274,6 +274,42 @@ add_row() {
   esac
 }
 
+# capture_streams <command> [args...]
+#
+# Runs the command and keeps its stdout in captured_stdout and its stderr in
+# captured_stderr. Returns the command's exit status. gh and workflow-lib.sh
+# write hints and warnings to stderr on successful reads, so stderr must never
+# be part of a value that is parsed or compared (#2336, #1870). Without a
+# temporary file the read still runs and only its stderr is lost.
+captured_stdout=""
+captured_stderr=""
+capture_streams() {
+  local stderr_file="" status=0
+  captured_stdout=""
+  captured_stderr=""
+  stderr_file="$(mktemp "${TMPDIR:-/tmp}/self-check-stderr.XXXXXX" 2>/dev/null)" || stderr_file="/dev/null"
+  captured_stdout="$("$@" 2>"$stderr_file")" || status=$?
+  if [ "$stderr_file" != "/dev/null" ]; then
+    captured_stderr="$(cat "$stderr_file" 2>/dev/null)" || captured_stderr=""
+    rm -f "$stderr_file"
+  fi
+  return "$status"
+}
+
+# stdout_or_error <command> [args...]
+#
+# Prints only stdout when the command succeeds. When it fails, also prints its
+# stderr as failure evidence and returns its exit status.
+stdout_or_error() {
+  local status=0
+  capture_streams "$@" || status=$?
+  [ -z "$captured_stdout" ] || printf '%s\n' "$captured_stdout"
+  if [ "$status" -ne 0 ] && [ -n "$captured_stderr" ]; then
+    printf '%s\n' "$captured_stderr"
+  fi
+  return "$status"
+}
+
 json_field() {
   local json="$1"
   local filter="$2"
@@ -397,12 +433,12 @@ fetch_review_threads_json() {
 
   while :; do
     if [ -n "$cursor" ]; then
-      response="$(gh api graphql -F owner="$owner" -F name="$name" -F number="$number" -F cursor="$cursor" -f query="$query" 2>&1)" || {
+      response="$(stdout_or_error gh api graphql -F owner="$owner" -F name="$name" -F number="$number" -F cursor="$cursor" -f query="$query")" || {
         printf '%s\n' "$response"
         return 1
       }
     else
-      response="$(gh api graphql -F owner="$owner" -F name="$name" -F number="$number" -f query="$query" 2>&1)" || {
+      response="$(stdout_or_error gh api graphql -F owner="$owner" -F name="$name" -F number="$number" -f query="$query")" || {
         printf '%s\n' "$response"
         return 1
       }
@@ -440,11 +476,11 @@ fetch_latest_review_summary() {
   local records=""
   local latest=""
 
-  records="$(gh api "repos/$repo/issues/$number/comments" --paginate --jq '
+  records="$(stdout_or_error gh api "repos/$repo/issues/$number/comments" --paginate --jq '
     .[]
     | select((.body // "") | test("Automated Reviewer Loop Summary|Reviewer Loop Summary|No blocking PR feedback"))
     | {body: (.body // ""), updated_at: (.updated_at // ""), created_at: (.created_at // "")}
-  ' 2>&1)" || {
+  ')" || {
     printf '%s\n' "$records"
     return 1
   }
@@ -641,11 +677,11 @@ detached_head_returned_to_base() {
     printf 'expected base %s is not a valid branch name\n' "$base"
     return 1
   fi
-  if ! slug="$(repo_slug 2>&1)"; then
+  if ! slug="$(stdout_or_error repo_slug)"; then
     printf 'PR #%s state unavailable: %s\n' "$pr" "$slug"
     return 1
   fi
-  if ! state_json="$(gh pr view "$pr" --repo "$slug" --json state 2>&1)" \
+  if ! state_json="$(stdout_or_error gh pr view "$pr" --repo "$slug" --json state)" \
     || ! pr_state="$(printf '%s\n' "$state_json" | jq -r '.state // ""' 2>/dev/null)"; then
     printf 'PR #%s state unavailable\n' "$pr"
     return 1
@@ -753,9 +789,9 @@ fi
 
 if [ -n "$pr_number" ]; then
   pr_repo=""
-  if ! pr_repo="$(repo_slug 2>&1)"; then
+  if ! pr_repo="$(stdout_or_error repo_slug)"; then
     add_row "pull_request" "unavailable_required" "$pr_repo" "repo_slug"
-  elif pr_json="$(gh pr view "$pr_number" --repo "$pr_repo" --json number,baseRefName,headRefName,headRefOid,isDraft,labels,files,statusCheckRollup,comments 2>&1)"; then
+  elif pr_json="$(stdout_or_error gh pr view "$pr_number" --repo "$pr_repo" --json number,baseRefName,headRefName,headRefOid,isDraft,labels,files,statusCheckRollup,comments)"; then
     if ! command -v jq >/dev/null 2>&1; then
       add_row "pull_request" "unavailable_required" "jq not found" "jq is required to parse gh pr view JSON"
     elif ! printf '%s\n' "$pr_json" | jq -e . >/dev/null 2>&1; then
@@ -877,7 +913,7 @@ if [ -n "$pr_number" ]; then
         add_row "pull_request.ci" "unavailable_required" "$check_summary $blocking_checks" "gh pr view $pr_number --json statusCheckRollup"
       fi
 
-      if latest_review_summary="$(fetch_latest_review_summary "$pr_repo" "$pr_number" 2>&1)"; then
+      if latest_review_summary="$(fetch_latest_review_summary "$pr_repo" "$pr_number")"; then
         if [ -n "$latest_review_summary" ]; then
           normalized_review_summary="$(printf '%s\n' "$latest_review_summary" | tr -d '*')"
           if grep -Eq 'Result:[[:space:]]*(clean|skipped)|RESULT=(clean|skipped)|No blocking PR feedback' <<<"$normalized_review_summary"; then
@@ -912,7 +948,7 @@ if [ -n "$pr_number" ]; then
         else
           add_row "pull_request.local_reviewer_head" "unavailable_required" "source resolution failed" "configured review platforms"
         fi
-      elif latest_review_summary="$(fetch_latest_review_summary "$pr_repo" "$pr_number" 2>&1)"; then
+      elif latest_review_summary="$(fetch_latest_review_summary "$pr_repo" "$pr_number")"; then
         if [ -n "$latest_review_summary" ]; then
           ledger_json="$(printf '%s\n' "$latest_review_summary" | extract_reviewer_loop_history_json)"
           if [ -z "$ledger_json" ] \
@@ -1026,7 +1062,7 @@ if [ -n "$pr_number" ]; then
           else
             add_row "pull_request.review_threads" "unavailable_required" "no configured bot logins" "configured review platforms"
           fi
-        elif threads_json="$(fetch_review_threads_json "$owner" "$name" "$pr_number" 2>&1)" \
+        elif threads_json="$(fetch_review_threads_json "$owner" "$name" "$pr_number")" \
           && thread_count="$(printf '%s\n' "$threads_json" | jq -r --argjson botLogins "$thread_bot_logins_json" '
             [
               .[]
@@ -1054,7 +1090,7 @@ if [ -n "$pr_number" ]; then
             add_row "pull_request.review_threads" "unavailable_required" "$rest_comment_count" "gh api pulls comments"
           fi
         else
-          add_row "pull_request.review_threads" "unavailable_required" "$thread_count" "gh api graphql reviewThreads"
+          add_row "pull_request.review_threads" "unavailable_required" "${thread_count:-$threads_json}" "gh api graphql reviewThreads"
         fi
       else
         add_row "pull_request.review_threads" "unavailable_optional" "not claimed" "review thread check not required for this terminal claim"
@@ -1070,17 +1106,19 @@ fi
 if [ -n "$issue" ]; then
   tracker_status=""
   tracker_result=0
+  tracker_stderr=""
   if [ "${WORKFLOW_SELF_CHECK_TRACKER_STATUS:-}" = "__FAIL__" ]; then
     tracker_status="tracker read failed by WORKFLOW_SELF_CHECK_TRACKER_STATUS"
     tracker_result=1
   elif [ -n "${WORKFLOW_SELF_CHECK_TRACKER_STATUS:-}" ]; then
     tracker_status="$WORKFLOW_SELF_CHECK_TRACKER_STATUS"
   else
-    set +e
-    tracker_status="$(get_tracker_status_for_issue "$issue" 2>&1)"
-    tracker_result=$?
-    set -e
+    capture_streams get_tracker_status_for_issue "$issue" || tracker_result=$?
+    tracker_status="$captured_stdout"
+    tracker_stderr="$captured_stderr"
   fi
+  # Only stdout is the status. Stderr explains a row that is not verified.
+  tracker_evidence="get_tracker_status_for_issue $issue${tracker_stderr:+; stderr: $tracker_stderr}"
 
   if printf '%s\n' "$tracker_status" | grep -q '^TRACKER_ACTION_REQUIRED='; then
     if is_true "$tracker_required"; then
@@ -1092,12 +1130,12 @@ if [ -n "$issue" ]; then
     if [ -z "$expected_tracker_status" ] || [ "$tracker_status" = "$expected_tracker_status" ]; then
       add_row "tracker.status" "verified" "$tracker_status" "get_tracker_status_for_issue $issue"
     else
-      add_row "tracker.status" "discrepancy" "expected=$expected_tracker_status observed=$tracker_status" "get_tracker_status_for_issue $issue"
+      add_row "tracker.status" "discrepancy" "expected=$expected_tracker_status observed=$tracker_status" "$tracker_evidence"
     fi
   elif is_true "$tracker_required"; then
-    add_row "tracker.status" "unavailable_required" "$tracker_status" "get_tracker_status_for_issue $issue"
+    add_row "tracker.status" "unavailable_required" "${tracker_status:-no status returned}" "$tracker_evidence"
   else
-    add_row "tracker.status" "unavailable_optional" "${tracker_status:-not claimed}" "tracker status not required for this terminal claim"
+    add_row "tracker.status" "unavailable_optional" "${tracker_status:-not claimed}" "tracker status not required for this terminal claim${tracker_stderr:+; stderr: $tracker_stderr}"
   fi
 fi
 
@@ -1158,12 +1196,12 @@ if [ "${#followups[@]}" -gt 0 ]; then
   followup_live_refs=""
   followup_text_ok="not_requested"
   followup_text_error=""
-  if ! followup_repo="$(repo_slug 2>&1)"; then
+  if ! followup_repo="$(stdout_or_error repo_slug)"; then
     followup_setup_error="$followup_repo"
   elif [ -n "${WORKFLOW_TARGET_GITHUB_REPO:-}" ]; then
     # The tracker is the repository that owns these scripts (the hub), not the
     # artifact checkout being verified, which may be the product checkout.
-    if ! followup_tracker_repo="$(cd "$(workflow_repo_root)" && gh repo view --json nameWithOwner --jq '.nameWithOwner' 2>&1)" || [ -z "$followup_tracker_repo" ]; then
+    if ! followup_tracker_repo="$(cd "$(workflow_repo_root)" && stdout_or_error gh repo view --json nameWithOwner --jq '.nameWithOwner')" || [ -z "$followup_tracker_repo" ]; then
       followup_setup_error="cannot resolve tracker repository: $followup_tracker_repo"
     fi
   else
@@ -1184,8 +1222,8 @@ if [ "${#followups[@]}" -gt 0 ]; then
       # source stripped separately so one unclosed fence cannot hide another.
       followup_text_title_body=""
       followup_text_commits=""
-      if followup_text_title_body="$(gh pr view "$pr_number" --repo "$followup_repo" --json body,title --jq '(.title // "") + "\n" + (.body // "")' 2>&1)" \
-        && followup_text_commits="$(gh pr view "$pr_number" --repo "$followup_repo" --json commits --jq '[.commits[] | ((.messageHeadline // "") + "\n" + (.messageBody // ""))] | join("\n")' 2>&1)" \
+      if followup_text_title_body="$(stdout_or_error gh pr view "$pr_number" --repo "$followup_repo" --json body,title --jq '(.title // "") + "\n" + (.body // "")')" \
+        && followup_text_commits="$(stdout_or_error gh pr view "$pr_number" --repo "$followup_repo" --json commits --jq '[.commits[] | ((.messageHeadline // "") + "\n" + (.messageBody // ""))] | join("\n")')" \
         && followup_live_refs="$(
           {
             # A bare "#N" names an issue in the repository of the PR itself, so it only
@@ -1277,7 +1315,7 @@ if [ "${#followups[@]}" -gt 0 ]; then
         fi
         continue
       fi
-      if ! followup_state="$(gh issue view "$followup_number" --repo "$followup_tracker_repo" --json state --jq '.state' 2>&1)"; then
+      if ! followup_state="$(stdout_or_error gh issue view "$followup_number" --repo "$followup_tracker_repo" --json state --jq '.state')"; then
         add_row "$followup_surface" "unavailable_required" "deferred; state unreadable: $followup_state" "gh issue view $followup_number --repo $followup_tracker_repo --json state"
       elif [ "$followup_state" != "OPEN" ]; then
         add_row "$followup_surface" "discrepancy" "deferred but state=$followup_state; must remain open" "gh issue view $followup_number --repo $followup_tracker_repo --json state"
