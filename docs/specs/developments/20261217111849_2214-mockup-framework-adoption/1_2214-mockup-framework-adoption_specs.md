@@ -71,7 +71,10 @@ Derived by this spec, and open to override at spec review:
 - **D9 — A mockup page with no manifest is a pending difference.** D4 allows
   the block when there are no mockups *yet*. Pages without a manifest are
   mockups that no stage can cite, so they count as not conforming, unless the
-  person says the page is not a mockup.
+  person says the page is not a mockup. A symbolic link to a folder outside the
+  mockups folder is treated the same way. For the same reason, a manifest
+  outside the mockups folder is a pending difference even when its content
+  conforms, and so is a folder that cannot be compared (BR5, items 2 and 4).
 - **D10 — Layout differences do not block adoption.** D4 names manifests
   only. A missing README, for example, is reported but does not hold the
   opt-in back.
@@ -112,8 +115,8 @@ sync, has a design tree, and has no `design` block.
 3. The person confirms the repository type: Monorepo apps, Single app or
    Knowledge repo.
 4. The agent compares the tree with the framework and shows the comparison
-   report. It changes nothing. For each folder of pages without a manifest it
-   asks whether they are mockups.
+   report. It changes nothing. For each folder of pages without a manifest, and
+   each linked folder treated as one (BR5), it asks whether they are mockups.
 5. The agent asks the home question, whether the tree lives in this
    repository, and the kind question, using the single copy of the home and
    kind questions. It shows the kinds the existing manifests declare.
@@ -238,7 +241,8 @@ were. No other file under the design root changed.
 **Steps**:
 
 1. The agent reads the design root, home and kind from the block and asks for
-   none of them. It confirms the repository type.
+   none of them. It confirms the repository type, unless the home is Knowledge
+   repository (BR4).
 2. It shows the comparison report, asks about folders of pages without a
    manifest as in Use Case 1 (earlier answers are stored nowhere), and offers
    the viewer change when one applies. When the design root is empty, it offers
@@ -268,11 +272,17 @@ Pending differences when the tree no longer conforms.
    optionally naming the repository.
 2. The agent asks no kind question and offers no viewer or starter tree.
 3. The agent shows the outcome Recorded for another repository and says to run
-   adoption there, or project setup when that repository is new.
+   adoption there, or project setup when that repository is new. It also says
+   that a product repository driven by a workflow hub is not covered yet (D11).
 
 **Postconditions**: This repository is unchanged. If it holds a design tree,
 the report says the tree is still here, that the same tree must not be kept in
 both places, and that moving it is the team's decision.
+
+**Considerations**:
+
+- A design root that is a Git submodule belongs to another repository; the agent
+  says so when it asks where the tree lives.
 
 ---
 
@@ -319,6 +329,12 @@ both places, and that moving it is the team's decision.
      the mockups folder is a symbolic link or not a folder; or a folder under
      the mockups folder is a symbolic link. In each case the comparison would
      be incomplete.
+
+  A symbolic link to a folder that is under the design root but outside the
+  mockups folder is not followed. It is reported by name and treated as a
+  folder of pages without a manifest (item 3): the agent asks whether it holds
+  mockups, and an unanswered question counts as yes. The correction is to keep
+  those mockups in a real folder under the mockups folder, with a manifest.
 
   The shared viewer folder is excluded from items 1 to 4, as it is from the
   verify script's tree check. When the design root is the repository root,
@@ -449,7 +465,7 @@ first match decides.
 | 3 | The workflow configuration exists but cannot be read; or it has no `design` block and is in a form project setup cannot safely extend, or is a symbolic link to a file outside the repository (BR10) | Not run (configuration unreadable) | Resolve the problem the report names, then run again: repair the configuration, rewrite it in block style when project setup cannot safely extend it, replace a symbolic link that leaves the repository with a file, or fix the environment when the check could not run |
 | 4 | The `design` block exists and is invalid | Not run (design block invalid) | Repair each named problem, then run again |
 | 5 | No block exists, and the person stops answering, stops the run or refuses the summary before the summary is settled (approved, or shown with nothing to write) | Declined | None; adoption can run again |
-| 6 | No block exists, and the person answers that the tree does not live in this repository | Recorded for another repository | Run adoption or project setup there |
+| 6 | No block exists, and the person answers that the tree does not live in this repository | Recorded for another repository | Run adoption or project setup there. If it is a product repository driven by a workflow hub, neither is available there yet (D11) |
 | 7 | Something changed since approval (BR15), the person stopped the run after approving (BR21), a write failed, a check could not run, the copied starter tree does not conform, or the opt-in check does not report the expected values (BR14) | Not completed | Resolve the named cause, then run again |
 | 8 | At least one pending difference (BR5) remains in the run's last comparison, or the tree check does not conform | Pending differences | Correct the listed differences in the team's own pull request, then run again; when this run changed the viewer files, open a pull request with them |
 | 9 | The block existed before this run | Already adopted | Open a pull request when this run changed files; layout differences are optional work |
@@ -491,7 +507,7 @@ symbolic link or onto a path that is blocked.
 | 2 | Neither viewer file exists | Missing | Install |
 | 3 | Both files are identical to the template version's | Current | Nothing |
 | 4 | Both files are identical to those of one earlier published template version | Earlier version | Update |
-| 5 | Anything else: an edited file, the project's own viewer, only one of the files, files from different versions, a symbolic link, a file where a folder is expected or the reverse, a path that cannot be read, or a version that cannot be established | Project's own | Nothing; the report says what differs and that the team may migrate to the template's viewer |
+| 5 | Anything else: an edited file, the project's own viewer, only one of the files, files from different versions, a template version that is unpublished or newer than the named one, a symbolic link, a file where a folder is expected or the reverse, a path that cannot be read, or a version that cannot be established | Project's own | Nothing; the report says what differs and that the team may migrate to the template's viewer |
 
 ---
 
@@ -505,6 +521,8 @@ symbolic link or onto a path that is blocked.
 - The approval summary lists the exact files to be written. When nothing would
   be written, it says so, asks for no approval and the run finishes its
   checks; correcting an answer then takes a new run.
+- When a file to be written already has uncommitted changes, the summary says
+  so, because the run would end as Not completed (BR15).
 - When pending differences exist, the summary says the block will not be
   written unless the approved viewer change resolves them.
 - The section's text is English, like the rest of the workflow documentation.
@@ -537,8 +555,8 @@ approval summary or the exit check):
 | `installed` | Installed | The viewer files were added, alone or with the starter tree. |
 | `updated` | Updated | An earlier template version was replaced. |
 | `unchanged_current` | Already current | The files are the template version's. |
-| `unchanged_own` | Project's own, not changed | The files are not an unmodified template copy. |
-| `refused` | Not changed (refused) | The person refused the offered viewer change or starter tree, or stopped before answering the offer or before it was made. |
+| `unchanged_own` | Project's own, not changed | The viewer is not an unmodified pair of files from the named template version or an earlier published one, or its path is linked or blocked. |
+| `refused` | Not changed (refused) | The person refused the offered viewer change or starter tree, refused the summary that included it, or stopped before approving it, also when it was not offered yet. |
 | `restored` | Not changed (restored) | The approved change was undone, or was not made because the run stopped first (BR14, BR15, BR18). |
 | `not_available` | Not available | The template version or a needed file could not be read. |
 
@@ -627,11 +645,13 @@ it.
   is itself a symbolic link are each reported as a pending difference. In a
   repository with a valid block, a design root that is a file, a path under a
   file, a broken symbolic link, a path under one or a link to a folder outside
-  the repository is also reported
-  as a pending difference, and the run ends as Pending differences.
-- [ ] AC7: A folder of HTML pages with no manifest is a pending difference
-  when the person says they are mockups or leaves only that question
-  unanswered, and is not one when the person says they are not mockups.
+  the repository is also reported as a pending difference, and the run ends as
+  Pending differences.
+- [ ] AC7: A folder of HTML pages with no manifest is a pending difference when
+  the person says they are mockups or leaves only that question unanswered, and
+  is not one when the person says they are not mockups. The same holds for a
+  symbolic link to a folder under the design root, outside the mockups folder:
+  it is named in the report and its content is not read.
 - [ ] AC8: A missing mockups README and an edited Framework section are
   reported as layout differences, and the run can still end as Adopted.
 
@@ -666,8 +686,9 @@ it.
   question still compares the tree and ends by the same rows.
 - [ ] AC15: When the tree belongs in another repository, the run changes
   nothing, asks no kind question and ends as Recorded for another repository.
-  When a tree exists here, the report says it is still here and that moving it
-  is the team's decision.
+  The next action says that a product repository driven by a workflow hub is
+  not covered yet. When a tree exists here, the report says it is still here
+  and that moving it is the team's decision.
 
 ### Viewer
 
