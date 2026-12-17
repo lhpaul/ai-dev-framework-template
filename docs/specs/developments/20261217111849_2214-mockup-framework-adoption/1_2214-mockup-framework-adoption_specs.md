@@ -40,6 +40,15 @@ Decided by Luis (LH) on 2026-12-17, and not reopened here:
 - **D4 — The `design` block is written only when the manifests conform or
   there are no mockups yet (LH, 2026-12-17, option 4A).** Otherwise adoption
   ends as Pending differences.
+- **D11 — Product repositories driven by a workflow hub are not covered (LH,
+  2026-12-17, option 2A of the review questions).** Template sync does not
+  deliver the framework reference or the verify script to them. That delivery
+  joins the separate item proposed under D2. Adoption stops there and says
+  why.
+- **D12 — The starter tree is offered again in an adopted repository whose
+  design root is empty (LH, 2026-12-17, option 1A of the review questions).**
+  This happens when the starter tree was refused on an earlier run. It adds no
+  new outcome and no new viewer result.
 
 Taken from the brief and the framework contract:
 
@@ -66,16 +75,14 @@ Derived by this spec, and open to override at spec review:
 - **D10 — Layout differences do not block adoption.** D4 names manifests
   only. A missing README, for example, is reported but does not hold the
   opt-in back.
-- **D11 — Product repositories driven by a workflow hub are not covered.**
-  Template sync does not deliver the framework reference or the verify script
-  to them. The #2206 plan ties that delivery to the cross-repository home
-  decision, which D2 defers. Adoption stops there and says why.
 
 ---
 
 ## Terms
 
 - **Design root**: the folder of the design tree, `design/` by default.
+- **Empty design root**: nothing exists at the design root, or it is a folder
+  that holds no file and no symbolic link at any depth.
 - **Comparison report**: the list of differences one run finds.
 - **Pending difference**: a difference that keeps the opt-in from being
   recorded (BR5). Every other difference is a **layout difference** (BR6).
@@ -169,7 +176,8 @@ again.
 
 **Actor**: A team lead or maintainer of an existing repository, for example
 one that declined the design step during setup.
-**Preconditions**: Nothing exists at the design root.
+**Preconditions**: The design root is empty, and the repository has no
+`design` block.
 
 **Steps**:
 
@@ -189,13 +197,14 @@ with the starter tree, or No mockups found without it.
 
 - Without the starter tree, the missing layout files are listed as layout
   differences.
-- When something already exists at the design root, even an empty folder, the
-  starter tree is not offered.
+- When the design root is not empty, the starter tree is not offered.
+- A starter tree refused here is offered again on a later run while the design
+  root is still empty (Use Case 5).
 
 ### Use Case 4: Install or update the viewer
 
 **Actor**: A team lead or maintainer, with the agent.
-**Preconditions**: A design tree exists at the design root.
+**Preconditions**: The design root is not empty.
 
 **Steps**:
 
@@ -227,11 +236,19 @@ were. No other file under the design root changed.
    none of them. It confirms the repository type.
 2. It shows the comparison report, asks about folders of pages without a
    manifest as in Use Case 1 (earlier answers are stored nowhere), and offers
-   the viewer change when one applies.
-3. It runs the exit check.
+   the viewer change when one applies. When the design root is empty, it offers
+   the starter tree instead, as in steps 2 and 3 of Use Case 3.
+3. After the person approves the summary, the agent makes the approved change,
+   if any.
+4. It runs the exit check.
 
 **Postconditions**: The block is unchanged. The outcome is Already adopted, or
 Pending differences when the tree no longer conforms.
+
+**Considerations**:
+
+- Refusing the starter tree again leaves the repository as it was, and the
+  outcome is Already adopted.
 
 ### Use Case 6: The design tree belongs in another repository
 
@@ -263,7 +280,7 @@ both places, and that moving it is the team's decision.
   approves the summary. Only files named in the approved summary are written.
 - BR3 (what it may write): Adoption writes only the `design` block in the
   versioned workflow configuration, the viewer files, and the starter tree
-  where nothing exists at the design root. It never edits, moves, renames or
+  where the design root is empty. It never edits, moves, renames or
   deletes any other file, including the project's screens, manifests, tokens
   and READMEs.
 - BR4 (answers): An answer outside the offered options is asked again. A
@@ -307,8 +324,8 @@ both places, and that moving it is the team's decision.
   differences come first. For a manifest that is code instead of data, the
   correction says to turn it into the single data assignment of the manifest
   contract, keeping its screen and state ids when they are valid.
-- BR8 (no mockups yet): A repository has no mockups yet when nothing exists at
-  the design root, or when the tree has no manifest and no pending difference.
+- BR8 (no mockups yet): A repository has no mockups yet when the design root
+  is empty, or when the tree has no manifest and no pending difference.
 
 ### Recording the opt-in
 
@@ -341,8 +358,8 @@ both places, and that moving it is the team's decision.
   written. Otherwise the files to be written are compared with what the person
   approved. If a file to be written has uncommitted changes, or the
   configuration, the manifests or the viewer files changed since the summary,
-  or something now exists where the starter tree would go, nothing is written
-  and the outcome is Not completed.
+  or the design root is no longer empty when the starter tree was approved,
+  nothing is written and the outcome is Not completed.
 
 ### Viewer and starter tree
 
@@ -359,7 +376,9 @@ both places, and that moving it is the team's decision.
   change.
 - BR19 (starter tree as in setup): The starter tree follows the project setup
   rules: one repository-type layout, Framework sections unchanged, Project
-  sections filled in. Adoption refers to those rules and does not restate
+  sections filled in. It is offered whenever the design root is empty and the
+  tree belongs in this repository, also when the repository is already adopted
+  (D12). Adoption refers to those rules and does not restate
   them. It includes the viewer files.
 
 ### Outcome resolution
@@ -377,7 +396,7 @@ first match decides.
 | 6 | No block exists, and the person answers that the tree does not live in this repository | Recorded for another repository | Run adoption or project setup there |
 | 7 | Files changed since approval (BR15), a write failed, a check could not run, the copied starter tree does not conform, or the opt-in check does not report the expected values (BR14) | Not completed | Resolve the named cause, then run again |
 | 8 | At least one pending difference (BR5) remains in the run's last comparison, or the tree check does not conform | Pending differences | Correct the listed differences in the team's own pull request, then run again |
-| 9 | The block existed before this run | Already adopted | None; layout differences are optional work |
+| 9 | The block existed before this run | Already adopted | Open a pull request when this run changed files; layout differences are optional work |
 | 10 | None of rows 1 to 9 apply | Adopted | Open the pull request with the changes |
 
 - **When the run starts**, only rows 1 to 4 are evaluated. A match ends the
@@ -389,14 +408,14 @@ first match decides.
   as soon as its situation occurs. Rows 8 to 10 are decided by the checks made
   after the last write, or by the run's last checks when nothing was written.
 - In an adopted repository a person who stops the run or refuses the summary
-  only refuses the viewer change, so rows 7 to 9 decide.
+  only refuses the viewer change or the starter tree, so rows 7 to 9 decide.
 - Only checks made in the current run decide. An earlier run's report decides
   nothing.
 
 ### Viewer resolution
 
-The viewer state is decided once per run, before the approval summary, when a
-design tree exists at the design root. Rows are evaluated in order and the
+The viewer state is decided once per run, before the approval summary, when
+the design root is not empty. Rows are evaluated in order and the
 first match decides. Rows 2 to 4 match only when no viewer file, and no folder
 on the path to it inside the repository, is a symbolic link; otherwise row 5
 applies, so a change never writes through a link.
@@ -492,7 +511,7 @@ plan stage runs the check again.
 
 ### Proposed Follow-up Item
 
-Proposed by this spec and not created by it (D2). Luis decides whether to file
+Proposed by this spec and not created by it (D2, D11). Luis decides whether to file
 it.
 
 - **Title**: Mockup framework: cite a design tree that lives in another
@@ -501,9 +520,11 @@ it.
   hub with a product repository or a product with a knowledge repository,
   cannot cite them from its specs and plans. A product repository driven by a
   hub does not receive the framework reference or the verify script.
+- **Includes**: delivering the framework reference and the verify script to
+  those product repositories, so that they can run adoption (D11).
 - **To decide there**: how a repository names another repository's tree, which
-  version of it a citation means, how the checks read it, and what a product
-  repository needs to run adoption.
+  version of it a citation means, how the checks read it, and how that delivery
+  works.
 - **Deferred to it by**: the specs of #2209 (D10), #2210 (D9), #2211 and this
   item, and the plan of #2206 (P1).
 
@@ -557,12 +578,17 @@ it.
   corrected, a second run ends as Adopted.
 - [ ] AC12: A manifest that declares the kind not chosen in the block does not
   prevent Adopted.
-- [ ] AC13: In a repository with nothing at the design root, accepting the
+- [ ] AC13: In a repository with no block and an empty design root (nothing
+  there, or a folder with no files), accepting the
   starter tree ends as Adopted with the tree check answering Conforms, and
   refusing it ends as Adopted with the tree check answering No mockups found.
 - [ ] AC14: In a repository with a valid block, a run asks for no design root,
   home or kind, leaves the block unchanged, and ends as Already adopted, or as
-  Pending differences when a manifest no longer conforms.
+  Pending differences when a manifest no longer conforms. When the design root
+  is empty, the run offers the starter tree: accepting it adds the tree, leaves
+  the block unchanged and ends as Already adopted with the tree check answering
+  Conforms; refusing it changes nothing and ends as Already adopted with the
+  tree check answering No mockups found.
 - [ ] AC15: When the tree belongs in another repository, the run changes
   nothing, asks no kind question and ends as Recorded for another repository.
   When a tree exists here, the report says it is still here and that moving it
@@ -645,8 +671,9 @@ it.
 - **Migrating manifests that do not conform**: deferred to this item or the
   pilot by #2206 (D3). Adoption reports them and each team migrates its own, by
   human decision (LH, 2026-12-17, D3).
-- **Adoption in product repositories driven by a workflow hub**: follows from
-  D2 (D11). Human confirmation requested at spec review.
+- **Adoption in product repositories driven by a workflow hub**: out of scope
+  by human decision (LH, 2026-12-17, D11). Its delivery joins the proposed
+  follow-up item.
 
 ---
 
