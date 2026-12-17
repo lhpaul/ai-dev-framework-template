@@ -1254,6 +1254,57 @@ class ConsumerDeliveryTests(unittest.TestCase):
                 with self.assertRaises(AssertionError):
                     self.assert_trusted_workflow(changed)
 
+    @staticmethod
+    def concurrency_groups(source, events):
+        """Render the workflow's concurrency group for each synthetic event."""
+        import yaml
+        spec = importlib.util.spec_from_file_location(
+            "gha_expr", ROOT / "scripts/development-workflow/tests/fixtures/gha-expr-eval.py")
+        gha = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gha)
+        concurrency = yaml.safe_load(source).get("concurrency") or {}
+        template = str(concurrency.get("group", ""))
+        render = lambda ctx: re.sub(r"\$\{\{(.*?)\}\}",
+                                    lambda m: str(gha.evaluate(m[1], ctx)), template, flags=re.S)
+        return concurrency.get("cancel-in-progress"), [render({"github": e}) for e in events]
+
+    @unittest.skipIf(IMAGE_SMOKE, 'workflow expressions are evaluated on the host')
+    def test_workflow_concurrency_cancels_only_superseded_pushes(self):
+        def push(number, run_id):
+            return {"event_name": "pull_request", "run_id": run_id,
+                    "event": {"pull_request": {"number": number}}}
+
+        def comment(number, body, run_id):
+            return {"event_name": "issue_comment", "run_id": run_id,
+                    "event": {"issue": {"number": number, "pull_request": {}},
+                              "comment": {"body": body}}}
+
+        def check(source):
+            cancel, (a, b, other_pr, review, review_again, chatter, chatter2) = \
+                self.concurrency_groups(source, [
+                    push(5, 101), push(5, 102), push(6, 103),
+                    comment(5, "/review", 104), comment(5, "/review", 105),
+                    comment(5, "## PR Reviewer Guide", 106), comment(5, "/review please", 107)])
+            self.assertIs(cancel, True)
+            self.assertEqual(a, b, "a newer push must cancel the older review of the same PR")
+            self.assertNotEqual(a, other_pr, "pushes to different PRs must not cancel each other")
+            self.assertNotEqual(a, review, "a push must never cancel a requested /review")
+            self.assertEqual(review, review_again)
+            for group in (chatter, chatter2):
+                self.assertNotIn(group, (a, review), "a non-/review comment must cancel nothing")
+            self.assertNotEqual(chatter, chatter2)
+
+        source = (ROOT / '.github/workflows/pr-agent.yml').read_text()
+        check(source)
+        # Planted violations: each regresses one property above.
+        for old, new in (("github.run_id || github.event_name", "github.event_name"),
+                         ("-${{\n      github.event_name", "-${{\n      'x' == 'x' || github.event_name"),
+                         ("cancel-in-progress: true", "cancel-in-progress: false")):
+            with self.subTest(plant=old):
+                self.assertIn(old, source)
+                with self.assertRaises(AssertionError):
+                    check(source.replace(old, new))
+
     @unittest.skipIf(IMAGE_SMOKE, 'workflow resolver runs on the GitHub host')
     def test_workflow_resolves_actual_pr_base_for_every_trigger(self):
         source = (ROOT / '.github/workflows/pr-agent.yml').read_text()

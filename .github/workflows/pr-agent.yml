@@ -6,6 +6,18 @@ on:
   issue_comment:
     types: [created]
 
+# Actions minutes: a push supersedes the review of the previous head, so a
+# newer synchronize run cancels the older one. Groups are per event, so a push
+# never cancels a `/review` requested by the reviewer loop, and every comment
+# that is not exactly `/review` (including PR-Agent's own output) gets a group
+# of its own and cancels nothing.
+concurrency:
+  group: >-
+    pr-agent-${{ github.event.pull_request.number || github.event.issue.number }}-${{
+      github.event_name == 'issue_comment' && github.event.comment.body != '/review' &&
+      github.run_id || github.event_name }}
+  cancel-in-progress: true
+
 jobs:
   pr_agent_job:
     # For pull_request events: only run for PRs from the same repository (not forks),
@@ -18,6 +30,7 @@ jobs:
     # trusted automation identities to request a configured review.
     if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'issue_comment' && github.event.issue.pull_request && github.event.comment.body == '/review') }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       issues: write
       pull-requests: write

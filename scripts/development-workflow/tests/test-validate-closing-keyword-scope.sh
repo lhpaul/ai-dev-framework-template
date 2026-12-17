@@ -1379,6 +1379,79 @@ check "the fan-out fires on the three lifecycle actions the spec names" "yes" \
   "$(grep -qE '^\s+opened\|reopened\|closed\)' "$WORKFLOW" && echo yes || echo no)"
 
 # ---------------------------------------------------------------------------
+# Event gate on resolve-targets (Actions minutes)
+#
+# Label and edit events start the job only when they can change the outcome:
+# the opt-out label, or an edit to body, title or base. The job `if:` is
+# EVALUATED across an event matrix (fixtures/gha-expr-eval.py), so a rewrite
+# that keeps the words but changes the logic fails here. Each planted copy
+# below proves the matrix can fail.
+# ---------------------------------------------------------------------------
+GHA_EXPR="$SCRIPT_DIR/fixtures/gha-expr-eval.py"
+
+# event_gate_mismatches <workflow> — prints one line per matrix case whose
+# outcome differs from the policy; prints nothing when the gate is right.
+event_gate_mismatches() {
+  python3 - "$1" "$GHA_EXPR" <<'GATE'
+import importlib.util, sys, yaml
+spec = importlib.util.spec_from_file_location("gha", sys.argv[2])
+gha = importlib.util.module_from_spec(spec); spec.loader.exec_module(gha)
+job = yaml.safe_load(open(sys.argv[1]))["jobs"]["resolve-targets"]
+expr = str(job.get("if", ""))
+REPO, FORK = "acme/product", "someone/product"
+def ctx(action, repo=REPO, label=None, changes=None):
+    event = {"action": action,
+             "pull_request": {"head": {"repo": {"full_name": repo}}}}
+    if label is not None:
+        event["label"] = {"name": label}
+    if changes is not None:
+        event["changes"] = changes
+    return {"github": {"repository": REPO, "event": event}}
+cases = [
+    ("opened", ctx("opened"), True),
+    ("reopened", ctx("reopened"), True),
+    ("closed", ctx("closed"), True),
+    ("ready_for_review", ctx("ready_for_review"), True),
+    ("labeled opt-out", ctx("labeled", label="multi-issue-intentional"), True),
+    ("unlabeled opt-out", ctx("unlabeled", label="multi-issue-intentional"), True),
+    ("labeled other", ctx("labeled", label="review-effort-2"), False),
+    ("unlabeled other", ctx("unlabeled", label="ready-for-human-review"), False),
+    ("edited body", ctx("edited", changes={"body": {"from": "x"}}), True),
+    ("edited title", ctx("edited", changes={"title": {"from": "x"}}), True),
+    ("edited base", ctx("edited", changes={"base": {"ref": {"from": "main"}}}), True),
+    ("edited nothing read", ctx("edited", changes={}), False),
+    ("fork opened", ctx("opened", repo=FORK), False),
+    ("fork labeled opt-out", ctx("labeled", repo=FORK, label="multi-issue-intentional"), False),
+]
+for name, c, want in cases:
+    got = gha.truthy(gha.evaluate(expr, c))
+    if got != want:
+        print("%s: expected %s, got %s" % (name, want, got))
+GATE
+}
+
+check "resolve-targets event gate matches the policy across the event matrix" "" \
+  "$(event_gate_mismatches "$WORKFLOW" 2>&1)"
+check "the gate's opt-out label is the label the validator reads" "yes" \
+  "$(label="$(sed -nE 's/^OPT_OUT_LABEL="([^"]+)"$/\1/p' "$REPO_ROOT/scripts/development-workflow/validate-closing-keyword-scope.sh")" \
+     && [ -n "$label" ] && grep -qF "github.event.label.name == '$label'" "$WORKFLOW" && echo yes || echo no)"
+
+GATE_COPY="$PLANT_DIR/event_gate.yml"
+for plant in \
+  "s/github\.event\.label\.name == 'multi-issue-intentional'/github.event.label.name == 'other-label'/" \
+  "s/       github\.event\.changes\.title || github\.event\.changes\.base)/       true)/" \
+  "s/(!contains(fromJSON('\[\"labeled\",\"unlabeled\"\]'), github\.event\.action) ||/(true ||/"; do
+  cp "$WORKFLOW" "$GATE_COPY"
+  sed -i.bak "$plant" "$GATE_COPY"
+  if cmp -s "$WORKFLOW" "$GATE_COPY"; then
+    check "planted-violation applied: $plant" "changed" "unchanged"
+  else
+    check "planted-violation: event gate matrix catches '$plant'" "yes" \
+      "$([ -n "$(event_gate_mismatches "$GATE_COPY" 2>&1)" ] && echo yes || echo no)"
+  fi
+done
+
+# ---------------------------------------------------------------------------
 echo
 echo "=== $PASS passed, $FAIL failed ==="
 [ "$FAIL" -eq 0 ]
