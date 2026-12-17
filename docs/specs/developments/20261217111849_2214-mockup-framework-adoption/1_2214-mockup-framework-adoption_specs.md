@@ -1,0 +1,646 @@
+# Mockup framework: adopt the framework in an existing repository — Spec
+
+**Depends on**: 2211-mockup-framework-layout, 2206-mockup-manifest-contract, 2207-mockup-viewer-shell, 2208-setup-design-bootstrap
+
+---
+
+## Overview
+
+Project setup can start a design tree and record the design opt-in, but it
+only runs for new projects. Repositories that already exist, some with their
+own design tree, have no documented way to adopt the HTML Mockup Framework.
+This item adds that way: a protocol section in the workflow documentation that
+any agent or person can follow, more than once. It compares what the
+repository has with the framework, reports every difference with how to
+correct it, optionally installs or updates the shared viewer, and records the
+opt-in only when the repository's manifests conform or it has no mockups yet.
+It never edits the project's own screens, manifests, tokens or READMEs, and
+never moves a design tree.
+
+Source: issue #2214 (no comments), epic #1470, and the human decisions
+recorded for this item on 2026-12-17.
+
+---
+
+## Resolved Decisions
+
+Decided by Luis (LH) on 2026-12-17, and not reopened here:
+
+- **D1 — Adoption is a protocol section (LH, 2026-12-17, option 1A).** It
+  lives in the workflow documentation, which template sync already delivers to
+  existing repositories. It is neither a `/sync-template` hook nor its own
+  command.
+- **D2 — A design tree in another repository is out of scope (LH, 2026-12-17,
+  option 2A).** Citing it from this repository is proposed as a separate item
+  (see Proposed Follow-up Item). This item does not create that item.
+- **D3 — Manifests that do not conform are reported, never edited (LH,
+  2026-12-17, option 3A).** Each difference is reported with how to correct
+  it. Each team, for example RADAR or Leasity, migrates its manifests in its
+  own pull request.
+- **D4 — The `design` block is written only when the manifests conform or
+  there are no mockups yet (LH, 2026-12-17, option 4A).** Otherwise adoption
+  ends as Pending differences.
+
+Taken from the brief and the framework contract:
+
+- **D5 — One copy of the home and kind questions (#2214, #2208 D4).** Adoption
+  links to the framework reference's "Choosing the home and kind" section and
+  does not restate the questions, options or consequences.
+- **D6 — Adoption never moves a tree (#2214).** A home change is a human
+  decision made outside adoption.
+- **D7 — The framework contract is unchanged (#2211, #2206, #2207).** The
+  layout, the `design` block, the manifest contract, the verify script and the
+  viewer are used as they are.
+
+Derived by this spec, and open to override at spec review:
+
+- **D8 — A viewer the project changed is never replaced.** Existing
+  repositories have viewers of their own whose pages depend on them, so
+  replacing one would break the project's screens. Adoption installs the
+  viewer where there is none and updates only an unmodified copy of an earlier
+  template version. Any other viewer is reported and left alone.
+- **D9 — A mockup page with no manifest is a pending difference.** D4 allows
+  the block when there are no mockups *yet*. Pages without a manifest are
+  mockups that no stage can cite, so they count as not conforming, unless the
+  person says the page is not a mockup.
+- **D10 — Layout differences do not block adoption.** D4 names manifests
+  only. A missing README, for example, is reported but does not hold the
+  opt-in back.
+- **D11 — Product repositories driven by a workflow hub are not covered.**
+  Template sync does not deliver the framework reference or its checks to
+  them. The #2206 plan ties that delivery to the cross-repository home
+  decision, which D2 defers. Adoption stops there and says why.
+
+---
+
+## Terms
+
+- **Design root**: the folder of the design tree, `design/` by default.
+- **Comparison report**: the list of differences one run finds.
+- **Pending difference**: a difference that keeps the opt-in from being
+  recorded (BR5). Every other difference is a **layout difference** (BR6).
+- **Viewer files**: the framework's two shared files, the viewer and its
+  styles, in the shared folder of the mockups folder.
+- **Starter tree**: the template's design scaffold, as project setup copies it.
+
+---
+
+## Use Cases
+
+### Use Case 1: Adopt a repository whose manifests conform
+
+**Actor**: A team lead or maintainer, with the agent following the section.
+**Preconditions**: The repository received the framework through template
+sync, has a design tree, and has no `design` block.
+
+**Steps**:
+
+1. The person asks the agent to adopt the framework. The agent runs the start
+   checks (Outcome resolution, rows 1 to 4).
+2. The agent proposes `design/` as the design root; the person keeps it or
+   names another.
+3. The person confirms the repository type: Monorepo apps, Single app or
+   Knowledge repo.
+4. The agent compares the tree with the framework and shows the comparison
+   report. It changes nothing. For each folder of pages without a manifest it
+   asks whether they are mockups.
+5. The agent asks the home question, whether the tree lives in this
+   repository, and the kind question, using the single copy of the home and
+   kind questions. It shows the kinds the existing manifests declare.
+6. When the viewer can be installed or updated, the agent offers it (Use Case
+   4).
+7. The agent shows the approval summary, and the person approves it.
+8. The agent makes the approved viewer change, if any, checks the manifests
+   again, writes the `design` block, and runs the exit check.
+
+**Postconditions**: The repository is opted in with the chosen design root,
+home and kind. Only the workflow configuration and the approved viewer files
+changed. The outcome is Adopted.
+
+**Information shown**:
+
+- The comparison report: each difference, where it is, what was found, what
+  was expected and how to correct it.
+- The approval summary: design root, home, kind, repository type, the exact
+  files that will be written, and that the block is written only if the
+  manifests conform.
+- The final report: the outcome, the viewer result, the exit check's answer
+  and the remaining layout differences.
+
+**Actions available**:
+
+- Answer, correct an answer at the approval summary, refuse the viewer change
+  only, or stop at any point.
+
+**Considerations**:
+
+- A correction at the approval summary repeats the comparison when it changes
+  the design root, the repository type or an answer about pages.
+- The changes reach the integration branch through the repository's normal
+  pull request path. Adoption never merges.
+
+### Use Case 2: Adopt a repository whose manifests do not conform
+
+**Actor**: A team lead or maintainer, with the agent.
+**Preconditions**: As Use Case 1, but at least one pending difference exists,
+for example a manifest written as a JavaScript object literal or wrapped in a
+function.
+
+**Steps**:
+
+1. Steps 1 to 7 of Use Case 1 run. The summary says which pending differences
+   hold the block back.
+2. After any approved viewer change, the agent checks the manifests again and
+   finds pending differences.
+3. The agent does not write the `design` block and shows the outcome Pending
+   differences with the full list.
+
+**Postconditions**: The repository is not opted in and no manifest changed.
+The team corrects the differences in its own pull request and runs adoption
+again.
+
+**Considerations**:
+
+- Every problem the verify script names is reported, not only the first one.
+- The home and kind chosen are repeated in the report but stored nowhere, so
+  the next run asks again.
+
+### Use Case 3: Adopt a repository with no design tree
+
+**Actor**: A team lead or maintainer of an existing repository, for example
+one that declined the design step during setup.
+**Preconditions**: Nothing exists at the design root.
+
+**Steps**:
+
+1. Steps 1 to 3 and 5 of Use Case 1 run. The comparison reports that there are
+   no mockups yet.
+2. The agent offers the starter tree, as project setup would copy it.
+3. The person accepts or refuses it, and approves the summary.
+4. The agent copies the starter tree if accepted, writes the `design` block
+   and runs the exit check.
+
+**Postconditions**: The outcome is Adopted. The exit check answers Conforms
+with the starter tree, or No mockups found without it.
+
+**Considerations**:
+
+- Without the starter tree, the missing layout files are listed as layout
+  differences.
+- When something already exists at the design root, even an empty folder, the
+  starter tree is not offered.
+
+### Use Case 4: Install or update the viewer
+
+**Actor**: A team lead or maintainer, with the agent.
+**Preconditions**: A design tree exists at the design root.
+
+**Steps**:
+
+1. The agent compares the viewer files with the template's and determines the
+   viewer state (Viewer resolution).
+2. When the state allows a change, the agent names the template version, the
+   files and the change, and asks whether to make it.
+3. On yes, the change is listed in the approval summary and made after
+   approval.
+
+**Postconditions**: The viewer files are the template's, or exactly as they
+were. No other file under the design root changed.
+
+**Considerations**:
+
+- The viewer change is optional and independent of the opt-in: it can be made
+  when the outcome is Pending differences or Already adopted.
+- After a change the agent tells the team to open a mockup to confirm it still
+  looks right.
+
+### Use Case 5: Run adoption again on an adopted repository
+
+**Actor**: A maintainer, with the agent.
+**Preconditions**: The repository has a valid `design` block.
+
+**Steps**:
+
+1. The agent reads the design root, home and kind from the block and asks for
+   none of them. It confirms the repository type.
+2. It shows the comparison report and offers the viewer change when one
+   applies.
+3. It runs the exit check.
+
+**Postconditions**: The block is unchanged. The outcome is Already adopted, or
+Pending differences when the tree no longer conforms.
+
+### Use Case 6: The design tree belongs in another repository
+
+**Actor**: A team lead or maintainer, with the agent.
+**Preconditions**: The repository has no `design` block.
+
+**Steps**:
+
+1. The person answers that the design tree does not live in this repository,
+   optionally naming the repository.
+2. The agent asks no kind question and offers no viewer or starter tree.
+3. The agent shows the outcome Recorded for another repository and says to run
+   adoption there, or project setup when that repository is new.
+
+**Postconditions**: This repository is unchanged. If it holds a design tree,
+the report says the tree is still here, that the same tree must not be kept in
+both places, and that moving it is the team's decision.
+
+---
+
+## Business Rules
+
+### Running adoption
+
+- BR1 (on request only): Adoption runs only when a person asks for it. Project
+  setup, template sync and the workflow stages may point to it; none of them
+  runs it.
+- BR2 (read-only until approved): Nothing is written before the person
+  approves the summary. Only files named in the approved summary are written.
+- BR3 (what it may write): Adoption writes only the `design` block in the
+  versioned workflow configuration, the viewer files, and the starter tree
+  where nothing exists at the design root. It never edits, moves, renames or
+  deletes any other file, including the project's screens, manifests, tokens
+  and READMEs.
+- BR4 (answers): An answer outside the offered options is asked again. A
+  person who stops answering has declined. The design root follows the
+  framework's rules for it and must be a folder or a path where nothing
+  exists; any other design root is asked again.
+
+### Comparison
+
+- BR5 (pending differences): These are the pending differences:
+  1. A manifest under the design root does not conform. Each manifest is
+     checked by the verify script, which works before the opt-in exists.
+  2. A manifest is outside the mockups folder, where the stages would not find
+     it.
+  3. An HTML page under the design root has no manifest in its own folder or in
+     a folder above it within the design root, and the person has not said it
+     is not a mockup. Pages are reported by folder. An unanswered question
+     counts as a mockup.
+  4. A folder under the mockups folder cannot be read or is a symbolic link,
+     so the comparison would be incomplete.
+
+  The shared viewer folder is excluded from items 1 to 3. When the design root
+  is the repository root, items 1 to 3 look only inside the mockups folder.
+- BR6 (layout differences): A missing design README, token file, mockups
+  README, mockups folder or shared folder; a Framework section that is missing
+  or differs from the template's; mockups placed differently from the chosen
+  repository type; and two layouts mixed in one tree are layout differences.
+  They are reported and never block the opt-in. When the template version
+  cannot be read, the report says the Framework sections were not compared.
+- BR7 (complete and actionable report): The report lists every difference of
+  the run. Each entry names the file or folder, the place inside it when there
+  is one, what was found, what was expected and how to correct it. Pending
+  differences come first. For a manifest that is code instead of data, the
+  correction says to turn it into the single data assignment of the manifest
+  contract, keeping its screen and state ids when they are valid.
+- BR8 (no mockups yet): A repository has no mockups yet when nothing exists at
+  the design root, or when the tree has no manifest and no pending difference.
+
+### Recording the opt-in
+
+- BR9 (when the block is written): The `design` block is written only when the
+  repository has no block, the person chose this repository as the tree's
+  place and approved the summary, and the manifest check made after the
+  approved viewer or starter tree change finds no pending difference.
+- BR10 (what is written): The block holds the home, the kind and, when it is
+  not the default, the design root. Every other value of the workflow
+  configuration is unchanged. When no configuration file exists, one is
+  created to hold the block.
+- BR11 (existing block): A valid block is never changed or removed. An invalid
+  block is reported problem by problem for a person to repair. Changing the
+  home or kind is a human edit outside adoption.
+- BR12 (kinds may differ): The configured kind is the default for new
+  mockups. A manifest that declares the other kind is not a difference.
+- BR13 (exit check): After the block is written, and on every run in an
+  adopted repository, the opt-in check must report Opted in with the expected
+  design root, home and kind, and the verify script's tree check must answer
+  Conforms or No mockups found. The report shows both answers.
+- BR14 (failed run): When a write fails, a check cannot run, or the opt-in
+  check does not report the expected values, the run restores everything it
+  wrote and the outcome is Not completed. When the tree check does not conform
+  after this run wrote the block, the block is taken back and the outcome is
+  Pending differences. Anything that could not be restored is named.
+- BR15 (nothing changed since approval): Immediately before writing, rows 1
+  to 4 are evaluated again, and a match decides the outcome with nothing
+  written. Otherwise the files to be written are compared with what the person
+  approved. If a file to be written has uncommitted changes, or the
+  configuration, the manifests or the viewer files changed since the summary,
+  nothing is written and the outcome is Not completed.
+
+### Viewer and starter tree
+
+- BR16 (source): The viewer files and the starter tree come from a template
+  version the report names. The person sees that version before approving. How
+  the version is obtained is decided in the plan. When it cannot be read, or a
+  needed file is missing from it, the viewer and starter tree are Not
+  available and adoption continues without them.
+- BR17 (both files together): The two viewer files are installed or updated
+  together, never one alone.
+- BR18 (no harm to conforming mockups): When a manifest that conformed before
+  the viewer change does not conform after it, the previous viewer state is
+  restored, the report says so, and the manifests are judged without the
+  change.
+- BR19 (starter tree as in setup): The starter tree follows the project setup
+  rules: one repository-type layout, Framework sections unchanged, Project
+  sections filled in. Adoption refers to those rules and does not restate
+  them. It includes the viewer files.
+
+### Outcome resolution
+
+Every run ends in exactly one outcome. Rows are evaluated in order and the
+first match decides.
+
+| # | Situation | Outcome | Next action for the person |
+| --- | --- | --- | --- |
+| 1 | The repository is the template itself, by the same test project setup uses | Not offered | None |
+| 2 | The framework reference, the opt-in check or the verify script is missing from the repository | Not run (framework not available) | Run template sync first; a product repository driven by a workflow hub is not covered yet (D11) |
+| 3 | The workflow configuration exists but cannot be read; or it has no `design` block and is in a form project setup cannot safely extend | Not run (configuration unreadable) | Repair the configuration, then run again |
+| 4 | The `design` block exists and is invalid | Not run (design block invalid) | Repair each named problem, then run again |
+| 5 | No block exists, and the person stops answering, stops the run or refuses the summary | Declined | None; adoption can run again |
+| 6 | No block exists, and the person answers that the tree does not live in this repository | Recorded for another repository | Run adoption or project setup there |
+| 7 | Files changed since approval (BR15), a write failed, a check could not run, or the opt-in check does not report the expected values (BR14) | Not completed | Resolve the named cause, then run again |
+| 8 | At least one pending difference remains in the last manifest check, or the tree check does not conform | Pending differences | Correct the listed differences in the team's own pull request, then run again |
+| 9 | The block existed before this run | Already adopted | None; layout differences are optional work |
+| 10 | None of rows 1 to 9 apply | Adopted | Open the pull request with the changes |
+
+- **When the run starts**, only rows 1 to 4 are evaluated. A match ends the
+  run before any question.
+- **When the answers are complete**, rows 5 and 6 are evaluated.
+- **After approval**, row 7 applies as soon as its situation occurs. Rows 8 to
+  10 are decided by the checks made after the last write.
+- In an adopted repository a person who stops the run or refuses the summary
+  only refuses the viewer change, so rows 8 and 9 decide.
+- Only checks made in the current run decide. An earlier run's report decides
+  nothing.
+
+### Viewer resolution
+
+The viewer state is decided once per run, before the approval summary, when a
+design tree exists at the design root. Rows are evaluated in order and the
+first match decides.
+
+| # | Situation | Viewer state | Offered to the person |
+| --- | --- | --- | --- |
+| 1 | The template version or one of its viewer files cannot be read (BR16) | Not available | Nothing; the report says why |
+| 2 | Neither viewer file exists | Missing | Install |
+| 3 | Both files are identical to the template version's | Current | Nothing |
+| 4 | Both files are identical to those of one earlier published template version | Earlier version | Update |
+| 5 | Anything else: an edited file, the project's own viewer, only one of the files, files from different versions, a symbolic link, or a version that cannot be established | Project's own | Nothing; the report says what differs and that the team may migrate to the template's viewer |
+
+---
+
+## UX Rules
+
+- The first message says that adoption is optional, that it starts by
+  comparing without changing anything, and that it never edits the project's
+  screens or manifests.
+- Home, kind, repository types, outcomes and viewer states are shown by their
+  display labels. Code values appear only in the written configuration.
+- The approval summary lists the exact files to be written. When nothing would
+  be written, it says so and asks for no approval.
+- When pending differences exist, the summary says the block will not be
+  written unless the approved viewer change resolves them.
+- The section's text is English, like the rest of the workflow documentation.
+
+---
+
+## Statuses / Enum Values
+
+**Adoption outcomes** (shown in the final report and, when there is one, in
+the pull request description; stored nowhere else):
+
+| Code value | Display label | Description |
+| --- | --- | --- |
+| `not_offered` | Not offered | The repository is the template itself. |
+| `framework_not_available` | Not run (framework not available) | The framework reference or its checks are missing. |
+| `config_unreadable` | Not run (configuration unreadable) | The workflow configuration cannot be read or safely extended. |
+| `block_invalid` | Not run (design block invalid) | The existing block is unusable; every problem is named. |
+| `declined` | Declined | The person stopped or refused; nothing changed. |
+| `recorded_elsewhere` | Recorded for another repository | The tree does not live here; nothing changed. |
+| `not_completed` | Not completed | The run stopped safely and restored what it wrote. |
+| `pending_differences` | Pending differences | At least one pending difference remains; this run leaves no new block. |
+| `already_adopted` | Already adopted | The block existed and the exit check passes. |
+| `adopted` | Adopted | This run wrote the block and the exit check passes. |
+
+**Viewer results** (shown in the final report of every run that reaches the
+approval summary or the exit check):
+
+| Code value | Display label | Description |
+| --- | --- | --- |
+| `installed` | Installed | The viewer files were added, alone or with the starter tree. |
+| `updated` | Updated | An earlier template version was replaced. |
+| `unchanged_current` | Already current | The files are the template version's. |
+| `unchanged_own` | Project's own, not changed | The files are not an unmodified template copy. |
+| `refused` | Not changed (refused) | The person refused the offered viewer change or starter tree. |
+| `restored` | Not changed (restored) | The change was undone (BR14, BR18). |
+| `not_available` | Not available | The template version or a needed file could not be read. |
+
+Home, kind and repository type use the labels of the framework reference.
+
+**Valid transitions**: none are stored; each run decides its outcome again. A
+later run can turn Pending differences, Declined, Not completed or any Not run
+outcome into any other outcome.
+
+---
+
+## Template-Fit Check and Consumer Sync Impact
+
+**Template-Fit Check (Protocol 02 Step 0, pre-assessed here):** passes. The
+section is stack-agnostic, optional and inert until a person asks for it. The
+plan stage runs the check again.
+
+| Surface | Effect on a consumer |
+| --- | --- |
+| The adoption section in the workflow documentation | Arrives with template sync in a single repository and in a workflow hub. Nothing runs by itself. |
+| Project setup | Its pointers to adoption link to the section. Its steps do not change. |
+| Template sync | Its instructions gain one static sentence pointing to the section. It runs no check, asks nothing and changes no file because of it (D1). |
+| Framework reference and design-assets convention | Adoption is no longer listed as forthcoming. Text that defers citing another repository's tree to #2214 says it is not supported yet. |
+| Design scaffold | Still never delivered by sync. Adoption copies from a named template version. |
+| `design` block, manifest contract, verify script, viewer | Unchanged (D7). |
+
+---
+
+## Dependencies and Related Items
+
+- **Depends on**: #2211, #2206, #2207 and #2208, all merged.
+- **Orthogonal** (spec-dispatch relationship check, 2026-12-17): #2215,
+  #2216, #2330, #2331 and #2332. The pilot (#2215) may use this item or project
+  setup to opt a repository in, as #1470 states.
+
+### Proposed Follow-up Item
+
+Proposed by this spec and not created by it (D2). Luis decides whether to file
+it.
+
+- **Title**: Mockup framework: cite a design tree that lives in another
+  repository
+- **Problem**: A repository whose mockups live elsewhere, such as a workflow
+  hub with a product repository or a product with a knowledge repository,
+  cannot cite them from its specs and plans. A product repository driven by a
+  hub does not receive the framework reference or its checks.
+- **To decide there**: how a repository names another repository's tree, which
+  version of it a citation means, how the checks read it, and what a product
+  repository needs to run adoption.
+- **Deferred to it by**: the specs of #2209 (D10), #2210 (D9), #2211 and this
+  item, and the plan of #2206 (P1).
+
+---
+
+## Acceptance Criteria
+
+### The section
+
+- [ ] AC1: The workflow documentation contains one adoption section that
+  states when to use it, its steps, the Outcome resolution and Viewer
+  resolution tables and the labels of this spec. No new command, and no check
+  or prompt inside template sync, exists.
+- [ ] AC2: The section links to the single copy of the home and kind questions
+  and does not restate the questions, options or consequences.
+- [ ] AC3: Project setup's pointers to adoption and template sync's static
+  sentence link to the section, and the framework reference no longer lists
+  adoption as forthcoming.
+
+### Comparing
+
+- [ ] AC4: In a disposable repository with a tree that follows the framework
+  and no block, a run that is stopped after the comparison report leaves every
+  file unchanged and ends as Declined.
+- [ ] AC5: In a disposable repository with one manifest written as a
+  JavaScript object literal, one wrapped in a function and one data manifest
+  with two contract problems, the report names each file and every problem the
+  verify script can read, with what was found, what was expected and how to
+  correct it.
+- [ ] AC6: A manifest outside the mockups folder, an unreadable folder and a
+  symbolic link to a folder under the mockups folder are each reported as a
+  pending difference.
+- [ ] AC7: A folder of HTML pages with no manifest is a pending difference
+  when the person says they are mockups or does not answer, and is not one when
+  the person says they are not mockups.
+- [ ] AC8: A missing mockups README and an edited Framework section are
+  reported as layout differences, and the run can still end as Adopted.
+
+### Recording
+
+- [ ] AC9: In a repository with conforming manifests, a run with home Product
+  repository and kind Design intent writes a block with those values, keeps
+  every other configuration value, changes no file under the design root when
+  no viewer change was approved, and ends as Adopted. The opt-in check reports
+  Opted in with those values and the tree check answers Conforms.
+- [ ] AC10: The same run with a design root other than the default writes that
+  design root, and the opt-in check reports it. In a repository with no
+  configuration file, the run creates one holding the block.
+- [ ] AC11: The repository of AC5 ends as Pending differences with no
+  `design` block and every manifest byte-identical. After the manifests are
+  corrected, a second run ends as Adopted.
+- [ ] AC12: A manifest that declares the kind not chosen in the block does not
+  prevent Adopted.
+- [ ] AC13: In a repository with nothing at the design root, accepting the
+  starter tree ends as Adopted with the tree check answering Conforms, and
+  refusing it ends as Adopted with the tree check answering No mockups found.
+- [ ] AC14: In a repository with a valid block, a run asks for no design root,
+  home or kind, leaves the block unchanged, and ends as Already adopted, or as
+  Pending differences when a manifest no longer conforms.
+- [ ] AC15: When the tree belongs in another repository, the run changes
+  nothing, asks no kind question and ends as Recorded for another repository.
+  When a tree exists here, the report says it is still here and that moving it
+  is the team's decision.
+
+### Viewer
+
+- [ ] AC16: With both viewer files missing and the change approved, both are
+  added, no other file under the design root changes, and the viewer result is
+  Installed. This also holds when the outcome is Pending differences.
+- [ ] AC17: With an unmodified earlier template version and the change
+  approved, both files become the named template version's and the result is
+  Updated.
+- [ ] AC18: With an edited viewer file, or only one of the two files, no
+  change is offered, the files are byte-identical afterwards and the result is
+  Project's own, not changed.
+- [ ] AC19: With no readable template version, the viewer result is Not
+  available and a repository with conforming manifests still ends as Adopted.
+- [ ] AC20: When a manifest that conformed stops conforming because of the
+  viewer change, the previous viewer state is restored and the result is Not
+  changed (restored).
+
+### Stops and safety
+
+- [ ] AC21: Each of these ends before any question, changes nothing and shows
+  its outcome and next action: the template repository (Not offered), a
+  repository without the verify script (Not run (framework not available)), an
+  unparseable configuration (Not run (configuration unreadable)) and an invalid
+  block (Not run (design block invalid), naming every problem).
+- [ ] AC22: When a file to be written has uncommitted changes, or the
+  configuration changes between the summary and the write, nothing is written
+  and the outcome is Not completed.
+- [ ] AC23: When the configuration write fails after a viewer change, the
+  configuration and the viewer files return to their earlier content, the
+  outcome is Not completed, and anything that could not be restored is named.
+- [ ] AC24: The workflow test suites that passed before this change still
+  pass, and no CI workflow, reviewer configuration, checkpoint policy or the
+  template's own workflow configuration changes.
+
+---
+
+## Brief Coverage
+
+### Brief Objective List
+
+| # | Objective (from #2214) |
+| --- | --- |
+| O1 | A documented, repeatable path to adopt the framework in an existing repository |
+| O2 | Detect an existing design tree and manifest, and compare them with the layout (#2211) and the manifest contract (#2206) |
+| O3 | Report the differences instead of overwriting |
+| O4 | Record the home and kind and write the `design` block |
+| O5 | Optionally install or update the viewer without touching the project's own screens |
+| O6 | Run the #2206 verify script as the exit check |
+| O7 | Reuse the decision steps from #2208; no second copy of the home and kind questions |
+| O8 | Decide whether this is a protocol section, a `/sync-template` hook or its own command |
+| O9 | Never move an existing tree between repositories; a home change is a human decision |
+
+### Coverage Matrix
+
+| Objective | Covered by |
+| --- | --- |
+| O1 | AC1, AC3, AC11, AC14, Outcome resolution |
+| O2 | AC5, AC6, AC7, AC8, BR5, BR6 |
+| O3 | AC4, AC5, AC11, BR3, BR7, D3 |
+| O4 | AC9, AC10, AC11, AC13, BR9, BR10, D4 |
+| O5 | AC16, AC17, AC18, AC19, AC20, Viewer resolution, D8 |
+| O6 | AC9, AC13, AC14, BR13 |
+| O7 | AC2, D5 |
+| O8 | AC1, D1 |
+| O9 | AC15, BR3, BR11, D6 |
+
+### Deferral Notes
+
+- **Citing a design tree in another repository**: not an objective of the
+  brief, but deferred to this item by earlier specs. Out of scope by human
+  decision (LH, 2026-12-17, D2) and proposed as a separate item.
+- **Migrating manifests that do not conform**: deferred to this item or the
+  pilot by #2206 (D3). Adoption reports them and each team migrates its own, by
+  human decision (LH, 2026-12-17, D3).
+- **Adoption in product repositories driven by a workflow hub**: follows from
+  D2 (D11). Human confirmation requested at spec review.
+
+---
+
+## Out of Scope (MVP)
+
+- Citing or reading a design tree held in another repository, and any new
+  field in the `design` block (D2).
+- Delivering the framework reference or its checks to product repositories
+  driven by a workflow hub (D11).
+- Editing or converting the project's manifests, screens, tokens or READMEs
+  (D3).
+- Migrating a project's own viewer to the template's (D8).
+- Moving a design tree, or changing the home or kind of an adopted repository
+  (D6).
+- A command, a `/sync-template` hook or any automatic run (D1).
+- Opting a repository out of the framework.
+- Adopting any specific repository, such as RADAR, Leasity or Zeki, as part of
+  this item.
+- Reproduction tooling, and comparing the implementation with the mockup
+  (#1470, #2216).
