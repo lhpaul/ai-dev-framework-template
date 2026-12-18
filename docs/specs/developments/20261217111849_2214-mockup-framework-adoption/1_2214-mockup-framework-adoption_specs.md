@@ -17,14 +17,14 @@ opt-in only when the repository's manifests conform or it has no mockups yet.
 It never edits the project's own screens, manifests, tokens or READMEs, and
 never moves a design tree.
 
-Source: issue #2214 (no comments), epic #1470, and the human decisions
-recorded for this item on 2026-12-17.
+Source: issue #2214 (no comments), epic #1470, and the human decisions recorded
+for this item on 2026-12-17 and 2026-12-18.
 
 ---
 
 ## Resolved Decisions
 
-Decided by Luis (LH) on 2026-12-17, and not reopened here:
+Decided by Luis (LH) on 2026-12-17 and 2026-12-18, and not reopened here:
 
 - **D1 — Adoption is a protocol section (LH, 2026-12-17, option 1A).** It
   lives in the workflow documentation, which template sync already delivers to
@@ -52,6 +52,12 @@ Decided by Luis (LH) on 2026-12-17, and not reopened here:
 - **D13 — A design root in a Git submodule is not accepted (LH, 2026-12-17,
   option A of the cycle 4 questions).** It belongs to another repository, so D2
   applies, whether or not the submodule has been downloaded.
+- **D14 — The viewer and the starter tree come only from the template version
+  of the last template sync (LH, 2026-12-18, option A of the cycle 6
+  questions).** That is the version the repository records as synced
+  (`template.last_synced_version`), so the viewer always matches the framework
+  reference the repository has. When no version is recorded, neither the viewer
+  nor the starter tree is offered.
 
 Taken from the brief and the framework contract:
 
@@ -74,10 +80,11 @@ Derived by this spec, and open to override at spec review:
 - **D9 — A mockup page with no manifest is a pending difference.** D4 allows
   the block when there are no mockups *yet*. Pages without a manifest are
   mockups that no stage can cite, so they count as not conforming, unless the
-  person says the page is not a mockup. A symbolic link to a folder outside the
-  mockups folder is treated the same way. For the same reason, a manifest
-  outside the mockups folder is a pending difference even when its content
-  conforms, and so is a folder that cannot be compared (BR5, items 2 and 4).
+  person says the page is not a mockup. A symbolic link under the design root,
+  outside the mockups folder, that leads to a folder is treated the same way.
+  For the same reason, a manifest outside the mockups folder is a pending
+  difference even when its content conforms, and so is a folder that cannot be
+  compared (BR5, items 2 and 4).
 - **D10 — Layout differences do not block adoption.** D4 names manifests
   only. A missing README, for example, is reported but does not hold the
   opt-in back.
@@ -324,9 +331,11 @@ both places, and that moving it is the team's decision.
   repository with no block, a person who stops answering has declined (BR21
   covers the other cases); leaving only the question about pages without a
   manifest open is not declining (BR5, item 3). The design root follows the
-  framework's rules for it. It must be an existing folder that resolves inside
-  the repository, or a path where nothing exists and every existing part above
-  it inside the repository is a real folder. A design root that is a Git
+  framework's rules for it, so the repository root is accepted as a design
+  root, as the opt-in check allows (project setup refuses it because it creates
+  a new tree there). It must be an existing folder that resolves inside the
+  repository, or a path where nothing exists and every existing part above it
+  inside the repository is a real folder. A design root that is a Git
   submodule, or is inside one, belongs to another repository (D13) and is not
   accepted: the person names another design root, or answers that the tree does
   not live in this repository (row 6). Any other design root, the proposed
@@ -352,16 +361,22 @@ both places, and that moving it is the team's decision.
      inside one, is a broken symbolic link or is under one, exists and is not a
      folder, or has a file above it where a folder is expected; the design root
      or a folder under it cannot be read; the mockups folder is a symbolic
-     link, a Git submodule or not a folder; or a folder under the mockups
-     folder is a symbolic link or a Git submodule. In each case the comparison
-     would be incomplete or would judge another repository's files.
+     link, a Git submodule or not a folder; a folder under the mockups folder
+     is a symbolic link or a Git submodule; or, under the mockups folder, a
+     manifest or an HTML page is a symbolic link, or another file is a symbolic
+     link that leads outside the design root. In each case the comparison would
+     be incomplete or would judge another repository's files.
 
-  A symbolic link to a folder that is under the design root but outside the
-  mockups folder is not followed. It is reported by name and treated as a
-  folder of pages without a manifest (item 3): the agent asks whether it holds
-  mockups, and an unanswered question counts as yes. The correction is to keep
-  those mockups in a real folder under the mockups folder, with a manifest. A
-  Git submodule there is compared like any other folder.
+  A symbolic link that is under the design root but outside the mockups folder
+  and leads to a folder, wherever that folder is, is not followed. It is
+  reported by name and treated as a folder of pages without a manifest (item
+  3): the agent asks whether it holds mockups, and an unanswered question
+  counts as yes. The correction is to keep those mockups in a real folder under
+  the mockups folder, with a manifest. A Git submodule there is compared like
+  any other folder. A symbolic link there that leads to a file outside the
+  design root is reported by name and its content is not read: when it is the
+  token file, the token file counts as missing (BR6); when it is an HTML page,
+  it still counts as a page (item 3); any other is a layout difference.
 
   The shared viewer folder is excluded from items 1 to 4, as it is from the
   verify script's tree check. When the design root is the repository root,
@@ -395,9 +410,9 @@ both places, and that moving it is the team's decision.
 - BR10 (what is written): The block holds the home, the kind and, when it is
   not the default, the design root. Every other value of the workflow
   configuration is unchanged. When no configuration file exists, one is created
-  to hold the block. A configuration that is a symbolic link to a file outside
-  the repository or in a Git submodule is not extended (Outcome resolution, row
-  3), because adoption writes only inside the repository (BR3).
+  to hold the block. A configuration that is a symbolic link is not extended
+  (Outcome resolution, row 3), wherever it leads: as with the viewer files,
+  adoption never writes through a symbolic link.
 - BR11 (existing block): A valid block is never changed or removed. An invalid
   block is reported problem by problem for a person to repair. Changing the
   home or kind is a human edit outside adoption.
@@ -427,11 +442,13 @@ both places, and that moving it is the team's decision.
 
 ### Viewer and starter tree
 
-- BR16 (source): The viewer files and the starter tree come from a template
-  version the report names. The person sees that version before approving. How
-  the version is obtained is decided in the plan. When the version cannot be
-  read, both are Not available. When only a file that one of them needs is
-  missing, that one is Not available. Adoption continues without what is not
+- BR16 (source): The viewer files and the starter tree come only from the
+  template version recorded by the last template sync (D14), called the named
+  template version here. The report names it, and the person sees it before
+  approving. How the files of that version are obtained is decided in the plan.
+  When no version is recorded, or the recorded version cannot be read, both are
+  Not available and neither is offered. When only a file that one of them needs
+  is missing, that one is Not available. Adoption continues without what is not
   available.
 - BR17 (both files together): The two viewer files are installed or updated
   together, never one alone.
@@ -491,7 +508,7 @@ first match decides.
 | --- | --- | --- | --- |
 | 1 | The repository is the template itself, by the same test project setup uses | Not offered | None |
 | 2 | The framework reference, the opt-in check or the verify script is missing from the repository | Not run (framework not available) | Run template sync first; a product repository driven by a workflow hub is not covered yet (D11) |
-| 3 | The workflow configuration exists but cannot be read; or it has no `design` block and is in a form project setup cannot safely extend, or is a symbolic link to a file outside the repository or in a Git submodule (BR10) | Not run (configuration unreadable) | Resolve the problem the report names, then run again: repair the configuration, rewrite it in block style when project setup cannot safely extend it, replace a symbolic link that leaves the repository or leads into a Git submodule with a file, or fix the environment when the check could not run |
+| 3 | The workflow configuration exists but cannot be read; or it has no `design` block and is in a form project setup cannot safely extend, or is a symbolic link (BR10) | Not run (configuration unreadable) | Resolve the problem the report names, then run again: repair the configuration, rewrite it in block style when project setup cannot safely extend it, replace a symbolic link with a file, or fix the environment when the check could not run |
 | 4 | The `design` block exists and is invalid | Not run (design block invalid) | Repair each named problem, then run again |
 | 5 | No block exists, and the person stops answering, stops the run or refuses the summary before the summary is settled (approved, or shown with nothing to write) | Declined | None; adoption can run again |
 | 6 | No block exists, and the person answers that the tree does not live in this repository | Recorded for another repository | Run adoption or project setup there. If it is a product repository driven by a workflow hub, neither is available there yet (D11) |
@@ -522,20 +539,22 @@ first match decides.
 ### Viewer resolution
 
 The viewer state is decided before the approval summary, when the design root
-is not empty. When a correction changes the design root, it is decided again
-for the new root, and only the last decision counts (BR20). Rows are evaluated
-in order and the first match decides. Rows 2 to 4 match only when every
-existing part of the path to the viewer files inside the repository is a real
-folder that can be read, and each viewer file that exists is a regular file
-that can be read. Otherwise row 5 applies, so a change never writes through a
-symbolic link, into a Git submodule or onto a path that is blocked.
+is not empty. In an adopted repository where the person stopped before it was
+decided, it is decided before the exit check. When a correction changes the
+design root, it is decided again for the new root, and only the last decision
+counts (BR20). Rows are evaluated in order and the first match decides. Rows 2
+to 4 match only when every existing part of the path to the viewer files inside
+the repository is a real folder that can be read, and each viewer file that
+exists is a regular file that can be read. Otherwise row 5 applies, so a change
+never writes through a symbolic link, into a Git submodule or onto a path that
+is blocked.
 
 | # | Situation | Viewer state | Offered to the person |
 | --- | --- | --- | --- |
-| 1 | The template version or one of its viewer files cannot be read (BR16) | Not available | Nothing; the report says why |
+| 1 | No template version is recorded by the last template sync, or the named template version or one of its viewer files cannot be read (BR16) | Not available | Nothing; the report says why |
 | 2 | Neither viewer file exists | Missing | Install |
-| 3 | Both files are identical to the template version's | Current | Nothing |
-| 4 | Both files are identical to those of one earlier published template version | Earlier version | Update |
+| 3 | Both files are identical to the named template version's | Current | Nothing |
+| 4 | Both files are identical to those of one published template version earlier than the named one | Earlier version | Update |
 | 5 | Anything else: an edited file, the project's own viewer, only one of the files, files from different versions, a template version that is unpublished or newer than the named one, a symbolic link, a path in a Git submodule, a file where a folder is expected or the reverse, a path that cannot be read, or a version that cannot be established | Project's own | Nothing; the report says what differs and that the team may migrate to the template's viewer |
 
 ---
@@ -584,11 +603,11 @@ another repository, which shows none):
 | --- | --- | --- |
 | `installed` | Installed | The viewer files were added, alone or with the starter tree. |
 | `updated` | Updated | An earlier template version was replaced. |
-| `unchanged_current` | Already current | The files are the template version's. |
+| `unchanged_current` | Already current | The files are the named template version's. |
 | `unchanged_own` | Project's own, not changed | The viewer is not an unmodified pair of files from the named template version or an earlier published one, or its path is linked, in a Git submodule or blocked. |
-| `refused` | Not changed (refused) | The person refused the offered viewer change or starter tree, refused the summary that included it, or stopped before approving it, also when it was not offered yet. |
+| `refused` | Not changed (refused) | The person refused the offered viewer change or starter tree, refused the summary that included it, or stopped before approving it, also when the stop came before the offer. It applies only when the viewer state is Missing or Earlier version, or the starter tree could be offered; otherwise the state's own result (Already current; Project's own, not changed; Not available) is shown. |
 | `restored` | Not changed (restored) | The approved change was undone, or was not made because the run stopped first (BR14, BR15, BR18). |
-| `not_available` | Not available | The template version or a needed file could not be read. |
+| `not_available` | Not available | No template version is recorded by the last template sync, or the named template version or a needed file could not be read. |
 
 Home, kind and repository type use the labels of the framework reference.
 
@@ -611,7 +630,7 @@ plan stage runs the check again.
 | Project setup | Its pointers to adoption link to the section. Its steps do not change. |
 | Template sync | Its instructions gain one static sentence pointing to the section. It runs no check, asks nothing and changes no file because of it (D1). |
 | Framework reference and design-assets convention | Adoption is no longer listed as forthcoming. Text that defers citing another repository's tree to #2214 says it is not supported yet. |
-| Design scaffold | Still never delivered by sync. Adoption copies from a named template version. |
+| Design scaffold | Still never delivered by sync. Adoption copies from the template version of the last template sync, and offers nothing when none is recorded (D14). |
 | `design` block, manifest contract, verify script, viewer | Unchanged (D7). |
 
 ---
@@ -673,18 +692,20 @@ it.
 - [ ] AC6: With the default design root, and outside the shared viewer folder,
   each of these is reported as a pending difference: a manifest outside the
   mockups folder, an unreadable folder, a symbolic link to a folder or a Git
-  submodule under the mockups folder, and a mockups folder that is itself a
-  symbolic link or a Git submodule. In a repository with a valid block, a
-  design root that is a file, a path under a file, a broken symbolic link, a
-  path under one, a link to a folder outside the repository, a link into a Git
-  submodule, or a Git submodule, downloaded or not, is also reported as a
-  pending difference, and the run ends as Pending differences.
+  submodule under the mockups folder, a mockups folder that is itself a
+  symbolic link or a Git submodule, and a manifest, or an HTML page beside it,
+  that is a symbolic link. In a repository with a valid block, a design root
+  that is a file, a path under a file, a broken symbolic link, a path under
+  one, a link to a folder outside the repository, a link into a Git submodule,
+  or a Git submodule, downloaded or not, is also reported as a pending
+  difference, and the run ends as Pending differences.
 - [ ] AC7: In the folders BR5 compares, a folder of HTML pages with no manifest
   is a pending difference when the person says they are mockups or leaves only
   that question unanswered, and is not one when the person says they are not
-  mockups. With the default design root, the same holds for a symbolic link to
-  a folder under the design root, outside the mockups folder: it is named in
-  the report and its content is not read.
+  mockups. With the default design root, the same holds for a symbolic link
+  under the design root, outside the mockups folder, that leads to a folder
+  inside or outside the repository: it is named in the report and its content
+  is not read.
 - [ ] AC8: With a readable template version, a missing mockups README and an
   edited Framework section are reported as layout differences, and the run can
   still end as Adopted.
@@ -709,10 +730,11 @@ it.
   corrected, a second run ends as Adopted.
 - [ ] AC12: A manifest that declares the kind not chosen in the block does not
   prevent Adopted.
-- [ ] AC13: In a repository with no block and an empty design root (nothing
-  there, or a folder with no files), accepting the starter tree ends as Adopted
-  with the tree check answering Conforms, and refusing it ends as Adopted with
-  the tree check answering No mockups found.
+- [ ] AC13: In a repository with no block, a readable named template version
+  and an empty design root (nothing there, or a folder with no files),
+  accepting the starter tree ends as Adopted with the tree check answering
+  Conforms, and refusing it ends as Adopted with the tree check answering No
+  mockups found.
 - [ ] AC14: In a repository with a valid block, a run asks for no design root,
   home or kind, leaves the block unchanged, and ends as Already adopted, or as
   Pending differences when a manifest no longer conforms. When the design root
@@ -744,49 +766,50 @@ it.
   the shared folder is a symbolic link or a Git submodule, and nothing is
   written through it, and when a file stands where the mockups folder or the
   shared folder is expected, or the shared folder cannot be read.
-- [ ] AC19: With no readable template version, the viewer result is Not
-  available, and a run in a repository with no block and no pending difference
-  can still end as Adopted.
+- [ ] AC19: With no template version recorded by the last template sync, and
+  also with a recorded version that cannot be read, neither the viewer change
+  nor the starter tree is offered, the viewer result is Not available, and a
+  run in a repository with no block and no pending difference can still end as
+  Adopted.
 - [ ] AC20: When a manifest that conformed stops conforming because of the
   viewer change (a disposable template source can cause it), the previous
   viewer state is restored and the result is Not changed (restored).
-- [ ] AC25: When the design root is corrected at the approval summary, the
+- [ ] AC21: When the design root is corrected at the approval summary, the
   comparison, the viewer state and the offer are those of the new root, a
   viewer of the project's own there is byte-identical afterwards, and nothing
   is written under the first root.
-- [ ] AC26: When the design root is empty and a file only the starter tree
+- [ ] AC22: When the design root is empty and a file only the starter tree
   needs is missing from the template version, the starter tree is not offered,
   the viewer result is Not available and the run can still end as Adopted.
 
 ### Stops and safety
 
-- [ ] AC21: Each of these ends before any question, changes nothing and shows
+- [ ] AC23: Each of these ends before any question, changes nothing and shows
   its outcome and next action: the template repository (Not offered), a
   repository without the verify script (Not run (framework not available)), an
   unparseable configuration, and a readable one with no `design` block that is
-  not in block style or is a symbolic link to a file outside the repository or
-  in a Git submodule (all Not run (configuration unreadable), each with its own
-  correction), and an invalid block (Not run (design block invalid), naming
-  every problem).
-- [ ] AC22: When a file to be written has uncommitted changes, or the
+  not in block style or is a symbolic link (all Not run (configuration
+  unreadable), each with its own correction), and an invalid block (Not run
+  (design block invalid), naming every problem).
+- [ ] AC24: When a file to be written has uncommitted changes, or the
   configuration changes between the summary and the write, or a symbolic link
   appears on the way to a file to be written, nothing is written and the
   outcome is Not completed. When the change makes one of rows 1 to 4 match, for
   example an unreadable configuration or an invalid block, nothing is written
   and that row decides the outcome instead (BR15).
-- [ ] AC23: When the configuration write fails after a viewer change, the
+- [ ] AC25: When the configuration write fails after a viewer change, the
   configuration and the viewer files return to their earlier content, the
   outcome is Not completed, and anything that could not be restored is named.
   When the verify script cannot run during the comparison, nothing is written
   and the outcome is Not completed.
-- [ ] AC27: A run stopped after the approval restores every file it wrote,
+- [ ] AC26: A run stopped after the approval restores every file it wrote,
   removes what it created and ends as Not completed, with and without a block
   before the run.
-- [ ] AC28: When the tree check does not conform after the block was written,
+- [ ] AC27: When the tree check does not conform after the block was written,
   in a run that did not copy the starter tree, the block is taken back, the
-  configuration returns to its earlier content and the outcome is Pending
-  differences.
-- [ ] AC24: The workflow test suites that passed before this change still
+  configuration returns to its earlier content, or is removed when this run
+  created it, and the outcome is Pending differences.
+- [ ] AC28: The workflow test suites that passed before this change still
   pass, and no CI workflow, reviewer configuration, checkpoint policy or the
   template's own workflow configuration changes.
 
@@ -815,8 +838,8 @@ it.
 | O1 | AC1, AC3, AC11, AC14, Outcome resolution |
 | O2 | AC5, AC6, AC7, AC8, BR5, BR6 |
 | O3 | AC4, AC5, AC11, BR3, BR7, D3 |
-| O4 | AC9, AC10, AC11, AC13, AC28, BR9, BR10, D4 |
-| O5 | AC16, AC17, AC18, AC19, AC20, AC25, AC26, BR20, Viewer resolution, D8 |
+| O4 | AC9, AC10, AC11, AC13, AC27, BR9, BR10, D4 |
+| O5 | AC16, AC17, AC18, AC19, AC20, AC21, AC22, BR20, Viewer resolution, D8 |
 | O6 | AC9, AC13, AC14, BR13 |
 | O7 | AC2, D5 |
 | O8 | AC1, D1 |
