@@ -58,6 +58,11 @@ Decided by Luis (LH) on 2026-12-17 and 2026-12-18, and not reopened here:
   (`template.last_synced_version`), so the viewer always matches the framework
   reference the repository has. When no version is recorded, neither the viewer
   nor the starter tree is offered.
+- **D15 — A Git submodule elsewhere under the design root is a pending
+  difference (LH, 2026-12-18, option A of the reviewer loop question).** A Git
+  submodule under the design root and outside the mockups folder, downloaded or
+  not, is always a pending difference, as one under the mockups folder is. Its
+  content is not read, since it belongs to another repository (D2, D13).
 
 Taken from the brief and the framework contract:
 
@@ -362,9 +367,11 @@ both places, and that moving it is the team's decision.
      folder, or has a file above it where a folder is expected; the design root
      or a folder under it cannot be read; the mockups folder is a symbolic
      link, a Git submodule or not a folder; a folder under the mockups folder
-     is a symbolic link or a Git submodule; or, under the mockups folder, a
-     manifest or an HTML page is a symbolic link, or another file is a symbolic
-     link that leads outside the design root. In each case the comparison would
+     is a symbolic link or a Git submodule; a folder under the design root and
+     outside the mockups folder is a Git submodule, downloaded or not (D15);
+     or, under the mockups folder, a manifest or an HTML page is a symbolic
+     link, or another file is a symbolic link that leads outside the design
+     root. In each case the comparison would
      be incomplete or would judge another repository's files.
 
   A symbolic link that is under the design root but outside the mockups folder
@@ -372,11 +379,13 @@ both places, and that moving it is the team's decision.
   reported by name and treated as a folder of pages without a manifest (item
   3): the agent asks whether it holds mockups, and an unanswered question
   counts as yes. The correction is to keep those mockups in a real folder under
-  the mockups folder, with a manifest. A Git submodule there is compared like
-  any other folder. A symbolic link there that leads to a file outside the
-  design root is reported by name and its content is not read: when it is the
-  token file, the token file counts as missing (BR6); when it is an HTML page,
-  it still counts as a page (item 3); any other is a layout difference.
+  the mockups folder, with a manifest. A Git submodule there, downloaded or
+  not, is a pending difference (item 4, D15) and its content is not read: the
+  correction is to take it out of the design root. A symbolic link there that
+  leads to a file outside the design root is reported by name and its content
+  is not read: when it is the token file, the token file counts as missing
+  (BR6); when it is an HTML page, it still counts as a page (item 3); any other
+  is a layout difference.
 
   The shared viewer folder is excluded from items 1 to 4, as it is from the
   verify script's tree check. When the design root is the repository root,
@@ -692,13 +701,14 @@ it.
 - [ ] AC6: With the default design root, and outside the shared viewer folder,
   each of these is reported as a pending difference: a manifest outside the
   mockups folder, an unreadable folder, a symbolic link to a folder or a Git
-  submodule under the mockups folder, a mockups folder that is itself a
-  symbolic link or a Git submodule, and a manifest, or an HTML page beside it,
-  that is a symbolic link. In a repository with a valid block, a design root
-  that is a file, a path under a file, a broken symbolic link, a path under
-  one, a link to a folder outside the repository, a link into a Git submodule,
-  or a Git submodule, downloaded or not, is also reported as a pending
-  difference, and the run ends as Pending differences.
+  submodule under the mockups folder, a Git submodule under the design root
+  and outside the mockups folder, downloaded or not, a mockups folder that is
+  itself a symbolic link or a Git submodule, and a manifest, or an HTML page
+  beside it, that is a symbolic link. In a repository with a valid block, a
+  design root that is a file, a path under a file, a broken symbolic link, a
+  path under one, a link to a folder outside the repository, a link into a Git
+  submodule, or a Git submodule, downloaded or not, is also reported as a
+  pending difference, and the run ends as Pending differences.
 - [ ] AC7: In the folders BR5 compares, a folder of HTML pages with no manifest
   is a pending difference when the person says they are mockups or leaves only
   that question unanswered, and is not one when the person says they are not
