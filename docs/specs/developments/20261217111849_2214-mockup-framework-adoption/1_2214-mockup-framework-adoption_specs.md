@@ -87,9 +87,11 @@ Derived by this spec, and open to override at spec review:
 ## Terms
 
 - **Design root**: the folder of the design tree, `design/` by default.
-- **Git submodule**: a folder inside this repository that Git records as a
-  submodule, downloaded or not. A folder that holds a Git repository of its own
-  without being recorded is treated the same way.
+- **Git submodule**: a folder inside this repository, other than the repository
+  root, that Git records as a submodule, downloaded or not. Such a folder that
+  holds a Git repository of its own without being recorded is treated the same
+  way. A design root is a Git submodule, or is inside one, also when a symbolic
+  link at it or above it leads there.
 - **Real folder**: a folder that is not a symbolic link, is not a Git submodule
   and is not inside one.
 - **Empty design root**: nothing exists at the design root, or it is a real
@@ -331,7 +333,9 @@ both places, and that moving it is the team's decision.
   default included, is asked again with the reason. As in project setup, the
   repository type is always Knowledge repo when the home is Knowledge
   repository: when the person confirmed another type, the agent says so, uses
-  Knowledge repo and repeats the comparison before the summary.
+  Knowledge repo and repeats the comparison before the summary. When the person
+  confirmed Knowledge repo and the home is Product repository, the repository
+  type is asked again, with Monorepo apps and Single app as the options.
 
 ### Comparison
 
@@ -390,10 +394,10 @@ both places, and that moving it is the team's decision.
   change.
 - BR10 (what is written): The block holds the home, the kind and, when it is
   not the default, the design root. Every other value of the workflow
-  configuration is unchanged. When no configuration file exists, one is
-  created to hold the block. A configuration that is a symbolic link to a file
-  outside the repository is not extended (Outcome resolution, row 3), because
-  adoption writes only inside the repository (BR3).
+  configuration is unchanged. When no configuration file exists, one is created
+  to hold the block. A configuration that is a symbolic link to a file outside
+  the repository or in a Git submodule is not extended (Outcome resolution, row
+  3), because adoption writes only inside the repository (BR3).
 - BR11 (existing block): A valid block is never changed or removed. An invalid
   block is reported problem by problem for a person to repair. Changing the
   home or kind is a human edit outside adoption.
@@ -487,7 +491,7 @@ first match decides.
 | --- | --- | --- | --- |
 | 1 | The repository is the template itself, by the same test project setup uses | Not offered | None |
 | 2 | The framework reference, the opt-in check or the verify script is missing from the repository | Not run (framework not available) | Run template sync first; a product repository driven by a workflow hub is not covered yet (D11) |
-| 3 | The workflow configuration exists but cannot be read; or it has no `design` block and is in a form project setup cannot safely extend, or is a symbolic link to a file outside the repository (BR10) | Not run (configuration unreadable) | Resolve the problem the report names, then run again: repair the configuration, rewrite it in block style when project setup cannot safely extend it, replace a symbolic link that leaves the repository with a file, or fix the environment when the check could not run |
+| 3 | The workflow configuration exists but cannot be read; or it has no `design` block and is in a form project setup cannot safely extend, or is a symbolic link to a file outside the repository or in a Git submodule (BR10) | Not run (configuration unreadable) | Resolve the problem the report names, then run again: repair the configuration, rewrite it in block style when project setup cannot safely extend it, replace a symbolic link that leaves the repository or leads into a Git submodule with a file, or fix the environment when the check could not run |
 | 4 | The `design` block exists and is invalid | Not run (design block invalid) | Repair each named problem, then run again |
 | 5 | No block exists, and the person stops answering, stops the run or refuses the summary before the summary is settled (approved, or shown with nothing to write) | Declined | None; adoption can run again |
 | 6 | No block exists, and the person answers that the tree does not live in this repository | Recorded for another repository | Run adoption or project setup there. If it is a product repository driven by a workflow hub, neither is available there yet (D11) |
@@ -670,11 +674,11 @@ it.
   each of these is reported as a pending difference: a manifest outside the
   mockups folder, an unreadable folder, a symbolic link to a folder or a Git
   submodule under the mockups folder, and a mockups folder that is itself a
-  symbolic link or a Git submodule. In a repository with a
-  valid block, a design root that is a file, a path under a file, a broken
-  symbolic link, a path under one, a link to a folder outside the repository or
-  a Git submodule, downloaded or not, is also reported as a pending difference,
-  and the run ends as Pending differences.
+  symbolic link or a Git submodule. In a repository with a valid block, a
+  design root that is a file, a path under a file, a broken symbolic link, a
+  path under one, a link to a folder outside the repository, a link into a Git
+  submodule, or a Git submodule, downloaded or not, is also reported as a
+  pending difference, and the run ends as Pending differences.
 - [ ] AC7: In the folders BR5 compares, a folder of HTML pages with no manifest
   is a pending difference when the person says they are mockups or leaves only
   that question unanswered, and is not one when the person says they are not
@@ -698,8 +702,8 @@ it.
   configuration file, the run creates one holding the block. A named design
   root that has a file or a symbolic link above it, with nothing at the path,
   is asked again, and so is the default when it is not acceptable. A design
-  root that is a Git submodule, or is inside one, is asked again too,
-  downloaded or not, and nothing is written in it.
+  root that is a Git submodule, is inside one, or is a symbolic link into one
+  is asked again too, downloaded or not, and nothing is written in it.
 - [ ] AC11: The repository of AC5 ends as Pending differences with no
   `design` block and every manifest byte-identical. After the manifests are
   corrected, a second run ends as Adopted.
@@ -760,9 +764,10 @@ it.
   its outcome and next action: the template repository (Not offered), a
   repository without the verify script (Not run (framework not available)), an
   unparseable configuration, and a readable one with no `design` block that is
-  not in block style or is a symbolic link to a file outside the repository
-  (all Not run (configuration unreadable), each with its own correction), and
-  an invalid block (Not run (design block invalid), naming every problem).
+  not in block style or is a symbolic link to a file outside the repository or
+  in a Git submodule (all Not run (configuration unreadable), each with its own
+  correction), and an invalid block (Not run (design block invalid), naming
+  every problem).
 - [ ] AC22: When a file to be written has uncommitted changes, or the
   configuration changes between the summary and the write, or a symbolic link
   appears on the way to a file to be written, nothing is written and the
