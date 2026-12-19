@@ -18,13 +18,14 @@ It never edits the project's own screens, manifests, tokens or READMEs, and
 never moves a design tree.
 
 Source: issue #2214 (no comments), epic #1470, and the human decisions recorded
-for this item on 2026-12-17 and 2026-12-18.
+for this item on 2026-12-17, 2026-12-18 and 2026-12-19.
 
 ---
 
 ## Resolved Decisions
 
-Decided by Luis (LH) on 2026-12-17 and 2026-12-18, and not reopened here:
+Decided by Luis (LH) on 2026-12-17, 2026-12-18 and 2026-12-19, and not reopened
+here:
 
 - **D1 — Adoption is a protocol section (LH, 2026-12-17, option 1A).** It
   lives in the workflow documentation, which template sync already delivers to
@@ -62,7 +63,13 @@ Decided by Luis (LH) on 2026-12-17 and 2026-12-18, and not reopened here:
   difference (LH, 2026-12-18, option A of the reviewer loop question).** A Git
   submodule under the design root and outside the mockups folder, downloaded or
   not, is always a pending difference, as one under the mockups folder is. Its
-  content is not read, since it belongs to another repository (D2, D13).
+  content is not read, since it belongs to another repository (D2, D13). This
+  holds only when the design root is not the repository root (D16).
+- **D16 — D15 does not apply when the design root is the repository root (LH,
+  2026-12-19, option A of the reviewer loop question).** There the comparison
+  looks only at the mockups folder (BR5), so a Git submodule elsewhere in the
+  repository is not a pending difference. A Git submodule under the mockups
+  folder still is one.
 
 Taken from the brief and the framework contract:
 
@@ -368,7 +375,8 @@ both places, and that moving it is the team's decision.
      or a folder under it cannot be read; the mockups folder is a symbolic
      link, a Git submodule or not a folder; a folder under the mockups folder
      is a symbolic link or a Git submodule; a folder under the design root and
-     outside the mockups folder is a Git submodule, downloaded or not (D15);
+     outside the mockups folder is a Git submodule, downloaded or not (D15,
+     D16);
      or, under the mockups folder, a manifest or an HTML page is a symbolic
      link, or another file is a symbolic link that leads outside the design
      root. In each case the comparison would
@@ -389,7 +397,9 @@ both places, and that moving it is the team's decision.
 
   The shared viewer folder is excluded from items 1 to 4, as it is from the
   verify script's tree check. When the design root is the repository root,
-  items 1 to 4 look only at the mockups folder.
+  items 1 to 4 look only at the mockups folder: a Git submodule elsewhere in
+  the repository is not a pending difference, and one under the mockups folder
+  still is (D16).
 - BR6 (layout differences): A missing design README, token file, mockups
   README, mockups folder or shared folder; a Framework section that is missing
   or differs from the template's; mockups placed differently from the chosen
@@ -708,7 +718,10 @@ it.
   design root that is a file, a path under a file, a broken symbolic link, a
   path under one, a link to a folder outside the repository, a link into a Git
   submodule, or a Git submodule, downloaded or not, is also reported as a
-  pending difference, and the run ends as Pending differences.
+  pending difference, and the run ends as Pending differences. With the
+  repository root as the design root, a Git submodule outside the mockups
+  folder is not reported as a pending difference, and a Git submodule under the
+  mockups folder still is (D16).
 - [ ] AC7: In the folders BR5 compares, a folder of HTML pages with no manifest
   is a pending difference when the person says they are mockups or leaves only
   that question unanswered, and is not one when the person says they are not
