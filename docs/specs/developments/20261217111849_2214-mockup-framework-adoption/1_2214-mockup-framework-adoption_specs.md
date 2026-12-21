@@ -93,7 +93,9 @@ Derived by this spec, and open to override at spec review:
   the block when there are no mockups *yet*. Pages without a manifest are
   mockups that no stage can cite, so they count as not conforming, unless the
   person says the page is not a mockup. A symbolic link under the design root,
-  outside the mockups folder, that leads to a folder is treated the same way.
+  outside the mockups folder, that leads to a folder is treated the same way
+  when the design root is not the repository root; with the repository root,
+  only the mockups folder is compared (D16).
   For the same reason, a manifest outside the mockups folder is a pending
   difference even when its content conforms, and so is a folder that cannot be
   compared (BR5, items 2 and 4).
@@ -382,12 +384,13 @@ both places, and that moving it is the team's decision.
      root. In each case the comparison would
      be incomplete or would judge another repository's files.
 
-  A symbolic link that is under the design root but outside the mockups folder
-  and leads to a folder, wherever that folder is, is not followed. It is
-  reported by name and treated as a folder of pages without a manifest (item
-  3): the agent asks whether it holds mockups, and an unanswered question
-  counts as yes. The correction is to keep those mockups in a real folder under
-  the mockups folder, with a manifest. A Git submodule there, downloaded or
+  When the design root is not the repository root, these rules apply under the
+  design root and outside the mockups folder. A symbolic link there that leads
+  to a folder, wherever that folder is, is not followed. It is reported by
+  name and treated as a folder of pages without a manifest (item 3): the agent
+  asks whether it holds mockups, and an unanswered question counts as yes. The
+  correction is to keep those mockups in a real folder under the mockups
+  folder, with a manifest. A Git submodule there, downloaded or
   not, is a pending difference (item 4, D15) and its content is not read: the
   correction is to take it out of the design root. A symbolic link there that
   leads to a file outside the design root is reported by name and its content
@@ -397,9 +400,12 @@ both places, and that moving it is the team's decision.
 
   The shared viewer folder is excluded from items 1 to 4, as it is from the
   verify script's tree check. When the design root is the repository root,
-  items 1 to 4 look only at the mockups folder: a Git submodule elsewhere in
-  the repository is not a pending difference, and one under the mockups folder
-  still is (D16).
+  items 1 to 4 look only at the mockups folder and the paragraph above does not
+  apply (D16). A Git submodule, a symbolic link or an HTML page elsewhere in
+  the repository is not asked about, is not a pending difference and is not
+  reported. A Git submodule under the mockups folder still is a pending
+  difference. The one exception is the token file: when it is a symbolic link
+  that leads out of the repository, it counts as missing (BR6).
 - BR6 (layout differences): A missing design README, token file, mockups
   README, mockups folder or shared folder; a Framework section that is missing
   or differs from the template's; mockups placed differently from the chosen
@@ -720,15 +726,17 @@ it.
   submodule, or a Git submodule, downloaded or not, is also reported as a
   pending difference, and the run ends as Pending differences. With the
   repository root as the design root, a Git submodule outside the mockups
-  folder is not reported as a pending difference, and a Git submodule under the
-  mockups folder still is (D16).
+  folder is not a pending difference and is not reported, and a Git submodule
+  under the mockups folder still is a pending difference (D16).
 - [ ] AC7: In the folders BR5 compares, a folder of HTML pages with no manifest
   is a pending difference when the person says they are mockups or leaves only
   that question unanswered, and is not one when the person says they are not
   mockups. With the default design root, the same holds for a symbolic link
   under the design root, outside the mockups folder, that leads to a folder
   inside or outside the repository: it is named in the report and its content
-  is not read.
+  is not read. With the repository root as the design root, a symbolic link to
+  a folder outside the mockups folder is not asked about, is not a pending
+  difference and is not reported (D16).
 - [ ] AC8: With a readable template version, a missing mockups README and an
   edited Framework section are reported as layout differences, and the run can
   still end as Adopted.
@@ -754,7 +762,8 @@ it.
 - [ ] AC12: A manifest that declares the kind not chosen in the block does not
   prevent Adopted.
 - [ ] AC13: In a repository with no block, a readable named template version
-  and an empty design root (nothing there, or a folder with no files),
+  and an empty design root (as defined in Terms: nothing there, or a real folder
+  with no file, symbolic link or Git submodule at any depth),
   accepting the starter tree ends as Adopted with the tree check answering
   Conforms, and refusing it ends as Adopted with the tree check answering No
   mockups found.
@@ -772,67 +781,73 @@ it.
   The next action says that a product repository driven by a workflow hub is
   not covered yet. When a tree exists here, the report says it is still here
   and that moving it is the team's decision.
+- [ ] AC16: With home Knowledge repository and a confirmed repository type of
+  Single app, the agent says the type is Knowledge repo, uses it and repeats
+  the comparison before the summary. With home Product repository and a
+  confirmed type of Knowledge repo, the type is asked again with Monorepo apps
+  and Single app as the options. When a correction at the summary changes the
+  home away from Knowledge repository, the type is confirmed again (BR4, BR20).
 
 ### Viewer
 
-- [ ] AC16: With both viewer files missing and the change approved, in a
-  completed run where no manifest stops conforming (AC20), both are added, no
+- [ ] AC17: With both viewer files missing and the change approved, in a
+  completed run where no manifest stops conforming (AC21), both are added, no
   other file under the design root changes, and the viewer result is Installed.
   This also holds when the outcome is Pending differences.
-- [ ] AC17: With an unmodified earlier template version and the change
-  approved, in a run like that of AC16 (a disposable template source with two
+- [ ] AC18: With an unmodified earlier template version and the change
+  approved, in a run like that of AC17 (a disposable template source with two
   versions is enough), both files become the named template version's and the
   result is Updated.
-- [ ] AC18: With a readable template version and an edited viewer file, or only
+- [ ] AC19: With a readable template version and an edited viewer file, or only
   one of the two files, no change is offered, the files are byte-identical
   afterwards and the result is Project's own, not changed. The same holds when
   the shared folder is a symbolic link or a Git submodule, and nothing is
   written through it, and when a file stands where the mockups folder or the
   shared folder is expected, or the shared folder cannot be read.
-- [ ] AC19: With no template version recorded by the last template sync, and
+- [ ] AC20: With no template version recorded by the last template sync, and
   also with a recorded version that cannot be read, neither the viewer change
   nor the starter tree is offered, the viewer result is Not available, and a
   run in a repository with no block and no pending difference can still end as
   Adopted.
-- [ ] AC20: When a manifest that conformed stops conforming because of the
+- [ ] AC21: When a manifest that conformed stops conforming because of the
   viewer change (a disposable template source can cause it), the previous
   viewer state is restored and the result is Not changed (restored).
-- [ ] AC21: When the design root is corrected at the approval summary, the
+- [ ] AC22: When the design root is corrected at the approval summary, the
   comparison, the viewer state and the offer are those of the new root, a
   viewer of the project's own there is byte-identical afterwards, and nothing
   is written under the first root.
-- [ ] AC22: When the design root is empty and a file only the starter tree
+- [ ] AC23: When the design root is empty and a file only the starter tree
   needs is missing from the template version, the starter tree is not offered,
   the viewer result is Not available and the run can still end as Adopted.
 
 ### Stops and safety
 
-- [ ] AC23: Each of these ends before any question, changes nothing and shows
+- [ ] AC24: Each of these ends before any question, changes nothing and shows
   its outcome and next action: the template repository (Not offered), a
   repository without the verify script (Not run (framework not available)), an
   unparseable configuration, and a readable one with no `design` block that is
   not in block style or is a symbolic link (all Not run (configuration
   unreadable), each with its own correction), and an invalid block (Not run
   (design block invalid), naming every problem).
-- [ ] AC24: When a file to be written has uncommitted changes, or the
+- [ ] AC25: When a file to be written has uncommitted changes, or the
   configuration changes between the summary and the write, or a symbolic link
   appears on the way to a file to be written, nothing is written and the
   outcome is Not completed. When the change makes one of rows 1 to 4 match, for
   example an unreadable configuration or an invalid block, nothing is written
   and that row decides the outcome instead (BR15).
-- [ ] AC25: When the configuration write fails after a viewer change, the
+- [ ] AC26: When the configuration write fails after a viewer change, the
   configuration and the viewer files return to their earlier content, the
   outcome is Not completed, and anything that could not be restored is named.
   When the verify script cannot run during the comparison, nothing is written
   and the outcome is Not completed.
-- [ ] AC26: A run stopped after the approval restores every file it wrote,
+- [ ] AC27: A run stopped after the approval restores every file it wrote,
   removes what it created and ends as Not completed, with and without a block
   before the run.
-- [ ] AC27: When the tree check does not conform after the block was written,
+- [ ] AC28: When the tree check does not conform after the block was written,
   in a run that did not copy the starter tree, the block is taken back, the
   configuration returns to its earlier content, or is removed when this run
   created it, and the outcome is Pending differences.
-- [ ] AC28: The workflow test suites that passed before this change still
+- [ ] AC29: The workflow test suites that passed before this change still
   pass, and no CI workflow, reviewer configuration, checkpoint policy or the
   template's own workflow configuration changes.
 
@@ -861,8 +876,8 @@ it.
 | O1 | AC1, AC3, AC11, AC14, Outcome resolution |
 | O2 | AC5, AC6, AC7, AC8, BR5, BR6 |
 | O3 | AC4, AC5, AC11, BR3, BR7, D3 |
-| O4 | AC9, AC10, AC11, AC13, AC27, BR9, BR10, D4 |
-| O5 | AC16, AC17, AC18, AC19, AC20, AC21, AC22, BR20, Viewer resolution, D8 |
+| O4 | AC9, AC10, AC11, AC13, AC16, AC28, BR4, BR9, BR10, D4 |
+| O5 | AC17, AC18, AC19, AC20, AC21, AC22, AC23, BR20, Viewer resolution, D8 |
 | O6 | AC9, AC13, AC14, BR13 |
 | O7 | AC2, D5 |
 | O8 | AC1, D1 |
