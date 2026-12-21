@@ -3474,6 +3474,7 @@ Skip this step entirely for spec and plan PRs, and for graduation PRs (`develop-
 
 After applying the label, **verify it was applied successfully** before proceeding to Step 8:
 
+<!-- workflow-shell-contract: bash-zsh -->
 ```bash
 # Verify ready-for-regression label is present (implementation PRs only):
 labels=$(gh pr view <pr_number> --json labels --jq '.labels[].name')
