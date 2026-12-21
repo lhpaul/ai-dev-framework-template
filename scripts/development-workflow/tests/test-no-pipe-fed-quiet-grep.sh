@@ -7,16 +7,15 @@
 # returns 141, so a match reads as "no match". The fix moved every such check
 # to a here-string. This suite keeps the whole tree there: it runs the SH006
 # detector from workflow-shell-guard-lint.py over every tracked shell script
-# under scripts/, nested helpers such as tests/lib/ included, except the test
-# cases themselves (tests/test-*.sh; the lint already checks their added lines),
+# under scripts/, nested helpers such as tests/lib/ included, except the
+# workflow test cases (scripts/development-workflow/tests/test-*.sh; the lint
+# already checks their added lines),
 # and requires zero unsuppressed hits, with a planted-violation proof in both
 # directions.
 #
 # duration: 5
-# covers: scripts/development-workflow/*.sh
-# covers: scripts/lint/*.sh
-# covers: scripts/development-workflow/tests/lib/*.sh
 # covers: scripts/*.sh
+# covers: scripts/**/*.sh
 # covers: scripts/lint/workflow-shell-guard-lint.py
 
 set -euo pipefail
@@ -71,12 +70,12 @@ PY
 
 # --- 1. The shipped tree has no pipe-fed quiet grep --------------------------
 TREE=()
-while IFS= read -r tracked; do
+while IFS= read -r -d '' tracked; do
   case "$tracked" in
     scripts/development-workflow/tests/test-*.sh) continue ;;
   esac
   TREE+=("$REPO_ROOT/$tracked")
-done < <(git -C "$REPO_ROOT" ls-files -- 'scripts/*.sh')
+done < <(git -C "$REPO_ROOT" ls-files -z -- 'scripts/*.sh')
 tree_report="$(scan ${TREE[@]+"${TREE[@]}"})"
 tree_summary="$(tail -n 1 <<<"$tree_report")"
 if [ "$tree_summary" != "hits=0 files=${#TREE[@]}" ]; then
