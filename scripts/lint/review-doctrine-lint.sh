@@ -114,16 +114,16 @@ check_entry_incident_refs() {
 
   while IFS= read -r line || [ -n "$line" ]; do
     line_num=$((line_num + 1))
-    if printf '%s\n' "$line" | grep -Eq '#[0-9]+'; then
+    if grep -Eq '#[0-9]+' <<<"$line"; then
       report_fail "review-doctrine incident-reference FAILED: entry \"$name\" line $line_num contains hash-number reference"
     fi
-    if printf '%s\n' "$line" | grep -Eq 'github\.com/[^[:space:]]+'; then
+    if grep -Eq 'github\.com/[^[:space:]]+' <<<"$line"; then
       report_fail "review-doctrine incident-reference FAILED: entry \"$name\" line $line_num contains forge URL"
     fi
-    if printf '%s\n' "$line" | grep -Eiq '\<(PR|pull request|issue)[[:space:]]+#?[0-9]+'; then
+    if grep -Eiq '\<(PR|pull request|issue)[[:space:]]+#?[0-9]+' <<<"$line"; then
       report_fail "review-doctrine incident-reference FAILED: entry \"$name\" line $line_num contains spelled-out reference"
     fi
-    if printf '%s\n' "$line" | grep -Fq 'docs/specs/developments/'; then
+    if grep -Fq 'docs/specs/developments/' <<<"$line"; then
       report_fail "review-doctrine incident-reference FAILED: entry \"$name\" line $line_num contains development-folder path"
     fi
   done <<< "$entry_text"

@@ -333,7 +333,7 @@ gh_api_timeout_seconds() {
 gh_api_bounded() {
   local timeout_seconds
   timeout_seconds="$(gh_api_timeout_seconds)"
-  if command -v timeout >/dev/null 2>&1 && timeout --help 2>&1 | grep -q -- '--kill-after'; then
+  if command -v timeout >/dev/null 2>&1 && grep -q -- '--kill-after' <<<"$(timeout --help 2>&1)"; then
     local status
     status=0
     timeout --kill-after=1 "$timeout_seconds" gh api "$@" || status=$?

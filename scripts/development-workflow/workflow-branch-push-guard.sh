@@ -375,7 +375,7 @@ lock_output="$(gh api -X POST "repos/${canonical_repo}/git/refs" -f "ref=${lock_
 lock_status=$?
 set -e
 if [ "$lock_status" -ne 0 ]; then
-  printf '%s\n' "$lock_output" | grep -Eiq 'Reference already exists|already_exists|already exists' && block "authorization_already_claimed"
+  grep -Eiq 'Reference already exists|already_exists|already exists' <<<"$lock_output" && block "authorization_already_claimed"
   die "lock_claim_failed"
 fi
 

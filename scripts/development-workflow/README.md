@@ -122,6 +122,24 @@ up part of the new text. During the #1531 work that produced a run whose
 pass/fail counts matched neither version of the file, with nothing to indicate
 it. You can now edit freely while a run is in flight.
 
+### The `test-workflow-portfolio-scan*.sh` suites
+
+`test-workflow-portfolio-scan.py` (the `workflow-portfolio-scan` fixture
+proofs) took about 580 seconds locally as one suite, 20 seconds under the
+600-second per-suite CI timeout, and timed out on slower runners (#2341). Its
+test methods now run across four suites,
+`test-workflow-portfolio-scan.sh` and `test-workflow-portfolio-scan-2.sh` …
+`-4.sh`, in source order. `tests/lib/workflow-portfolio-scan-parts.sh` lists
+which tests each part runs. The `.py` file itself is unchanged, because the
+selected-YAML parity fixture pins its line numbers.
+
+Before running, each part checks that every test the `.py` defines (in any
+`TestCase` class, as `Class.method`) belongs to exactly one part, and fails
+otherwise. So when you add a test, add its name to a part (normally the last) in
+the library. `test-workflow-portfolio-scan-partition.sh` proves that check in
+both directions in under a second.
+
+
 ### How CI decides which suites to run
 
 `.github/workflows/workflow-tests.yml` does not contain a list of suites. It

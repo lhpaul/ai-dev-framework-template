@@ -187,7 +187,7 @@ fi
 # Capture first: `grep -q` exiting early would SIGPIPE git and, under pipefail,
 # turn a binary-file match into a false "no match".
 numstat="$(git -C "$repo_root" diff --no-ext-diff --no-relative --ignore-submodules=none --no-textconv --numstat "$stated_sha" "$head_sha")"
-if printf '%s\n' "$numstat" | grep -q '^-'; then
+if grep -q '^-' <<<"$numstat"; then
   not_current "structural_change" "$stated_sha" "$parent_sha"
 fi
 

@@ -749,8 +749,9 @@ canonical Status, or no Status field at all. That is a
 
 1. **Guard — skip if issue number is invalid**: Before running the branch and PR checks, verify that `ISSUE_NUMBER` is a non-empty positive integer. GitHub issue numbers are always positive integers; a non-integer value indicates a data problem and would cause `git ls-remote` to search for unintended patterns. If invalid, set `HAS_BRANCH` and `HAS_PR` to `1` to force the "genuinely in progress" outcome (step 4) and skip the network checks entirely:
 
+   <!-- workflow-shell-contract: bash-zsh -->
    ```bash
-   if ! echo "${ISSUE_NUMBER:-}" | grep -qE '^[1-9][0-9]*$'; then
+   if ! grep -qE '^[1-9][0-9]*$' <<<"${ISSUE_NUMBER:-}"; then
      echo "WARNING: invalid ISSUE_NUMBER '${ISSUE_NUMBER:-}' — skipping stale detection; treating item as genuinely in progress."
      HAS_BRANCH=1  # force "genuinely in progress" — skip network checks below
      HAS_PR=1
@@ -4112,13 +4113,13 @@ if [ "${COMPLEX_GATE_MATRIX_REQUIRED:-false}" = "true" ]; then
     echo "ERROR: Cannot verify complex workflow decision-gate matrix evidence - gh pr view failed."
     exit 11
   fi
-  if ! printf '%s\n' "$PR_BODY" |
-    grep -Eiq 'consistency matrix|gate inputs|allowed outcomes|required next actions|mirror surfaces'; then
+  if ! grep -Eiq 'consistency matrix|gate inputs|allowed outcomes|required next actions|mirror surfaces' \
+    <<<"$PR_BODY"; then
     echo "ERROR: Complex workflow decision-gate matrix evidence is missing from the PR body."
     gh pr edit "$PR_NUMBER" --add-label "needs-fixes"
     exit 11
   fi
-  if printf '%s\n' "$PR_BODY" | grep -Eiq 'complex workflow decision-gate matrix:[ [:space:]]*not applicable|complex gate matrix[ [:space:]-]+not applicable'; then
+  if grep -Eiq 'complex workflow decision-gate matrix:[ [:space:]]*not applicable|complex gate matrix[ [:space:]-]+not applicable' <<<"$PR_BODY"; then
     echo "ERROR: Complex workflow decision-gate matrix was required, but the PR body says not applicable."
     gh pr edit "$PR_NUMBER" --add-label "needs-fixes"
     exit 11

@@ -7138,7 +7138,7 @@ is_coderabbit_blocking() {
 # emits a WARN on stderr and returns the default (3).
 thread_audit_max_retries_value() {
   local value="${THREAD_AUDIT_MAX_RETRIES:-3}"
-  if ! printf '%s' "$value" | grep -qE '^[0-9]+$' || [ "$value" -le 0 ] 2>/dev/null; then
+  if ! grep -qE '^[0-9]+$' <<<"$value" || [ "$value" -le 0 ] 2>/dev/null; then
     workflow_diagnostic "WARN: THREAD_AUDIT_MAX_RETRIES must be a positive integer; defaulting to 3" >&2
     value=3
   fi
@@ -8228,7 +8228,7 @@ run_coderabbit_review() {
           | .body // ""
         '
   )"
-  if printf '%s\n' "$phase0_most_recent_body" | grep -qi "reviews\? paused"; then
+  if grep -qi "reviews\? paused" <<<"$phase0_most_recent_body"; then
     workflow_diagnostic "INFO: CodeRabbit is in auto-pause state (most recent CR comment is a pause banner) — posting @coderabbitai resume before entering poll loop" >&2
     local phase0_resume_since_iso
     # Capture the timestamp BEFORE posting so any same-second CodeRabbit response
@@ -9082,8 +9082,7 @@ run_coderabbit_review() {
               '
         )"
         local timeout_skip_banner_count=0
-        if printf '%s\n' "$timeout_latest_cr_body" \
-             | grep -qiE "$CODERABBIT_SKIP_BANNER_RE"; then
+        if grep -qiE "$CODERABBIT_SKIP_BANNER_RE" <<<"$timeout_latest_cr_body"; then
           timeout_skip_banner_count=1
         fi
         if [ "${timeout_skip_banner_count:-0}" -gt 0 ]; then
@@ -10227,7 +10226,7 @@ pr_has_reviewer_failed_label() {
     return 2
   fi
 
-  printf '%s\n' "$labels" | grep -Fxq "$REVIEWER_FAILED_LABEL"
+  grep -Fxq "$REVIEWER_FAILED_LABEL" <<<"$labels"
 }
 
 sync_reviewer_failed_label() {
@@ -11064,8 +11063,7 @@ reviewer_loop_finding_touches_contract_surface() {
   for entry in "${REVIEWER_LOOP_CONTRACT_SURFACES[@]}"; do
     identity="${entry%%|*}"
     pattern="${entry#*|}"
-    if printf '%s' "$body" \
-      | grep -Eqi "(^|[^[:alnum:]_])(${pattern})([^[:alnum:]_]|\$)"; then
+    if grep -Eqi "(^|[^[:alnum:]_])(${pattern})([^[:alnum:]_]|\$)" <<<"$body"; then
       printf '%s\n' "$identity"
       return 0
     fi
@@ -11659,6 +11657,9 @@ reviewer_loop_record_local_failed_head() {
 
 # A retry authorizes review, never a verdict. Unknown history stays blocked
 # unless a legacy platform record retains the exact raw needs_rerun result.
+# malformed_output is the local reviewer's infrastructure escalation (missing
+# CLI, unusable verdict, failed run); the second-pass gate forwards it as the
+# aggregate reason, so it qualifies like local_pass_unavailable.
 reviewer_loop_local_retry_allowed() {
   local payload="$1" head="$2"
   [ "${retry_local_review_head:-}" = "$head" ] || return 1
@@ -11676,6 +11677,7 @@ reviewer_loop_local_retry_allowed() {
         all($failed[]; .result == "needs_fixes" or .result == "needs_rerun" or
           (.result == "escalate" and
            (.reason == "local_pass_unavailable" or .reason == "failed_for_head" or
+            .reason == "malformed_output" or
             .reason == "max_cycles_exceeded" or .reason == "max_total_cycles_exceeded" or
             # #2251: a finding the confirmation pass could not reproduce is
             # not a confirmed verdict, so a retry discards nothing.
@@ -16265,7 +16267,7 @@ set -e
 _pr_base=""
 if [ "$_pr_base_exit" -eq 0 ]; then
   _pr_base="$_pr_base_raw"
-elif ! printf '%s\n' "$_pr_base_raw" | grep -qi "Could not resolve\|not found"; then
+elif ! grep -qi "Could not resolve\|not found" <<<"$_pr_base_raw"; then
   printf 'WARNING: failed to resolve PR base branch (exit %d): %s — falling back to working-tree config\n' \
     "$_pr_base_exit" "$_pr_base_raw" | workflow_redact_text >&2
 fi

@@ -354,7 +354,7 @@ use_gnu_timeout=0
 if have_cmd timeout; then
   timeout_probe_rc=0
   run_bounded 1 /dev/null /dev/null \
-    bash -c 'timeout --version 2>/dev/null | grep -q "GNU coreutils"' || timeout_probe_rc=$?
+    bash -c 'grep -q "GNU coreutils" <<<"$(timeout --version 2>/dev/null)"' || timeout_probe_rc=$?
   # Explicit `if`, not `[ ... ] && use_gnu_timeout=1`: a bare short-circuit
   # list at top level is the shape that silently aborts this script under
   # `set -e` whenever the left side's "false" is a valid outcome (the

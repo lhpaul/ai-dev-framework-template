@@ -1920,8 +1920,7 @@ annotate_needs_fixes_best_effort() {
     applied_notified=1
     applied_labels="$(printf '%s
 ' "$pr_json" | jq -r '.labels[]?.name' 2>/dev/null)" || applied_labels=""
-    if ! printf '%s
-' "$applied_labels" | grep -qx 'needs-fixes'; then
+    if ! grep -qx 'needs-fixes' <<<"$applied_labels"; then
       gh pr edit "$pr_number" --repo "$repo" --add-label 'needs-fixes' >/dev/null 2>&1 || true  # workflow-shell-guard: allow SH001 - best-effort annotation; a failure here must not mask the blocking verdict about to be emitted.
     fi
   fi
@@ -2834,7 +2833,7 @@ applied_labels="$(printf '%s\n' "$post_apply_json" | jq -r '.labels[].name' 2>/d
   remove_readiness_label_best_effort "$label"
   escalate label-verify-failed
 }
-if ! printf '%s\n' "$applied_labels" | grep -qx "$label"; then
+if ! grep -qx "$label" <<<"$applied_labels"; then
   remove_readiness_label_best_effort "$label"
   escalate label-not-applied
 fi
