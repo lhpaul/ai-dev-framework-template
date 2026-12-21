@@ -139,7 +139,6 @@ otherwise. So when you add a test, add its name to a part (normally the last) in
 the library. `test-workflow-portfolio-scan-partition.sh` proves that check in
 both directions in under a second.
 
-
 ### How CI decides which suites to run
 
 `.github/workflows/workflow-tests.yml` does not contain a list of suites. It

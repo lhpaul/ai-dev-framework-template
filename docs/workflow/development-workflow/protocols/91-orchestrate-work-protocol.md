@@ -3476,7 +3476,8 @@ After applying the label, **verify it was applied successfully** before proceedi
 
 ```bash
 # Verify ready-for-regression label is present (implementation PRs only):
-gh pr view <pr_number> --json labels --jq '.labels[].name' | grep -q "^ready-for-regression$" && echo "✅ Step 7b complete: ready-for-regression label verified"
+labels=$(gh pr view <pr_number> --json labels --jq '.labels[].name')
+grep -qx 'ready-for-regression' <<<"$labels" && echo "✅ Step 7b complete: ready-for-regression label verified"
 ```
 
 If the verification fails (label not present), do not proceed to Step 8. Re-run `apply-readiness-labels.sh` (never `gh pr edit --add-label` directly — issue #1408) and verify again. This confirmation is required — Step 8a will block on a missing label and force a CI loop re-run, wasting cycles.
