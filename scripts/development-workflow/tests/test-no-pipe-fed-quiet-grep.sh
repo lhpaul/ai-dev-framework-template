@@ -6,13 +6,17 @@
 # exits on the first match, the producer dies with SIGPIPE and the pipeline
 # returns 141, so a match reads as "no match". The fix moved every such check
 # to a here-string. This suite keeps the whole tree there: it runs the SH006
-# detector from workflow-shell-guard-lint.py over every non-test workflow and
-# lint script (the lint itself only checks added lines in tests/) and requires
-# zero unsuppressed hits, with a planted-violation proof in both directions.
+# detector from workflow-shell-guard-lint.py over every tracked shell script
+# under scripts/, nested helpers such as tests/lib/ included, except the test
+# cases themselves (tests/test-*.sh; the lint already checks their added lines),
+# and requires zero unsuppressed hits, with a planted-violation proof in both
+# directions.
 #
 # duration: 5
 # covers: scripts/development-workflow/*.sh
 # covers: scripts/lint/*.sh
+# covers: scripts/development-workflow/tests/lib/*.sh
+# covers: scripts/*.sh
 # covers: scripts/lint/workflow-shell-guard-lint.py
 
 set -euo pipefail
@@ -66,9 +70,13 @@ PY
 }
 
 # --- 1. The shipped tree has no pipe-fed quiet grep --------------------------
-shopt -s nullglob
-TREE=("$REPO_ROOT"/scripts/development-workflow/*.sh "$REPO_ROOT"/scripts/lint/*.sh)
-shopt -u nullglob
+TREE=()
+while IFS= read -r tracked; do
+  case "$tracked" in
+    scripts/development-workflow/tests/test-*.sh) continue ;;
+  esac
+  TREE+=("$REPO_ROOT/$tracked")
+done < <(git -C "$REPO_ROOT" ls-files -- 'scripts/*.sh')
 tree_report="$(scan ${TREE[@]+"${TREE[@]}"})"
 tree_summary="$(tail -n 1 <<<"$tree_report")"
 if [ "$tree_summary" != "hits=0 files=${#TREE[@]}" ]; then
@@ -76,6 +84,11 @@ if [ "$tree_summary" != "hits=0 files=${#TREE[@]}" ]; then
 fi
 run_test "workflow_tree_has_no_pipe_fed_quiet_grep" "hits=0 files=${#TREE[@]}" "$tree_summary"
 run_test "workflow_tree_scanned_scripts" "yes" "$([ "${#TREE[@]}" -gt 50 ] && echo yes || echo no)"
+tree_listing="$(printf '%s\n' ${TREE[@]+"${TREE[@]}"})"
+run_test "workflow_tree_includes_nested_helpers" "yes" \
+  "$(grep -Fqx "$REPO_ROOT/scripts/development-workflow/tests/lib/workflow-portfolio-scan-parts.sh" <<<"$tree_listing" && echo yes || echo no)"
+run_test "workflow_tree_excludes_test_cases" "no" \
+  "$(grep -Fqx "$REPO_ROOT/scripts/development-workflow/tests/test-no-pipe-fed-quiet-grep.sh" <<<"$tree_listing" && echo yes || echo no)"
 
 # --- 2. Planted-violation proof ---------------------------------------------
 # Plant the exact #2229 defect in a copy of a real script: the guard must report
