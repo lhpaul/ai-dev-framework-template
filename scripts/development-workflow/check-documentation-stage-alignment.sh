@@ -252,7 +252,7 @@ head_config_to_folder() {
 }
 
 base64_decode() {
-  if base64 --help 2>&1 | grep -q -- '--decode'; then
+  if grep -q -- '--decode' <<<"$(base64 --help 2>&1)"; then
     base64 --decode
   else
     base64 -D

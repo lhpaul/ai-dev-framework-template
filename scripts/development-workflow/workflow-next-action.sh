@@ -656,7 +656,7 @@ if [ -n "$slug" ]; then
     # Anchor to end: branch must end with the slug (no extra suffixes like -v2 or -phase-2).
     while IFS= read -r ref; do
       [ -z "$ref" ] && continue
-      if [ "$ref" = "$slug" ] || echo "$ref" | grep -qE "^([A-Z]+-)?[0-9]+-${slug_ere}$"; then
+      if [ "$ref" = "$slug" ] || grep -qE "^([A-Z]+-)?[0-9]+-${slug_ere}$" <<<"$ref"; then
         feature_branch_exists=1
         break
       fi
@@ -702,10 +702,11 @@ if [ "$feature_branch_exists" -eq 0 ] && [ -n "$plan_file" ] && gh_available; th
       echo "workflow-next-action.sh: warning: could not scan merged PR heads; treating as not merged" >&2
     fi
     if [ -n "$merged_heads_json" ]; then
-      if printf '%s\n' "$merged_heads_json" \
-          | jq -r '.[].headRefName' 2>/dev/null \
-          | sed -nE "s#^(${dev_prefixes// /|})/##p" \
-          | grep -qE "^([A-Z]+-)?[0-9]+-${slug_ere}$"; then
+      # Capture, then match a here-string: a quiet grep at the end of a
+      # pipeline can SIGPIPE the producer under pipefail.
+      merged_feature_heads="$(jq -r '.[].headRefName' 2>/dev/null <<<"$merged_heads_json" \
+          | sed -nE "s#^(${dev_prefixes// /|})/##p")" || merged_feature_heads=""
+      if grep -qE "^([A-Z]+-)?[0-9]+-${slug_ere}$" <<<"$merged_feature_heads"; then
         feature_branch_merged=1
       fi
     fi

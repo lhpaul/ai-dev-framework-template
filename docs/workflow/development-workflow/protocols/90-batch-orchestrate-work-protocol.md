@@ -640,7 +640,7 @@ After building the initial candidate list from the eligibility table above and a
 
    <!-- workflow-shell-contract: bash-zsh -->
    ```bash
-   if ! echo "${ISSUE_NUMBER:-}" | grep -qE '^[1-9][0-9]*$'; then
+   if ! grep -qE '^[1-9][0-9]*$' <<<"${ISSUE_NUMBER:-}"; then
      echo "WARNING: invalid ISSUE_NUMBER '${ISSUE_NUMBER:-}' for candidate item — skipping stale detection."
      continue  # move to the next candidate in the eligibility loop
    fi
@@ -2052,11 +2052,14 @@ These notes feed directly into the post-merge retrospective and provide context 
 
 For each PR in the batch, inspect the "Automated Reviewer Loop Summary" comment posted by the orchestrator after the reviewer loop exits and look for a `skipped (no_review)` outcome associated with CodeRabbit. The canonical signal emitted by `pr-review-loop.sh` is `RESULT=skipped` paired with `REASON=no_review` (two separate key-value lines in the script output); in the summary comment table this appears as `skipped (no_review)` in the CodeRabbit row.
 
+<!-- workflow-shell-contract: bash-zsh -->
 ```bash
-# Check whether a PR's reviewer loop summary indicates CodeRabbit skipped with no_review
-gh pr view <pr_number> --json comments \
-  --jq '[.comments[].body | select(test("Automated Reviewer Loop Summary|Reviewer Loop Summary"))] | last // ""' \
-  | grep -qiE "REASON=no_review|skipped \(no_review\)"
+# Check whether a PR's reviewer loop summary indicates CodeRabbit skipped with no_review.
+# Capture first and match a here-string: piping a large summary into `grep -q`
+# under `pipefail` lets the producer die with SIGPIPE (exit 141) after a match.
+LOOP_SUMMARY_BODY=$(gh pr view <pr_number> --json comments \
+  --jq '[.comments[].body | select(test("Automated Reviewer Loop Summary|Reviewer Loop Summary"))] | last // ""')
+grep -qiE "REASON=no_review|skipped \(no_review\)" <<<"$LOOP_SUMMARY_BODY"
 ```
 
 If the command exits 0 (match found), the PR requires a CodeRabbit re-trigger.

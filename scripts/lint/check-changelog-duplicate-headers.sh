@@ -95,10 +95,10 @@ has_unreleased=false
 version_labels_str=""
 while IFS= read -r line; do
   # Match ## [Unreleased]
-  if echo "$line" | grep -qE '^## \[Unreleased\]'; then
+  if grep -qE '^## \[Unreleased\]' <<<"$line"; then
     has_unreleased=true
   # Match ## [X.Y.Z] or ## [X.Y.Z] - DATE (semver pattern)
-  elif echo "$line" | grep -qE '^## \[[0-9]+\.[0-9]+\.[0-9]+'; then
+  elif grep -qE '^## \[[0-9]+\.[0-9]+\.[0-9]+' <<<"$line"; then
     label=$(echo "$line" | sed -E 's/^## \[([^]]+)\].*/\1/')
     version_labels_str="${version_labels_str}${label}
 "

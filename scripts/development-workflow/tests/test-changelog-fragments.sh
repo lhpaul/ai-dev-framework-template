@@ -219,5 +219,33 @@ run_test "allow_empty_assembled" "yes" "$(contains "ASSEMBLE_RESULT=assembled" "
 run_test "allow_empty_zero_counts" "yes" "$(contains "FRAGMENT_COUNT=0" "$out")"
 
 echo ""
+echo "=== large fragment under pipefail (#2341) ==="
+# A heading near the top of a >128 KB body: piping the body into `grep -Eq`
+# let grep exit on the first match, the producer died with SIGPIPE, pipefail
+# turned the match into 141 and the heading check silently passed.
+dir="$(new_case large-heading)"
+{
+  printf '%s\n' "- **Large** (#2341): first line." "## Not allowed"
+  for i in $(seq 1 3000); do
+    printf '  continuation %06d %s\n' "$i" "abcdefghijklmnopqrstuvwxyz0123456789"
+  done
+} > "$dir/changelog.d/353.fixed.large.md"
+run_test "large_fragment_over_128k" "yes" \
+  "$([ "$(wc -c < "$dir/changelog.d/353.fixed.large.md")" -gt 131072 ] && echo yes || echo no)"
+out="$(validate_case "$dir")"
+run_test "large_fragment_heading_rejected" "yes" "$(contains "VALIDATE_RESULT=invalid" "$out")"
+run_test "large_fragment_heading_reason" "yes" "$(contains "level-2 or level-3 markdown headings" "$out")"
+# Planted-violation proof: restore the pipe-fed form of this one check in a
+# copy of the helper; the same fragment must then be (wrongly) accepted.
+planted_helper="$TMP_ROOT/changelog-fragments-planted.sh"
+sed "s/if grep -Eq '^(## |### )' <<<\"\$normalized\"; then/if printf '%s\\\\n' \"\$normalized\" | grep -Eq '^(## |### )'; then/" \
+  "$HELPER" > "$planted_helper" # workflow-shell-guard: allow SH006 - planted old pipe proves the regression is caught
+pipe='|'
+run_test "large_fragment_plant_applied" "yes" \
+  "$(grep -Fq "$pipe grep -Eq '^(## |### )'" "$planted_helper" && echo yes || echo no)"
+out="$(bash "$planted_helper" validate --dir "$dir/changelog.d" 2>&1 || true)"
+run_test "large_fragment_plant_misses_heading" "yes" "$(contains "VALIDATE_RESULT=clean" "$out")"
+
+echo ""
 echo "Results: $PASS_COUNT passed, $FAIL_COUNT failed"
 [ "$FAIL_COUNT" -eq 0 ]

@@ -1625,6 +1625,34 @@ run_test "2045_retry_audit_head" "$_1656_guard_head" "$local_review_retry_head_r
 run_test "2045_retry_does_not_erase_failure" "1" \
   "$(reviewer_loop_local_second_pass_failed_for_head "$_1656_guard_hist_payload" "$_1656_guard_head")"
 
+# A local reviewer infrastructure failure forwarded as REASON=malformed_output
+# (missing CLI, unusable verdict) qualifies for the explicit retry like
+# local_pass_unavailable; an unrecognized escalation reason stays blocked.
+retry_local_review_head="$_1656_guard_head"
+_retry_malformed_hist="$(printf '%s' "$_1656_guard_hist_failed" | jq '.entries[0].reason = "malformed_output"')"
+reviewer_loop_local_retry_allowed "$_retry_malformed_hist" "$_1656_guard_head" && _st=0 || _st=1
+run_test "retry_malformed_output_admitted" "0" "$_st"
+_retry_unrecognized_hist="$(printf '%s' "$_1656_guard_hist_failed" | jq '.entries[0].reason = "unrecognized_reason"')"
+reviewer_loop_local_retry_allowed "$_retry_unrecognized_hist" "$_1656_guard_head" && _st=0 || _st=1
+run_test "retry_unrecognized_escalation_blocked" "1" "$_st"
+# Planted-violation proof: the shipped guard with its malformed_output
+# admission removed must refuse the same history (the pre-#2341 behavior), so
+# retry_malformed_output_admitted fails if that line is dropped.
+_retry_planted_fn="$(declare -f reviewer_loop_local_retry_allowed \
+  | sed -e 's/^reviewer_loop_local_retry_allowed ()/_retry_planted_guard ()/' \
+        -e '/\.reason == "malformed_output" or/d')"
+case "$_retry_planted_fn" in
+  *malformed_output*) _retry_planted_removed=0 ;;
+  *) _retry_planted_removed=1 ;;
+esac
+run_test "retry_malformed_output_plant_removes_admission" "1" "$_retry_planted_removed"
+eval "$_retry_planted_fn"
+_retry_planted_guard "$_retry_malformed_hist" "$_1656_guard_head" && _st=0 || _st=1
+run_test "retry_malformed_output_plant_rejected" "1" "$_st"
+unset -f _retry_planted_guard
+retry_local_review_head=""
+unset _retry_malformed_hist _retry_unrecognized_hist _retry_planted_fn _retry_planted_removed
+
 # #2061: a persisted finding can be reviewed again on the identical SHA;
 # only the fresh reviewer result resolves it, and prior history remains.
 _1656_reset_guard_globals
