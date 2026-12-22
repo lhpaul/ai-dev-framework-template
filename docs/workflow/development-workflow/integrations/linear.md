@@ -230,22 +230,30 @@ response is not an independent read.
 | `evidenceLevel` | When | Additional proof fields |
 | --- | --- | --- |
 | `request-ids` | The Linear client exposes request identifiers | Distinct, non-empty `mutationRequestId` and `readRequestId` |
-| `read-only` | The client exposes none, as with the official Linear MCP | Neither identifier, plus `updatedAt` copied from the independent read: later than the journaled intent and not later than `observedAt` |
+| `read-only` | The client exposes none, as with the official Linear MCP | Neither identifier, plus `updatedAt` copied from the independent read: later than the journaled intent (up to 60 seconds earlier is tolerated, because Linear's clock and this machine's can differ) and not later than `observedAt` |
 
 Never invent identifiers. A proof with only one identifier, an empty one, or the
 same value twice is refused; omit both fields to use `read-only`.
 
-**Status changed outside this step.** When the issue already holds exactly the
+**Change made outside this step.** When the issue already holds exactly the
 expected status and this step did not write it (a person or a Linear automation
 moved it, or the forward-only rule skipped an update already at the target), its
-`updatedAt` can be older than the intent. A status beyond the target does not
-match and is still refused. Add `"statusChange": "outside-session"` to the `read-only` proof.
-`updatedAt` may then predate the intent, but it is still required, and
-`observedAt` must still be a fresh read. The declaration is journaled. Do not use
-it for a mutation this step made: `updatedAt` comes from Linear's clock and the
-intent from this machine's, so if a fresh proof of this step's own mutation is
-refused, check that the local clock is synchronized, then read again. If the tracker step is still `pending`, there
-is no intent to bind the proof to:
+`updatedAt` can be older than the intent. Add
+`"statusChange": "outside-session"` to the `read-only` proof. `updatedAt` may
+then predate the intent, but it is still required, and `observedAt` must still
+be a fresh read. The declaration is journaled; repeat it in every later recovery
+proof for that step. It applies equally to a release marker that was already
+applied when the step is a `release_stamp`. Do not use it for a mutation this
+step made.
+
+Two cases have no automatic recovery. Stop and report them to a human:
+
+- The issue is at a status beyond the target. The proof must match the expected
+  status exactly, so it is refused until a person decides which status is right.
+- This step's own mutation is refused because the clocks differ by more than the
+  tolerance. Neither `updatedAt` nor the journaled intent changes on a new read.
+
+If the tracker step is still `pending`, there is no intent to bind the proof to:
 
 1. If the session is not `Admitted`, request `resume`.
 2. Record the intent with `before-step` for the declared tracker step. Do not

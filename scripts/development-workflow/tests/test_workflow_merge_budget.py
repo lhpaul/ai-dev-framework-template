@@ -770,8 +770,10 @@ class Admission(unittest.TestCase):
             record(statusChange='outside-session')
         budget.before(self.args)
         future = (datetime.now(timezone.utc)+timedelta(hours=1)).isoformat()
+        around_intent = lambda seconds: (datetime.fromisoformat(entry()['intentAt'])+timedelta(seconds=seconds)).isoformat()
         for label,extra in {
                 'stale issue timestamp':{'updatedAt':before_intent},
+                'just beyond clock skew':{'updatedAt':around_intent(-60)},
                 'missing issue timestamp':{'updatedAt':None},
                 'empty issue timestamp':{'updatedAt':''},
                 'blank issue timestamp':{'updatedAt':'  '},
@@ -793,8 +795,9 @@ class Admission(unittest.TestCase):
                     record(**extra)
                 self.assertEqual(entry()['status'],'uncertain')
                 self.assertNotIn('providerEvidence',entry())
-        record()
+        record(updatedAt=around_intent(-59))  # local clock ahead of Linear's
         self.assertEqual(entry()['status'],'completed')
+        record()
         self.assertEqual(entry()['providerEvidence']['evidenceLevel'],'read-only')
         self.assertNotIn('statusChange',entry()['providerEvidence'])
         self.assertNotIn('mutationRequestId',entry()['providerEvidence'])
@@ -1331,8 +1334,9 @@ class Composed(unittest.TestCase):
             linear('record-provider-result',number,'--evidence',proof)
         merge(12)
         self.assertNotEqual(cleanup(12).returncode,0)  # hands the Linear mutation to the caller
+        mutated = budget.now()  # before recovery starts, as in an already stranded session
         self.helper('resume','--session',session,success=False)
-        record(12,budget.now())
+        record(12,mutated)
         self.assertEqual(json.loads(self.helper('resume','--session',session).stdout)['outcome'],'Admitted')
         finished = cleanup(12);self.assertEqual(finished.returncode,0,finished.stdout+finished.stderr)
         merge(13)
@@ -3335,7 +3339,7 @@ class ReleasePair(unittest.TestCase):
             evidence.pop(field)
         argv=('record-provider-result','--session',self.session,'--repo','org/repo','--pr',13,
             '--phase','release_stamp','--step','release_stamp:ENG-12','--issue','ENG-12','--evidence',proof)
-        for updated,accepted in ((stamp['intentAt'],False),(budget.now(),True)):
+        for updated,accepted in (('2026-01-01T00:00:00+00:00',False),(budget.now(),True)):
             evidence.update(updatedAt=updated,observedAt=budget.now());proof.write_text(json.dumps(evidence))
             self.assertEqual(self.helper(*argv,success=accepted).returncode==0,accepted)
         stamped=json.loads(Path(self.session).read_text())['prs'][1]['steps']['release_stamp:ENG-12']

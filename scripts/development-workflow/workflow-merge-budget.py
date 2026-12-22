@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import argparse
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import fcntl
 from functools import cmp_to_key
 import hashlib
@@ -2197,13 +2197,17 @@ def summary(state, final=False):
     return result
 
 
+# updatedAt is Linear's clock and intentAt is ours; neither changes on a re-read.
+PROVIDER_CLOCK_SKEW = timedelta(seconds=60)
+
+
 def provider_evidence_level(evidence, entry):
     """Classify owning proof as request-ids or read-only; None refuses it.
 
     The official Linear MCP returns no request identifiers (#2267). Only a proof
     that omits both is read-only; a partial, empty or repeated pair is malformed.
     Read-only proof carries the issue's own updatedAt from the independent read:
-    after the journaled intent, unless the caller declares that the current state
+    after the journaled intent (within PROVIDER_CLOCK_SKEW), unless the caller declares that the current state
     was not produced by this step (statusChange outside-session).
     """
     request_ids = ("mutationRequestId", "readRequestId")
@@ -2214,10 +2218,12 @@ def provider_evidence_level(evidence, entry):
     if "statusChange" in evidence and not outside:
         return None
     try:
-        coherent = timestamp(evidence.get("updatedAt")) <= timestamp(evidence.get("observedAt"))
+        updated = timestamp(evidence.get("updatedAt"))
+        coherent = updated <= timestamp(evidence.get("observedAt"))
+        after_intent = outside or updated > timestamp(entry.get("intentAt")) - PROVIDER_CLOCK_SKEW
     except Stop:
         return None
-    return "read-only" if coherent and (outside or newer(evidence["updatedAt"], entry.get("intentAt"))) else None
+    return "read-only" if coherent and after_intent else None
 
 
 def provider(args):
