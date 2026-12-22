@@ -455,7 +455,11 @@ In an adopted repository leave out `--root`, `--home` and `--kind`. Show:
 - every `WRITE_<n>_FILE`, and that no other file is written;
 - the template version, when a change was accepted;
 - each file whose `WRITE_<n>_UNCOMMITTED` is `true`, because the run would end
-  as Not completed until it is committed or reverted;
+  as Not completed until it is committed or reverted. A file that Git is told
+  not to report (skip-worktree or assume-unchanged) also shows `true`, even
+  unchanged, until the person removes that mark with
+  `git update-index --no-skip-worktree` or
+  `git update-index --no-assume-unchanged`;
 - what happens to the block, from `BLOCK_WRITE`: `yes`, it is written if the
   manifests still conform; `if_resolved`, it is written only if the approved
   viewer change resolves the pending differences; `no`, the pending differences
