@@ -86,16 +86,18 @@ Each decision is stated here once; other sections refer to it by label.
   | --- | --- | --- |
   | `start` | none | `ADOPTION_START` (P4) and, for a valid block, its root, home and kind |
   | `check-root` | `--root` | `ROOT_CHECK` (P5) |
-  | `compare` | `--root`, `--type`, repeated `--not-mockup <folder>`; `--home` and `--kind` once known; `--accept-change`; `--product` and `--apps` when a starter tree is accepted; optional `--template-source` | The differences (P6), the grouped report (P7), the viewer state and `CHANGE_OFFER` (P9), the files that would be written, and `APPROVAL_TOKEN` (P11) |
+  | `compare` | `--root`, `--type`, repeated `--not-mockup <folder>`; `--home` and `--kind` once known; `--accept-change`; `--product` and `--apps` when a starter tree is accepted; optional `--template-source` | The differences (P6), the grouped report (P7), the kinds the manifests declare, the viewer state and `CHANGE_OFFER` (P9), `VIEWER_RESULT` as it is without the change, the files that would be written, each marked when it has uncommitted changes, and `APPROVAL_TOKEN` (P11) |
   | `apply` | the same inputs as the last `compare`, plus `--approved <token>` when there is something to write | `ADOPTION_OUTCOME`, `VIEWER_RESULT`, both exit-check answers and the remaining differences (P11) |
 
   `--type` takes `monorepo_apps`, `single_app`, `knowledge_repo` or `unknown`
   (BR21, second bullet). In an adopted repository root, home and kind come from
-  the block and passing them is an error. No answer is stored: a correction
+  the block and passing them is an error, as is a `--type` that BR4 excludes for
+  the home. No answer is stored: a correction
   (BR20) is a new `compare` with the corrected inputs, and only the last token
   is valid. `compare` works before the home and kind questions, as Use Case 1
-  orders them; it then prints no files to write and no token. Exit 0 is a non-failing answer, 1 a failing one, 2 a caller error
-  or a check that could not run. When `compare` or `apply` cannot run a check,
+  orders them; it then prints no files to write and no token. Exit 0 is an answer the run can continue or end well with; 1 is a
+  match of rows 1 to 4, a rejected design root, or row 7 or 8; 2 is a caller
+  error or a check that could not run. When `compare` or `apply` cannot run a check,
   it also prints `ADOPTION_OUTCOME=not_completed` and `CAUSE` (row 7).
 
 - **P4 — Start checks (rows 1 to 4).** Evaluated in this order:
@@ -109,7 +111,8 @@ Each decision is stated here once; other sections refer to it by label.
 
   The section's first snippet tests that the helper and `workflow-lib.sh`
   exist before calling `start`. When either is missing the outcome is row 2,
-  since both arrive with the same sync. `apply` runs the same function again
+  since both arrive with the same sync. Without a usable `python3` the entry
+  point itself answers row 3 and names the environment as the cause. `apply` runs the same function again
   before writing (BR15).
 
 - **P5 — The design root.** Text rules are setup's answer rules (non-empty, no
@@ -126,7 +129,8 @@ Each decision is stated here once; other sections refer to it by label.
   **Submodule test**, used everywhere in this plan: the path, or its resolved
   target, is equal to or under a path that `git ls-files -s -z` lists with mode
   `160000`, compared by path and, when both exist, by device and inode; or it
-  is a folder other than the repository root that has a `.git` entry. The index
+  is, or lies under, a folder other than the repository root that has a `.git`
+  entry. The index
   still lists a submodule that was not downloaded or whose folder was removed
   (V6), and the resolved target is computed without requiring that it exists.
 
@@ -150,6 +154,9 @@ Each decision is stated here once; other sections refer to it by label.
   | Folder that cannot be read | Pending | Pending |
 
   Further rules:
+
+  - A mockups folder that is a symbolic link, a submodule or not a folder is
+    pending, and nothing under it is compared.
 
   - `tokens.json` linked outside the design root counts as missing (BR6). The
     verify script would still accept it (V7), so the helper adds the missing
@@ -180,7 +187,8 @@ Each decision is stated here once; other sections refer to it by label.
   3. **Layout differences by rule**, in the same form.
 
   Each heading carries its count, and the report opens with one line of
-  totals. No entry is cut or summarized (BR7). Titles and corrections for
+  totals. No entry is cut or summarized (BR7). When the tree has files but no mockup,
+  the report also names those files (Use Case 3). Titles and corrections for
   contract problems come from one table in the module, keyed by the contract
   rule code:
 
@@ -206,7 +214,7 @@ Each decision is stated here once; other sections refer to it by label.
   `template.last_synced_version` when it matches `v<major>.<minor>.<patch>`,
   with or without the `v`. Its source is, in order: `--template-source` (a URL
   or path the person names, for a team that syncs from a fork or a local
-  clone), `template.repository` when set, else
+  clone; it is never printed), `template.repository` when set, else
   `lhpaul/ai-dev-framework-template`. The helper never reads
   `.ai-dev-workflow.local.*`.
 
@@ -263,14 +271,14 @@ Each decision is stated here once; other sections refer to it by label.
   4. Write the viewer files or the starter tree. Check again the manifests that
      conformed before; if one no longer does, restore the viewer
      (`restored`) and continue without it.
-  5. Repeat the comparison. If a pending difference remains, stop here with
-     Pending differences; a viewer change stays.
+  5. Repeat the comparison. If a pending difference remains, the outcome is
+     Pending differences and step 6 is skipped; a viewer change stays.
   6. With no block, build the configuration in the private folder by appending
      the block as setup does, run the opt-in check on that copy, then write it
      in place so the file keeps its mode. `root` is written only when it is not
      `design/`. With no configuration file, create one with
      `schema_version: 2` and the block.
-  7. Exit check: the opt-in check reports the expected root, home and kind, and
+  7. Exit check, whenever the repository has a block: the opt-in check reports the expected root, home and kind, and
      `mockup-manifest-verify.sh tree` answers Conforms or No mockups found
      (Conforms after a starter tree).
 
@@ -405,7 +413,7 @@ worktree, or in disposable repositories outside it.
 ### Workflow scripts
 
 - [ ] `design-adoption.sh` and `design-adoption.py` with `start`,
-  `check-root`, `compare` and `apply` (P2 to P11; BR2 to BR18, BR20, BR21).
+  `check-root`, `compare` and `apply` (P2 to P11; BR2 to BR21).
   Python 3.9 or later, standard library, Bash 3.2. No suite-only option or
   environment variable: suites replace files in a disposable copy instead.
 - [ ] `scripts/development-workflow/README.md`: subcommands, keys, exit codes
@@ -437,7 +445,7 @@ cases that need it report Not applicable, as `test-mockup-viewer.sh` does.
 | Criteria | Where proved |
 | --- | --- |
 | AC1, AC2, AC3 | Runbook step 1; the label test (Outcome coverage) |
-| AC4 to AC8 | Compare suite; runbook steps 2 and 3 |
+| AC4 to AC8 | Compare suite; the final outcomes of AC6 and AC8 in the apply suite; runbook steps 2 and 3 |
 | AC9 to AC14 | Apply suite; AC10's rejected roots in the compare suite; runbook steps 2, 4 and 5 |
 | AC15, AC16 | Runbook step 6 (the agent decides); the compare suite covers `other_repository` and the types |
 | AC17, AC18, AC21 | Apply suite; runbook step 7 |
