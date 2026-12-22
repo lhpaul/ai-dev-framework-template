@@ -2694,7 +2694,14 @@ installed CLI from the artifact root: `claude -p --output-format text`,
 `cursor-agent --print --output-format text`, `codex exec --sandbox read-only`,
 or `DSH_PERMISSION_MODE=read-only dsh --profile headless`.
 The prompt names the stage protocol, `REVIEW.md`, spec/brief and plan paths,
-reviewed base/head, and active pass. Include the `STAGE_ROLE_TOOL_OR_PATH_DENIED:` report contract and instruct the reviewer to report an explicit access denial before returning an ordinary verdict. The receiver checks the report and established access evidence before applying any ordinary verdict; a confirmed denial stops under the stage-role decision contract and never enters the fixer loop solely as `NEEDS REVISION`. A generic `NEEDS REVISION` without evidence of denial retains the normal review path. Request a read-only review and exactly one
+reviewed base/head, and active pass. For a plan review or code review pass, the
+parent also makes the detached checkout that `REVIEW.md` →
+`UX/Design Gate (opted-in repositories)` requires, runs that section's
+commands, puts the checkout path and their outputs in the prompt (and the item's
+tracker type for a plan review), and removes the checkout after the verdict.
+When the opt-in read answers `DESIGN_OPT_IN=not_opted_in`, it passes that answer
+alone. The checkout is made where the reviewer can read it, and the prompt tells
+the reviewer to use what it was given and not to make its own. Include the `STAGE_ROLE_TOOL_OR_PATH_DENIED:` report contract and instruct the reviewer to report an explicit access denial before returning an ordinary verdict. The receiver checks the report and established access evidence before applying any ordinary verdict; a confirmed denial stops under the stage-role decision contract and never enters the fixer loop solely as `NEEDS REVISION`. A generic `NEEDS REVISION` without evidence of denial retains the normal review path. Request a read-only review and exactly one
 `VERDICT: APPROVED` or `VERDICT: NEEDS REVISION`. The parent applies deterministic
 fixes, commits and pushes them, and re-runs the required reviewers after the push.
 Preserve existing CLI permission controls; never add permission-bypass flags or
@@ -2708,6 +2715,16 @@ review failures, and `4` waits for the reviewer. A non-zero CLI exit, timeout,
 permission denial, or missing/ambiguous verdict is a review failure, not an
 availability result.
 Every dispatched failure is a review failure under either policy.
+
+**UX/design gate with a hosted reviewer**: when a configured reviewer of a
+plan review or code review pass is hosted (`coderabbit` or `codex-github`),
+the agent conducting the session applies
+`REVIEW.md` → `UX/Design Gate (opted-in repositories)` on that pass, reading
+the opt-in as that section says. In an opted-in repository it records
+`UX/design gate: <result>` in the Step 7a summary comment; otherwise it does
+nothing and writes no gate line. The hosted service does not decide the gate.
+A Blocked or blocking gate result makes the pass `NEEDS REVISION`, whatever
+the hosted verdict is.
 
 ### Branch-type detection
 
