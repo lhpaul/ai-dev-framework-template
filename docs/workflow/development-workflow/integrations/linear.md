@@ -235,13 +235,16 @@ response is not an independent read.
 Never invent identifiers. A proof with only one identifier, an empty one, or the
 same value twice is refused; omit both fields to use `read-only`.
 
-**Status changed outside this step.** When the issue already holds the expected
-status and this step did not write it (a person or a Linear automation moved it,
-or the forward-only rule skipped the update), its `updatedAt` can be older than
-the intent. Add `"statusChange": "outside-session"` to the `read-only` proof.
+**Status changed outside this step.** When the issue already holds exactly the
+expected status and this step did not write it (a person or a Linear automation
+moved it, or the forward-only rule skipped an update already at the target), its
+`updatedAt` can be older than the intent. A status beyond the target does not
+match and is still refused. Add `"statusChange": "outside-session"` to the `read-only` proof.
 `updatedAt` may then predate the intent, but it is still required, and
 `observedAt` must still be a fresh read. The declaration is journaled. Do not use
-it for a mutation this step made. If the tracker step is still `pending`, there
+it for a mutation this step made: `updatedAt` comes from Linear's clock and the
+intent from this machine's, so if a fresh proof of this step's own mutation is
+refused, check that the local clock is synchronized, then read again. If the tracker step is still `pending`, there
 is no intent to bind the proof to:
 
 1. If the session is not `Admitted`, request `resume`.
