@@ -93,7 +93,12 @@ if [ "$issue" -le 0 ]; then
 fi
 
 script_dir="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
-"$script_dir/validate-workflow-branch-name.sh" "$branch"
+# A feat/ name is accepted only for a branch that already exists (#2146); its
+# syntax is checked here and its existence once the refs have been read.
+case "$branch" in
+  feat/*) "$script_dir/validate-workflow-branch-name.sh" --existing "$branch" ;;
+  *) "$script_dir/validate-workflow-branch-name.sh" "$branch" ;;
+esac
 
 if ! git check-ref-format --branch "$branch" >/dev/null 2>&1; then
   printf 'ERROR: invalid workflow branch name: %s\n' "$branch" >&2
@@ -265,6 +270,33 @@ for ref_status in \
     exit "$exit_code"
   fi
 done
+
+# A feat/ name with no local branch: ask the remote itself. A remote-tracking
+# ref is not proof, because the branch may have been deleted since the last fetch.
+case "$branch" in
+  feat/*)
+    if [ "$local_candidate_status" -ne 0 ]; then
+      remote_heads=""
+      if ! remote_heads="$(git -C "$repo_root" ls-remote --heads "$remote" "refs/heads/$branch" 2>/dev/null)"; then
+        result="verification_blocked"
+        reason="Remote '$remote' could not be read to confirm whether '$branch' exists"
+        human_action="Restore access to remote '$remote' for item #$issue and retry the branch-reuse validation."
+      elif [ -z "$remote_heads" ]; then
+        # Confirmed absent: a new feat/ name, so let the validator reject it.
+        "$script_dir/validate-workflow-branch-name.sh" "$branch"
+      elif [ "$remote_candidate_status" -ne 0 ]; then
+        result="verification_blocked"
+        reason="Branch '$branch' exists on remote '$remote' but has not been fetched"
+        human_action="Run 'git fetch $remote' for item #$issue and retry the branch-reuse validation."
+      fi
+      if [ -n "${result:-}" ] && [ "$result" = "verification_blocked" ]; then
+        exit_code=3
+        emit_output
+        exit "$exit_code"
+      fi
+    fi
+    ;;
+esac
 
 if [ "$remote_base_status" -eq 0 ]; then
   base_source="remote"

@@ -27,6 +27,10 @@ The prelude command flags mirror this command's scope flags (`--target`, `--issu
 - Print `policyRecommendation.confirmationSummary` before mutation, including
   effective policy, field sources, pending checkpoint guidance, copy-paste
   equivalent, and the read-only guarantee.
+- The summary includes an advisory "Expected merge risk" section (item scope
+  only): print it with the rest of the summary. It never changes the
+  confirmation rule, the binding or the policy, does not pause the run, and
+  does not waive Gate 5; see Protocol 91 and `bounded-run-prelude.md`.
 - After explicit autonomy flags or human acceptance, record the
   invocation-scoped `RUN_ITEM_POLICY_CONFIRMED` item/policy binding and do not
   re-prompt for the same selected policy.
@@ -60,6 +64,7 @@ The prelude command flags mirror this command's scope flags (`--target`, `--issu
   ready PR stops as `ready_human_merge` and no merge command is run. Stopping
   at readiness without a named blocker in a merge-granted run is
   `policy_inconsistent`
+- When Fleet started this session, the run also sends one Fleet report at its terminal condition; see Protocol 91 Step 6, Fleet report.
 - Epic-like targets → use `/run-epic` instead
 
 ---

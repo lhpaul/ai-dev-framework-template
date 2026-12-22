@@ -110,7 +110,11 @@ captured exact provider/model allowlist; pass provider/model together, and
 reasoning_effort only when configured. Record role, tier, requested route,
 SOURCE/SOURCE_FILE and actual route plus parent/child ids in the Work Item Runner
 Summary and review evidence. Re-resolve for each fresh dispatch; old evidence
-cannot establish a later child route.
+cannot establish a later child route. Also put the actual route in the child's
+handoff — provider and model, plus `reasoning_effort` when one was passed, or
+`inherited` for an inherited dispatch — so the child records its Model Used
+entry as Reported by runner (see
+[`model-used-section.md`](../model-used-section.md)).
 
 | Gate inputs | Allowed outcome | Required next action |
 | --- | --- | --- |
@@ -293,7 +297,8 @@ bash ./scripts/development-workflow/item-completion-self-check.sh \
   [--require-review-summary true] \
   [--require-review-threads true] \
   [--expected-tracker-status "<status>"] \
-  [--followup <issue|LINEAR-ID>=<fixed|deferred>]...
+  [--followup <issue|LINEAR-ID>=<fixed|deferred>]... \
+  [--followup-observed-state <LINEAR-ID>=<status>]...
 ```
 
 **Follow-up issue disposition (issue #1331).** Before the merge step and in every
@@ -314,8 +319,9 @@ merge step and `post-merge-cleanup` close only `fixed` issues: the runner must
 not name a `deferred` issue in any closing keyword, and must not run an explicit
 close for it. The helper detects violations rather than preventing them. It reads
 each `deferred` GitHub issue live (a Linear identifier's state is not readable
-through GitHub, so only the PR-text scan applies to it, and its row says the
-tracker state was not read) and reports a `discrepancy` when it is closed or when
+through GitHub, so the runner passes the status it read through the Linear MCP as
+`--followup-observed-state <TEAM>-<N>=<status>`; see the Linear rows below) and
+reports a `discrepancy` when it is closed or when
 the PR title, body or commit messages close it (same closing-keyword reading
 `post-merge-cleanup.sh` uses, via `closing-keyword-lib.sh`), and
 `unavailable_required` when its state or the PR text cannot be read. The helper
@@ -343,9 +349,22 @@ reference counts, because a bare `#N` names a product-repository issue.
 | `deferred` | `OPEN` | PR text unreadable or scan failed | `unavailable_required` | Rerun; a failed scan is never read as "no closing keyword" |
 | `deferred` | `OPEN` | not run (`--pr` omitted) | `unavailable_required` | Rerun with `--pr`; for the cleanup claim pass the merged PR number |
 | any | n/a | tracker repository unresolvable | `unavailable_required` | Fix repository resolution, rerun |
-| `deferred`, Linear ID (`<TEAM>-<number>`) | not read (not a GitHub issue) | no closing keyword | `verified`, row says the tracker state was not read | Confirm the Linear issue stays open in the Linear tracker |
-| `deferred`, Linear ID | not read | closing keyword present | `discrepancy` | Remove the keyword from the PR body or commit message before merge |
-| `deferred`, Linear ID | not read | PR text unreadable or `--pr` omitted | `unavailable_required` | Rerun with `--pr` |
+| `deferred`, Linear ID (`<TEAM>-<number>`) | observed open (`--followup-observed-state`) | no closing keyword | `verified`, row names the observed status | None; keep open in Linear |
+| `deferred`, Linear ID | any | closing keyword present | `discrepancy` | Remove the keyword from the PR body or commit message before merge |
+| `deferred`, Linear ID | observed terminal | any | `discrepancy` | Stop; reopen only with human direction |
+| `deferred`, Linear ID | not observed, unrecognized, or conflicting | no closing keyword | `unavailable_required` | Read the status through the Linear MCP and rerun with `--followup-observed-state <TEAM>-<N>=<status>` |
+| `deferred`, Linear ID | not terminal | PR text unreadable or `--pr` omitted | `unavailable_required` | Rerun with `--pr` |
+
+Observed statuses are compared case-insensitively. Open: `Backlog`, `Triage`,
+`Todo`, the workflow statuses `Writing Spec` through `Development in Review`,
+`In Progress`, or the Linear state types `backlog`, `unstarted` and `started`.
+Terminal: `Merged`, `Released`, `Done`, `Canceled`, `Cancelled`, `Duplicate`,
+`Closed`, `Completed`. Anything else (possibly a custom terminal status) is
+never assumed open. The option may repeat: a terminal status wins whatever the
+order, and differing non-terminal statuses are conflicting. For a Linear
+follow-up the closing-keyword scan covers every Linear magic word (the
+`close`, `fix`, `resolve`, `complete` and `implement` forms and `linear issue`),
+a `:` separator (`Fixes: LEA-1`), lists (`Closes LEA-1, LEA-2`) and issue URLs.
 
 Every claimed surface in the summary must be `verified`, `not_applicable`, or
 `unavailable_*` with a reason in that section. Use flags that match the state
@@ -395,6 +414,21 @@ The orchestrator must print `policyRecommendation.confirmationSummary` before
 any mutation. The summary is the operator-facing contract for scope, effective
 policy, field sources, pending checkpoints, copy-paste equivalent, and the
 read-only guarantee.
+
+For `/run-item` (item scope only), the summary also contains an
+**Expected merge risk** section (`confirmationSummary.expectedRiskLines`, with the data in
+`policyRecommendation.expectedRisk`). It predicts the implementation change's
+risk from the open implementation pull request, implementation branch or plan,
+using the delegated merge gate's own path rules, and compares it with the
+implementation merge ceiling. Print it with the rest of the summary. The section
+is advisory: it does not change the confirmation rule below or the
+invocation-scoped binding, it does not pause the run (an "Exceeds max risk"
+outcome with all flags explicit proceeds exactly as before), and it does not
+waive Gate 5, which classifies the real change at merge time. See
+[`bounded-run-prelude.md`](../bounded-run-prelude.md) for the evidence order and
+outcomes, and
+[Mapping product paths to low](../guardrails.md#mapping-product-paths-to-low)
+for keeping ordinary product files from defaulting to `medium`.
 
 When the human confirms the summary, or when all required autonomy flags are
 explicit and no unresolved checkpoint or guardrail conflict blocks mutation,
@@ -468,7 +502,9 @@ an explicit-list batch by the Portfolio Orchestrator
 (`90-batch-orchestrate-work-protocol.md`), including sequential fallback, the
 handoff metadata will indicate `BATCH_CONTEXT=true`. Note this indicator; you
 will use it in Step 3 (Dispatch Strategy) to decide whether worktree isolation
-is required.
+is required. Only a run without `BATCH_CONTEXT=true` performs the Fleet start
+check at run start and may send a Fleet report; see Step 6, "Fleet report
+(sessions started by Fleet)".
 
 When `BATCH_CONTEXT=true` and the runner may mutate artifacts, the handoff must
 also include the Portfolio Orchestrator's isolation assignment: expected
@@ -713,8 +749,9 @@ canonical Status, or no Status field at all. That is a
 
 1. **Guard — skip if issue number is invalid**: Before running the branch and PR checks, verify that `ISSUE_NUMBER` is a non-empty positive integer. GitHub issue numbers are always positive integers; a non-integer value indicates a data problem and would cause `git ls-remote` to search for unintended patterns. If invalid, set `HAS_BRANCH` and `HAS_PR` to `1` to force the "genuinely in progress" outcome (step 4) and skip the network checks entirely:
 
+   <!-- workflow-shell-contract: bash-zsh -->
    ```bash
-   if ! echo "${ISSUE_NUMBER:-}" | grep -qE '^[1-9][0-9]*$'; then
+   if ! grep -qE '^[1-9][0-9]*$' <<<"${ISSUE_NUMBER:-}"; then
      echo "WARNING: invalid ISSUE_NUMBER '${ISSUE_NUMBER:-}' — skipping stale detection; treating item as genuinely in progress."
      HAS_BRANCH=1  # force "genuinely in progress" — skip network checks below
      HAS_PR=1
@@ -888,10 +925,10 @@ Route the script's `OUTCOME` (exit code in parentheses) as follows:
 | --- | --- | --- |
 | `passed` (`0`) | Passed | Dispatch proceeds unchanged. No operator confirmation is collected. |
 | `passed-unverified` (`0`) | Passed, some unverified | Dispatch proceeds. Carry the unverified-platform list into the Work Item Runner summary so the operator can see which coverage was assumed rather than checked. |
-| `blocked` (`1`) | Blocked | Stop before this item's first mutation: no branch, no pull request, no tracker status change on this item's own account. Emit a stop message per `guardrails-enforcement.md` § Stop-Message Contract, naming the exact stop condition `reviewer_preflight_blocked` (see § Named Stop Conditions), this item's identifier (issue number, and the branch/PR the preflight was run against when one exists), and the concrete unblock action — the printed report's platform, disagreement reason, surface (file), setting, and remedy for every `Cannot review` platform. Print this before this item's own output, so it is never mistaken for this item's own later failure. |
-| `prerequisite-failed` (`2`) | Prerequisite not met | Stop before mutation. Emit a stop message per `guardrails-enforcement.md` § Stop-Message Contract, naming the exact stop condition `reviewer_preflight_prerequisite_failed`, this item's identifier, and the concrete unblock action — the specific failed input (base branch, remaining-stage set, or per-stage pull-request state) and how to resolve it before re-running; this is a run-input failure, not a reviewer-configuration verdict. |
+| `blocked` (`1`) | Blocked | Stop before this item's first mutation: no branch, no pull request, no tracker status change on this item's own account. Emit a stop message per `guardrails-enforcement.md` § Stop-Message Contract, naming the exact stop condition `reviewer_preflight_blocked` (see § Named Stop Conditions), this item's identifier (issue number, and the branch/PR the preflight was run against when one exists), and the concrete unblock action — the printed report's platform, disagreement reason, surface (file), setting, and remedy for every `Cannot review` platform. Print this before this item's own output, so it is never mistaken for this item's own later failure. When the handoff carries `BATCH_CONTEXT=true`, also include the fourth element defined in "Batch-dispatch tracker disclosure" below. |
+| `prerequisite-failed` (`2`) | Prerequisite not met | Stop before mutation. Emit a stop message per `guardrails-enforcement.md` § Stop-Message Contract, naming the exact stop condition `reviewer_preflight_prerequisite_failed`, this item's identifier, and the concrete unblock action — the specific failed input (base branch, remaining-stage set, or per-stage pull-request state) and how to resolve it before re-running; this is a run-input failure, not a reviewer-configuration verdict. When the handoff carries `BATCH_CONTEXT=true`, also include the fourth element defined in "Batch-dispatch tracker disclosure" below. |
 | `no-review-remaining` (`0`) | No review remaining | Dispatch proceeds. No per-platform verdict was computed because no lifecycle stage still ahead of this item invokes a reviewer (for example, a resume that only dispatches merge or post-merge cleanup). |
-| (tooling failure, exit `3`) | — | Treat as a stop; the script itself failed rather than reaching a verdict. Emit a stop message per `guardrails-enforcement.md` § Stop-Message Contract, naming the exact stop condition `reviewer_preflight_tooling_failed` (see § Named Stop Conditions — distinct from `reviewer_preflight_prerequisite_failed`, which is reserved for `OUTCOME=prerequisite-failed`), this item's identifier, and the concrete unblock action — fix the reported tooling problem and re-run. |
+| (tooling failure, exit `3`) | — | Treat as a stop; the script itself failed rather than reaching a verdict. Emit a stop message per `guardrails-enforcement.md` § Stop-Message Contract, naming the exact stop condition `reviewer_preflight_tooling_failed` (see § Named Stop Conditions — distinct from `reviewer_preflight_prerequisite_failed`, which is reserved for `OUTCOME=prerequisite-failed`), this item's identifier, and the concrete unblock action — fix the reported tooling problem and re-run. When the handoff carries `BATCH_CONTEXT=true`, also include the fourth element defined in "Batch-dispatch tracker disclosure" below. |
 
 A `Blocked` or `Prerequisite not met` preflight is a stop, exactly like a
 `blocked_duplicate` or `incompatible_reuse_blocked` guard result above: no
@@ -903,6 +940,61 @@ preflight requires. Record `preflight_passed`, `preflight_passed_unverified`,
 `preflight_blocked`, `preflight_prerequisite_failed`, or
 `preflight_no_review_remaining` in the Work Item Runner summary alongside the
 other resume-path records above.
+
+**Batch-dispatch tracker disclosure** (the conditional fourth stop-message
+element of `guardrails-enforcement.md` § 5): when the handoff carries
+`BATCH_CONTEXT=true` and this preflight stops the item as
+`reviewer_preflight_blocked`, `reviewer_preflight_prerequisite_failed`, or
+`reviewer_preflight_tooling_failed`, Protocol 90 Step 2.5 may already have set
+this item's tracker Status before the preflight ran, and this stop leaves that
+Status in place. The stop message then adds a fourth element, after element 3,
+naming the Status Step 2.5 set, the Status the item holds now, and the
+corrective action. Select its form from the handoff's
+`STEP_2_5_TRACKER_TRANSITION` value (Protocol 90 Step 3):
+
+| Handoff value | The stop message states | Corrective action named |
+| --- | --- | --- |
+| `advanced <prior> -> <resulting>` (including `advanced not-on-board -> <resulting>`) | Step 2.5 moved the item from `<prior>` to `<resulting>` before this stop, and the Status it holds now | Chosen by the live read below. When the live Status still equals `<resulting>`: either reset the Status to `<prior>` on the board (for `not-on-board`: remove the item from the board), or leave it at `<resulting>` when the item will be re-run after the unblock action |
+| `unchanged <status>` | Step 2.5 left the Status at `<status>`, which predates this run, and the Status it holds now | None for the tracker |
+| `not-recorded`, field absent, or any other value | The handoff carried no usable Step 2.5 record, and the Status it holds now (or that it could not be re-read) | Check the Portfolio Orchestrator's Step 2.5 log line for this item. If it shows an advance, its two Statuses act as `<prior>` and `<resulting>` (an `added to board` line means `<prior>` is `not-on-board`, whatever Status it prints first) and the first row's live-read cases apply; if it shows "no change", no tracker action; if there is no result line, or only a tracker warning, the Step 2.5 effect is unknown: the human checks the board's Status history for this item; when it shows Step 2.5 moved it, its two Statuses act as `<prior>` and `<resulting>` and the first row's live-read cases apply, so the reset is recommended only while the item still holds `<resulting>` |
+
+- Read "the Status it holds now" with the read-only
+  `get_tracker_status_for_issue` from
+  `scripts/development-workflow/workflow-lib.sh`. A failed read never delays
+  or replaces the stop. In the first row the live read decides the corrective
+  action, so a reset never overwrites later tracker progress:
+  - **Live Status equals `<resulting>`**: name the reset-or-leave action from
+    the table.
+  - **Live Status differs from `<resulting>`**: recommend no reset. Name
+    `<prior>`, `<resulting>` and the live Status, say the Status changed after
+    Step 2.5, and ask the human to decide whether the newer Status is right.
+  - **The read fails, prints nothing, or prints a `TRACKER_ACTION_REQUIRED=`
+    line**: say the Status could not be re-read, name `<resulting>` as the last
+    recorded Status, and recommend a reset only after the human confirms the
+    board still shows `<resulting>`.
+
+  In the second row the live read never changes the action: state the live
+  Status, or that the read failed, and name no tracker action, because Step
+  2.5 changed nothing. In the third row no Status is recorded, so name none:
+  state the live Status, or that the read failed, and point the human to the
+  Step 2.5 log line. When that line shows an advance, its two Statuses drive
+  the same three cases; when the line is missing, the human works from the
+  board's Status history, and a move found there drives the same three cases:
+  a later Status change means no reset is recommended.
+- The runner performs neither corrective action. This stop forbids tracker
+  mutation for the item (see the "A `Blocked` or `Prerequisite not met`
+  preflight is a stop" paragraph above), and the tracker helper
+  never moves Status backward. Leaving the Status is safe because
+  re-dispatching the same stage at its in-flight Status changes nothing
+  ([`tracker-status-mapping.md`](../tracker-status-mapping.md)).
+- Omit the element when the handoff does not carry `BATCH_CONTEXT=true`,
+  including every direct `/run-item` invocation: on the single-item path this
+  preflight runs before the runner's own tracker update ("Pre-dispatch tracker
+  status update (single-item path)" above), so no earlier step advanced the
+  Status. Every other stop condition is unchanged.
+- The element follows element 3. The `blocked` row's rule to print the stop
+  before this item's own output covers it too, and the run summary's Stops /
+  Blocked entry for the item carries the same element.
 
 This gate changes no reviewer gate's own behaviour after it passes: Step 7a
 and Step 7 run exactly as documented below, with the same reviewers, the same
@@ -1651,6 +1743,32 @@ The Work Item Runner applies the same guard before its own PR mutations by
 number for this item, with `--expected-branch` set to the item branch. See
 Protocol 03 [PR Ownership Guard](./03-implement-development-protocol.md#pr-ownership-guard).
 
+### Model Used entry after pushing to an open implementation PR
+
+Every agent that pushes commits to an open implementation PR (`feature/*`,
+`fix/*`, `refactor/*`, `hotfix/*`, `backport/hotfix/*`, and product-repository
+implementation PRs) — a review fix, a CI fix, a resumed run, an inline fix by
+this runner, or any dispatched fixer — adds its own `## Model Used` entry right
+after the push and before the next reviewer-loop or CI-loop run:
+
+<!-- workflow-shell-contract: bash-zsh -->
+```bash
+python3 -I -B scripts/development-workflow/model-used-section.py add \
+  --pr "<n>" --expected-branch "<item-branch>" \
+  --stage "<Review fix|CI fix|Resume>" --runner "<runner>" \
+  --how-known "<reported|configured|unknown>" --model "<model-id>"
+```
+
+Choose the values, including `--how-known unknown --reason "<why>"` in place
+of `--model`, per [`model-used-section.md`](../model-used-section.md). Pass
+`--repo OWNER/NAME` for a product-repository PR. The helper runs the PR
+Ownership Guard itself. `spec/*` and `implementation-plan/*` PRs are out of
+scope until #2316.
+
+The entry is informational. Every non-zero exit (`usage`, `unreadable`,
+`gh_failed`, `ownership_refused`, `conflict`) is recorded in the Work Item
+Runner summary with its `MODEL_USED_REASON` and never stops the run.
+
 ---
 
 ## Step 3.5: Pre-flight Permission Self-Check (Subagent Runs Only)
@@ -1722,6 +1840,7 @@ When work already exists, resume rather than restart.
 - If a workflow branch already exists, use `workflow-next-action.sh --branch <branch>`
 - If a PR already exists, use `workflow-next-action.sh --pr <number>`
 - If labels indicate `needs-fixes`, enter the fix loop instead of reopening the stage from scratch
+- A resumed run that pushes to an open implementation PR adds its `Resume` entry with `model-used-section.py add` ([Model Used entry after pushing to an open implementation PR](#model-used-entry-after-pushing-to-an-open-implementation-pr))
 - If a run aborts mid-turn due to model quota, stream timeout, or runner unavailability, follow [`provider-contingency-runner-failover.md`](../provider-contingency-runner-failover.md) before manually changing PR labels or restarting from scratch
 
 The Work Item Runner owns the full control loop for this item until it reaches a terminal condition.
@@ -1742,6 +1861,7 @@ After the selected item reaches a terminal condition, provide a concise summary:
 - Stops: [named cause, affected item, unblocking action; for `architecture_decision`, the full escalation report per [`architecture-decision-escalation.md`](../architecture-decision-escalation.md)]
 - Local reviewer head evidence: LOCAL_AI_CONFIGURED=[0|1], LOCAL_AI_REVIEWED_HEAD=[sha|empty], LOCAL_AI_HEAD_CURRENT=[1|0|empty]
 - Cursor dispatch profile (when a Cursor dispatch profile was declared for this run, per `integrations/cursor-dispatch-profiles.md`): profile in force at the end of the run; every profile transition that occurred, with its reason; and, under `cursor-parent-orchestrated`, which orchestration layers were absorbed and which stages were handed off
+- Fleet report (only when under Fleet, per "Fleet report (sessions started by Fleet)" below): <FLEET_REPORT_LABEL>[ (<FLEET_REPORT_REASON>)][; full report kept at <FLEET_REPORT_KEPT>]
 
 ## Ground-Truth Completion Verification
 
@@ -1763,6 +1883,161 @@ Instead, suggest the retrospective **after the human confirms the PR has been me
 If the human agrees, follow `docs/workflow/development-workflow/protocols/06-retrospective-protocol.md`. The retrospective will analyze the PRs from this item run using both GitHub data and the conversation context from this session.
 
 **When `BATCH_CONTEXT=true`** (dispatched by the Portfolio Orchestrator): suppress the retrospective suggestion entirely. The Portfolio Orchestrator will suggest the retrospective after the full batch has been merged, not when PRs reach `ready-for-human-review`.
+
+### Fleet report (sessions started by Fleet)
+
+Fleet runs an agent session on an operator's machine and relays what the
+agent sends to the operator's phone. A run under Fleet sends exactly one Fleet
+report at its terminal condition, built from the terminal condition it already
+named, with `scripts/development-workflow/fleet-report.sh`. A run that is not
+under Fleet does nothing in this subsection: it sends no Fleet report, keeps
+no extra copy and adds nothing to its summary.
+
+**Start check (at run start, before Step 1).** Only the top-level run performs
+it. A run with `BATCH_CONTEXT=true` and any dispatched subagent skip it and
+never send a Fleet report. The run is under Fleet only when both hold:
+
+1. Its start instructions contain Fleet's start convention, which says the
+   session runs under Fleet and names its project (current wording:
+   `You are running under Fleet, in the "<project>" project on this machine.`).
+2. `command -v fleet` succeeds.
+
+The structured form is available when that convention describes the JSON
+report (current wording names `Agent Report v1`); otherwise the run uses the
+prose form. When both checks hold, the run prints one line early in its
+output, `Fleet context: project <project>, form <structured|prose>`, so the
+values stay in the transcript, and uses them at its terminal condition.
+Otherwise it records nothing and behaves as before. The run never infers
+Fleet from an environment variable, repository configuration or the command
+alone, and never passes another project. A `fleet` command that disappears
+after the start check is a failed send, not a change of mode.
+
+**Send owner.** The context that performed the start check sends, exactly
+once. When `/run-item` hands the item off internally (Cursor's `/run-item` to
+`item-orchestrator` handoff), the receiving subagent does not get Fleet's
+start convention and sends nothing; the `/run-item` context sends the report
+at the terminal condition from the Work Item Runner Summary the handoff
+returns, using that summary as the full report. When Cursor cannot hand off
+and `/run-item` continues in its own context, that context sends as usual.
+
+**Row table.** The run picks exactly one row from the terminal condition it
+named; a condition not in the table uses `stopped`.
+
+| Row key | Terminal condition | State label | Needs the operator | Options allowed |
+| --- | --- | --- | --- | --- |
+| `done` | Delegated merge completed, cleanup and tracker verified | `Done` | No | No |
+| `review` | PR ready, waiting on human review or merge | `Ready for your review` | Yes | No |
+| `blocked` | Blocked by an unmet dependency | `Blocked` | Yes | No |
+| `decision` | Product or architecture decision required | `Needs a decision` | Yes | Yes |
+| `escalated` | Review or CI loop escalated | `Escalated` | Yes | Yes |
+| `not_started` | Target could not be resolved to one item | `Not started` | Yes | No |
+| `stopped` | Any other stop (guardrail, permission, risk, checkpoint), and any condition not in this table | `Stopped` | Yes | Yes |
+
+The state is the row's label, then `: <detail>` when `detail` is given. The
+report carries a blocker exactly when the row needs the operator.
+
+**Input.** One JSON object with these keys; any other key is a problem.
+
+| Key | Scope | Rule |
+| --- | --- | --- |
+| `scope` | both | `item` or `batch` |
+| `row` | item | a row key from the table |
+| `detail` | item | optional short detail after the state label |
+| `blocker` | item | one line saying what the operator must do; given exactly when the row needs the operator |
+| `options` | item | only on rows that allow options; one to three short, distinct lines |
+| `recommendation` | item | only with `options`; repeats one option's text exactly |
+| `reason` | both | one short line, required |
+| `links` | both | GitHub pull request or issue URLs, or `{"url", "label"}` objects |
+| `items` | batch | one `{"row", "blocker", "links"}` object per item (see Protocol 90 Step 6, Fleet report for the batch) |
+
+**Fill rules** (the helper cannot check these):
+
+- The state and the blocker come from the terminal condition the run named,
+  through the row table, never re-derived from the run's prose.
+- Every field is short plain operator wording, aiming at a first screen of
+  about 600 characters; that target never removes a field. The detail and the
+  blocker carry no internal codes (stop names, label names, script names); the
+  full report keeps them. Name pull requests and issues as `<repo>#<number>`
+  in text and put their URLs in `links`.
+- The full report and every field are built only from the Work Item Runner
+  Summary, never from environment files, credentials or values read from
+  `.ai-dev-workflow.local.*`. A `possible secret` result from `check` is
+  corrected by removing the credential content, never by rewording around it.
+  A match on ordinary wording (for example `basic tests`, `bearer of`, a word
+  starting `sk-`, or a secret-named word followed by a colon) is reworded, in
+  the printed summary as well when the field is `full report`.
+- Options appear only when the stop offers a real choice the run would act
+  on, never invented, at most three, with the recommendation repeating one
+  option.
+- `links` holds this run's pull requests and issue, plus any pull request or
+  issue the text names, operator-actionable ones first.
+- This report is the run's one report at its terminal condition: the run
+  sends no separate terminal `fleet notify` of its own. Reports that Fleet's
+  start convention asks for before the terminal condition are unchanged.
+
+**Steps.**
+
+1. Write the full report (the Work Item Runner Summary with its Ground-Truth
+   Completion Verification) to a private scratch file.
+2. Write the input to a private scratch file.
+3. Run `check` with `--full-report`. On `FLEET_REPORT_CHECK=invalid`, correct
+   the input (and, for a `full report` problem, the full report) once from
+   the `FLEET_REPORT_PROBLEM` lines and run `check` again.
+4. Run `send` exactly once, whatever the last `check` said: `send` records an
+   invalid input as `not_delivered` and keeps the copy, except after a
+   `possible secret` match, when nothing is kept.
+5. Add the `Fleet report` line to the printed summary:
+   `- Fleet report: <FLEET_REPORT_LABEL>[ (<FLEET_REPORT_REASON>)][; full report kept at <FLEET_REPORT_KEPT>]`.
+   When `send` printed no `FLEET_REPORT_OUTCOME` line (the helper could not
+   start, for example), the line is `- Fleet report: Fleet report not
+   delivered (the report helper could not run)`. Either way the run goes on
+   to print its summary and finish as it would without Fleet.
+
+<!-- workflow-shell-contract: bash-zsh -->
+```bash
+set -euo pipefail
+scratch="$(mktemp -d)"
+# Steps 1-2 write "$scratch/full-report.md" and "$scratch/fleet-report.json".
+form="structured" # or prose, from the Fleet context line
+project="example-project" # the project from the Fleet context line
+check_status=0
+bash scripts/development-workflow/fleet-report.sh check --input "$scratch/fleet-report.json" \
+  --full-report "$scratch/full-report.md" --form "$form" || check_status=$?
+# check_status 1: correct the input once and run check again (step 3).
+send_status=0
+send_output="$(bash scripts/development-workflow/fleet-report.sh send --input "$scratch/fleet-report.json" \
+  --full-report "$scratch/full-report.md" --form "$form" --project "$project")" || send_status=$?
+printf '%s\n' "$send_output"
+case "$send_output" in
+  *FLEET_REPORT_OUTCOME=*) ;;
+  *) # No outcome (exit $send_status): record it; delivery never stops the run.
+    printf '%s\n' "FLEET_REPORT_OUTCOME=not_delivered" \
+      "FLEET_REPORT_LABEL=Fleet report not delivered" \
+      "FLEET_REPORT_REASON=the report helper could not run" ;;
+esac
+```
+
+`send` keeps the full report under `<git common dir>/workflow-fleet-reports/`
+(outside version control, shared by every worktree), names that file at the
+end of the report's reason (or the prose report's last line), and prints one
+outcome:
+
+| `FLEET_REPORT_OUTCOME` | `FLEET_REPORT_LABEL` | Meaning |
+| --- | --- | --- |
+| `structured` | `Structured report sent` | The structured report was delivered |
+| `prose` | `Prose report sent` | The prose report was delivered |
+| `shortened` | `Shorter report sent` | Fleet refused the first report as too long; the shorter retry was delivered |
+| `not_delivered` | `Fleet report not delivered` | Every send failed; `FLEET_REPORT_REASON` says why |
+| `not_applicable` | `Not under Fleet` | No project was given; nothing was sent or kept |
+
+**Delivery never decides the outcome.** The helper's result, exit status
+included, never changes the terminal condition, a gate result, a tracker
+update or a merge decision. A `not_delivered` outcome needs nothing further
+than the summary line.
+
+**Line sessions.** When Fleet's start convention also asks the session to
+close itself (`fleet done` or `fleet blocked`), the run sends its Fleet report
+first and then follows Fleet's instructions unchanged.
 
 ---
 
@@ -1790,7 +2065,57 @@ blocks below include it, and prose instructions such as "post via
 mutation. Pass the same private scratch directory rule to every stage agent
 (see "Scratch Namespace and PR Ownership Rule for Dispatched Agents").
 
-Run this step immediately after opening a draft PR, and again after any push that addresses internal-review findings. Resolve availability and apply policy first. Only a proceed verdict permits the draft-state pre-check, Design Review Gate, and configured-reviewer dispatch below; a blocking result dispatches no reviewer, including `design-reviewer`.
+Run this step immediately after opening a draft PR, and again after any push that addresses internal-review findings. Sync with the base branch first (next section). Then, before any reviewer or design dispatch, resolve availability and apply policy. Only a proceed verdict permits the draft-state pre-check, Design Review Gate, and configured-reviewer dispatch below; a blocking result dispatches no reviewer, including `design-reviewer`.
+
+### Base sync (before the gate runs)
+
+The gate's verdict binds to one commit. A merge from the base branch after
+`APPROVED` moves the head, the freshness guard refuses the old verdict, and the
+whole gate runs again. So bring the branch up to date **before** the gate runs.
+
+At the start of every full Step 7a run (the first one, and each restart from
+the beginning), with a clean working tree on the item branch, sync with the
+PR's own base branch (`develop`, `develop-<slug>`, or `main` for a hotfix).
+Run the block from the checkout of the repository that owns the PR. Outside
+single-repo mode, also pass `--repo <owner/name>` to the ownership guard and to
+`gh pr view`:
+
+<!-- workflow-shell-contract: bash-zsh -->
+```bash
+set -euo pipefail
+./scripts/development-workflow/pr-ownership-guard.sh --pr <pr_number> --expected-branch <branch_name> || exit 1
+BASE_BRANCH=$(gh pr view <pr_number> --json baseRefName --jq '.baseRefName')
+[ -n "$BASE_BRANCH" ] || { echo "ERROR: could not read the PR base branch." >&2; exit 1; }
+[ "$(git rev-parse --abbrev-ref HEAD)" = "<branch_name>" ] || { echo "ERROR: this checkout is not on <branch_name>." >&2; exit 1; }
+git diff --quiet HEAD -- || { echo "ERROR: uncommitted changes; commit them before the base sync." >&2; exit 1; }
+git fetch origin "+refs/heads/${BASE_BRANCH}:refs/remotes/origin/${BASE_BRANCH}"
+if git merge-base --is-ancestor "origin/${BASE_BRANCH}" HEAD; then
+  echo "Base sync: already up to date with origin/${BASE_BRANCH}"
+else
+  git merge --no-edit "origin/${BASE_BRANCH}"
+  echo "Base sync: merged origin/${BASE_BRANCH}; re-verify, then push"
+fi
+```
+
+- **Merged cleanly**: re-run the checks the change needs, push, then start the
+  gate at the new head. Use the push step of the protocol and path that opened
+  the PR, under the same guardrails as any other push to the branch, and confirm
+  that the remote head matches the local one.
+- **Conflict**: resolve it on the item branch when the resolution is clear, then
+  continue as above. Otherwise run `git merge --abort`, stop, and report the
+  conflicting files.
+- **Never** rebase or force-push to sync.
+- The sync is an ordinary branch update, not a review dispatch. It stays on the
+  branch even when the availability check below then blocks the gate.
+- **Do not sync in the middle of a run**: not between Pass 1 and Pass 2, and not
+  before a Pass 2-only restart under the trivial-fix skip rule. Pass 1 never
+  reviewed the incoming base changes, so its approval would not cover them.
+
+After `APPROVED`, do not merge the base branch only because it moved. Merge it
+only when the PR needs it: a merge conflict, a required up-to-date branch, or a
+CI failure already fixed on the base. Step 7a must then run again at the new
+head. That refusal is intended, because the merged result was never reviewed;
+do not use `MECHANICAL_DELTA:` to avoid it.
 
 ### Determining which reviewers to run
 
@@ -2149,6 +2474,115 @@ If the PR is **not** in draft state, skip this pre-check entirely and proceed to
 
 This gate applies only to PRs on `feature/*`, `fix/*`, `refactor/*`, and `hotfix/*` branches (BR-1). It is skipped entirely for `spec/*` and `implementation-plan/*` branches — proceed directly to "Reviewer dispatch map" for those PR types.
 
+#### Declared states (opted-in repositories)
+
+This subsection decides, before frontend-file detection, whether the design
+review works from the item's declared screen states. It changes nothing in a
+repository that is not opted in to the
+[HTML Mockup Framework](../mockup-framework.md): such a repository goes
+straight to "Frontend-file detection" and Paths A, B and C below, as written.
+`BR<n>` and `D<n>` without a hyphen in this subsection are the business rules
+and decisions of the spec of issue #2213, which introduced it; `BR-<n>` are
+this gate's own.
+
+**Design review surface per runner.** Claude Code and Cursor: the
+`design-reviewer` agent (`.claude/agents/design-reviewer.md`,
+`.cursor/agents/design-reviewer.md`). Codex and DSH: the
+`workflow-design-reviewer` skill
+(`.codex/skills/workflow-design-reviewer/SKILL.md`), which acts only when the
+design block is present and does nothing in a repository without it.
+
+**Routing.** Read the opt-in of the item's artifact repository with
+`workflow_design_opt_in` (from `scripts/development-workflow/workflow-lib.sh`)
+before frontend-file detection. "Item documents" are `1_<slug>_specs.md` and
+`2_<slug>_implementation-plan.md` in the item's development folder, the one
+Protocol 03 reads. Rows are evaluated in order; the first match decides:
+
+| # | Opt-in outcome | Item documents | Frontend files changed | Runner action |
+| --- | --- | --- | --- | --- |
+| G1 | Not opted in | Any | None | Path A, unchanged: no review, no comment |
+| G2 | Not opted in | Any | One or more | Paths B and C, unchanged. On Codex and DSH the surface is the `workflow-design-reviewer` skill, which does nothing there: no comment, and the runner continues to "Reviewer dispatch map" |
+| G3 | Invalid configuration | Any | Any | Invoke the design review surface; it posts Blocked (decision table row 2) |
+| G4 | Opted in | Neither a spec nor a plan (Fast Track) | None | Path A, unchanged (BR11) |
+| G5 | Opted in | Neither a spec nor a plan (Fast Track) | One or more | Paths B and C, unchanged (BR11) |
+| G6 | Opted in | A spec, a plan, or both | Any | Invoke the design review surface with the spec and plan paths, even when no frontend file changed (D8). The surface applies decision table rows 3 to 8 |
+| G7 | The opt-in read fails (exit 2, no output) | Any | Any | Stop the gate. Fix the call and run the gate again, or escalate to a human when it cannot be fixed; never read the failure as Not opted in. No reviewer is dispatched meanwhile |
+
+Before any row lets the PR proceed (G1 to G6, Path A, `No review`, Fast
+Track), the runner reads the latest `## Design Review Summary` comment on the
+PR whose verdict is not `Skipped`. When it is `Blocked` or `Needs Revision`,
+the hold stays, whichever row matched now. A PR with no such comment proceeds
+as the row says.
+
+G6 includes an item that states no screen is affected (decision table row 4).
+The surface then reviews as today when frontend files changed. When none
+changed, it posts no comment and returns `No review`, and the runner
+continues as in Path A.
+
+**Invocation inputs and verdict parsing.** Whenever a row invokes the design
+review surface (G2, G3, G5, G6), the runner passes, besides Path B's inputs,
+`ARTIFACT_REPO_ROOT` (the item's artifact repository root), `ITEM_SPEC` and
+`ITEM_PLAN` (a path, or `none` for each). `FRONTEND_FILES` may be empty under
+G6. The surface's own opt-in read then reads the same repository the runner
+read. The runner handles the result with the Path B verdict table below,
+whichever row invoked the surface.
+
+**Reading the declared set.** The design review surface reads the declared
+set this way:
+
+1. **Commit (BR2).** Read at the implementation PR's head when the artifact
+   repository holds the PR. Otherwise read at the current head of the
+   artifact base branch, for example a hub's artifact base in `workflow_hub`
+   mode.
+2. **Checks.** Run `design-reference-check.sh spec <spec>` when the item has a
+   spec, and `design-reference-check.sh plan <plan>` when it has a plan. Each
+   check must answer No screens affected or All references resolve. Any other
+   outcome, any exit 2, or a check that cannot run at that commit is BR3's
+   case: Blocked (decision table row 3).
+3. **Currency.** A result counts only when its `CHECKED_HEAD` is the step-1
+   commit and `CHECKED_CLEAN=true`. Otherwise the reference check could not
+   run at that commit, which is BR3's case. Never reuse a result recorded for
+   another commit; the action named is to run the review from a clean
+   checkout of that commit.
+4. **Declared set.** The `DECLARATION_<n>` lines of the spec check, or of the
+   plan check for a refactor plan (no spec). Each line is
+   `<mockup> <screen_id> <state_id or whole screen>`.
+5. **Viewports.** For each mockup, read `viewports` (id, width, height) and
+   `frame` from `<design root><mockup>/mockup-manifest.js`, where the design
+   root is the opt-in's `DESIGN_ROOT`.
+
+**Opening a declared state.** The address with `chrome=off`, one opening per
+declared viewport, the reached rule and the same-size rule are stated once in
+[Protocol 04 §3b](04-smoke-test-protocol.md#3b-declared-state-steps-opted-in-repositories);
+the design review follows them unchanged. The comparison is by eye, and
+today's console-error and accessibility checks run on every implementation
+page opened (BR13).
+
+**Design review decision table.** Applies when the Work Item Runner reaches
+the design review gate of an implementation pull request. Rows are evaluated
+in order; the first match decides. "Declared set" is the item's declarations
+read per BR2.
+
+| # | Opt-in outcome | Declared set | Design side | Implementation side | Verdict | Required next action |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | Not opted in | Not read | — | — | As today (Approved, Needs Revision or Skipped; no review when no frontend file changed); the Codex and DSH surface does nothing (D7) | As today |
+| 2 | Invalid configuration | Not read | — | — | Blocked | Fix the design block; rerun the review |
+| 3 | Opted in | The item has a spec or a plan, and its section is missing, contradictory, any declaration broken, any other result than No screens affected or All references resolve, or the reference check cannot run (BR3) | — | — | Blocked | Fix the declarations, mapping or manifest through the authoring path; rerun |
+| 4 | Opted in | No screens affected, or the item has neither a spec nor a plan (Fast Track) | — | — | As today (row 1) | As today |
+| 5 | Opted in | One or more declarations | A browser provider is available, and any declaration is unreachable at any viewport | Any | Blocked | Make each named declaration reachable; rerun |
+| 6 | Opted in | One or more declarations | All reached, or not opened because no browser provider is available | Not reachable (no preview), or no browser provider is available | Skipped, naming the declarations not compared | As today for Skipped; does not clear an earlier Blocked or Needs Revision (BR12) |
+| 7 | Opted in | One or more declarations | All reached | Any declaration differs from what it says changes or cannot be brought to the declared state, or a console error, or a critical or serious accessibility finding | Needs Revision | Fix the implementation; rerun |
+| 8 | Opted in | One or more declarations | All reached | Every declaration matches and no blocking finding | Approved | Continue to the reviewer dispatch |
+
+Row 3 applies only to an item with a spec or a plan, so a Fast Track item
+never matches it and reaches row 4 (BR3, BR11). Row 5 comes before rows 6
+to 8, so a run where one design is unreachable is Blocked even when the application is also unreachable or another declaration
+differs; the comment still lists every result. Without a browser provider the
+review can open no mockup, so row 5 cannot match and row 6 reports Skipped
+(D12). Every row ends in a verdict with a next action; Blocked and Needs
+Revision keep the pull request from readiness (BR12), Skipped continues as it
+does today.
+
 #### Frontend-file detection
 
 Inspect the PR's changed files:
@@ -2165,7 +2599,7 @@ A file is **frontend** if any of the following conditions hold:
 
 `.js` and `.ts` files at the repository root or under `scripts/` are **not** treated as frontend.
 
-These detection rules are extensible — downstream teams that need additional extensions or paths must update this list (and keep `.claude/agents/design-reviewer.md` and `.cursor/agents/design-reviewer.md` in sync).
+These detection rules are extensible — downstream teams that need additional extensions or paths must update this list (and keep `.claude/agents/design-reviewer.md`, `.cursor/agents/design-reviewer.md` and `.codex/skills/workflow-design-reviewer/SKILL.md` in sync).
 
 #### Three execution paths
 
@@ -2188,6 +2622,26 @@ After the agent posts its PR comment, parse the verdict from the comment header 
 | `Approved`       | Proceed normally to "Reviewer dispatch map"                                                                          |
 | `Needs Revision` | Treat as a review finding. Do not advance to `ready-for-human-review` until the issues are resolved or explicitly accepted (BR-5) |
 | `Skipped`        | Development server was unreachable; log the skip and continue without blocking (BR-4)                                             |
+| `Blocked` | Treat as a review finding. Do not advance to `ready-for-human-review` until a later design review is `Approved` or a human explicitly accepts it (BR-5). The runner never changes a Blocked verdict and never accepts one itself. |
+
+In an opted-in repository ([Declared states](#declared-states-opted-in-repositories)):
+
+- A later `Skipped` does not clear an earlier `Blocked` or `Needs Revision`,
+  because it compared nothing. The latest `## Design Review Summary` comment
+  on the PR whose verdict is not `Skipped` decides the hold; with none,
+  nothing is held.
+- A surface that returns `No review` posts no comment and does not clear an
+  earlier `Blocked` or `Needs Revision`: the same latest non-`Skipped`
+  comment still decides the hold. With no hold, the runner continues as in
+  Path A.
+- When that comment is `Blocked`, the runner does not release the hold by
+  itself: it stops and waits for a human. No acceptance comment or
+  machine-readable marker is defined, and the runner never writes or infers
+  an acceptance.
+- A verdict line that is missing, or names none of `Approved`,
+  `Needs Revision`, `Skipped` and `Blocked`, holds readiness. The runner
+  invokes the surface once more; a second unparseable result escalates to a
+  human.
 
 **Path C — Frontend changes detected, provider unavailable (Use Case 3):**
 
@@ -2264,7 +2718,7 @@ Before running any reviewers, classify the PR branch to determine which executio
 
 ### Multi-reviewer execution rules
 
-Run the selected Reachable internal reviewers **sequentially** in configured order (including an eligible explicit fallback, exactly once per pass). Each reviewer runs against `REVIEW.md`. Native reviewers may apply deterministic fixes and commit + push through their stage protocol. Cross-runner CLI reviewers remain read-only; the parent owns their fixes, commits, pushes, and required review reruns.
+Run the selected Reachable internal reviewers **sequentially** in configured order (including an eligible explicit fallback, exactly once per pass). Each reviewer runs against `REVIEW.md`. Native reviewers may apply deterministic fixes and commit + push through their stage protocol. Cross-runner CLI reviewers remain read-only; the parent owns their fixes, commits, pushes, and required review reruns. Whoever pushes a fix to an open implementation PR adds its Model Used entry with `model-used-section.py add` ([Model Used entry after pushing to an open implementation PR](#model-used-entry-after-pushing-to-an-open-implementation-pr)).
 
 Initialize `internal_review_cycle = 0` at the start of Step 7a. Increment each time the full Pass 1 → Pass 2 cycle is restarted (for implementation PRs) or the full reviewer list is restarted (for non-implementation PRs). Escalate to human when `internal_review_cycle` reaches `max_internal_review_cycles` (default: 5).
 
@@ -2758,7 +3212,7 @@ Interpret the result as follows:
 | `clean`                                 | Summary comment posted automatically by the script. If `ADVISORY_LABELS` is non-empty, document a disposition for each advisory finding and update the summary comment before proceeding — see "Advisory finding dispositions" in `93-automated-reviewer-loop-protocol.md`. Then continue to Step 7b (implementation PRs) → Step 8 → **Step 8a** (which contains the mandatory GraphQL `reviewThreads` pre-Check-4 gate). **Do NOT apply `ready-for-human-review` directly from this step** — `clean` from the script only means no blocking inline comments or `CHANGES_REQUESTED` reviews were found; it does NOT mean all review threads are resolved. The GraphQL check in Step 8a is the authoritative gate. |
 | `skipped`                               | Continue to Step 7b (implementation PRs) then Step 8 (no summary comment posted — Step 8c skips the check)                                                                                                                                                                                                                                                                                 |
 | `needs_fixes` with `REASON=head_moved_during_run` | The PR head changed while the reviewers ran, so the clean verdict describes a commit the PR has left. Nothing to fix and no fixer to dispatch: run Step 7 again for the current HEAD. Does not count toward `cycle`.                                                                                                                                                                           |
-| `needs_fixes` and `cycle < max_cycles`  | Summary comment posted or updated automatically by the script. Increment `cycle`, dispatch the matching fixer agent, wait for a push, then run Step 7 again                                                                                                                                                                                                                                |
+| `needs_fixes` and `cycle < max_cycles`  | Summary comment posted or updated automatically by the script. Increment `cycle`, dispatch the matching fixer agent, wait for a push (the fixer adds its entry with `model-used-section.py add`, see [Model Used entry](#model-used-entry-after-pushing-to-an-open-implementation-pr)), then run Step 7 again                                                                                                                                                                                                                        |
 | `needs_fixes` and `cycle >= max_cycles` | Summary comment posted or updated automatically by the script. Escalate to human                                                                                                                                                                                                                                                                                                          |
 | `needs_rerun` (exit code 3)             | (Reserved — not currently emitted.) Treat as `escalate` if encountered unexpectedly.                                                                                                                                                                                                                                                                                                      |
 | `waiting_on_reviewer` (exit code 4) with `NO_VERDICT_REWAIT=available` | No verdict yet (#1789): a reviewer's wait budget ran out with no verdict and no failure evidence. Re-run Step 7 **once, immediately**, with the same `PR_REVIEW_LOOP_RUN_ID`. Do not dispatch a fixer, do not increment `cycle`, and do not apply a readiness label. The re-run adopts the request the first run recorded and posts no duplicate review request. |
@@ -2850,7 +3304,9 @@ Before dispatching a fixer sub-agent, check whether ALL blocking findings are **
    are complete. Do not push after each individual fix or checkpoint commit.
    Use descriptive commit messages for the final local commit sequence.
    _(Push before resolving threads — if push fails, threads must not be falsely
-   marked resolved.)_
+   marked resolved.)_ After the push on an implementation PR, add this
+   runner's Model Used entry with `model-used-section.py add`
+   ([Model Used entry after pushing to an open implementation PR](#model-used-entry-after-pushing-to-an-open-implementation-pr)).
 4. Reply to each finding's review thread with the fix description and commit SHA.
 5. Resolve each addressed thread via the GraphQL `resolveReviewThread` mutation.
 6. **Increment `cycle`** (the same counter used in the sub-agent loop). Inline fix retries are bounded by `max_cycles` exactly like sub-agent retries — the inline path is a faster lane, not an unbounded one.
@@ -2899,6 +3355,11 @@ When dispatching a fixer agent, include the following explicit instruction:
 > 4. **Push once after all addressable fixes** — push only after all addressable
 >    fixes for the current reviewer-loop cycle are complete. Do not push after
 >    each individual fix or checkpoint commit.
+> 5. **Record your model** — on an implementation PR, right after the push, add
+>    your own Model Used entry with `model-used-section.py add --pr <n>
+>    --expected-branch <branch>` (stage `Review fix` or `CI fix`), choosing the
+>    values per `docs/workflow/development-workflow/model-used-section.md`.
+>    A non-zero exit is reported, never a reason to stop.
 >
 > Findings that cannot be addressed in this dispatch (e.g. require a human decision, are out of scope, or are genuinely contradictory) should be noted and left for human review. Do not skip a push just because one finding is unresolvable — push the rest.
 
@@ -3013,9 +3474,11 @@ Skip this step entirely for spec and plan PRs, and for graduation PRs (`develop-
 
 After applying the label, **verify it was applied successfully** before proceeding to Step 8:
 
+<!-- workflow-shell-contract: bash-zsh -->
 ```bash
 # Verify ready-for-regression label is present (implementation PRs only):
-gh pr view <pr_number> --json labels --jq '.labels[].name' | grep -q "^ready-for-regression$" && echo "✅ Step 7b complete: ready-for-regression label verified"
+labels=$(gh pr view <pr_number> --json labels --jq '.labels[].name')
+grep -qx 'ready-for-regression' <<<"$labels" && echo "✅ Step 7b complete: ready-for-regression label verified"
 ```
 
 If the verification fails (label not present), do not proceed to Step 8. Re-run `apply-readiness-labels.sh` (never `gh pr edit --add-label` directly — issue #1408) and verify again. This confirmation is required — Step 8a will block on a missing label and force a CI loop re-run, wasting cycles.
@@ -3137,7 +3600,7 @@ Interpret the result as follows:
 | Result    | Action                                                                                                         |
 | --------- | -------------------------------------------------------------------------------------------------------------- |
 | `green`   | Proceed to Step 8a (label readiness checklist) → Step 8b (tracker status) → Step 8c (independent verification) |
-| `red`     | Apply `needs-fixes`, dispatch the matching fixer agent, wait for a push, then return to Step 7                 |
+| `red`     | Apply `needs-fixes`, dispatch the matching fixer agent, wait for a push (the fixer adds its `CI fix` entry with `model-used-section.py add`, see [Model Used entry](#model-used-entry-after-pushing-to-an-open-implementation-pr)), then return to Step 7 |
 | `timeout` | Escalate to human; do not apply `ready-for-human-review`                                                       |
 
 ---
@@ -3652,13 +4115,13 @@ if [ "${COMPLEX_GATE_MATRIX_REQUIRED:-false}" = "true" ]; then
     echo "ERROR: Cannot verify complex workflow decision-gate matrix evidence - gh pr view failed."
     exit 11
   fi
-  if ! printf '%s\n' "$PR_BODY" |
-    grep -Eiq 'consistency matrix|gate inputs|allowed outcomes|required next actions|mirror surfaces'; then
+  if ! grep -Eiq 'consistency matrix|gate inputs|allowed outcomes|required next actions|mirror surfaces' \
+    <<<"$PR_BODY"; then
     echo "ERROR: Complex workflow decision-gate matrix evidence is missing from the PR body."
     gh pr edit "$PR_NUMBER" --add-label "needs-fixes"
     exit 11
   fi
-  if printf '%s\n' "$PR_BODY" | grep -Eiq 'complex workflow decision-gate matrix:[ [:space:]]*not applicable|complex gate matrix[ [:space:]-]+not applicable'; then
+  if grep -Eiq 'complex workflow decision-gate matrix:[ [:space:]]*not applicable|complex gate matrix[ [:space:]-]+not applicable' <<<"$PR_BODY"; then
     echo "ERROR: Complex workflow decision-gate matrix was required, but the PR body says not applicable."
     gh pr edit "$PR_NUMBER" --add-label "needs-fixes"
     exit 11
@@ -3924,7 +4387,7 @@ a wait of its own (issue #1574).
   - If `PR is still a draft` (exit 1): Return to the ready-transition preflight; do not convert manually
   - If `missing ready-for-regression` on implementation PR (exit 2 from Check 2): The label has been applied by Check 2. **Do not continue to Check 3/4.** Re-run `pr-ci-loop.sh` (Step 8) first to wait for the e2e/regression workflow triggered by the label. Only re-enter Step 8a after CI is green again. This ensures the e2e/regression check completes before the PR is marked ready.
   - If `ready-for-regression not verified` on implementation PR (exit 3 from pre-Check-4 gate): Step 7b was not completed. Apply the label via Step 7b, run Step 8 (CI loop), and re-enter Step 8a from the beginning. This gate is a hard block — `ready-for-human-review` cannot be applied until `ready-for-regression` is verified present.
-  - If `unresolved review threads found` (exit 4 from GraphQL pre-Check-4 gate): The GraphQL query returned unresolved bot-authored review threads. Address the findings, push fixes, and re-enter Step 8a from the beginning. This gate is a hard block — `ready-for-human-review` cannot be applied until the GraphQL query confirms all threads are resolved. **Do not rely on self-tracked thread state** — the GraphQL query is the authoritative check.
+  - If `unresolved review threads found` (exit 4 from GraphQL pre-Check-4 gate): The GraphQL query returned unresolved bot-authored review threads. Address the findings, push fixes (adding the Model Used entry with `model-used-section.py add`, see [Model Used entry](#model-used-entry-after-pushing-to-an-open-implementation-pr)), and re-enter Step 8a from the beginning. This gate is a hard block — `ready-for-human-review` cannot be applied until the GraphQL query confirms all threads are resolved. **Do not rely on self-tracked thread state** — the GraphQL query is the authoritative check.
   - If `late-arriving review threads detected` (exit 6 from Step 8a.1 re-check): Unresolved review threads were discovered after the pre-Check-4 gate — a platform posted after the loop's verdict. Remove `ready-for-human-review`, add `needs-fixes`, and return to Step 7a.
   - If `reviewer-loop verdict not settled` (exit 12 from Check 0.6 / 0.6b): the latest Step 7 output is not in this environment, the loop's recheck was suppressed (`SKIP_POST_CLEAN_RECHECK`, `--compare`), the platform never submitted a review for this HEAD (`POST_CLEAN_NO_SUBMITTED_REVIEW=1`), the settle window ran out while the platform was still active (`POST_CLEAN_SETTLE_TIMEOUT=1`), the verdict describes a head the PR has moved past (`POST_CLEAN_HEAD_SHA` differs from the live head), `LOCAL_AI_CONFIGURED` was not carried forward, or `LOCAL_AI_HEAD_CURRENT` is not exactly `1` when `local-ai-reviewer` is configured. Do not apply `ready-for-human-review`. Re-run Step 7 for the current HEAD, export its `POST_CLEAN_*` and `LOCAL_AI_*` fields, and re-enter Step 8a from the beginning. If a second consecutive run reports `POST_CLEAN_SETTLE_TIMEOUT=1`, escalate to the human with reason `settle_never_quiet` rather than re-running again.
   - If `reviewer-loop summary missing or non-clean` (exit 7 from Check 0.5): The latest automated reviewer-loop summary comment is absent or its `Result:` line is not `clean`/`skipped`. Do not apply `ready-for-human-review`. For `RESULT=escalate`, `pending_timeout`, `timeout`, `needs_fixes`, or any other non-clean terminal result, escalate or re-enter Step 7 according to the reviewer-loop result.
@@ -4102,7 +4565,7 @@ When a human requests changes on a PR:
 1. Remove `ready-for-human-review`
 2. Add `needs-fixes`
 3. Address the feedback
-4. Push fixes
+4. Push fixes; on an implementation PR, add your Model Used entry with `model-used-section.py add` ([Model Used entry after pushing to an open implementation PR](#model-used-entry-after-pushing-to-an-open-implementation-pr))
 5. For spec and plan PRs, verify the PR description still contains a current `Document Quality Gate` log
 6. Run Step 7a (internal review gate) — all internal reviewers must approve before proceeding
 7. Run Step 7 (external automated reviewers)

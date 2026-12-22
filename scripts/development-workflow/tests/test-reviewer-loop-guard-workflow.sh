@@ -125,7 +125,7 @@ run_test "fork_head_guard_present" "yes" "$(contains 'HEAD_REPO" != "$REPO')"
 run_test "fork_head_skip_no_mutation" "yes" "$(contains "skipping privileged PR policy mutation")"
 run_test "out_of_scope_success_preserved" "yes" "$(contains "Not an implementation branch; guard skipped.")"
 run_test "status_context_preserved" "yes" "$(contains 'Reviewer-loop completion guard (#${PR_NUMBER})')"
-run_test "in_scope_prefixes_preserved" "yes" "$(contains "IN_SCOPE_PREFIXES: \"feature/ fix/ refactor/ hotfix/\"")"
+run_test "in_scope_prefixes_preserved" "yes" "$(contains "IN_SCOPE_PREFIXES: \"feature/ feat/ fix/ refactor/ hotfix/\"")"
 run_test "branch_scope_helper_present" "yes" "$(contains "branch_is_in_scope()")"
 
 run_test "regression_label_constant_preserved" "yes" "$(contains "LABEL_NAME=\"ready-for-regression\"")"

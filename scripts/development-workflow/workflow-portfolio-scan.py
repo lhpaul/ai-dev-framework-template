@@ -33,6 +33,9 @@ P, Q = 2, 21
 # Same routine-tier ordering as workflow-batch-overlap.sh's PRIORITY_RANK.
 PRIORITY_RANK = {'urgent': 0, 'high': 1, 'normal': 2, 'medium': 2, 'low': 3}
 
+# feat/ is the alias of feature/ for branches that already exist (#2146).
+IMPLEMENTATION_PREFIXES = ('feature/', 'feat/', 'fix/', 'refactor/', 'hotfix/')
+
 
 class EvidenceIncomplete(ReadError):
     """A successfully read item cannot advance until bounded reconciliation."""
@@ -63,7 +66,7 @@ def dependency_references(text, slug_ids=None):
         return re.sub(r'^(?:[-*]|[0-9]+[.)])\s+', '', member.strip()).strip('[]`').strip()
 
     def absence_explanation(member):
-        return re.match(r'(?i)^none(?:\.\s+\S|\s+\(|\s+[—–]\s*\S|\s+(?:beyond|blocking|for|outstanding)\b|\s+that\s+block\b)', member)
+        return re.match(r'(?i)^none(?:\.\s+\S|\s+\(|\s+[—–]\s*\S|\s+(?:beyond|blocking|for|outstanding)\b|\s+open(?:\.(?:\s|$)|$)|\s+that\s+block\b)', member)
 
     def atomic(member):
         clean = normalized(member)
@@ -71,7 +74,7 @@ def dependency_references(text, slug_ids=None):
         # known slugs and explicit kebab/branch identifiers do; unknown members
         # adjoining those identifiers still pass through the fail-closed parser.
         return (clean in (slug_ids or {}) or
-                re.fullmatch(r'(?:#[1-9][0-9]*(?:\s*\([^\n]*\))?|(?:feature|fix|refactor|hotfix)/[A-Za-z0-9_-]+|[A-Za-z0-9_]+(?:-[A-Za-z0-9_]+)+)', clean))
+                re.fullmatch(r'(?:#[1-9][0-9]*(?:\s*\([^\n]*\))?|(?:feature|feat|fix|refactor|hotfix)/[A-Za-z0-9_-]+|[A-Za-z0-9_]+(?:-[A-Za-z0-9_]+)+)', clean))
 
     def member_parts(member):
         # Share the same list grammar across continuation detection and final
@@ -90,7 +93,7 @@ def dependency_references(text, slug_ids=None):
     def standalone_member(line):
         clean = normalized(line)
         return (re.fullmatch(r'#[1-9][0-9]*(?:\s*\([^\n]*\))?', clean)
-                or re.fullmatch(r'(?:feature|fix|refactor|hotfix)/[A-Za-z0-9_-]+|[A-Za-z0-9_]+(?:-[A-Za-z0-9_]+)+', clean)
+                or re.fullmatch(r'(?:feature|feat|fix|refactor|hotfix)/[A-Za-z0-9_-]+|[A-Za-z0-9_]+(?:-[A-Za-z0-9_]+)+', clean)
                 or clean in (slug_ids or {}))
 
     sources = []
@@ -152,11 +155,14 @@ def dependency_references(text, slug_ids=None):
                 part = normalized(re.sub(r'(?i)(?:,|\band)\s*$', '', part.strip()))
                 if not part or re.fullmatch(r'(?i)none\.?', part) or absence_explanation(part):
                     continue
-                found = re.findall(r'#([1-9][0-9]*)\b', part)
+                # owner/repo#N names another repository's issue, never a local
+                # one; a member that is only such a ref stays unresolved.
+                local = re.sub(r'\b[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+#[0-9]+\b', ' ', part)
+                found = re.findall(r'#([1-9][0-9]*)\b', local)
                 if found:
                     references.update(int(n) for n in found)
                     continue
-                slug = re.sub(r'^(?:feature|fix|refactor|hotfix)/', '', part)
+                slug = re.sub(r'^(?:feature|feat|fix|refactor|hotfix)/', '', part)
                 if slug not in (slug_ids or {}):
                     raise EvidenceIncomplete('Unresolved dependency declaration')
                 references.add(slug_ids[slug])
@@ -229,7 +235,7 @@ def rate_limited(error):
 
 
 def issue_number(branch):
-    match = re.match(r'^(?:spec|implementation-plan|feature|fix|refactor|hotfix)/(?:[A-Z][A-Z0-9]*-)?([1-9][0-9]*)(?:-|$)', branch)
+    match = re.match(r'^(?:spec|implementation-plan|feature|feat|fix|refactor|hotfix)/(?:[A-Z][A-Z0-9]*-)?([1-9][0-9]*)(?:-|$)', branch)
     return int(match[1]) if match else None
 
 
@@ -254,14 +260,46 @@ def artifact_directory(root, value):
     return directory
 
 
+def is_framework_template(remote):
+    """Mirrors workflow-lib's workflow_repo_is_framework_template."""
+    match = re.fullmatch(r'(?:([A-Za-z+]+)://(?:[^/@]*@)?([^/:]+)(?::[0-9]+)?/|(?:[^/@:]*@)?([^/:]+):)'
+                         r'(?i:lhpaul/ai-dev-framework-template)', remote)
+    if not match:
+        return False
+    scheme, host = match[1], match[2] or match[3]
+    github = ('github.com', 'ssh.github.com')
+    if host.lower() in github:
+        return True
+    if scheme not in (None, 'ssh', 'git+ssh'):
+        return False
+    try:
+        config = subprocess.run(['ssh', '-G', '--', host], text=True, capture_output=True).stdout
+    except OSError:
+        return False
+    return any(line in (f'hostname {name}' for name in github) for line in config.splitlines())
+
+
+def inherited_folder_names(root):
+    """Template development folders, ignored outside the template (#2308)."""
+    listing = SCRIPT_DIR / 'template-development-folders.txt'
+    if not listing.is_file():
+        return set()
+    remote = subprocess.run(['git', 'config', '--get', 'remote.origin.url'], cwd=root, text=True,
+                            capture_output=True).stdout.strip().rstrip('/').removesuffix('.git')
+    if is_framework_template(remote):
+        return set()
+    return {line for line in listing.read_text().splitlines() if line and not line.startswith('#')}
+
+
 def current_local_evidence(root):
     folders = {}
+    inherited = inherited_folder_names(root)
     base = root / 'docs/specs/developments'
     if not base.resolve().is_relative_to(root.resolve()):
         raise ReadError('Development artifact root is outside approved scope')
     if base.is_dir():
         for folder in sorted(base.iterdir()):
-            if not folder.is_dir():
+            if not folder.is_dir() or folder.name in inherited:
                 continue
             artifact_directory(root, str(folder.relative_to(root)))
             # Match workflow-lib's extract_github_issue_number: document first,
@@ -279,7 +317,10 @@ def current_local_evidence(root):
                     continue
                 number = int(match[1])
             if number in folders:
-                raise ReadError(f'Duplicate development folders for #{number}')
+                # Holds that one item (complete_record), not the whole scan.
+                folders[number].setdefault('duplicates', [folders[number]['development_path']]).append(
+                    str(folder.relative_to(root)))
+                continue
             folders[number] = {'development_path': str(folder.relative_to(root)),
                                'spec': any(folder.glob('1_*_specs.md')) or any(folder.glob('1_*_specs.doc.md')),
                                'plan': any(folder.glob('2_*_implementation-plan.md')) or any(folder.glob('2_*_implementation-plan.doc.md'))}
@@ -375,6 +416,8 @@ def complete_record(client, repo, issue, card, folders, branches, prs, root):
     except (ValueError, TypeError):
         raise EvidenceIncomplete('Incomplete Due date/creation evidence')
     folder = folders.get(number, {})
+    if 'duplicates' in folder:
+        raise EvidenceIncomplete(f'Duplicate development folders for #{number}: ' + ', '.join(folder['duplicates']))
     current_prs = [complete_pr(client, repo, pr, number) for pr in prs if issue_number((pr.get('head') or {}).get('ref', '')) == number]
     body = issue.get('body') or ''
     if not isinstance(body, str):
@@ -402,13 +445,13 @@ def complete_record(client, repo, issue, card, folders, branches, prs, root):
               'branches': branches.get(number, []), 'prs': current_prs, 'dependencies': dependencies,
               'inFlight': bool(folder or branches.get(number) or current_prs), 'dependencyStates': dependency_states}
     # Bounded REST lookup for the expected active implementation branch only.
-    if folder.get('plan') and not current_prs and not any(branch.startswith(('feature/', 'fix/', 'refactor/', 'hotfix/')) for branch in record['branches']):
+    if folder.get('plan') and not current_prs and not any(branch.startswith(IMPLEMENTATION_PREFIXES) for branch in record['branches']):
         slug = re.sub(r'^\d{14}_', '', Path(folder['development_path']).name)
         prefix = 'feature' if folder.get('spec') else 'refactor'
         record['implementationMerged'] = False
         # Preserve the canonical feature/refactor head, and reconcile exact
         # fix/hotfix heads too for plan-backed bug work. No portfolio sweep.
-        for branch_prefix in (prefix, 'fix', 'hotfix'):
+        for branch_prefix in (prefix, *(('feat',) if prefix == 'feature' else ()), 'fix', 'hotfix'):
             expected_head = f'{branch_prefix}/{slug}'
             closed = client.rest(f'repos/{repo}/pulls?state=closed&head={repo.split("/")[0]}:{expected_head}&per_page=100', paginate=True)
             if any(not isinstance(pr, dict) or not isinstance(pr.get('head'), dict) or pr['head'].get('ref') != expected_head or 'merged_at' not in pr or (pr['merged_at'] is not None and not isinstance(pr['merged_at'], str)) for pr in closed):
@@ -435,12 +478,12 @@ def classify(record, snapshot):
         if 'ready-for-human-review' in pr['labels']:
             return 'INFORMATIONAL', 'wait-human-review', 'Current PR awaits human/delegated gate'
         return 'ACTIONABLE RESUME', 'resume-fix-loop' if 'needs-fixes' in pr['labels'] else 'resolve-pr-readiness', 'Current PR can resume bounded review'
-    expected_prefixes = ('spec/',) if status in ('Writing Spec', 'Spec in Review') else ('implementation-plan/',) if status in ('Writing Plan', 'Plan in Review') else ('feature/', 'fix/', 'refactor/', 'hotfix/') if status in ('In Development', 'Development in Review', 'Plan Ready') else ()
+    expected_prefixes = ('spec/',) if status in ('Writing Spec', 'Spec in Review') else ('implementation-plan/',) if status in ('Writing Plan', 'Plan in Review') else IMPLEMENTATION_PREFIXES if status in ('In Development', 'Development in Review', 'Plan Ready') else ()
     if status == 'Backlog':
         if record.get('plan'):
-            expected_prefixes = ('feature/', 'fix/', 'refactor/', 'hotfix/')
+            expected_prefixes = IMPLEMENTATION_PREFIXES
         elif not record.get('spec'):
-            expected_prefixes = ('spec/', 'implementation-plan/', 'feature/', 'fix/', 'refactor/', 'hotfix/')
+            expected_prefixes = ('spec/', 'implementation-plan/', *IMPLEMENTATION_PREFIXES)
     active_branches = [branch for branch in record['branches'] if branch.startswith(expected_prefixes)]
     if active_branches:
         prefix = active_branches[0].split('/')[0]
@@ -504,16 +547,15 @@ def snapshot_read(path, root):
             raise ReadError('Incomplete scan branch/dependency evidence')
         for pr in record['prs']:
             validate_pr_evidence(pr, record['number'])
-        if record.get('plan') and not record['prs'] and not any(branch.startswith(('feature/', 'fix/', 'refactor/', 'hotfix/')) for branch in record['branches']) and 'implementationMerged' not in record:
+        if record.get('plan') and not record['prs'] and not any(branch.startswith(IMPLEMENTATION_PREFIXES) for branch in record['branches']) and 'implementationMerged' not in record:
             raise ReadError('Incomplete merged implementation evidence')
         seen.add(record['number'])
     return data
 
 
 def branch_identity(record):
-    implementation = ('feature/', 'fix/', 'refactor/', 'hotfix/')
     branches = [pr['branch'] for pr in record['prs'] if isinstance(pr.get('branch'), str)] + record['branches']
-    return next((branch for branch in branches if branch.startswith(implementation)), str(record['number']))
+    return next((branch for branch in branches if branch.startswith(IMPLEMENTATION_PREFIXES)), str(record['number']))
 
 
 def portfolio_sort_key(record, today):
@@ -530,7 +572,7 @@ def portfolio_sort_key(record, today):
 def implementation_candidate(row, record):
     if row['action'] in ('implement', 'resolve-development-pr', 'run-code-review-and-open-pr'):
         return True
-    return row['action'] in ('resume-fix-loop', 'resolve-pr-readiness') and branch_identity(record).startswith(('feature/', 'fix/', 'refactor/', 'hotfix/'))
+    return row['action'] in ('resume-fix-loop', 'resolve-pr-readiness') and branch_identity(record).startswith(IMPLEMENTATION_PREFIXES)
 
 
 def batch_safety(output, records):
@@ -583,10 +625,9 @@ def snapshot_routing(record, action, root, selected):
     # canonical ownership classifier, without fetching another repository.
     if action in ('write-spec', 'write-plan', 'run-spec-review-and-open-pr', 'run-plan-review-and-open-pr'):
         return None
-    implementation = ('feature/', 'fix/', 'refactor/', 'hotfix/')
     resume_branch = record['prs'][0]['branch'] if record['prs'] else branch_identity(record)
     applicable = action in ('implement', 'run-code-review-and-open-pr', 'resolve-development-pr') or (
-        action in ('resume-fix-loop', 'resolve-pr-readiness', 'wait-human-review') and resume_branch.startswith(implementation))
+        action in ('resume-fix-loop', 'resolve-pr-readiness', 'wait-human-review') and resume_branch.startswith(IMPLEMENTATION_PREFIXES))
     if not applicable:
         return None
     config = configuration(root)

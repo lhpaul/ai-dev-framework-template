@@ -27,7 +27,7 @@ CRITICAL_COMMANDS = re.compile(r"\b(?:gh|git|curl|haystack)\b")
 ASSIGNMENT_MASKING = re.compile(
     r"^\s*(?:local|declare|export)\s+[A-Za-z_][A-Za-z0-9_]*=\$\("
 )
-GREP_PREFIXES = ("fix/", "feature/", "refactor/", "hotfix/")
+GREP_PREFIXES = ("fix/", "feature/", "feat/", "refactor/", "hotfix/")
 
 
 @dataclass

@@ -74,6 +74,19 @@ The JSON output includes:
 - `policyRecommendation.confirmationSummary` — operator-facing summary lines for
   resolved scope, effective policy, field sources, checkpoints, copy-paste
   equivalent, read-only guarantee, and the Protocol 91 invocation binding.
+- `policyRecommendation.expectedRisk` — item scope only (`/run-item`): the
+  advisory expected merge risk (#1449) as data, with `advisory: true`,
+  `outcome` (`within_max_risk`, `exceeds_max_risk`, `unknown`,
+  `not_compared`), `outcomeLabel`, `level`, `reasonCode`, `reason`, the
+  evidence fields (`evidenceReasonCode`, `evidenceReasonDetail`,
+  `evidenceMoved`, `evidenceReason`), `source` (`kind`, `text`, `number`,
+  `sha`, `name`, `path`), `ceiling` (`value`, `source`, `text`),
+  `maxRiskLine`, `delegatedMerge`, `contributingPaths`,
+  `contributingPathsMore`, `mapPointer`, `floorNote` and `lowCeilingHint`.
+- `policyRecommendation.confirmationSummary.expectedRiskLines` — item scope
+  only: the plain-text lines of the "Expected merge risk" section, which the
+  text output prints between the effective policy and the human checkpoints.
+  `--epic` and `--items` output has neither field.
 
 ---
 
@@ -133,6 +146,34 @@ applies only in a Cursor environment; other runners are unaffected.
    branches fall back to `develop` with a warning. In workflow-hub mode, product
    implementation base validation is deferred until the product repository is
    selected.
+9. **Expected merge risk (advisory, `/run-item` only)** — for item scope, the
+   summary adds an "Expected merge risk" section after "Effective policy". The
+   prelude predicts the risk of the item's implementation change from the first
+   evidence that applies: the single open implementation pull request (its
+   changed files at its current head), else the single implementation branch
+   with commits ahead of its base (after merged implementation pull requests,
+   only follow-up branches ahead of the latest merge point), else the
+   implementation plan (open plan pull request first, then the local plan;
+   labeled "prediction"). It classifies those paths with the delegated merge
+   gate's own rules (built-in categories, the project path risk map, and high
+   floors) and compares the result with the implementation merge ceiling: the
+   `--max-risk` flag when given, otherwise
+   `guardrails.stages.implementation.max_merge_risk`. The outcome is "Within max
+   risk", "Exceeds max risk" (naming the flag or guardrail that would raise the
+   ceiling), "Unknown" with one reason, or "Not compared" (delegated merge off,
+   or the implementation change is already merged). The lookup is read-only: it
+   never fetches or updates local refs, and every external call shares a
+   deadline of `min(30, budget / 3, budget - elapsed - 5)` seconds of the
+   prelude budget; a lookup that runs out reports "evidence lookup timed out".
+   In `workflow_hub` mode the prelude selects no product repository, so the
+   reason is "product repository not resolved". The section is advisory: it
+   never changes `requiresConfirmation`, the confirmation reason, the effective
+   policy, the copy-paste equivalent or the invocation binding, never pauses
+   the run, and never makes the prelude fail. Gate 5 classifies the real change
+   at merge time and stays authoritative; confirming the summary does not waive
+   a Gate 5 risk stop. To keep ordinary product files from defaulting to
+   `medium`, see
+   [Mapping product paths to low](guardrails.md#mapping-product-paths-to-low).
 
 ---
 

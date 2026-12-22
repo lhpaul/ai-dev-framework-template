@@ -4,6 +4,10 @@
 # covers: scripts/development-workflow/run-epic-scope-resolver.sh
 # covers: scripts/development-workflow/workflow-lib.sh
 # covers: scripts/development-workflow/tests/test-bounded-prelude-performance.py
+# covers: scripts/development-workflow/run-epic-risk-classifier.sh
+# covers: scripts/development-workflow/workflow-risk-paths.py
+# covers: docs/workflow/development-workflow/guardrails.md docs/workflow/development-workflow/guardrails-enforcement.md
+# covers: docs/workflow/development-workflow/bounded-run-prelude.md docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md
 
 set -euo pipefail
 
@@ -289,6 +293,253 @@ if [ "$reserved_label_count" -eq 0 ]; then
 else
   echo "FAIL: no_jq_reserved_label_bindings - found $reserved_label_count bindings"; fail=$((fail + 1))
 fi
+
+# ---------------------------------------------------------------------------
+# #1449 T3: expected merge risk decision (D7) and its inputs, extracted from
+# the prelude and table-tested (same awk extraction as guardrails_scope_max_risk).
+# ---------------------------------------------------------------------------
+extract_prelude_function() {
+  awk -v name="$1" '$0 ~ "^" name "\\(\\) \\{" { in_func = 1 } in_func { print } in_func && /^}/ { exit }' "$PRELUDE"
+}
+ER_SECTION_FN="$(extract_prelude_function expected_risk_section)"
+ER_INPUTS_FN="$(extract_prelude_function expected_risk_inputs)"
+run_test "er_section_function_extracted" "true" "$([ -n "$ER_SECTION_FN" ] && [ -n "$ER_INPUTS_FN" ] && echo true || echo false)"
+
+er_section() {
+  bash -c "$ER_SECTION_FN"$'\nexpected_risk_section "$1"' -- "$1"
+}
+
+POINTER="docs/workflow/development-workflow/guardrails.md#mapping-product-paths-to-low"
+SHA="abcdef1234567890abcdef1234567890abcdef12"
+
+# er_input <evidence-json> <classification-json|null> <delegated> <ceiling> <ceiling-source> <max-risk-line> <flag-given>
+er_input() {
+  jq -nc --argjson ev "$1" --argjson cls "$2" --argjson delegated "$3" --arg ceiling "$4" \
+    --arg source "$5" --arg line "$6" --argjson flag "$7" \
+    '{evidence: $ev, classification: $cls, delegatedMerge: $delegated,
+      ceiling: {value: $ceiling, source: $source}, maxRiskLine: $line, maxRiskFlagGiven: $flag}'
+}
+ev_unknown() {
+  jq -nc --arg code "$1" --arg detail "${2:-}" --argjson moved "${3:-false}" \
+    '{status: "unknown", reasonCode: $code, reasonDetail: (if $detail == "" then null else $detail end),
+      moved: $moved, source: {kind: "none"}, paths: []}'
+}
+EV_PR="$(jq -nc --arg sha "$SHA" '{status: "selected", reasonCode: null, reasonDetail: null, moved: false,
+  source: {kind: "pull_request", number: 12, sha: $sha, name: null, path: null}, paths: ["x"]}')"
+EV_BRANCH="$(jq -nc --arg sha "$SHA" '{status: "selected", reasonCode: null, reasonDetail: null, moved: false,
+  source: {kind: "branch", number: null, sha: $sha, name: "fix/12-x", path: null}, paths: ["x"]}')"
+EV_PLAN="$(jq -nc '{status: "selected", reasonCode: null, reasonDetail: null, moved: false,
+  source: {kind: "plan", number: null, sha: null, name: null, path: "docs/specs/developments/f/2_x_implementation-plan.md"}, paths: ["x"]}')"
+EV_MERGED='{"status":"already_merged","reasonCode":"already_merged","reasonDetail":null,"moved":false,"source":{"kind":"none"},"paths":[]}'
+cls_file() { # <path> <risk> <reason> <floor>
+  jq -nc --arg path "$1" --arg risk "$2" --arg reason "$3" --argjson floor "$4" \
+    '{path: $path, risk: $risk, reasons: [$reason], floor: $floor}'
+}
+cls_of() { # <risk> <file-json>...
+  local risk="$1"
+  shift
+  jq -nc --arg risk "$risk" '{risk: $risk, files: $ARGS.positional}' --jsonargs "$@"
+}
+F_UNCAT="$(cls_file apps/main.py medium "uncategorized implementation file: apps/main.py" false)"
+F_AUTH="$(jq -nc '{path: "auth/x.py", risk: "high", reasons: ["project risk path rule **: Low: auth/x.py", "sensitive or broad file category: auth/x.py"], floor: true}')"
+F_SCRIPT="$(cls_file scripts/development-workflow/x.sh medium "workflow script or harness change: scripts/development-workflow/x.sh" false)"
+F_TESTWF="$(cls_file .github/workflows/test-unit.yml medium "test or lint CI workflow change: .github/workflows/test-unit.yml" false)"
+F_DOCS="$(cls_file docs/a.md low "low-risk docs or tests change: docs/a.md" false)"
+
+lines_of() { jq -r '.lines | join("\n")' <<<"$1"; }
+has_line() { grep -Fqx -- "$2" <<<"$(lines_of "$1")" && echo true || echo false; }
+has_text() { grep -Fq -- "$2" <<<"$(lines_of "$1")" && echo true || echo false; }
+
+# AC1, row 9: exceeds with a flag ceiling, mappable path, pointer.
+out="$(er_section "$(er_input "$EV_PR" "$(cls_of medium "$F_UNCAT")" true low invocation_flag low true)")"
+run_test "er_ac1_first_line" "- Expected risk: medium; evidence: open pull request #12 at abcdef1; ceiling low (invocation flag); outcome: Exceeds max risk" "$(jq -r '.lines[0]' <<<"$out")"
+run_test "er_ac1_outcome" "exceeds_max_risk" "$(jq -r '.expectedRisk.outcome' <<<"$out")"
+run_test "er_ac1_stop_sentence" "true" "$(has_text "$out" "will stop for a human at the merge gate: expected medium is above ceiling low")"
+run_test "er_ac1_flag_advice" "true" "$(has_text "$out" "re-run with --max-risk medium. Raising the ceiling widens what the runner may merge without a human.")"
+run_test "er_ac1_contributing_reason" "true" "$(has_line "$out" "  - uncategorized implementation file: apps/main.py")"
+run_test "er_ac1_pointer" "true" "$(has_text "$out" "$POINTER")"
+run_test "er_ac1_no_floor_note" "false" "$(has_text "$out" "is a floor path")"
+run_test "er_ac1_no_differs_note_with_flag" "false" "$(has_text "$out" "not the Max risk line")"
+run_test "er_advisory_true" "true" "$(jq -r '.expectedRisk.advisory' <<<"$out")"
+run_test "er_no_backticks" "false" "$(grep -Fq '`' <<<"$(lines_of "$out")" && echo true || echo false)"
+
+# AC2, row 10: within.
+out="$(er_section "$(er_input "$EV_PR" "$(cls_of medium "$F_UNCAT")" true medium invocation_flag medium true)")"
+run_test "er_ac2_outcome_label" "Within max risk" "$(jq -r '.expectedRisk.outcomeLabel' <<<"$out")"
+run_test "er_ac2_reminder" "true" "$(has_line "$out" "- The merge gate classifies the actual change at merge time; the change can still grow.")"
+run_test "er_ac2_no_exceeds_wording" "false" "$(has_text "$out" "stop for a human")"
+run_test "er_ac2_no_pointer" "false" "$(has_text "$out" "$POINTER")"
+
+# AC3 / row 8: no evidence; hint and pointer only with a low ceiling.
+out="$(er_section "$(er_input "$(ev_unknown no_evidence)" null true low invocation_flag low true)")"
+run_test "er_ac3_first_line" "- Expected risk: unknown; evidence: none; ceiling low (invocation flag); outcome: Unknown" "$(jq -r '.lines[0]' <<<"$out")"
+run_test "er_ac3_reason" "true" "$(has_line "$out" "- Reason: no implementation plan, branch or pull request yet")"
+run_test "er_ac3_low_hint" "true" "$(has_text "$out" "uncategorized files default to medium")"
+run_test "er_ac3_low_pointer" "true" "$(has_text "$out" "$POINTER")"
+run_test "er_ac3_level_null" "null" "$(jq -r '.expectedRisk.level' <<<"$out")"
+run_test "er_ac3_hint_flag" "true" "$(jq -r '.expectedRisk.lowCeilingHint' <<<"$out")"
+out="$(er_section "$(er_input "$(ev_unknown no_evidence)" null true medium invocation_flag medium true)")"
+run_test "er_ac3_medium_no_hint" "false" "$(has_text "$out" "uncategorized files default to medium")"
+run_test "er_ac3_medium_no_pointer" "false" "$(has_text "$out" "$POINTER")"
+out="$(er_section "$(er_input "$(ev_unknown plan_names_no_files)" null true low invocation_flag low true)")"
+run_test "er_row8_plan_names_no_files_reason" "true" "$(has_line "$out" "- Reason: plan does not name the files to change")"
+run_test "er_row8_plan_names_no_files_hint" "true" "$(has_text "$out" "uncategorized files default to medium")"
+
+# AC6 / row 1: delegated merge off, even at high.
+out="$(er_section "$(er_input "$EV_PR" "$(cls_of high "$F_AUTH")" false low invocation_flag low true)")"
+run_test "er_ac6_not_compared" "- Expected risk: high; evidence: open pull request #12 at abcdef1; ceiling low (invocation flag); outcome: Not compared" "$(jq -r '.lines[0]' <<<"$out")"
+run_test "er_ac6_reason" "true" "$(has_line "$out" "- Reason: a human merges in this run")"
+run_test "er_ac6_no_exceeds" "false" "$(has_text "$out" "stop for a human")"
+run_test "er_ac6_no_raise" "false" "$(has_text "$out" "--max-risk")"
+run_test "er_ac6_reason_code" "delegated_merge_off" "$(jq -r '.expectedRisk.reasonCode' <<<"$out")"
+out="$(er_section "$(er_input "$(ev_unknown product_repo_unresolved)" null false low guardrails low false)")"
+run_test "er_row1_evidence_note" "true" "$(has_line "$out" "- Evidence note: product repository not resolved")"
+run_test "er_row1_unknown_level_shown" "true" "$(has_text "$out" "- Expected risk: unknown; evidence: none")"
+run_test "er_row1_no_hint" "false" "$(has_text "$out" "uncategorized files default to medium")"
+out="$(er_section "$(er_input "$EV_MERGED" null false low invocation_flag low true)")"
+run_test "er_row1_merged_note" "true" "$(has_line "$out" "- Evidence note: implementation change already merged; no implementation merge remains")"
+
+# AC7: floors and pointer.
+out="$(er_section "$(er_input "$EV_PR" "$(cls_of high "$F_AUTH")" true medium invocation_flag medium true)")"
+run_test "er_ac7_floor_only_note" "true" "$(has_line "$out" "- auth/x.py is a floor path; the project path risk map cannot lower it.")"
+run_test "er_ac7_floor_only_no_pointer" "false" "$(has_text "$out" "$POINTER")"
+run_test "er_ac7_floor_reason_used" "true" "$(has_line "$out" "  - sensitive or broad file category: auth/x.py")"
+out="$(er_section "$(er_input "$EV_PR" "$(cls_of high "$F_UNCAT" "$F_AUTH")" true low invocation_flag low true)")"
+run_test "er_ac7_floor_mixed_note" "true" "$(has_text "$out" "auth/x.py is a floor path")"
+run_test "er_ac7_floor_mixed_no_pointer" "false" "$(has_text "$out" "$POINTER")"
+run_test "er_ac7_floor_mixed_order" "sensitive or broad file category: auth/x.py|uncategorized implementation file: apps/main.py" \
+  "$(jq -r '[.expectedRisk.contributingPaths[].reason] | join("|")' <<<"$out")"
+out="$(er_section "$(er_input "$EV_PR" "$(cls_of medium "$F_SCRIPT" "$F_DOCS")" true low invocation_flag low true)")"
+run_test "er_ac7_workflow_script_pointer" "true" "$(has_text "$out" "$POINTER")"
+run_test "er_ac7_low_path_not_contributing" "1" "$(jq -r '.expectedRisk.contributingPaths | length' <<<"$out")"
+out="$(er_section "$(er_input "$EV_PR" "$(cls_of medium "$F_TESTWF")" true low invocation_flag low true)")"
+run_test "er_ac7_test_workflow_pointer" "true" "$(has_text "$out" "$POINTER")"
+
+# AC16 and the other Unknown rows: reasons; no hint or pointer outside row 8.
+for spec in \
+  "evidence_timeout||false|evidence lookup timed out" \
+  "evidence_unavailable|pull_request|false|pull request evidence unavailable" \
+  "evidence_unavailable|branch|false|implementation branch cannot be read" \
+  "evidence_unavailable|plan|false|implementation plan cannot be read" \
+  "evidence_unavailable|internal|false|evidence could not be read" \
+  "evidence_unavailable|pull_request|true|evidence moved during lookup" \
+  "evidence_unavailable|plan|true|evidence moved during lookup" \
+  "product_repo_unresolved||false|product repository not resolved" \
+  "risk_map_invalid||false|path risk configuration cannot be read; the merge gate will stop on the same error until it is repaired" \
+  "multiple_open_prs||false|more than one open implementation pull request" \
+  "multiple_branches||false|more than one implementation branch" \
+  "empty_change||false|implementation change has no changed files yet" \
+  "unexpected_code||false|evidence could not be read"; do
+  IFS='|' read -r code detail moved reason <<<"$spec"
+  out="$(er_section "$(er_input "$(ev_unknown "$code" "$detail" "$moved")" null true low invocation_flag low true)")"
+  run_test "er_unknown_${code}_${detail}_${moved}_reason" "true" "$(has_line "$out" "- Reason: $reason")"
+  run_test "er_unknown_${code}_${detail}_${moved}_outcome" "unknown" "$(jq -r '.expectedRisk.outcome' <<<"$out")"
+  run_test "er_unknown_${code}_${detail}_${moved}_no_hint" "false" "$(has_text "$out" "uncategorized files default to medium")"
+  run_test "er_unknown_${code}_${detail}_${moved}_no_pointer" "false" "$(has_text "$out" "$POINTER")"
+  run_test "er_unknown_${code}_${detail}_${moved}_gate_reminder" "true" "$(has_line "$out" "- The merge gate will classify the actual change.")"
+done
+out="$(er_section "$(er_input "$(ev_unknown empty_change)" null true low invocation_flag low true)")"
+run_test "er_row7_gate_high_note" "true" "$(has_line "$out" "- The merge gate rates a change with no changed-file evidence as high.")"
+out="$(er_section "$(er_input "$(ev_unknown evidence_unavailable pull_request true)" null true low invocation_flag low true)")"
+run_test "er_moved_detail_kept" "pull_request|true" "$(jq -r '.expectedRisk | "\(.evidenceReasonDetail)|\(.evidenceMoved)"' <<<"$out")"
+
+# Row 5: already merged, delegated on.
+out="$(er_section "$(er_input "$EV_MERGED" null true low invocation_flag low true)")"
+run_test "er_row5_not_compared" "not_compared" "$(jq -r '.expectedRisk.outcome' <<<"$out")"
+run_test "er_row5_reason" "true" "$(has_line "$out" "- Reason: implementation change already merged; no implementation merge remains")"
+
+# Source labels.
+out="$(er_section "$(er_input "$EV_BRANCH" "$(cls_of low "$F_DOCS")" true low invocation_flag low true)")"
+run_test "er_branch_label" "implementation branch fix/12-x at abcdef1" "$(jq -r '.expectedRisk.source.text' <<<"$out")"
+out="$(er_section "$(er_input "$EV_PLAN" "$(cls_of low "$F_DOCS")" true low invocation_flag low true)")"
+run_test "er_plan_label" "implementation plan (prediction)" "$(jq -r '.expectedRisk.source.text' <<<"$out")"
+
+# Five-path cap: highest risk first, then path ascending, then "and N more".
+many=("$F_AUTH")
+for name in g f e d c b; do many+=("$(cls_file "apps/$name.py" medium "uncategorized implementation file: apps/$name.py" false)"); done
+out="$(er_section "$(er_input "$EV_PR" "$(cls_of high ${many[@]+"${many[@]}"})" true low invocation_flag low true)")"
+run_test "er_cap_order" "auth/x.py apps/b.py apps/c.py apps/d.py apps/e.py" "$(jq -r '[.expectedRisk.contributingPaths[].path] | join(" ")' <<<"$out")"
+run_test "er_cap_more_line" "true" "$(has_line "$out" "  - and 2 more")"
+run_test "er_cap_more_count" "2" "$(jq -r '.expectedRisk.contributingPathsMore' <<<"$out")"
+
+# Exceeds with no per-file entries above the ceiling: no empty "Contributing paths:" header.
+out="$(er_section "$(er_input "$EV_PR" '{"risk":"high","files":[]}' true low invocation_flag low true)")"
+run_test "er_exceeds_empty_contrib_outcome" "exceeds_max_risk" "$(jq -r '.expectedRisk.outcome' <<<"$out")"
+run_test "er_exceeds_empty_contrib_no_header" "false" "$(has_line "$out" "- Contributing paths:")"
+run_test "er_exceeds_nonempty_contrib_header" "true" "$(has_line "$(er_section "$(er_input "$EV_PR" "$(cls_of high "$F_AUTH")" true low invocation_flag low true)")" "- Contributing paths:")"
+
+# Backticks in a path never reach the section.
+out="$(er_section "$(er_input "$EV_PR" "$(cls_of medium "$(cls_file 'apps/a`b.py' medium 'uncategorized implementation file: apps/a`b.py' false)")" true low invocation_flag low true)")"
+run_test "er_backtick_path_sanitized" "false" "$(grep -Fq '`' <<<"$(lines_of "$out")" && echo true || echo false)"
+
+# AC13: guardrails ceiling differs from the Max risk line.
+out="$(er_section "$(er_input "$EV_PR" "$(cls_of medium "$F_UNCAT")" true medium guardrails low false)")"
+run_test "er_ac13_within" "Within max risk" "$(jq -r '.expectedRisk.outcomeLabel' <<<"$out")"
+run_test "er_ac13_ceiling_text" "true" "$(has_text "$out" "ceiling medium (guardrails stages.implementation.max_merge_risk)")"
+run_test "er_ac13_differs_note" "true" "$(has_line "$out" "- The implementation merge uses ceiling medium, not the Max risk line (low).")"
+run_test "er_ac13_copy_paste_note" "true" "$(has_line "$out" "- The copy-paste equivalent pins --max-risk low, which would become the ceiling if re-run; pass --max-risk medium to keep the current implementation ceiling.")"
+out="$(er_section "$(er_input "$EV_PR" "$(cls_of medium "$F_UNCAT")" true low guardrails low false)")"
+run_test "er_ac13_exceeds" "Exceeds max risk" "$(jq -r '.expectedRisk.outcomeLabel' <<<"$out")"
+run_test "er_ac13_guardrail_advice" "true" "$(has_text "$out" "raise stages.implementation.max_merge_risk to medium in .ai-dev-workflow.yaml, or pass --max-risk medium for one run")"
+run_test "er_ac13_exceeds_no_differs_note" "false" "$(has_text "$out" "not the Max risk line")"
+out="$(er_section "$(er_input "$EV_PR" "$(cls_of medium "$F_UNCAT")" true low guardrails_default low false)")"
+run_test "er_guardrails_default_text" "true" "$(has_text "$out" "ceiling low (default; stages.implementation.max_merge_risk not set)")"
+out="$(er_section "$(er_input "$EV_PR" "$(cls_of medium "$F_UNCAT")" true medium guardrails low true)")"
+run_test "er_ac13_flag_given_no_copy_paste_note" "false" "$(has_text "$out" "copy-paste equivalent pins")"
+
+# Delegated-merge and ceiling inputs (AC6, AC13).
+er_inputs() { # <effective-policy-json> <guardrails-json> <may-merge-source> <max-risk-source> <max-risk-value> <impl-set>
+  local policy="$TMP_ROOT/er-policy.json"
+  jq -nc --argjson p "$1" '{effectivePolicy: $p}' > "$policy"
+  bash -c "$ER_INPUTS_FN"$'\nexpected_risk_inputs "$@"' -- "$policy" "$2" "$3" "$4" "$5" "$6"
+}
+G_DELEGATED='{"section":"present","mode":"delegated","stages":{"implementation":{"may_merge_pr":true,"max_merge_risk":"medium"}}}'
+G_NO_IMPL_MERGE='{"section":"present","mode":"delegated","stages":{"implementation":{"may_merge_pr":false,"max_merge_risk":"medium"}}}'
+G_ASSISTED='{"section":"present","mode":"assisted","stages":{"implementation":{"may_merge_pr":true,"max_merge_risk":"medium"}}}'
+G_ABSENT='{"section":"absent","mode":"manual","stages":{"implementation":{"may_merge_pr":false,"max_merge_risk":"low"}}}'
+P_ON='{"delegateReview":true,"mayMerge":true,"maxRisk":"low"}'
+run_test "er_inputs_flag_without_delegated_review" "false" "$(er_inputs '{"delegateReview":false,"mayMerge":true,"maxRisk":"low"}' "$G_DELEGATED" "" "" low true | jq -r '.delegatedMerge')"
+run_test "er_inputs_stage_without_merge" "false" "$(er_inputs "$P_ON" "$G_NO_IMPL_MERGE" guardrails guardrails low true | jq -r '.delegatedMerge')"
+run_test "er_inputs_assisted_with_may_merge_flag" "false" "$(er_inputs "$P_ON" "$G_ASSISTED" "" "" low true | jq -r '.delegatedMerge')"
+run_test "er_inputs_explicit_flag_in_delegated_mode" "true" "$(er_inputs "$P_ON" "$G_NO_IMPL_MERGE" "" "" low true | jq -r '.delegatedMerge')"
+run_test "er_inputs_guardrail_grant" "true" "$(er_inputs "$P_ON" "$G_DELEGATED" guardrails guardrails low true | jq -r '.delegatedMerge')"
+run_test "er_inputs_ceiling_flag" '[{"value":"high","source":"invocation_flag"},true]' "$(er_inputs "$P_ON" "$G_DELEGATED" "" "" high true | jq -c '[.ceiling, .maxRiskFlagGiven]')"
+run_test "er_inputs_ceiling_guardrails" '[{"value":"medium","source":"guardrails"},false,"low"]' "$(er_inputs "$P_ON" "$G_DELEGATED" guardrails guardrails low true | jq -c '[.ceiling, .maxRiskFlagGiven, .maxRiskLine]')"
+run_test "er_inputs_ceiling_guardrails_default" '{"value":"low","source":"guardrails_default"}' "$(er_inputs "$P_ON" '{"section":"present","mode":"delegated","stages":{"implementation":{"may_merge_pr":true,"max_merge_risk":"low"}}}' guardrails guardrails low false | jq -c '.ceiling')"
+run_test "er_inputs_ceiling_conservative" '{"value":"low","source":"conservative_defaults"}' "$(er_inputs "$P_ON" "$G_ABSENT" conservative-defaults conservative-defaults low false | jq -c '.ceiling')"
+
+# End-to-end: the guardrails source is guardrails_default when the section is
+# present but stages.implementation.max_merge_risk is not set, and the
+# internal explicit_stage_keys never reaches the .guardrails output.
+default_ceiling_config="$TMP_ROOT/ai-dev-workflow-default-ceiling.yaml"
+cat > "$default_ceiling_config" <<'YAML'
+schema_version: 2
+issue_tracker:
+  provider: linear
+guardrails:
+  mode: delegated
+  stages:
+    implementation:
+      may_merge_pr: true
+YAML
+default_ceiling_out="$(AI_DEV_WORKFLOW_CONFIG_FILE="$default_ceiling_config" \
+  "$PRELUDE" --original-command "/run-item LEA-185" --issue LEA-185 --delegate-review --may-merge --json 2>/dev/null)"
+run_test "er_e2e_guardrails_default_source" "guardrails_default|low" "$(jq -r '.policyRecommendation.expectedRisk.ceiling | "\(.source)|\(.value)"' <<<"$default_ceiling_out")"
+run_test "er_e2e_guardrails_keys_unchanged" '["audit","backlog_start","mode","section","stages","stop_conditions"]' "$(jq -c '.guardrails | keys' <<<"$default_ceiling_out")"
+run_test "er_e2e_linear_pr_evidence_unavailable" "pull request evidence unavailable" "$(jq -r '.policyRecommendation.expectedRisk.reason' <<<"$default_ceiling_out")"
+run_test "er_e2e_lines_in_summary" "true" "$(jq -r '.policyRecommendation.confirmationSummary.expectedRiskLines | type == "array" and length > 1' <<<"$default_ceiling_out")"
+default_ceiling_text="$(AI_DEV_WORKFLOW_CONFIG_FILE="$default_ceiling_config" \
+  "$PRELUDE" --original-command "/run-item LEA-185" --issue LEA-185 --delegate-review --may-merge 2>/dev/null)"
+run_test "er_e2e_text_section_order" "Effective policy:|Expected merge risk:|Human checkpoints:" "$(
+  grep -E '^(Effective policy|Expected merge risk|Human checkpoints):$' <<<"$default_ceiling_text" | paste -sd'|' -
+)"
+
+# AC9 / D12: documentation surfaces link the guardrails note.
+DOCS_DIR="$REPO_ROOT/docs/workflow/development-workflow"
+run_test "er_doc_guardrails_heading" "true" "$(grep -Fqx '### Mapping product paths to low' "$DOCS_DIR/guardrails.md" && echo true || echo false)"
+for doc in "$DOCS_DIR/protocols/91-orchestrate-work-protocol.md" "$DOCS_DIR/bounded-run-prelude.md" "$DOCS_DIR/guardrails-enforcement.md"; do
+  run_test "er_doc_link_$(basename "$doc")" "true" "$(grep -Fq 'guardrails.md#mapping-product-paths-to-low' "$doc" && echo true || echo false)"
+done
 
 printf '\nResults: %d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

@@ -1054,6 +1054,73 @@ bad_bound_risk="$("$CLASSIFIER" --input "$TMP_ROOT/budget-risk.json" --merge-ses
 run_test "unreadable_optional_session_preserves_classification" "$(printf '%s\n' "$baseline_risk" | jq -r '.risk')" "$(printf '%s\n' "$bad_bound_risk" | jq -r '.risk')"
 unset BUDGET_RISK_MODE
 
+# #1449: --paths-only classifies changed paths with the gate's own rules and
+# reports one files entry per path, with floor set for paths a map cannot lower.
+paths_root="$TMP_ROOT/paths-only-root"
+mkdir -p "$paths_root"
+paths_only() {
+  local files_json="$1" input="$TMP_ROOT/paths-only.json"
+  jq -n --argjson files "$files_json" '{changed_files: $files}' > "$input"
+  "$CLASSIFIER" --paths-only --input "$input" --repo-root "$paths_root" --json
+}
+paths_case() {
+  local name="$1" files_json="$2" expected="$3" out
+  out="$(paths_only "$files_json")"
+  run_test "paths_only_${name}" "$expected" "$(printf '%s\n' "$out" | jq -c '[.risk, [.files[] | [.path, .risk, .floor]]]')"
+}
+paths_case uncategorized '["apps/main.py"]' '["medium",[["apps/main.py","medium",false]]]'
+paths_case test_workflow '[".github/workflows/test-unit.yml"]' '["medium",[[".github/workflows/test-unit.yml","medium",false]]]'
+paths_case deploy_workflow '[".github/workflows/deploy.yml"]' '["high",[[".github/workflows/deploy.yml","high",true]]]'
+paths_case docs '["docs/a.md"]' '["low",[["docs/a.md","low",false]]]'
+paths_case workflow_script '["scripts/development-workflow/x.sh"]' '["medium",[["scripts/development-workflow/x.sh","medium",false]]]'
+paths_case mixed '["docs/a.md","apps/main.py","auth/x.py"]' '["high",[["docs/a.md","low",false],["apps/main.py","medium",false],["auth/x.py","high",true]]]'
+paths_shape="$(paths_only '["apps/main.py"]')"
+run_test "paths_only_output_keys" '["files","read_only_guarantee","reasons","risk"]' "$(printf '%s\n' "$paths_shape" | jq -c 'keys')"
+run_test "paths_only_file_entry_keys" '["floor","path","reasons","risk"]' "$(printf '%s\n' "$paths_shape" | jq -c '.files[0] | keys')"
+run_test "paths_only_reason" "uncategorized implementation file: apps/main.py" "$(printf '%s\n' "$paths_shape" | jq -r '.files[0].reasons[0]')"
+
+cat > "$paths_root/.ai-dev-workflow.yaml" <<'YAML'
+guardrails:
+  risk_paths:
+    - glob: "**"
+      risk: low
+      reason: "Project ordinary files"
+YAML
+paths_case protected_floor_ignores_low_map '["auth/x.py"]' '["high",[["auth/x.py","high",true]]]'
+paths_case mapped_low '["apps/main.py"]' '["low",[["apps/main.py","low",false]]]'
+mapped_floor_out="$(paths_only '["auth/x.py"]')"
+run_test "paths_only_floor_reason_last" "sensitive or broad file category: auth/x.py" "$(printf '%s\n' "$mapped_floor_out" | jq -r '.files[0].reasons[-1]')"
+rm -f "$paths_root/.ai-dev-workflow.yaml"
+
+jq -n '{changed_files: ["apps/main.py"]}' > "$TMP_ROOT/paths-only-flags.json"
+printf '{"scope":"s"}\n' > "$TMP_ROOT/paths-only-why.json"
+run_fails_contains "paths_only_rejects_pr" "--paths-only does not accept" "$CLASSIFIER" --paths-only --pr 42 --json
+run_fails_contains "paths_only_rejects_why_safe" "--paths-only does not accept" "$CLASSIFIER" --paths-only --input "$TMP_ROOT/paths-only-flags.json" --why-safe-file "$TMP_ROOT/paths-only-why.json" --json
+run_fails_contains "paths_only_rejects_merge_session" "--paths-only does not accept" "$CLASSIFIER" --paths-only --input "$TMP_ROOT/paths-only-flags.json" --merge-session "$TMP_ROOT/none" --json
+run_fails_contains "paths_only_requires_json" "--paths-only requires --input <file> and --json" "$CLASSIFIER" --paths-only --input "$TMP_ROOT/paths-only-flags.json"
+run_fails_contains "paths_only_requires_input" "--paths-only requires --input <file> and --json" "$CLASSIFIER" --paths-only --json
+for rejected in "--pr 42" "--why-safe-file $TMP_ROOT/paths-only-why.json" "--merge-session $TMP_ROOT/none" "--no-json"; do
+  status=0
+  # shellcheck disable=SC2086 # intentional word splitting of the flag pair
+  if [ "$rejected" = "--no-json" ]; then
+    "$CLASSIFIER" --paths-only --input "$TMP_ROOT/paths-only-flags.json" >/dev/null 2>&1 || status=$?
+  else
+    "$CLASSIFIER" --paths-only --input "$TMP_ROOT/paths-only-flags.json" $rejected --json >/dev/null 2>&1 || status=$?
+  fi
+  run_test "paths_only_exit_64_${rejected%% *}" 64 "$status"
+done
+run_test "paths_only_ignores_max_risk" "medium" "$("$CLASSIFIER" --paths-only --input "$TMP_ROOT/paths-only-flags.json" --repo-root "$paths_root" --max-risk bogus --json | jq -r '.risk')"
+
+# Regression: the default --input --json output keeps its keys and values; the
+# additive files field of changed_file_risk never reaches it.
+jq -n '{pr_number: 7, merge_state: "CLEAN", labels: ["ready-for-human-review"],
+  status_checks: [{name: "guard", status: "COMPLETED", conclusion: "SUCCESS"}],
+  changed_files: ["docs/a.md", "apps/main.py", "auth/x.py", "scripts/development-workflow/x.sh"],
+  reviewer: {status: "clean", blocking_count: 0, unresolved_blocking_threads: 0}}' > "$TMP_ROOT/default-regression.json"
+run_test "default_output_unchanged_by_files_field" \
+  '{"pr_number":7,"title":null,"head_sha":null,"risk":"high","max_risk":"high","merge_permitted":true,"gate_reason":"assigned risk high is within max risk high","reasons":["low-risk docs or tests change: docs/a.md","uncategorized implementation file: apps/main.py","sensitive or broad file category: auth/x.py","workflow script or harness change: scripts/development-workflow/x.sh"],"blockers":[],"why_safe_to_merge":null,"read_only_guarantee":"No tracker status updates, labels, comments, reviewer-loop runs, CI polling, merges, issue closure, or branch deletion were performed."}' \
+  "$("$CLASSIFIER" --input "$TMP_ROOT/default-regression.json" --repo-root "$paths_root" --max-risk high --json | jq -c .)"
+
 run_test "no_mutating_gh_commands" "no" "$(
   grep -Eq '(^issue edit|^pr create|^pr merge|^project item-edit|^project item-add|^pr comment|^pr close|^pr edit|mutation)' "$CALL_LOG" && echo yes || echo no
 )"

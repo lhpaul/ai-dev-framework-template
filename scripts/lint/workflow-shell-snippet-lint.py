@@ -289,6 +289,8 @@ def lint(path: str, changed: set[int]) -> tuple[list[Finding], int]:
     evaluated = 0
     if not file_path.exists():
         return [], evaluated
+    if not file_path.is_file():
+        return [], evaluated
     lines = file_path.read_text(encoding="utf-8").splitlines()
     findings: list[Finding] = []
     if file_path.suffix == ".sh":

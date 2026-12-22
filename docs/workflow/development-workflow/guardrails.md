@@ -160,6 +160,43 @@ rule values in project-owned shared configuration and preserve them during
 special-handling config sync. A path map does not waive reviews, CI, sensitive
 advisories, budgets, checkpoints, risk ceilings or merge/deletion authorization.
 
+### Mapping product paths to low
+
+Ordinary product files that match no built-in category are classified as
+uncategorized and default to `medium`. With an implementation ceiling of `low`
+(`stages.implementation.max_merge_risk: low` or `--max-risk low`), a delegated
+merge of an ordinary product fix therefore stops for a human at the merge gate.
+A downstream repository that considers some of its product paths low risk can
+map them to `low` in its own project path risk map:
+
+```yaml
+guardrails:
+  risk_paths:
+    - glob: "src/components/**"
+      risk: low
+      reason: "Presentational components"
+    - glob: "docs/**"
+      risk: low
+      reason: "Product documentation"
+```
+
+Cautions:
+
+- Floor paths stay `high` and cannot be lowered: authentication, secrets,
+  credentials, permissions, branch-deletion tooling, release tooling, and CI
+  workflows that are neither test nor lint workflows. A `low` rule that
+  matches a floor path has no effect on that path.
+- A `low` mapping widens what delegated merge may land without a human. Map
+  only paths whose changes you would accept after automated review and CI.
+- The mapping applies alike to the delegated merge gate (Gate 5 in
+  [guardrails-enforcement.md](guardrails-enforcement.md)) and to the
+  `/run-item` expected merge risk. Neither reads a different map.
+
+The `/run-item` policy confirmation has an advisory "Expected merge risk"
+section (see [bounded-run-prelude.md](bounded-run-prelude.md)). When it
+predicts that mappable paths exceed the ceiling, or when no evidence exists
+yet and the ceiling is `low`, it points here.
+
 ---
 
 ## Per-Stage Permissions

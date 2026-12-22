@@ -78,6 +78,7 @@ DSH has **no** in-repo per-role agent tree analogous to `.claude/agents/` or
 | Spec | `workflow-spec-reviewer` |
 | Plan | `workflow-plan-reviewer` |
 | Implementation | `workflow-code-reviewer` |
+| Design review (implementation PRs; acts only with the design block) | `workflow-design-reviewer` |
 
 For children in a DSH driving session, resolve optional project role/tier policy
 and pass the selected route through the subagent tool as described below.
@@ -276,6 +277,11 @@ record. Unknown capability/policy requires the existing runner clarification or
 failure path; do not invent permission from catalog output. Invalid project
 policy blocks dispatch; post-dispatch/provider failures use ordinary stage
 failure handling and are never recast as successful inherited fallback.
+
+Also put the actual route in the child's handoff — provider and model, plus
+reasoning_effort when one was passed, or `inherited` for an inherited
+dispatch — so the child can record its `## Model Used` entry as Reported by
+runner (see [`model-used-section.md`](../model-used-section.md)).
 
 ### Headless default is separate
 

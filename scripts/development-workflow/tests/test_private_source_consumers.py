@@ -397,7 +397,7 @@ workflow_hub:
             bounds = {
                 'S07': ('  pr_view_args=()\n  if [ "$workflow_mode" = "workflow_hub" ]; then', '\n  if [ "${#pr_view_args[@]}" -eq 0 ]', 'pr_view_args'),
                 'S08': ('  pr_list_args=()\n  pr_view_args=()', '\n  if gh_available; then', 'pr_list_args'),
-                'S09': ('  merged_pr_args=()', '\n  if [ "${#merged_pr_args[@]}" -gt 0 ]', 'merged_pr_args'),
+                'S09': ('  merged_pr_args=()', '\n  merged_count=0', 'merged_pr_args'),
             }
             start, end, array = bounds[route]; first = text.index(start)
             block = text[first:text.index(end, first)]

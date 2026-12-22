@@ -640,7 +640,7 @@ After building the initial candidate list from the eligibility table above and a
 
    <!-- workflow-shell-contract: bash-zsh -->
    ```bash
-   if ! echo "${ISSUE_NUMBER:-}" | grep -qE '^[1-9][0-9]*$'; then
+   if ! grep -qE '^[1-9][0-9]*$' <<<"${ISSUE_NUMBER:-}"; then
      echo "WARNING: invalid ISSUE_NUMBER '${ISSUE_NUMBER:-}' for candidate item — skipping stale detection."
      continue  # move to the next candidate in the eligibility loop
    fi
@@ -723,7 +723,7 @@ After building the initial candidate list from the eligibility table above and a
 
 Before building parallel batches, update the tracker to reflect that eligible items are now actively being worked on. This step runs after Step 2 (eligibility determination) and before Step 3 (batch building).
 
-**Known limitation — this step runs before each item's own reviewer preflight**: this step's tracker status update happens before the dispatched Work Item Runner reaches Protocol 91's "Reviewer preflight before child dispatch" gate for that item. If that gate later returns `blocked` or `prerequisite-failed`, the item's tracker status already advanced here and needs the runner's own stop-and-report handling to surface the resulting stale state — a batch-level preflight that could run before this step is explicitly out of scope for issue #1561 (Decision 1: batch dispatch aggregation is tracked separately under #1743). Each item's own Protocol 91 execution still runs the preflight before its own branch/PR/tracker mutations.
+**Known limitation — this step runs before each item's own reviewer preflight**: this step's tracker status update happens before the dispatched Work Item Runner reaches Protocol 91's "Reviewer preflight before child dispatch" gate for that item. When that gate stops the item — `blocked`, `prerequisite-failed`, or a tooling failure (exit `3`) — the Status this step set stays in place. Protocol 91's "Batch-dispatch tracker disclosure" requires that stop message to name it, the Status the item holds now, and the corrective action (`guardrails-enforcement.md` § 5, conditional fourth element), using the `STEP_2_5_TRACKER_TRANSITION` value Step 3 passes in the handoff. A batch-level preflight that could run before this step is explicitly out of scope for issue #1561 (Decision 1: batch dispatch aggregation is tracked separately under #1743). Each item's own Protocol 91 execution still runs the preflight before its own branch/PR/tracker mutations.
 
 ### Purpose
 
@@ -1110,6 +1110,23 @@ For each item in the batch, prepare a short handoff:
   (`pending`, `satisfied`, or `waived`) for any checkpoint-resume handoff
 - `BATCH_CONTEXT=true` — required for explicit-list batch dispatch so the Work
   Item Runner (protocol 91) activates worktree isolation
+- `STEP_2_5_TRACKER_TRANSITION=<value>` — the item's own Step 2.5 result, so
+  a reviewer preflight stop can disclose the tracker Status this run already
+  set (Protocol 91, "Batch-dispatch tracker disclosure"). Take the value from
+  the item's Step 2.5 log line:
+
+  | Step 2.5 log line for the item | Value |
+  | --- | --- |
+  | `already on board; status <prior> → <resulting>` | `advanced <prior> -> <resulting>` |
+  | `added to board; status <shown> → <resulting>` (the `<shown>` Status is not a prior board Status) | `advanced not-on-board -> <resulting>` |
+  | `already on board; status <status> → no change (already in-flight)` | `unchanged <status>` |
+  | Tracker warning (Step 2.5 item 4), or no line for the item | `not-recorded` |
+
+  An `added to board` line always maps to `not-on-board`, whatever Status it
+  prints before the arrow, because the item had no board Status before Step
+  2.5. Every redispatch of the item in the
+  same run carries the same value, because Step 2.5 does not run again. The
+  field is prose handoff metadata; no script parses it.
 - `BASE_BRANCH=<resolved-base>` — include the bounded-prelude-approved base,
   normally `develop`. Use `develop-<slug>` only when the explicit-list or epic
   scope has one shared `integration-branch:<slug>` label and the owning remote
@@ -2035,11 +2052,14 @@ These notes feed directly into the post-merge retrospective and provide context 
 
 For each PR in the batch, inspect the "Automated Reviewer Loop Summary" comment posted by the orchestrator after the reviewer loop exits and look for a `skipped (no_review)` outcome associated with CodeRabbit. The canonical signal emitted by `pr-review-loop.sh` is `RESULT=skipped` paired with `REASON=no_review` (two separate key-value lines in the script output); in the summary comment table this appears as `skipped (no_review)` in the CodeRabbit row.
 
+<!-- workflow-shell-contract: bash-zsh -->
 ```bash
-# Check whether a PR's reviewer loop summary indicates CodeRabbit skipped with no_review
-gh pr view <pr_number> --json comments \
-  --jq '[.comments[].body | select(test("Automated Reviewer Loop Summary|Reviewer Loop Summary"))] | last // ""' \
-  | grep -qiE "REASON=no_review|skipped \(no_review\)"
+# Check whether a PR's reviewer loop summary indicates CodeRabbit skipped with no_review.
+# Capture first and match a here-string: piping a large summary into `grep -q`
+# under `pipefail` lets the producer die with SIGPIPE (exit 141) after a match.
+LOOP_SUMMARY_BODY=$(gh pr view <pr_number> --json comments \
+  --jq '[.comments[].body | select(test("Automated Reviewer Loop Summary|Reviewer Loop Summary"))] | last // ""')
+grep -qiE "REASON=no_review|skipped \(no_review\)" <<<"$LOOP_SUMMARY_BODY"
 ```
 
 If the command exits 0 (match found), the PR requires a CodeRabbit re-trigger.
@@ -2267,6 +2287,49 @@ summary.
 Call out any sequential fallback caused by runner limitations so humans can distinguish a workflow constraint from a product dependency.
 
 **Retrospective timing**: Do **not** suggest a retrospective at this point. The batch is not fully complete yet — PRs that are `ready-for-human-review` still need human review and merge before the work is done.
+
+### Fleet report for the batch
+
+When Fleet started this session, the top-level batch run sends one Fleet
+report for the whole batch at its consolidated summary. It uses Protocol 91
+Step 6, "Fleet report (sessions started by Fleet)", for the start check, the
+fill rules, the `fleet-report.sh` calls and the `Fleet report` summary line,
+with the Batch Orchestration Summary (and its Ground-Truth Completion
+Verification evidence) as the full report. Its dispatched Work Item Runners
+send none: they carry `BATCH_CONTEXT=true` and return their summaries to the
+batch. A batch not under Fleet does nothing in this subsection.
+
+The input has `scope: "batch"`, a `reason`, optional top-level `links`, and
+one `items` entry per item with that item's `row`, `blocker` and `links`
+(no `options`, `recommendation` or `detail`: each item's choices stay in the
+full report). Each item's row is chosen in this order:
+
+1. When this protocol recorded a batch outcome for the item's pull request,
+   that outcome selects the row, even if the runner named another terminal
+   condition: `merged` uses `done`, `ready_human_merge` uses `review`, and
+   `merge_blocked` and `policy_inconsistent` use `stopped`.
+2. Otherwise the terminal condition the item's runner named selects its row
+   through Protocol 91's row table.
+3. When an item has several in-scope pull requests with different outcomes,
+   the item takes the first row in table order, among its pull requests' rows,
+   that needs the operator; when none needs the operator, it takes `done`.
+
+Pull requests reported as `out_of_scope` are not items of the batch: they are
+not counted and not linked as batch items, though a report may still link one
+its text names (for example as a dependency).
+
+The helper builds the state from the item counts per row, in table order with
+zero counts omitted, using these labels: `done`, `to review`, `blocked`,
+`need a decision`, `escalated`, `not started`, `stopped` (for example
+`3 done, 2 to review, 1 blocked`). The blocker has one line per item that
+needs the operator. When the report would pass Fleet's 3,900-character limit,
+the helper removes the reason first (structured form only) and then keeps as
+many blocker lines as fit, ending with one line saying how many more items
+need the operator.
+
+A batch that stops before it has any per-item outcome sends one report with
+`scope: "item"` and its own stop's row from Protocol 91's row table, options
+included when that row allows them.
 
 ---
 

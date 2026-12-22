@@ -877,6 +877,18 @@ class Fixture(unittest.TestCase):
             with self.assertRaisesRegex(scan.EvidenceIncomplete,'Unresolved dependency'):
                 scan.dependency_references('Dependencies: '+declaration)
         self.assertEqual(scan.dependency_references('Dependencies: #2 (foundation)'),{2})
+        # owner/repo#N is another repository's issue, never local issue N (#2320).
+        for declaration in ('None open. The Fleet side (lhpaul/dev-fleet#71 and its\nfollow-ups) is merged.',
+                            'None. The Fleet side (lhpaul/dev-fleet#71) is merged.'):
+            self.assertEqual(scan.dependency_references('Dependencies: '+declaration),set())
+        self.assertEqual(scan.dependency_references('Dependencies: None open'),set())
+        # 'None open' is absence only when it ends the clause; listed refs survive.
+        for declaration in ('None open and #3','None open, #3','None open #3'):
+            self.assertEqual(scan.dependency_references('Dependencies: '+declaration),{3})
+        self.assertEqual(scan.dependency_references('Dependencies: #3 (after lhpaul/dev-fleet#71)'),{3})
+        for declaration in ('lhpaul/dev-fleet#71','#3, lhpaul/dev-fleet#71'):
+            with self.assertRaisesRegex(scan.EvidenceIncomplete,'Unresolved dependency'):
+                scan.dependency_references('Dependencies: '+declaration)
         # A consumer plan's 'None before implementation' is not one of the
         # template's explicit absence forms. Preserve the conservative parser
         # result rather than assuming every historical 'None' means no refs.
@@ -1279,14 +1291,14 @@ class Fixture(unittest.TestCase):
     def test_merged_implementation_reconciles_stale_backlog(self):
         development=self.artifact();slug=Path(development).name.split('_',1)[1]
         for status in ('Backlog','Plan Ready'):
-            for prefix in ('feature','fix','hotfix'):
+            for prefix in ('feature','feat','fix','hotfix'):
                 self.reset(active=1,statuses={'1':status},mergedHeads=[prefix+'/'+slug])
                 report=self.scan();row=report['classification'][0]
                 self.assertTrue(report['fullyRead'][0]['implementationMerged'])
                 self.assertEqual(row['category'],'HELD');self.assertEqual(row['action'],'reconcile-tracker')
                 self.assertFalse(report['recommendedCommand']);self.assertEqual(self.ledger()['graphql'],2)
                 closed=[call[-1] for call in self.ledger()['calls'] if 'pulls?state=closed' in call[-1]]
-                self.assertTrue(all('&head=fixture:' in endpoint for endpoint in closed));self.assertLessEqual(len(closed),3)
+                self.assertTrue(all('&head=fixture:' in endpoint for endpoint in closed));self.assertLessEqual(len(closed),4)  # feature, feat, fix, hotfix
         # Active branch/current PR evidence still takes precedence over retained merges.
         self.env['SCAN_FIXTURE_BRANCH']='fix/1-fixture'
         self.reset(active=1,mergedHeads=['fix/'+slug]);report=self.scan()

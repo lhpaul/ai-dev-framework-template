@@ -15,7 +15,10 @@ Follow the same protocol and prelude as `/run-item`:
 
 The alias inherits `/run-item` preflight confirmation behavior, including
 `policyRecommendation.confirmationSummary` and the invocation-scoped
-`RUN_ITEM_POLICY_CONFIRMED` item/policy binding.
+`RUN_ITEM_POLICY_CONFIRMED` item/policy binding. That includes the advisory
+"Expected merge risk" section, which never changes the confirmation, the
+binding or the policy and does not waive Gate 5 (Protocol 91,
+`bounded-run-prelude.md`).
 
 It also inherits `/run-item` checkpoint-resume gate behavior: a checkpointed
 worktree-isolated run must invoke the fail-closed gate with complete context

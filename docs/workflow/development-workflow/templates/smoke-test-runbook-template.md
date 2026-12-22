@@ -62,18 +62,53 @@ Before running this smoke test:
 
 ### Step N (optional): Design fidelity — expected vs actual
 
-> Include this step **only** when design assets were discovered for the item
-> (see `docs/workflow/development-workflow/design-assets.md`). Omit entirely
-> when none exist — do not invent a baseline.
+> Include this step **only** when the fidelity rules of
+> `docs/workflow/development-workflow/design-assets.md` call for one (one step
+> per snapshot or living design source). A state the spec declares in an
+> opted-in repository is covered by the Declared states section instead. Omit
+> entirely when none exist — do not invent a baseline.
 
 **Maps to**: [Acceptance criterion for UI fidelity, if any]
 
-1. Open the reference asset(s): `[filename(s) under tracker attachments and/or <dev-folder>/assets/]`
+1. Open the reference: a snapshot
+   (`[filename(s) under tracker attachments and/or <dev-folder>/assets/]`), or a
+   living design source opened in the repository at the branch under test
+   (`[repository path]`, with `[screen_id]` and `[state_id]` when its manifest
+   conforms)
 2. Compare the implemented UI against that reference (lightweight visual check; not pixel diff).
 3. Record PASS/FAIL with expected-vs-actual detail on failure.
 
 **Expected result**: Implemented UI matches the named design reference for the
 scoped surfaces; differences that matter for the acceptance criteria are absent.
+
+### Declared states (opted-in repositories only)
+
+<!-- Delete this section unless `workflow_design_opt_in` reports Opted in
+(`DESIGN_OPT_IN=opted_in`) for the item's artifact repository. When the item
+affects no screen, keep only the one line below and delete the step.
+Otherwise delete that line and write one step per declaration, with one table
+row per declared viewport (Protocol 02 Step 4, "Declared-state steps
+(opted-in repositories)"). A mockup that declares no viewports gets one row,
+`full window`, with no `viewport` in the address. Show addresses in code
+spans, never as links. -->
+
+No screens affected — no declared-state steps.
+
+#### Step N: Declared state — `[mockup]` `[screen_id]` `[state_id or whole screen]`
+
+**Maps to**: [Acceptance criterion]
+
+| Viewport | Size | Mockup address |
+| --- | --- | --- |
+| `[viewport_id]` | `[width] × [height]` | `[design root][mockup]/index.html#screen=[screen_id]&state=[state_id]&viewport=[viewport_id]&chrome=off` |
+
+1. Open each mockup address and confirm the state is reached (Protocol 04 §3b).
+2. Open the implementation at `[route]` at the same size, and bring it to the
+   declared state: `[how to reach the state]`.
+3. Compare by eye and record PASS, FAIL or BLOCKED per viewport, following
+   Protocol 04 §3b.
+
+**Expected result**: [The declaration's "What changes" note]
 
 ### Last Step: Validate & Shut Down
 

@@ -223,6 +223,82 @@ docs/specs/developments/[timestamp]_[feature-slug]/2_[feature-slug]_implementati
   If either is true, state why the scaffolding is proportionate or reduce
   it. This is advisory only; do not add a Document Quality Gate row for it.
 
+### Design mapping (opted-in repositories)
+
+This subsection applies only to a repository opted in to the HTML Mockup
+Framework. The mapping form, the stage outcomes and their order are defined
+once in
+[Citing designs from specs and plans](../mockup-framework.md#citing-designs-from-specs-and-plans).
+
+1. **Read the opt-in first**, before writing anything else of this section,
+   with the existing helper:
+
+   <!-- workflow-shell-contract: bash -->
+   ```bash
+   bash -c 'source scripts/development-workflow/workflow-lib.sh && workflow_design_opt_in "$PWD"'
+   ```
+
+   - **Not opted in**: nothing else in this subsection applies and nothing is
+     recorded; delete the template's `## Design Mapping` section.
+   - **Invalid configuration**: stop the stage and report every
+     `DESIGN_PROBLEM` line.
+   - **Opted in**: continue with the steps below.
+   - **The helper fails** (exit 2, no output): stop and fix the call; never
+     read a failure as Not opted in.
+
+2. **Write the Design mapping section** from the plan template's
+   `## Design Mapping` section. Copy every declaration of the spec's
+   `## Design References` section and map each one to its implementation
+   paths (route, page or component) and the plan tasks that build it. No path
+   or task cell may be empty. When the spec states that no screen is
+   affected, and the plan changes none, write `No screens affected.`
+   instead.
+
+3. **The spec's declarations are the declared set (D7).** A screen or state
+   the plan finds affected but the spec did not declare is a spec gap: stop
+   and ask for a spec amendment; never add it to the mapping silently. A spec
+   merged before the opt-in declares nothing, so a plan that would change a
+   screen stops the same way. The check reports a mapped screen the spec did
+   not declare as Undeclared reference; a screen the plan would change
+   without mapping it cannot be detected and stays the plan author's
+   judgement, recorded the same way.
+
+4. **Refactor plans declare for themselves.** A refactor plan has no spec,
+   so it declares and maps the screens it changes in its own mapping, under
+   the same rules, or states that no screen is affected.
+
+5. **Run the check** once the section is written:
+
+   <!-- workflow-shell-contract: bash -->
+   ```bash
+   bash scripts/development-workflow/design-reference-check.sh plan docs/specs/developments/<folder>/2_<slug>_implementation-plan.md
+   ```
+
+   It resolves every mapping row against the manifest in the working tree at
+   the plan head, so a screen or state removed after the spec merged is
+   reported as Broken references.
+
+**When the check runs.** Never run the check before the section exists: a
+plan without it answers Section missing. Run it in three places: inside the
+Document Quality Gate (Step 5 item 7), where a non-zero exit blocks the
+commit; again after the commit step (Step 5 item 10) on the committed head,
+which must print `CHECKED_CLEAN=true`; and before every later push of the
+plan, including review-fix pushes. Any non-zero exit stops the stage before
+the pull request is opened or updated. Exit 1 is handled as the framework's
+stage outcomes say: Section missing and Mapping incomplete are completed and
+re-run; Broken references means acting on every `ACTION` line; Undeclared
+reference means a spec amendment (or, for a refactor plan, adding the
+declaration to the plan's own mapping). Exit 2 is a caller or environment
+error to fix before the check runs again. Neither is read as Not applicable,
+and the stage must never substitute a similar screen, a screenshot, a
+design-tool frame name or framework defaults for a design that does not
+resolve.
+
+When the check prints `CHECKED_CLEAN=false`, commit or revert the uncommitted
+change to the plan, its spec or the design tree; revert a
+`.ai-dev-workflow.yaml` edit or move it to its own pull request; then run the
+check again.
+
 ### Executable workflow shell snippets
 
 When a plan adds executable shell guidance on a framework-owned surface, name
@@ -393,16 +469,57 @@ The runbook must cover all acceptance criteria from the spec (or from the work i
 ### Design-asset discovery and fidelity steps
 
 Before finalizing the runbook for UI-facing work, discover design assets using
-the order in [`design-assets.md`](../design-assets.md) (issue-body
-`## Design assets`, tracker attachments, linked files, `<dev-folder>/assets/`).
+the [discovery order](../design-assets.md#discovery-order-agents) in
+`design-assets.md`. Living design sources are read in the repository at the
+plan head, never from a stored copy.
 
-- **When assets exist**: include at least one expected-vs-actual fidelity step
-  that names the reference asset(s). Fidelity is a lightweight visual
-  comparison, not a pixel-diff platform.
+- **When assets exist**: Write fidelity steps by kind, as its Lightweight
+  fidelity checks section says: one naming each snapshot, and one naming any
+  other living design source by repository path (and screen and state ids
+  when its manifest conforms); a state the spec declares in an opted-in
+  repository gets only its declared-state step, and a screen or state the
+  spec does not declare, in an opted-in repository's mockup with a conforming
+  manifest, gets none. See
+  [Lightweight fidelity checks](../design-assets.md#lightweight-fidelity-checks).
+  Fidelity is a lightweight visual comparison, not a pixel-diff platform.
 - **When none exist**: omit fidelity steps; do **not** invent a baseline or
   fail the plan for missing mockups.
-- If locations conflict, ask the human once which reference is authoritative.
-  Sibling issues are never asset sources for this item.
+- If locations conflict: in an opted-in repository, the spec's declarations
+  decide which living screens and states are in scope. Any other disagreement
+  between references for the same screen (for example a snapshot and a living
+  design source), in any repository, is settled by asking the human once which
+  reference is authoritative; never pick a fidelity baseline silently. Sibling
+  issues are never asset sources for this item.
+
+### Declared-state steps (opted-in repositories)
+
+This subsection applies only to a repository opted in to the HTML Mockup
+Framework. Reuse the opt-in outcome read in Step 3's
+[Design mapping](#design-mapping-opted-in-repositories); in a repository that
+is not opted in, nothing here applies.
+
+1. **One declared-state step per declaration.** For every declaration of the
+   plan's Design Mapping (the spec's declarations, or a refactor plan's own),
+   write one runbook step in the template's
+   `### Declared states (opted-in repositories only)` section. The step names
+   the mockup, the screen id and the state id (or whole screen), how to reach
+   the same screen and state in the implementation, and the expected result:
+   the declaration's "What changes" note.
+2. **One mockup address per declared viewport.** Read `viewports` (id, width,
+   height) and `frame` from the mockup's `mockup-manifest.js` under the design
+   root. Give one address for every declared viewport, in the canonical form
+   `<design root><mockup>/index.html#screen=<screen_id>&state=<state_id>&viewport=<viewport_id>&chrome=off`,
+   leaving out `state` for a whole screen and `viewport` when the mockup
+   declares none (one opening at full window). Show addresses in code spans.
+   How a smoke run opens and compares them is
+   [Protocol 04 §3b](04-smoke-test-protocol.md#3b-declared-state-steps-opted-in-repositories).
+3. **No affected screen.** When the Design Mapping says `No screens
+   affected.`, write no declared-state step; the section holds the one line
+   `No screens affected — no declared-state steps.`
+4. **Coverage gates readiness.** A declaration with no step, or a step that
+   lacks a declared viewport, is runbook incomplete: the plan is not ready
+   until the missing step is written, and a smoke run would report it
+   BLOCKED. Record the Document Quality Gate row (Step 5 item 7).
 
 ---
 
@@ -568,6 +685,22 @@ If no blocking human decision remains:
      present and mapped to tests.
    - CHANGELOG literal format: required implementation CHANGELOG entries appear
      exactly as they should be added later, including section and issue number.
+   - Design mapping (opted-in repositories only; see
+     [Design mapping](#design-mapping-opted-in-repositories)): run
+     `design-reference-check.sh plan` on the plan. A non-zero exit blocks the
+     commit. A continuing outcome is recorded as one row naming the label,
+     the number of declarations and the head it ran on, for example
+     `- Design references: All references resolve - 2 declarations checked at 1a2b3c4.`
+     A row naming an older head is stale. A repository that is not opted in
+     records no row.
+   - Declared-state steps (opted-in repositories only; see
+     [Declared-state steps](#declared-state-steps-opted-in-repositories)):
+     every declaration has one runbook step with one mockup address per
+     declared viewport, or the runbook holds the no-screen line. A missing
+     step or viewport means the plan is not ready. Recorded as one row, for
+     example
+     `- Declared-state steps: Checked - <n> declarations, <n> runbook steps, every declared viewport covered.`
+     A repository that is not opted in records no row.
    - Not-applicable rationale: any skipped checklist category has a brief
      rationale in the PR description log.
 
@@ -596,6 +729,10 @@ If no blocking human decision remains:
 
 9. **Do NOT update CHANGELOG**: `implementation-plan/*` branches are exempt from CHANGELOG entries. The changelog policy only applies to `feature/*`, `fix/*`, `refactor/*`, and `hotfix/*` branches. Do not create or modify `CHANGELOG.md` in this PR.
 10. Commit: `docs: add implementation plan for [feature-name]`
+    In an opted-in repository, run `design-reference-check.sh plan` again on
+    the committed head before pushing; it must answer a continuing outcome
+    with `CHECKED_CLEAN=true`, and it runs again before every later push of
+    the plan (see [Design mapping](#design-mapping-opted-in-repositories)).
 11. Push with an explicit refspec so the destination never depends on local
     `push.default`, then verify the remote head matches local before opening the
     PR (issue #1593):

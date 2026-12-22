@@ -17,9 +17,12 @@ Follow the **`/run-item`** bounded command contract:
 
 1. Unless handoff metadata includes `BATCH_CONTEXT=true`, run the shared bounded
    prelude read-only before mutation (`bounded-run-prelude.md`). Print
-   `policyRecommendation.confirmationSummary`; after explicit flags or human
-   acceptance, record the invocation-scoped `RUN_ITEM_POLICY_CONFIRMED`
-   item/policy binding and avoid redundant prompts for the same selected policy.
+   `policyRecommendation.confirmationSummary`, including its advisory
+   "Expected merge risk" section (it never changes the confirmation, the
+   binding or the policy and does not waive Gate 5; Protocol 91); after
+   explicit flags or human acceptance, record the invocation-scoped
+   `RUN_ITEM_POLICY_CONFIRMED` item/policy binding and avoid redundant prompts
+   for the same selected policy.
    When `BATCH_CONTEXT=true` (portfolio batch dispatch from Protocol 90), skip
    the per-item prelude, summary printing, and `RUN_ITEM_POLICY_CONFIRMED`
    binding per Protocol 91. Pending checkpoints, guardrail stops, review/CI
@@ -70,8 +73,12 @@ list into the Work Item Runner summary. Also stop before mutation on a
 tooling failure (exit `3`, no `OUTCOME` line) — the script itself failed
 rather than reaching a verdict; report this as a stop with the failure
 detail and re-run once the tooling problem is fixed, not as a `passed`
-proceed. See Protocol 91's "Reviewer preflight before child dispatch"
-section for the full outcome table and per-mode input resolution.
+proceed. When the handoff carries `BATCH_CONTEXT=true`, each of these stop
+messages also names the tracker Status Protocol 90 Step 2.5 already set, the
+Status the item holds now, and the corrective action (Protocol 91's
+"Batch-dispatch tracker disclosure"). See Protocol 91's "Reviewer preflight
+before child dispatch" section for the full outcome table and per-mode input
+resolution.
 
 After candidate discovery and a clean nested-artifact guard, run
 `validate-branch-reuse.sh` with the issue, exact expected branch, approved base,

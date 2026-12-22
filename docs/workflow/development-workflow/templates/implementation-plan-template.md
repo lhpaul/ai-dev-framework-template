@@ -79,6 +79,27 @@ linked resource, artifact owner, or canonical configuration value].
 
 ---
 
+## Design Mapping
+
+<!-- Delete this section unless .ai-dev-workflow.yaml has a design block that
+workflow_design_opt_in reports as Opted in (Protocol 02, "Design mapping
+(opted-in repositories)"). Copy every row of the spec's Design References
+section and map each one to its implementation paths and plan tasks; no cell
+may be empty. Add no row the spec did not declare: that is an Undeclared
+reference and needs a spec amendment. A refactor plan declares its own rows.
+Links use the same form as the spec, relative to this plan, for example
+[open](../../../../design/mockups/web/index.html#screen=login-email&state=invalid).
+Run design-reference-check.sh plan on this file. When no screen is affected,
+delete the table and write the line "No screens affected." instead. -->
+
+| Mockup | Screen id | State id | Link | Implementation paths | Tasks |
+| --- | --- | --- | --- | --- | --- |
+| [mockups/app] | [screen_id] | [state_id or whole screen] | `[open](<path>/index.html#screen=<screen_id>&state=<state_id>)` | [route, page or component paths] | [plan tasks that build it] |
+
+<!-- No screens affected. -->
+
+---
+
 ## Layer-by-Layer Changes
 
 > Delete any layers that don't apply to this feature.

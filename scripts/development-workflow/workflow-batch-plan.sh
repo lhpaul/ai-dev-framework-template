@@ -443,7 +443,7 @@ open_implementation_pr_metadata() {
   while IFS=$'\t' read -r number head labels; do
     [ -n "$head" ] || continue
     case "$head" in
-      feature/"$slug"|fix/"$slug"|refactor/"$slug"|hotfix/"$slug")
+      feature/"$slug"|feat/"$slug"|fix/"$slug"|refactor/"$slug"|hotfix/"$slug")
         print_kv PR_NUMBER "$number"
         print_kv PR_BRANCH "$head"
         print_kv PR_LABELS "$labels"
@@ -451,7 +451,7 @@ open_implementation_pr_metadata() {
         ;;
     esac
     if [ -n "$issue_number" ] \
-      && printf '%s\n' "$head" | grep -qE "^(feature|fix|refactor|hotfix)/([A-Z][A-Z0-9]*-)?${issue_number}-${slug_core_ere}$"; then
+      && grep -qE "^(feature|feat|fix|refactor|hotfix)/([A-Z][A-Z0-9]*-)?${issue_number}-${slug_core_ere}$" <<<"$head"; then
       print_kv PR_NUMBER "$number"
       print_kv PR_BRANCH "$head"
       print_kv PR_LABELS "$labels"
@@ -561,7 +561,7 @@ fi
 if [ "${#development_paths[@]}" -eq 0 ]; then
   if [ -d "docs/specs/developments" ]; then
     while IFS= read -r path; do
-      development_paths+=("$path")
+      workflow_inherited_development_folder "$path" || development_paths+=("$path")
     done < <(find "docs/specs/developments" -mindepth 1 -maxdepth 1 -type d | sort)
   fi
 fi
@@ -582,6 +582,11 @@ fi
 for development_path in "${development_paths[@]}"; do
   if [ ! -d "$development_path" ]; then
     echo "Skipping missing development path: $development_path" >&2
+    continue
+  fi
+
+  if workflow_inherited_development_folder "$development_path"; then
+    echo "Skipping inherited template development folder: $development_path" >&2
     continue
   fi
 

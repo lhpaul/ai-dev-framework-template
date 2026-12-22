@@ -65,11 +65,32 @@ Recommended model tier: `premium`
 17. Before creating the plan branch or opening the plan PR for a tracker-backed item, run `run-nested-artifact-guard.sh` with required `--mode`, `--issue`, `--expected-branch`, `--approved-base`, plus the expected `implementation-plan/*` branch and approved artifact base. Stop on missing base, duplicate artifacts, wrong-base PRs, or scan failures.
 18. Keep implementation files off `implementation-plan/*` branches. Before plan PR readiness, Protocol 91 Step 8a must run `check-documentation-stage-alignment.sh`; a mismatch must be corrected or escalated before `ready-for-human-review`.
 19. Before writing or updating the smoke runbook, discover design assets per
-    `docs/workflow/development-workflow/design-assets.md`. When assets exist,
-    include at least one expected-vs-actual fidelity step; when none exist, omit
+    `docs/workflow/development-workflow/design-assets.md`. Write fidelity steps
+    by kind, as its Lightweight fidelity checks section says: one naming each
+    snapshot, and one naming any other living design source by repository path
+    (and screen and state ids when its manifest conforms); a state the spec
+    declares in an opted-in repository gets only its declared-state step, and a
+    screen or state the spec does not declare, in an opted-in repository's
+    mockup with a conforming manifest, gets none. When none exist, omit
     fidelity steps and do not invent a baseline.
-20. When the branch is created, continue through reviewer gate, PR creation, and PR readiness unless the protocol surfaces a real human decision.
-21. Resolve repository mode, artifact owner, and artifact base branch before
+20. Design mapping (opted-in repositories only): follow protocol 02's
+    `Design mapping (opted-in repositories)` subsection. First read only the
+    opt-in with `workflow_design_opt_in`; when it is not Opted in nothing else
+    applies, and Invalid configuration stops the stage. Then copy the spec's
+    declarations into the plan's `## Design Mapping` section and map each one to
+    implementation paths and tasks; a screen the spec did not declare is an
+    Undeclared reference that stops the plan for a spec amendment (a refactor
+    plan declares its own). Only then run
+    `bash scripts/development-workflow/design-reference-check.sh plan <plan>`. Any
+    non-zero exit stops the stage before the PR is opened or updated; never
+    substitute a guessed screen, screenshot or design-tool name for a design that
+    does not resolve. Re-run the check on the committed head and before every
+    later push. In Step 4, write one declared-state step per declaration in the
+    smoke runbook, with one mockup address per declared viewport (protocol
+    02's `Declared-state steps (opted-in repositories)`); a missing step or
+    viewport leaves the plan not ready.
+21. When the branch is created, continue through reviewer gate, PR creation, and PR readiness unless the protocol surfaces a real human decision.
+22. Resolve repository mode, artifact owner, and artifact base branch before
     writing: `single_repo` uses the current repository; `workflow_hub` keeps
     plans and plan PRs hub-owned on the hub artifact base branch, even when the
     product implementation base is different; `product_repo` should report the

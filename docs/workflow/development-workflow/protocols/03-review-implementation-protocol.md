@@ -36,7 +36,7 @@ If a runner also has a stronger built-in PR/code-review feature, use it first an
 If invoked in a fix loop for a pushed branch or open PR:
 
 - Apply all deterministic `blocking` and `important` fixes directly
-- Commit and push if repo-tracked files changed
+- Commit and push if repo-tracked files changed; on an implementation PR, then add your Model Used entry with `model-used-section.py add` (see [`model-used-section.md`](../model-used-section.md))
 - Return approval only when no fixable `blocking` findings remain
 - Escalate only when a real product, design, or architecture decision is required
 

@@ -28,6 +28,40 @@ if [ -n "${MOCK_GH_LOG:-}" ]; then
   printf 'gh %s\n' "$*" >> "$MOCK_GH_LOG"
 fi
 
+# #2336: gh can print a hint on stderr for a call that succeeds.
+if [ "${MOCK_GH_STDERR_HINT:-}" = "1" ]; then
+  printf 'hint: run gh event listen if you need to wait for this pull request\n' >&2
+fi
+
+# #2336: follow-up reads.
+if [ "$1" = "issue" ] && [ "$2" = "view" ]; then
+  printf 'OPEN\n'
+  exit 0
+fi
+if [ "$1" = "pr" ] && [ "$2" = "view" ] && [[ " $* " == *" --jq "* ]]; then
+  printf 'Closes #1202\n'
+  exit 0
+fi
+
+# #1870: tracker status read through the real workflow-lib.sh helper.
+if [ "$1" = "api" ] && [ "$2" = "graphql" ] && [ -n "${MOCK_GH_TRACKER_MODE:-}" ]; then
+  case "$*" in
+    *projectItems*)
+      if [ "$MOCK_GH_TRACKER_MODE" = "fetch_failed" ]; then
+        printf 'tracker graphql unavailable\n' >&2
+        exit 1
+      fi
+      # No Type value: workflow-lib.sh warns on stderr and returns the status.
+      jq -nc '{data:{repository:{issue:{projectItems:{nodes:[{id:"ITEM_1",project:{id:"PROJECT_1",number:1},content:{},status:{name:"Development in Review"}}],pageInfo:{hasNextPage:false,endCursor:null}}}}}}'
+      exit 0
+      ;;
+    *projectV2*)
+      printf '{"data":{"user":{"projectV2":{"id":"PROJECT_1"}}}}\n'
+      exit 0
+      ;;
+  esac
+fi
+
 # #1846: the detached-HEAD returned-to-base rule reads only the PR state.
 if [ "$1" = "pr" ] && [ "$2" = "view" ] && [[ " $* " == *" --json state "* ]]; then
   case "${MOCK_GH_PR_STATE:-OPEN}" in
@@ -126,6 +160,10 @@ JSON
           statusCheckRollup: [{name: "ci", status: "COMPLETED", conclusion: $ciConclusion}],
           comments: [{body: "Automated Reviewer Loop Summary\n\nResult: clean"}]
         }'
+      ;;
+    fetch_failed)
+      printf 'pull request read failed\n' >&2
+      exit 1
       ;;
     invalid_json)
       printf '{not json]\n'
@@ -1649,6 +1687,90 @@ out="$(self_check_output \
 unset MOCK_GH_THREAD_MODE AI_DEV_WORKFLOW_CONFIG_FILE WORKFLOW_SELF_CHECK_TRACKER_STATUS
 run_test "unresolved_thread_empty_config_exit_one" "1" "$(status_code "$out")"
 run_contains "unresolved_thread_empty_config_unavailable" "| pull_request.review_threads | unavailable_required | no configured bot logins |" "$(body "$out")"
+
+# BEGIN stderr-separation cases
+# Issues #2336 and #1870: stderr from a read that succeeds must not reach the
+# value that is parsed or compared; stderr from a read that fails is evidence.
+# No WORKFLOW_TARGET_GITHUB_REPO here, so the repository slug is also read from
+# gh, and no WORKFLOW_SELF_CHECK_TRACKER_STATUS in the tracker cases, so the
+# status comes from workflow-lib.sh.
+stderr_check() {
+  self_check_output \
+    --repo-root "$repo" \
+    --issue 1202 \
+    --branch feature/1202-self-check \
+    --stage implementation \
+    --worktree-path "$repo" \
+    --expected-base develop \
+    "$@"
+}
+
+repo="$(make_repo gh-stderr-hint)"
+bind_local_head_fixture "$repo"
+export MOCK_GH_STDERR_HINT=1
+export AI_DEV_WORKFLOW_CONFIG_FILE="$bugbot_configured_config"
+export WORKFLOW_SELF_CHECK_TRACKER_STATUS="Development in Review"
+out="$(stderr_check --pr 17 --require-review-summary true --require-review-threads true --followup 1895=deferred)"
+run_test "gh_stderr_hint_exit_zero" "0" "$(status_code "$out")"
+run_contains "gh_stderr_hint_result" "- Result: verified" "$(body "$out")"
+run_contains "gh_stderr_hint_pr_head" "| pull_request.head | verified | feature/1202-self-check |" "$(body "$out")"
+run_contains "gh_stderr_hint_review_summary" "| pull_request.review_summary | verified | clean_or_skipped |" "$(body "$out")"
+run_contains "gh_stderr_hint_review_threads" "| pull_request.review_threads | verified | unresolved=0 |" "$(body "$out")"
+run_contains "gh_stderr_hint_followup" "| followup.#1895 | verified |" "$(body "$out")"
+run_not_contains "gh_stderr_hint_not_in_output" "gh event listen" "$(body "$out")"
+
+export MOCK_GH_PR_MODE=invalid_json
+out="$(stderr_check --pr 17)"
+run_test "gh_stderr_hint_invalid_json_exit_one" "1" "$(status_code "$out")"
+run_contains "gh_stderr_hint_invalid_json_row" "| pull_request | unavailable_required | invalid JSON from gh pr view |" "$(body "$out")"
+
+export MOCK_GH_PR_MODE=fetch_failed
+out="$(stderr_check --pr 17)"
+run_test "gh_pr_read_failed_exit_one" "1" "$(status_code "$out")"
+run_contains "gh_pr_read_failed_row" "| pull_request | unavailable_required |" "$(body "$out")"
+run_contains "gh_pr_read_failed_stderr_evidence" "pull request read failed" "$(body "$out")"
+bind_local_head_fixture "$repo"
+
+export MOCK_GH_THREAD_MODE=fetch_failed
+out="$(stderr_check --pr 17 --require-review-threads true)"
+run_contains "gh_thread_read_failed_stderr_evidence" "graphql unavailable | gh api graphql reviewThreads |" "$(body "$out")"
+unset MOCK_GH_THREAD_MODE MOCK_GH_HEAD_OID MOCK_GH_PR_MODE MOCK_GH_SUMMARY_MODE
+
+worktree="$(make_detached_after_cleanup gh-stderr-hint-detached)"
+export MOCK_GH_PR_STATE=MERGED
+out="$(detached_self_check "$worktree" --pr 17 --expected-base develop)"
+run_test "gh_stderr_hint_detached_exit_zero" "0" "$(status_code "$out")"
+run_contains "gh_stderr_hint_detached_branch" "| repository.branch | verified | HEAD |" "$(body "$out")"
+unset MOCK_GH_PR_STATE MOCK_GH_STDERR_HINT AI_DEV_WORKFLOW_CONFIG_FILE WORKFLOW_SELF_CHECK_TRACKER_STATUS
+
+tracker_config="$TMP_ROOT/tracker-workflow.yaml"
+cat > "$tracker_config" <<'YAML'
+issue_tracker:
+  provider: github_projects
+  project_number: 1
+YAML
+repo="$(make_repo tracker-stderr)"
+export AI_DEV_WORKFLOW_CONFIG_FILE="$tracker_config"
+export GITHUB_PROJECT_OWNER=example
+export MOCK_GH_TRACKER_MODE=missing_type
+out="$(stderr_check --tracker-required true --expected-tracker-status "Development in Review")"
+run_test "tracker_stderr_warning_exit_zero" "0" "$(status_code "$out")"
+run_contains "tracker_stderr_warning_verified" "| tracker.status | verified | Development in Review | get_tracker_status_for_issue 1202 |" "$(body "$out")"
+
+out="$(stderr_check --tracker-required true --expected-tracker-status "Plan Ready")"
+run_test "tracker_stderr_wrong_status_exit_one" "1" "$(status_code "$out")"
+run_contains "tracker_stderr_wrong_status_discrepancy" "| tracker.status | discrepancy | expected=Plan Ready observed=Development in Review |" "$(body "$out")"
+run_contains "tracker_stderr_wrong_status_evidence" "stderr: Warning: project item for issue #1202 has no Type value" "$(body "$out")"
+
+export MOCK_GH_TRACKER_MODE=fetch_failed
+out="$(stderr_check --tracker-required true --expected-tracker-status "Development in Review")"
+run_test "tracker_read_failed_exit_one" "1" "$(status_code "$out")"
+run_contains "tracker_read_failed_unavailable" "| tracker.status | unavailable_required | no status returned |" "$(body "$out")"
+run_contains "tracker_read_failed_evidence" "tracker graphql unavailable" "$(body "$out")"
+out="$(stderr_check --tracker-required false)"
+run_contains "tracker_read_failed_optional" "| tracker.status | unavailable_optional | not claimed |" "$(body "$out")"
+unset MOCK_GH_TRACKER_MODE GITHUB_PROJECT_OWNER AI_DEV_WORKFLOW_CONFIG_FILE
+# END stderr-separation cases
 
 repo="$(make_repo tracker-required)"
 export WORKFLOW_SELF_CHECK_TRACKER_STATUS="__FAIL__"

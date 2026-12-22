@@ -182,6 +182,11 @@ passes the installation token only to the child `gh pr create` invocation.
 `--approved-base` is the parent-approved workflow base; if it differs from
 `--base`, the helper stops before credentials or `gh pr create` are used.
 
+The `--body-file` for an implementation PR carries the `## Model Used` section
+rendered with `scripts/development-workflow/model-used-section.py render`, and
+later entries on that PR use `model-used-section.py add --pr <n> --repo
+OWNER/NAME` (see [`model-used-section.md`](./model-used-section.md)).
+
 ## Run Reviewers And CI
 
 Run location: hub checkout.

@@ -149,6 +149,8 @@ proposal step.
    `out_of_scope`. A `merge_granted` PR that stops at readiness without a
    named blocker is `policy_inconsistent`; a `merge_denied` PR stops at
    `ready_human_merge`.
+   When Fleet started this session, the run also sends one Fleet report at its
+   terminal condition; see Protocol 90 Step 6, Fleet report for the batch.
 18. For single-item advancement use `$run-item`; for epic-scoped runs use `$run-epic`;
    for read-only portfolio scan and proposal use `$run-work`.
 

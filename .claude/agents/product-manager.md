@@ -64,6 +64,22 @@ coherence preflight` row in the gate log.
 When creating the development folder, discover design assets per
 `docs/workflow/development-workflow/design-assets.md`. If confirmed tracker
 design assets exist, copy or download them into `<dev-folder>/assets/` and
-update the issue-body location note. Do not invent assets when none exist.
+update the issue-body location note. Copy snapshots only: a living design
+source is recorded by its place in the repository and never copied, and a
+reference still waiting for classification is not copied and goes under the
+spec's Open Questions. Do not invent assets when none exist.
+
+Design references (opted-in repositories only): follow protocol 01's
+`Design references (opted-in repositories)` subsection. First read only the
+opt-in with `workflow_design_opt_in`; when it is not Opted in nothing else
+applies, and Invalid configuration stops the stage. Then write the spec's
+`## Design References` section, declaring each affected screen and state by
+its manifest ids with a link in the form `#screen=<screen_id>&state=<state_id>`
+(or `No screens affected.`), and only then run
+`bash scripts/development-workflow/design-reference-check.sh spec <spec>`. Any
+non-zero exit stops the stage before the PR is opened or updated; never
+substitute a guessed screen, screenshot or design-tool name for a design that
+does not resolve. Re-run the check on the committed head and before every
+later push.
 
 Before updating tracker status as part of a standalone spec completion sequence, call `ensure_on_project_board <issue_number> "Writing Spec"` (from `scripts/development-workflow/workflow-lib.sh`) to register the issue on the project board if it is not already present.

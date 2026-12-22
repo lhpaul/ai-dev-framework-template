@@ -1625,6 +1625,34 @@ run_test "2045_retry_audit_head" "$_1656_guard_head" "$local_review_retry_head_r
 run_test "2045_retry_does_not_erase_failure" "1" \
   "$(reviewer_loop_local_second_pass_failed_for_head "$_1656_guard_hist_payload" "$_1656_guard_head")"
 
+# A local reviewer infrastructure failure forwarded as REASON=malformed_output
+# (missing CLI, unusable verdict) qualifies for the explicit retry like
+# local_pass_unavailable; an unrecognized escalation reason stays blocked.
+retry_local_review_head="$_1656_guard_head"
+_retry_malformed_hist="$(printf '%s' "$_1656_guard_hist_failed" | jq '.entries[0].reason = "malformed_output"')"
+reviewer_loop_local_retry_allowed "$_retry_malformed_hist" "$_1656_guard_head" && _st=0 || _st=1
+run_test "retry_malformed_output_admitted" "0" "$_st"
+_retry_unrecognized_hist="$(printf '%s' "$_1656_guard_hist_failed" | jq '.entries[0].reason = "unrecognized_reason"')"
+reviewer_loop_local_retry_allowed "$_retry_unrecognized_hist" "$_1656_guard_head" && _st=0 || _st=1
+run_test "retry_unrecognized_escalation_blocked" "1" "$_st"
+# Planted-violation proof: the shipped guard with its malformed_output
+# admission removed must refuse the same history (the pre-#2341 behavior), so
+# retry_malformed_output_admitted fails if that line is dropped.
+_retry_planted_fn="$(declare -f reviewer_loop_local_retry_allowed \
+  | sed -e 's/^reviewer_loop_local_retry_allowed ()/_retry_planted_guard ()/' \
+        -e '/\.reason == "malformed_output" or/d')"
+case "$_retry_planted_fn" in
+  *malformed_output*) _retry_planted_removed=0 ;;
+  *) _retry_planted_removed=1 ;;
+esac
+run_test "retry_malformed_output_plant_removes_admission" "1" "$_retry_planted_removed"
+eval "$_retry_planted_fn"
+_retry_planted_guard "$_retry_malformed_hist" "$_1656_guard_head" && _st=0 || _st=1
+run_test "retry_malformed_output_plant_rejected" "1" "$_st"
+unset -f _retry_planted_guard
+retry_local_review_head=""
+unset _retry_malformed_hist _retry_unrecognized_hist _retry_planted_fn _retry_planted_removed
+
 # #2061: a persisted finding can be reviewed again on the identical SHA;
 # only the fresh reviewer result resolves it, and prior history remains.
 _1656_reset_guard_globals
@@ -1908,6 +1936,40 @@ retry_local_review_head=""
 run_test "2093_history_preserved" unknown \
   "$(printf '%s' "$_2093_history" | jq -r '.entries[0].platform_results[0].result')"
 unset _2093_history _2093_payload _2093_case _2093_expected
+
+# #2251: an unconfirmed local finding carries no confirmed verdict, so it must
+# not spend the head's explicit retry. History: the unconfirmed escalation, then
+# the failed_for_head refusal it caused.
+_2251_history="$(jq -cn --arg head "$_1656_guard_head" '{
+  schema:"reviewer_loop_history.v1", entries:[
+    {iteration:1, head_sha:$head, classification_head:$head,
+     result:"escalate", reason:"local_finding_unconfirmed",
+     local_second_pass_failed_head:$head},
+    {iteration:2, head_sha:$head, classification_head:$head,
+     result:"escalate", reason:"failed_for_head",
+     local_second_pass_failed_head:$head}]
+}')"
+_1656_reset_guard_globals
+_1656_guard_hist_payload="$_2251_history"
+retry_local_review_head="$_1656_guard_head"
+reviewer_loop_local_retry_allowed "$_2251_history" "$_1656_guard_head" && _st=0 || _st=1
+run_test "2251_unconfirmed_retry_allowed" "0" "$_st"
+if [ "$_st" -eq 0 ]; then
+  local_review_retry_head_record="$_1656_guard_head"
+  # shellcheck disable=SC2034 # Read by the sourced production second-pass guard.
+  local_review_retry_attempt_json="$(jq -cn --arg head "$_1656_guard_head" '{id:"00000000-0000-4000-8000-000000000004",head_sha:$head,run_id:"run-synthetic"}')"
+fi
+reviewer_loop_second_local_pass_before_ready_gate 1693 && _st=0 || _st=$?
+run_test "2251_unconfirmed_retry_proceeds" "0" "$_st"
+run_test "2251_unconfirmed_retry_dispatches" "1" "$local_second_pass"
+run_test "2251_unconfirmed_retry_reason" "explicit_retry" "$local_second_pass_reason"
+# Another reason on the same head still refuses the retry.
+reviewer_loop_local_retry_allowed \
+  "$(printf '%s' "$_2251_history" | jq '.entries[0].reason="synthetic_other"')" \
+  "$_1656_guard_head" && _st=0 || _st=1
+run_test "2251_other_reason_still_refused" "1" "$_st"
+retry_local_review_head=""
+unset _2251_history
 
 # #2153: when the draft dispatch already re-ran the local reviewer and the round
 # holds a clean evaluation of the current head, the explicit retry is consumed

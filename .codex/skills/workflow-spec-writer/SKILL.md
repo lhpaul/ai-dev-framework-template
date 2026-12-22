@@ -43,9 +43,24 @@ Recommended model tier: `premium`
 11. When creating the development folder, discover design assets per
     `docs/workflow/development-workflow/design-assets.md`. If confirmed tracker
     design assets exist, copy or download them into `<dev-folder>/assets/` and
-    update the issue-body location note. Do not invent assets when none exist.
-12. When the branch is created, continue through reviewer gate, PR creation, and PR readiness unless the protocol surfaces a real human decision.
-13. Resolve repository mode, artifact owner, and artifact base branch before
+    update the issue-body location note. Copy snapshots only: a living design
+    source is recorded by its place in the repository and never copied, and a
+    reference still waiting for classification is not copied and goes under the
+    spec's Open Questions. Do not invent assets when none exist.
+12. Design references (opted-in repositories only): follow protocol 01's
+    `Design references (opted-in repositories)` subsection. First read only the
+    opt-in with `workflow_design_opt_in`; when it is not Opted in nothing else
+    applies, and Invalid configuration stops the stage. Then write the spec's
+    `## Design References` section, declaring each affected screen and state by
+    its manifest ids with a link in the form `#screen=<screen_id>&state=<state_id>`
+    (or `No screens affected.`), and only then run
+    `bash scripts/development-workflow/design-reference-check.sh spec <spec>`. Any
+    non-zero exit stops the stage before the PR is opened or updated; never
+    substitute a guessed screen, screenshot or design-tool name for a design that
+    does not resolve. Re-run the check on the committed head and before every
+    later push.
+13. When the branch is created, continue through reviewer gate, PR creation, and PR readiness unless the protocol surfaces a real human decision.
+14. Resolve repository mode, artifact owner, and artifact base branch before
    writing: `single_repo` uses the current repository; `workflow_hub` keeps specs
    and spec PRs hub-owned on the hub artifact base branch, even when the
    product implementation base is different; `product_repo` should report the

@@ -333,7 +333,7 @@ gh_api_timeout_seconds() {
 gh_api_bounded() {
   local timeout_seconds
   timeout_seconds="$(gh_api_timeout_seconds)"
-  if command -v timeout >/dev/null 2>&1 && timeout --help 2>&1 | grep -q -- '--kill-after'; then
+  if command -v timeout >/dev/null 2>&1 && grep -q -- '--kill-after' <<<"$(timeout --help 2>&1)"; then
     local status
     status=0
     timeout --kill-after=1 "$timeout_seconds" gh api "$@" || status=$?
@@ -1623,6 +1623,43 @@ main()
   else
     printf '%s\n' 'DESIGN_OPT_IN=not_opted_in' 'DESIGN_OPT_IN_LABEL=Not opted in'
   fi
+}
+
+# workflow_design_root_prefix <design_root>
+#
+# Prints the repository-relative path prefix of a design root that
+# workflow_design_opt_in reported as DESIGN_ROOT (#2209, plan P10), so every
+# caller normalizes the root in one place. It applies the normalization the
+# opt-in check uses when it validates a root: backslashes become "/", then
+# posixpath.normpath. The repository root (".", "./", "a/..") prints an empty
+# line; any other root prints the normalized root followed by "/" (so the
+# default "design/" prints "design/"). The argument is not re-validated: pass
+# only a DESIGN_ROOT from an Opted in outcome.
+#
+# Exit 0 on success; exit 2 with no stdout for an empty argument or when
+# python3 is missing or fails.
+workflow_design_root_prefix() {
+  local root="${1:-}"
+  local out
+
+  [ -n "$root" ] || return 2
+  have_cmd python3 || return 2
+  # The trailing "x" keeps command substitution from stripping a meaningful
+  # empty result; it is removed below.
+  if ! out="$(python3 -I -B -c '
+import posixpath
+import sys
+
+normal = posixpath.normpath(sys.argv[1].replace("\\", "/"))
+sys.stdout.write("x" if normal == "." else normal + "/x")
+' "$root" 2>/dev/null)"; then
+    return 2
+  fi
+  case "$out" in
+    *x) ;;
+    *) return 2 ;;
+  esac
+  printf '%s\n' "${out%x}"
 }
 
 # _workflow_config_review_scalar <config_file> <key>
@@ -4884,6 +4921,66 @@ _workflow_lowti_candidate_keys_json() {
   printf '%s\n' "${keys[@]}" | jq -R . | jq -sc .
 }
 
+# workflow_repo_is_framework_template <directory>
+#
+# True when the origin remote of the repository holding <directory> is the
+# framework template itself. template.is_template is not used: a repository
+# created from the template inherits it. The host must be GitHub, or an SSH
+# alias that `ssh -G` (a local configuration read) resolves to GitHub, so a
+# same-named mirror elsewhere is not mistaken for the template.
+workflow_repo_is_framework_template() {
+  local remote host path ssh_form=false
+  remote="$(git -C "$1" config --get remote.origin.url 2>/dev/null)" || return 1
+  remote="${remote%/}"
+  remote="${remote%.git}"
+  case "$remote" in
+    *://*)
+      case "$remote" in ssh://* | git+ssh://*) ssh_form=true ;; esac
+      host="${remote#*://}"
+      host="${host%%/*}"
+      path="${remote#*://*/}"
+      ;;
+    *:*)
+      ssh_form=true
+      host="${remote%%:*}"
+      path="${remote#*:}"
+      ;;
+    *) return 1 ;;
+  esac
+  host="${host##*@}"
+  host="${host%%:*}"
+  [ "$(printf '%s' "$path" | tr '[:upper:]' '[:lower:]')" = "lhpaul/ai-dev-framework-template" ] || return 1
+  case "$(printf '%s' "$host" | tr '[:upper:]' '[:lower:]')" in
+    github.com | ssh.github.com) return 0 ;;
+    "") return 1 ;;
+  esac
+  [ "$ssh_form" = true ] || return 1
+  case "$(ssh -G -- "$host" 2>/dev/null | sed -n 's/^hostname //p')" in
+    github.com | ssh.github.com) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# workflow_inherited_development_folder <development-folder-path>
+#
+# True when the folder is one of the template's own development folders seen
+# from any other repository (#2308). Its issue numbers belong to the template,
+# so it is evidence for nothing there.
+workflow_inherited_development_folder() {
+  local path="${1%/}" list line
+  list="$(workflow_script_dir)/template-development-folders.txt"
+  [ -f "$list" ] && [ -d "$path" ] || return 1
+  while IFS= read -r line || [ -n "$line" ]; do
+    if [ "$line" = "${path##*/}" ]; then
+      if workflow_repo_is_framework_template "$path"; then
+        return 1
+      fi
+      return 0
+    fi
+  done < "$list"
+  return 1
+}
+
 # extract_github_issue_number <development-folder-path>
 #
 # Extracts the GitHub issue number from the spec or plan markdown files in a
@@ -4892,7 +4989,8 @@ _workflow_lowti_candidate_keys_json() {
 #   **Issue**: [#NNN](...)
 # and also tries the folder slug prefix pattern (e.g. "291-some-slug" -> 291).
 #
-# Prints the bare numeric issue number, or an empty string when not found.
+# Prints the bare numeric issue number, or an empty string when not found, or
+# when the folder was inherited from the template (#2308).
 #
 # Relocated verbatim from workflow-batch-plan.sh (#1583) so
 # framework-mode-backlog-type-gate.sh's single-item folder resolution can
@@ -4901,6 +4999,11 @@ extract_github_issue_number() {
   local dev_path="$1"
   local doc_files=() issue_number="" line f slug
   local issue_pattern='^\*\*Issue\*\*:[[:space:]]*\[?#([0-9]+)'
+
+  if workflow_inherited_development_folder "$dev_path"; then
+    printf '\n'
+    return 0
+  fi
 
   while IFS= read -r f; do
     doc_files+=("$f")
@@ -4976,7 +5079,7 @@ workflow_branch_ref_evidence() {
     return 0
   fi
 
-  for prefix in spec implementation-plan feature fix refactor hotfix; do
+  for prefix in spec implementation-plan feature feat fix refactor hotfix; do
     while IFS= read -r ref; do
       [ -z "$ref" ] && continue
       if grep -qE "^([A-Za-z][A-Za-z0-9]{0,7}-)?${issue_number}(-|\$)" <<<"$ref"; then
@@ -5005,7 +5108,7 @@ workflow_branch_pr_evidence_from_json() {
   if ! count="$(printf '%s\n' "$prs_json" | jq -r --arg issue "$issue_number" '
     ((.open // []) + (.merged // []))
     | map(.headRefName // "")
-    | map(select(test("^(spec|implementation-plan|feature|fix|refactor|hotfix)/([A-Za-z][A-Za-z0-9]{0,7}-)?" + $issue + "(-|$)")))
+    | map(select(test("^(spec|implementation-plan|feature|feat|fix|refactor|hotfix)/([A-Za-z][A-Za-z0-9]{0,7}-)?" + $issue + "(-|$)")))
     | length
   ' 2>/dev/null)"; then
     printf 'unavailable\n'
@@ -5053,7 +5156,7 @@ workflow_gh_pr_evidence() {
     fi
   fi
   if ! count="$(printf '%s\n' "$prs_json" | jq -r --arg issue "$issue_number" '
-    [ .[] | (.headRefName // "") | select(test("^(spec|implementation-plan|feature|fix|refactor|hotfix)/([A-Za-z][A-Za-z0-9]{0,7}-)?" + $issue + "(-|$)")) ] | length
+    [ .[] | (.headRefName // "") | select(test("^(spec|implementation-plan|feature|feat|fix|refactor|hotfix)/([A-Za-z][A-Za-z0-9]{0,7}-)?" + $issue + "(-|$)")) ] | length
   ' 2>/dev/null)"; then
     printf 'unavailable\n'
     return 0
@@ -5146,6 +5249,23 @@ workflow_branch_pr_evidence_single_item() {
   fi
 }
 
+# Branch-name patterns shared by run-epic-scope-resolver.sh and the /run-item
+# expected-risk evidence step (#1449). Moved here unchanged from the resolver
+# so both use one definition.
+#
+# Optional team prefix between kind and issue id, matching
+# run-nested-artifact-guard.sh branch_matches_issue (e.g. ENG-, AB12-, lh-).
+# Kept as a jq/ERE fragment so head-search and base-scan filters stay aligned.
+# shellcheck disable=SC2034 # consumed by scripts that source this library
+HEAD_REF_TEAM_PREFIX_RE='(([A-Z][A-Z0-9]{1,7}|[a-z][a-z0-9])-)?'
+
+# Implementation branch kinds. feat/ is the feature/ alias (#1401), mirroring
+# branch_prefix(); a jq/ERE fragment because the resolver's filters run inside
+# jq and cannot call the shell helper (#2223). This is the implementation
+# subset that counts as a merged implementation.
+# shellcheck disable=SC2034 # consumed by scripts that source this library
+HEAD_REF_IMPL_KIND_RE='(feature|feat|fix|refactor|hotfix)'
+
 # workflow_is_plan_document_path <path>
 #
 # True when path is an implementation-plan document under docs/specs/developments/.
@@ -5153,6 +5273,640 @@ workflow_branch_pr_evidence_single_item() {
 workflow_is_plan_document_path() {
   local path="$1"
   [[ "$path" =~ ^docs/specs/developments/.+/2_.+_implementation-plan(\.doc)?\.md$ ]]
+}
+
+# ---------------------------------------------------------------------------
+# /run-item expected merge risk evidence (#1449)
+# ---------------------------------------------------------------------------
+
+# workflow_expected_risk_call [--stdin-file <file>] <deadline> <output-file> <argv>...
+#
+# Runs one external command of the expected-risk evidence step with a hard
+# deadline (absolute epoch seconds). The command is an ordinary child of this
+# shell: same process group, no new session, so the bounded prelude's
+# supervisor still reaches it. Its stdout goes to <output-file> (a regular
+# file, never a pipe), its stderr is discarded and its stdin is /dev/null or
+# the --stdin-file. Returns the command's status, except: 124 only when the
+# deadline expired (the command is SIGKILLed and reaped), 1 for a command's
+# own 124 or death by signal, 127 when it cannot start.
+workflow_expected_risk_call() {
+  local stdin_file="" deadline out src status
+  if [ "${1:-}" = "--stdin-file" ]; then
+    stdin_file="${2:?workflow_expected_risk_call: --stdin-file requires a file}"
+    shift 2
+  fi
+  deadline="${1:?workflow_expected_risk_call: deadline required}"
+  out="${2:?workflow_expected_risk_call: output file required}"
+  shift 2
+  [ "$#" -gt 0 ] || return 2
+  IFS= read -r -d '' src <<'PY_EXPECTED_RISK_CALL' || true
+import subprocess
+import sys
+import time
+
+deadline, out, stdin_file, argv = float(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4:]
+if deadline - time.time() <= 0:
+    sys.exit(124)
+try:
+    stdin = open(stdin_file, "rb") if stdin_file else subprocess.DEVNULL
+except OSError:
+    sys.exit(127)
+with open(out, "wb") as output:
+    try:
+        proc = subprocess.Popen(argv, stdin=stdin, stdout=output,
+                                stderr=subprocess.DEVNULL, start_new_session=False)
+    except OSError:
+        sys.exit(127)
+    try:
+        status = proc.wait(timeout=max(0, deadline - time.time()))
+    except subprocess.TimeoutExpired:
+        proc.kill()  # SIGKILL by pid to our own unreaped child.
+        proc.wait()
+        sys.exit(124)
+sys.exit(1 if status < 0 or status == 124 else status)
+PY_EXPECTED_RISK_CALL
+  status=0
+  python3 -I -c "$src" "$deadline" "$out" "$stdin_file" "$@" </dev/null >/dev/null 2>&1 || status=$?
+  return "$status"
+}
+
+# Characters a path or ref may hold before it is placed in a GitHub API path.
+# Stricter than workflow_is_plan_document_path on purpose (#1449): a plan path
+# outside this set (for example one holding ? & # % or a space, which could
+# change the request) is never sent; the step reports the plan as unreadable.
+workflow_expected_risk_safe_api_path() {
+  [[ "$1" =~ ^[A-Za-z0-9._/-]+$ ]] && [[ "$1" != *..* ]]
+}
+
+# Internal helpers of workflow_expected_risk_evidence. They use the caller's
+# er_* locals through bash dynamic scoping and are not a public API.
+_workflow_er_emit() {
+  # <status> <reasonCode> <reasonDetail> <moved> <source-json> <paths-json> <classification-json>
+  jq -nc --arg status "$1" --arg code "$2" --arg detail "$3" --argjson moved "$4" \
+    --argjson source "$5" --argjson paths "$6" --argjson classification "$7" '
+    {evidence: {status: $status,
+                reasonCode: (if $code == "" then null else $code end),
+                reasonDetail: (if $detail == "" then null else $detail end),
+                moved: $moved, source: $source, paths: $paths},
+     classification: $classification}'
+}
+
+_workflow_er_none_source() {
+  printf '%s\n' '{"kind":"none","number":null,"sha":null,"name":null,"path":null,"location":null}'
+}
+
+_workflow_er_unknown() {
+  # <reasonCode> [<reasonDetail>] [<moved>]
+  _workflow_er_emit unknown "$1" "${2:-}" "${3:-false}" "$(_workflow_er_none_source)" '[]' null
+}
+
+_workflow_er_next_out() {
+  er_seq=$((er_seq + 1))
+  er_out="$(printf '%s/call-%02d.out' "$er_work" "$er_seq")"
+}
+
+_workflow_er_run() {
+  # [--stdin-file <file>] <output-file> <argv>...
+  if [ "${1:-}" = "--stdin-file" ]; then
+    local stdin_file="$2"
+    shift 2
+    workflow_expected_risk_call --stdin-file "$stdin_file" "$er_deadline" "$@"
+    return
+  fi
+  workflow_expected_risk_call "$er_deadline" "$@"
+}
+
+_workflow_er_fail_on() {
+  # <status> <reasonDetail>: prints the Unknown result and returns 1 on failure.
+  case "$1" in
+    0) return 0 ;;
+    124) _workflow_er_unknown evidence_timeout ;;
+    *) _workflow_er_unknown evidence_unavailable "$2" ;;
+  esac
+  return 1
+}
+
+_workflow_er_need_slug() {
+  # Sets er_slug once. Returns 0, 124 (timeout) or 1 (unresolved).
+  local st=0
+  [ -n "$er_slug" ] && return 0
+  if [ -n "${WORKFLOW_TARGET_GITHUB_REPO:-}" ] && workflow_is_valid_github_repo_slug "$WORKFLOW_TARGET_GITHUB_REPO"; then
+    er_slug="$WORKFLOW_TARGET_GITHUB_REPO"
+    return 0
+  fi
+  _workflow_er_next_out
+  _workflow_er_run "$er_out" gh repo view --json nameWithOwner || st=$?
+  [ "$st" -eq 0 ] || return "$st"
+  er_slug="$(jq -r '.nameWithOwner // empty' "$er_out" 2>/dev/null)" || er_slug=""
+  if [ -z "$er_slug" ] || ! workflow_is_valid_github_repo_slug "$er_slug"; then
+    er_slug=""
+    return 1
+  fi
+  return 0
+}
+
+_workflow_er_is_oid() {
+  [[ "$1" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]]
+}
+
+_workflow_er_pr_head() {
+  # <pr-number>: sets er_head to the PR's headRefOid. Returns the call status
+  # (1 when the answer is not a commit id).
+  local st=0
+  _workflow_er_next_out
+  _workflow_er_run "$er_out" gh pr view "$1" -R "$er_slug" --json headRefOid || st=$?
+  [ "$st" -eq 0 ] || return "$st"
+  er_head="$(jq -r '.headRefOid // empty' "$er_out" 2>/dev/null)" || er_head=""
+  _workflow_er_is_oid "$er_head" || return 1
+  return 0
+}
+
+_workflow_er_pr_snapshot() {
+  # <pr-number> <detail>: head A, changed paths, head B (BR10). On success sets
+  # er_head (A) and er_files_file (one path per line) and returns 0. Otherwise
+  # prints the Unknown result and returns 1.
+  local number="$1" detail="$2" st=0 head_a
+  _workflow_er_need_slug || st=$?
+  _workflow_er_fail_on "$st" "$detail" || return 1
+  _workflow_er_pr_head "$number" || st=$?
+  _workflow_er_fail_on "$st" "$detail" || return 1
+  head_a="$er_head"
+  _workflow_er_next_out
+  er_files_file="$er_out"
+  _workflow_er_run "$er_files_file" gh pr diff "$number" -R "$er_slug" --name-only || st=$?
+  _workflow_er_fail_on "$st" "$detail" || return 1
+  _workflow_er_pr_head "$number" || st=$?
+  _workflow_er_fail_on "$st" "$detail" || return 1
+  if [ "$er_head" != "$head_a" ]; then
+    # The unpinnable diff may belong to either revision; no retry.
+    _workflow_er_unknown evidence_unavailable "$detail" true
+    return 1
+  fi
+  er_head="$head_a"
+  return 0
+}
+
+_workflow_er_classify() {
+  # <source-json> <paths-json>: classify with the merge gate's own path rules.
+  local source_json="$1" paths_json="$2" st=0 input classification
+  input="$er_work/classify-input.json"
+  if ! jq -nc --argjson paths "$paths_json" '{changed_files: $paths}' > "$input" 2>/dev/null; then
+    _workflow_er_unknown evidence_unavailable internal
+    return 0
+  fi
+  _workflow_er_next_out
+  _workflow_er_run "$er_out" "$er_dir/run-epic-risk-classifier.sh" --paths-only \
+    --input "$input" --repo-root "$er_root" --json || st=$?
+  _workflow_er_fail_on "$st" internal || return 0
+  if ! classification="$(jq -ce '{risk, files} | select((.risk | type) == "string" and (.files | type) == "array")' "$er_out" 2>/dev/null)"; then
+    _workflow_er_unknown evidence_unavailable internal
+    return 0
+  fi
+  _workflow_er_emit selected "" "" false "$source_json" "$paths_json" "$classification"
+}
+
+_workflow_er_lines_to_json() {
+  # <file>: newline-separated paths to a JSON array (blank lines dropped).
+  jq -R -s -c 'split("\n") | map(sub("\r$"; "")) | map(select(length > 0))' "$1"
+}
+
+# workflow_expected_risk_evidence <scope-file> <base> <repo-root> <deadline> <work-dir>
+#
+# Read-only evidence step of the /run-item expected merge risk (#1449, plan
+# D4/D6). Applies the evidence order (hub mode, map validity, PR evidence
+# availability, open implementation PR, merged implementation PRs, candidate
+# branches, already merged, plan), makes only the lookups the next step
+# needs, and prints one JSON object {evidence, classification}. Every external
+# command runs through workflow_expected_risk_call with the shared deadline;
+# the first expiry reports evidence_timeout. It never fetches, never writes
+# repository or tracker state, and always exits 0 with a result.
+workflow_expected_risk_evidence() {
+  local er_scope="$1" er_base="$2" er_root="$3" er_deadline="$4" er_work="$5"
+  local er_seq=0 er_out="" er_slug="" er_head="" er_files_file="" er_dir
+  local er_branch_source="" er_branch_paths=""
+  local st=0 mode issue deferred unavailable open_impl merged_impl count number
+  local merge_sha="" merged_heads='[]' impl_re paths_json source_json
+
+  er_dir="$(workflow_script_dir)" || { _workflow_er_unknown evidence_unavailable internal; return 0; }
+  if [ ! -d "$er_work" ] || [ ! -d "$er_root" ] || [ ! -f "$er_scope" ]; then
+    _workflow_er_unknown evidence_unavailable internal
+    return 0
+  fi
+  cd "$er_root" 2>/dev/null || { _workflow_er_unknown evidence_unavailable internal; return 0; }
+
+  # Step 1: repository mode. workflow_hub never resolves a product here (C1).
+  _workflow_er_next_out
+  _workflow_er_run "$er_out" python3 "$er_dir/workflow-config-resolver.py" mode --repo-root "$er_root" || st=$?
+  _workflow_er_fail_on "$st" internal || return 0
+  mode="$(workflow_context_value WORKFLOW_MODE "$(cat "$er_out" 2>/dev/null)")" || mode=""
+  if [ -z "$mode" ]; then
+    _workflow_er_unknown evidence_unavailable internal
+    return 0
+  fi
+  if [ "$mode" = "workflow_hub" ]; then
+    _workflow_er_unknown product_repo_unresolved
+    return 0
+  fi
+
+  # Step 2: the path risk map must be readable (stdin from a file, never a pipe).
+  if ! printf '%s\n' '{"changed_files": []}' > "$er_work/map-check.json"; then
+    _workflow_er_unknown evidence_unavailable internal
+    return 0
+  fi
+  _workflow_er_next_out
+  _workflow_er_run --stdin-file "$er_work/map-check.json" "$er_out" \
+    python3 "$er_dir/workflow-risk-paths.py" --repo-root "$er_root" || st=$?
+  case "$st" in
+    0) ;;
+    124) _workflow_er_unknown evidence_timeout; return 0 ;;
+    *) _workflow_er_unknown risk_map_invalid; return 0 ;;
+  esac
+
+  # Step 3: pull request evidence must be available.
+  issue="$(jq -r '.resolvedIssueNumber | if type == "number" and . > 0 and . == floor then tostring else empty end' "$er_scope" 2>/dev/null)" || issue=""
+  deferred="$(jq -r '.trackerReadDeferred == true' "$er_scope" 2>/dev/null)" || deferred="true"
+  unavailable="$(jq -r '.items[0].prEvidenceUnavailable == true' "$er_scope" 2>/dev/null)" || unavailable="true"
+  if [ -z "$issue" ] || [ "$deferred" = "true" ] || [ "$unavailable" = "true" ]; then
+    _workflow_er_unknown evidence_unavailable pull_request
+    return 0
+  fi
+
+  impl_re="^${HEAD_REF_IMPL_KIND_RE}/"
+  # Step 4: open implementation pull requests.
+  if ! open_impl="$(jq -c --arg re "$impl_re" '[.items[0].pullRequests.open[]? | select((.headRefName // "") | test($re))]' "$er_scope" 2>/dev/null)"; then
+    _workflow_er_unknown evidence_unavailable pull_request
+    return 0
+  fi
+  count="$(jq -r 'length' <<<"$open_impl")"
+  if [ "$count" -gt 1 ]; then
+    _workflow_er_unknown multiple_open_prs
+    return 0
+  fi
+  if [ "$count" -eq 1 ]; then
+    number="$(jq -r '.[0].number | if type == "number" then tostring else empty end' <<<"$open_impl")"
+    if [ -z "$number" ]; then
+      _workflow_er_unknown evidence_unavailable pull_request
+      return 0
+    fi
+    _workflow_er_pr_snapshot "$number" pull_request || return 0
+    paths_json="$(_workflow_er_lines_to_json "$er_files_file")" || paths_json=""
+    if [ -z "$paths_json" ]; then
+      _workflow_er_unknown evidence_unavailable pull_request
+      return 0
+    fi
+    if [ "$(jq -r 'length' <<<"$paths_json")" -eq 0 ]; then
+      _workflow_er_unknown empty_change
+      return 0
+    fi
+    source_json="$(jq -nc --argjson n "$number" --arg sha "$er_head" \
+      '{kind: "pull_request", number: $n, sha: $sha, name: null, path: null, location: "pull_request"}')"
+    _workflow_er_classify "$source_json" "$paths_json"
+    return 0
+  fi
+
+  # Step 5: merged implementation pull requests (C2: exclude all their heads;
+  # the merge point is the merge commit of the latest merge).
+  if ! merged_impl="$(jq -c --arg re "$impl_re" '[.items[0].pullRequests.merged[]? | select((.headRefName // "") | test($re))]' "$er_scope" 2>/dev/null)"; then
+    _workflow_er_unknown evidence_unavailable pull_request
+    return 0
+  fi
+  if [ "$(jq -r 'length' <<<"$merged_impl")" -gt 0 ]; then
+    merged_heads="$(jq -c '[.[].headRefName]' <<<"$merged_impl")"
+    number="$(jq -r 'max_by(.mergedAt // "") | .number | if type == "number" then tostring else empty end' <<<"$merged_impl")"
+    if [ -z "$number" ]; then
+      _workflow_er_unknown evidence_unavailable pull_request
+      return 0
+    fi
+    _workflow_er_need_slug || st=$?
+    _workflow_er_fail_on "$st" pull_request || return 0
+    _workflow_er_next_out
+    _workflow_er_run "$er_out" gh pr view "$number" -R "$er_slug" --json mergeCommit || st=$?
+    _workflow_er_fail_on "$st" pull_request || return 0
+    merge_sha="$(jq -r '.mergeCommit.oid // empty' "$er_out" 2>/dev/null)" || merge_sha=""
+    if ! _workflow_er_is_oid "$merge_sha"; then
+      _workflow_er_unknown evidence_unavailable pull_request
+      return 0
+    fi
+  fi
+
+  # Step 6: candidate implementation branches.
+  _workflow_er_branches "$issue" "$merge_sha" "$merged_heads" || return 0
+  if [ -n "$er_branch_source" ]; then
+    _workflow_er_classify "$er_branch_source" "$er_branch_paths"
+    return 0
+  fi
+
+  # Step 7: merged, and no follow-up branch.
+  if [ -n "$merge_sha" ]; then
+    _workflow_er_emit already_merged already_merged "" false "$(_workflow_er_none_source)" '[]' null
+    return 0
+  fi
+
+  # Step 8: the implementation plan (a prediction).
+  _workflow_er_plan "$issue"
+  return 0
+}
+
+_workflow_er_branches() {
+  # <issue> <merge-sha or ""> <merged-heads-json>. Sets er_branch_source and
+  # er_branch_paths for a single selected candidate (both empty when none).
+  # Returns 1 after printing an Unknown result.
+  local issue="$1" merge_sha="$2" merged_heads="$3" st=0 query cursor="" page
+  local remote='[]' name_re local_list candidates entry kind name oid point
+  local ahead files_out base_sha="" count selected='[]'
+  er_branch_source=""
+  er_branch_paths=""
+  name_re="^${HEAD_REF_IMPL_KIND_RE}/${HEAD_REF_TEAM_PREFIX_RE}${issue}(-|\$)"
+
+  _workflow_er_need_slug || st=$?
+  _workflow_er_fail_on "$st" branch || return 1
+  # The query is passed inline (-f query=...), never through --input or a file.
+  query='query($owner: String!, $name: String!, $q: String!, $cursor: String) { repository(owner: $owner, name: $name) { refs(refPrefix: "refs/heads/", query: $q, first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { name target { oid } } } } }'
+  while :; do
+    _workflow_er_next_out
+    if [ -n "$cursor" ]; then
+      _workflow_er_run "$er_out" gh api graphql -f query="$query" -f owner="${er_slug%%/*}" \
+        -f name="${er_slug#*/}" -f q="$issue" -f cursor="$cursor" || st=$?
+    else
+      _workflow_er_run "$er_out" gh api graphql -f query="$query" -f owner="${er_slug%%/*}" \
+        -f name="${er_slug#*/}" -f q="$issue" || st=$?
+    fi
+    _workflow_er_fail_on "$st" branch || return 1
+    if ! page="$(jq -ce '.data.repository.refs | select(type == "object" and (.pageInfo | type) == "object" and (.nodes | type) == "array")' "$er_out" 2>/dev/null)"; then
+      _workflow_er_unknown evidence_unavailable branch
+      return 1
+    fi
+    remote="$(jq -c --argjson acc "$remote" '$acc + [.nodes[] | {name: (.name // ""), oid: (.target.oid // "")}]' <<<"$page")"
+    if [ "$(jq -r '.pageInfo.hasNextPage == true' <<<"$page")" != "true" ]; then
+      break
+    fi
+    cursor="$(jq -r '.pageInfo.endCursor // empty' <<<"$page")"
+    if [ -z "$cursor" ]; then
+      _workflow_er_unknown evidence_unavailable branch
+      return 1
+    fi
+  done
+
+  _workflow_er_next_out
+  _workflow_er_run "$er_out" git -C "$er_root" for-each-ref '--format=%(refname) %(objectname)' refs/heads/ || st=$?
+  _workflow_er_fail_on "$st" branch || return 1
+  local_list="$(jq -R -s -c '
+      split("\n") | map(select(length > 0) | capture("^refs/heads/(?<name>.+) (?<oid>[0-9a-f]+)$"))' "$er_out" 2>/dev/null)" || local_list=""
+  if [ -z "$local_list" ]; then
+    _workflow_er_unknown evidence_unavailable branch
+    return 1
+  fi
+
+  if ! candidates="$(jq -nc --argjson remote "$remote" --argjson local "$local_list" \
+      --argjson merged "$merged_heads" --arg re "$name_re" '
+      ($remote | map(.name)) as $remote_names
+      | ([$remote[] | . + {kind: "remote"}]
+         + [$local[] | select(.name as $n | $remote_names | index($n) | not) | . + {kind: "local"}])
+      | map(select(.name | test($re)) | select(.name as $n | $merged | index($n) | not))')"; then
+    _workflow_er_unknown evidence_unavailable branch
+    return 1
+  fi
+
+  # Candidacy: commits ahead of the comparison point.
+  while IFS= read -r entry; do
+    [ -n "$entry" ] || continue
+    kind="$(jq -r '.kind' <<<"$entry")"
+    name="$(jq -r '.name' <<<"$entry")"
+    oid="$(jq -r '.oid' <<<"$entry")"
+    if ! _workflow_er_is_oid "$oid"; then
+      _workflow_er_unknown evidence_unavailable branch
+      return 1
+    fi
+    if [ "$kind" = "remote" ]; then
+      if [ -n "$merge_sha" ]; then
+        point="$merge_sha"
+      else
+        point="$er_base"
+        if [ -z "$point" ] || ! workflow_expected_risk_safe_api_path "$point"; then
+          _workflow_er_unknown evidence_unavailable branch
+          return 1
+        fi
+      fi
+      # Pinned to the page's oid, never the branch name.
+      _workflow_er_next_out
+      _workflow_er_run "$er_out" gh api "repos/$er_slug/compare/$point...$oid" || st=$?
+      _workflow_er_fail_on "$st" branch || return 1
+      ahead="$(jq -r '.ahead_by | if type == "number" then tostring else empty end' "$er_out" 2>/dev/null)" || ahead=""
+      if [ -z "$ahead" ]; then
+        _workflow_er_unknown evidence_unavailable branch
+        return 1
+      fi
+      files_out=""
+      [ -z "$merge_sha" ] && files_out="$er_out"
+    else
+      if [ -n "$merge_sha" ]; then
+        _workflow_er_next_out
+        _workflow_er_run "$er_out" git -C "$er_root" cat-file -e "$merge_sha^{commit}" || st=$?
+        _workflow_er_fail_on "$st" branch || return 1
+        point="$merge_sha"
+      else
+        if [ -z "$base_sha" ]; then
+          _workflow_er_local_base || return 1
+        fi
+        point="$base_sha"
+      fi
+      _workflow_er_next_out
+      _workflow_er_run "$er_out" git -C "$er_root" rev-list --count "$point..$oid" || st=$?
+      _workflow_er_fail_on "$st" branch || return 1
+      ahead="$(tr -d '[:space:]' < "$er_out")"
+      case "$ahead" in ''|*[!0-9]*) _workflow_er_unknown evidence_unavailable branch; return 1 ;; esac
+      files_out=""
+    fi
+    if [ "$ahead" -gt 0 ]; then
+      selected="$(jq -c --argjson e "$entry" --arg files "$files_out" '. + [$e + {filesOut: $files}]' <<<"$selected")"
+    fi
+  done < <(jq -c '.[]' <<<"$candidates")
+
+  count="$(jq -r 'length' <<<"$selected")"
+  if [ "$count" -gt 1 ]; then
+    _workflow_er_unknown multiple_branches
+    return 1
+  fi
+  [ "$count" -eq 1 ] || return 0
+
+  kind="$(jq -r '.[0].kind' <<<"$selected")"
+  name="$(jq -r '.[0].name' <<<"$selected")"
+  oid="$(jq -r '.[0].oid' <<<"$selected")"
+  files_out="$(jq -r '.[0].filesOut' <<<"$selected")"
+  if [ "$kind" = "remote" ]; then
+    if [ -z "$files_out" ]; then
+      # Merge-point candidacy: one base compare for the files, pinned to the oid.
+      if [ -z "$er_base" ] || ! workflow_expected_risk_safe_api_path "$er_base"; then
+        _workflow_er_unknown evidence_unavailable branch
+        return 1
+      fi
+      _workflow_er_next_out
+      _workflow_er_run "$er_out" gh api "repos/$er_slug/compare/$er_base...$oid" || st=$?
+      _workflow_er_fail_on "$st" branch || return 1
+      files_out="$er_out"
+    fi
+    # The compare API lists at most 300 files and does not page them.
+    if ! er_branch_paths="$(jq -ce '
+        if (.files | type) == "array" then
+          if (.files | length) >= 300 then error("truncated") else [.files[].filename | select(type == "string")] end
+        elif (.ahead_by // 0) > 0 then error("missing")
+        else [] end' "$files_out" 2>/dev/null)"; then
+      er_branch_paths=""
+      _workflow_er_unknown evidence_unavailable branch
+      return 1
+    fi
+  else
+    if [ -z "$base_sha" ]; then
+      _workflow_er_local_base || return 1
+    fi
+    _workflow_er_next_out
+    _workflow_er_run "$er_out" git -C "$er_root" diff --name-only "$base_sha...$oid" || st=$?
+    _workflow_er_fail_on "$st" branch || return 1
+    er_branch_paths="$(_workflow_er_lines_to_json "$er_out")" || er_branch_paths=""
+    if [ -z "$er_branch_paths" ]; then
+      _workflow_er_unknown evidence_unavailable branch
+      return 1
+    fi
+  fi
+  if [ "$(jq -r 'length' <<<"$er_branch_paths")" -eq 0 ]; then
+    er_branch_paths=""
+    _workflow_er_unknown empty_change
+    return 1
+  fi
+  er_branch_source="$(jq -nc --arg name "$name" --arg sha "$oid" --arg location "$kind" \
+    '{kind: "branch", number: null, sha: $sha, name: $name, path: null, location: $location}')"
+  return 0
+}
+
+_workflow_er_local_base() {
+  # Resolves the effective base once to a SHA (origin tracking ref, then local
+  # branch). Sets base_sha in the caller; prints Unknown and returns 1 on failure.
+  local st ref candidate
+  if [ -z "$er_base" ] || ! workflow_expected_risk_safe_api_path "$er_base"; then
+    _workflow_er_unknown evidence_unavailable branch
+    return 1
+  fi
+  for ref in "refs/remotes/origin/$er_base" "refs/heads/$er_base"; do
+    st=0
+    _workflow_er_next_out
+    _workflow_er_run "$er_out" git -C "$er_root" rev-parse --verify --quiet "$ref^{commit}" || st=$?
+    if [ "$st" -eq 124 ]; then
+      _workflow_er_unknown evidence_timeout
+      return 1
+    fi
+    if [ "$st" -eq 0 ]; then
+      candidate="$(tr -d '[:space:]' < "$er_out")"
+      if _workflow_er_is_oid "$candidate"; then
+        base_sha="$candidate"
+        return 0
+      fi
+    fi
+  done
+  _workflow_er_unknown evidence_unavailable branch
+  return 1
+}
+
+_workflow_er_plan() {
+  # <issue>: D6 step 8. Prints the final result.
+  local issue="$1" st=0 open_plan count number="" plan_rel="" plan_file="" location
+  local folder candidate merged_plan paths_json source_json sha_json="null"
+  local -a folders=() plans=()
+  if ! open_plan="$(jq -c '[.items[0].pullRequests.open[]? | select((.headRefName // "") | startswith("implementation-plan/"))]' "$er_scope" 2>/dev/null)"; then
+    _workflow_er_unknown evidence_unavailable plan
+    return 0
+  fi
+  count="$(jq -r 'length' <<<"$open_plan")"
+  if [ "$count" -gt 1 ]; then
+    _workflow_er_unknown evidence_unavailable plan
+    return 0
+  fi
+  if [ "$count" -eq 1 ]; then
+    number="$(jq -r '.[0].number | if type == "number" then tostring else empty end' <<<"$open_plan")"
+    if [ -z "$number" ]; then
+      _workflow_er_unknown evidence_unavailable plan
+      return 0
+    fi
+    _workflow_er_pr_snapshot "$number" plan || return 0
+    # Every changed plan document is selected first, so the count is exact;
+    # the single selected path must then pass the API character check. A
+    # rejected path is an explicit "implementation plan cannot be read", and
+    # no contents request is made.
+    while IFS= read -r candidate; do
+      candidate="${candidate%$'\r'}"
+      [ -n "$candidate" ] || continue
+      if workflow_is_plan_document_path "$candidate"; then
+        plans+=("$candidate")
+      fi
+    done < "$er_files_file"
+    if [ "${#plans[@]}" -ne 1 ] || ! workflow_expected_risk_safe_api_path "${plans[0]}"; then
+      _workflow_er_unknown evidence_unavailable plan
+      return 0
+    fi
+    plan_rel="${plans[0]}"
+    _workflow_er_run "$er_work/plan.b64" gh api "repos/$er_slug/contents/$plan_rel?ref=$er_head" \
+      --jq 'if .encoding == "base64" then .content else error("encoding") end' || st=$?
+    _workflow_er_fail_on "$st" plan || return 0
+    _workflow_er_run "$er_work/plan.md" python3 -I -c \
+      'import base64, sys; sys.stdout.buffer.write(base64.b64decode(open(sys.argv[1], "rb").read()))' \
+      "$er_work/plan.b64" || st=$?
+    _workflow_er_fail_on "$st" plan || return 0
+    plan_file="$er_work/plan.md"
+    location="pull_request"
+    sha_json="$(jq -nc --arg sha "$er_head" '$sha')"
+  else
+    if [ -d "$er_root/docs/specs/developments" ]; then
+      for folder in "$er_root"/docs/specs/developments/*/; do
+        [ -d "$folder" ] || continue
+        folder="${folder%/}"
+        if [ "$(extract_github_issue_number "$folder")" = "$issue" ]; then
+          folders+=("$folder")
+        fi
+      done
+    fi
+    if [ "${#folders[@]}" -gt 1 ]; then
+      _workflow_er_unknown evidence_unavailable plan
+      return 0
+    fi
+    if [ "${#folders[@]}" -eq 1 ]; then
+      for candidate in "${folders[0]}"/2_*_implementation-plan.md; do
+        [ -f "$candidate" ] && plans+=("$candidate")
+      done
+      if [ "${#plans[@]}" -gt 1 ]; then
+        _workflow_er_unknown evidence_unavailable plan
+        return 0
+      fi
+    fi
+    if [ "${#plans[@]}" -eq 0 ]; then
+      merged_plan="$(jq -r '[.items[0].pullRequests.merged[]? | select((.headRefName // "") | startswith("implementation-plan/"))] | length' "$er_scope" 2>/dev/null)" || merged_plan=1
+      if [ "$merged_plan" != "0" ]; then
+        # A merged plan with no local plan file: a stale checkout, not "no plan".
+        _workflow_er_unknown evidence_unavailable plan
+      else
+        _workflow_er_unknown no_evidence
+      fi
+      return 0
+    fi
+    plan_file="${plans[0]}"
+    plan_rel="${plan_file#"$er_root"/}"
+    location="local"
+  fi
+
+  _workflow_er_run "$er_work/plan-paths.json" python3 "$er_dir/workflow-risk-paths.py" --plan-paths \
+    --repo-root "$er_root" --plan-file "$plan_file" --plan-path "$plan_rel" || st=$?
+  _workflow_er_fail_on "$st" plan || return 0
+  if ! paths_json="$(jq -ce '.paths | select(type == "array" and all(.[]; type == "string"))' "$er_work/plan-paths.json" 2>/dev/null)"; then
+    _workflow_er_unknown evidence_unavailable plan
+    return 0
+  fi
+  if [ "$(jq -r 'length' <<<"$paths_json")" -eq 0 ]; then
+    _workflow_er_unknown plan_names_no_files
+    return 0
+  fi
+  source_json="$(jq -nc --arg path "$plan_rel" --arg location "$location" --argjson sha "$sha_json" \
+    --arg number "$number" \
+    '{kind: "plan", number: (if $number == "" then null else ($number | tonumber) end), sha: $sha, name: null, path: $path, location: $location}')"
+  _workflow_er_classify "$source_json" "$paths_json"
+  return 0
 }
 
 # ---------------------------------------------------------------------------
@@ -5255,6 +6009,130 @@ workflow_review_evidence_ledger_proof() {
   printf '%s' "$verified"
 }
 
+# Shared rules for human PR-comment markers (#2116 override, #2276 waiver;
+# #2264 can reuse helpers 1 and 2 for its readiness-check exception). A marker
+# is a PR conversation comment whose first line is
+#
+#   <!-- <name>:v<N> {json payload} -->
+#
+# and these helpers own every rule the markers share, so each marker keeps
+# only its own platform filter and output shape:
+#   - head binding: payload.head must equal the CURRENT PR head passed in;
+#   - reason: a string that is non-empty after trimming, sanitized for echo
+#     (flattened to one line, "<" / ">" become "‹" / "›", backticks become
+#     quotes, cut to 500 characters);
+#   - author: a GitHub User (not a Bot/App) with a non-empty login, and an
+#     optional payload.by must equal that login;
+#   - live permission: admin, maintain or write at read time.
+# Two mode parameters keep each marker's own outcome:
+#   - first_line_mode: allow-leading-blank-lines (the #2116 override; spaces,
+#     tabs and blank lines may precede the marker) or first-line-only (only
+#     spaces or tabs may precede it);
+#   - permission_failure_mode: skip-author (the #2116 override; a failed
+#     permission read only skips that author) or fail-closed-except-404 (an
+#     HTTP 404 "not a collaborator" read drops that author, any other failed
+#     read fails the whole lookup closed).
+# Agents never post these markers; they are human decisions.
+
+# workflow_human_marker_candidates <repo> <pr> <head> <marker> <first_line_mode>
+# Prints one compact JSON object per marker comment that passes the shared
+# payload, head, reason and author-type rules, newest first:
+# {head, by, reason, comment_id, comment_url, created_at, payload}. No
+# permission is read here. Returns 1 on invalid input or a failed or
+# unparseable comment read (printing nothing); an empty read prints nothing
+# and returns 0.
+workflow_human_marker_candidates() {
+  local repo="${1:-}" pr="${2:-}" head="${3:-}" marker="${4:-}" mode="${5:-}"
+  local lead out
+  [ -n "$repo" ] && [[ "$pr" =~ ^[1-9][0-9]*$ ]] || return 1
+  [[ "$head" =~ ^[0-9a-f]{40}$ ]] || return 1
+  [[ "$marker" =~ ^[a-z][a-z0-9-]*:v[1-9][0-9]*$ ]] || return 1
+  case "$mode" in
+    allow-leading-blank-lines) lead='[ \t\r\n]*' ;;
+    first-line-only) lead='[ \t]*' ;;
+    *) return 1 ;;
+  esac
+  out="$(set -o pipefail; gh api "repos/$repo/issues/$pr/comments" --paginate --slurp 2>/dev/null |
+    jq -c --arg head "$head" --arg re "\\A${lead}<!-- ${marker} (?<json>\\{[^\\n]*\\}) -->[ \\t]*(?:\\r?\\n|\\z)" '
+      def trim: gsub("^\\s+|\\s+$"; "");
+      [.[]? | if type == "array" then .[] else . end | select(type == "object")
+        | . as $c
+        | (($c.body // "") | capture($re)?) as $m
+        | select($m != null)
+        | ($m.json | try fromjson catch null) as $o
+        | select(($o | type) == "object")
+        | select(($o.head // "") == $head)
+        | select((($o.reason // null) | type) == "string" and ($o.reason | trim | length) > 0)
+        | select(($c.user.type // "") == "User" and (($c.user.login // "") | length) > 0)
+        | select((($o.by // $c.user.login) | tostring) == $c.user.login)
+        | {head: $head, by: $c.user.login,
+           reason: ($o.reason | trim | gsub("[\\r\\n\\t]+"; " ") | gsub("<"; "‹") | gsub(">"; "›") | gsub("`"; "\u0027") | .[0:500]),
+           comment_id: ($c.id // null), comment_url: ($c.html_url // ""),
+           created_at: ($c.created_at // ""), payload: $o}]
+      | sort_by(.created_at) | reverse | .[]')" || return 1
+  [ -z "$out" ] || printf '%s\n' "$out"
+  return 0
+}
+
+# workflow_human_marker_author_permission <repo> <login> <permission_failure_mode>
+# Reads the author's live repository permission. Returns 0 and prints it;
+# returns 1 when this author is dropped; returns 2 when the caller must fail
+# closed (fail-closed-except-404 only: any failed read whose stderr lacks
+# "HTTP 404", or a failed mktemp).
+workflow_human_marker_author_permission() {
+  local repo="${1:-}" login="${2:-}" mode="${3:-}" permission perm_err
+  [ -n "$repo" ] && [ -n "$login" ] || return 1
+  case "$mode" in
+    skip-author)
+      permission="$(gh api "repos/$repo/collaborators/$login/permission" --jq '.permission // ""' 2>/dev/null </dev/null)" || return 1
+      ;;
+    fail-closed-except-404)
+      perm_err="$(mktemp)" || return 2
+      if ! permission="$(gh api "repos/$repo/collaborators/$login/permission" --jq '.permission // ""' 2>"$perm_err" </dev/null)"; then
+        if grep -q 'HTTP 404' "$perm_err" 2>/dev/null; then
+          rm -f "$perm_err"
+          return 1
+        fi
+        rm -f "$perm_err"
+        return 2
+      fi
+      rm -f "$perm_err"
+      ;;
+    *) return 2 ;;
+  esac
+  printf '%s\n' "$permission"
+  return 0
+}
+
+# workflow_human_marker_newest_authorized <repo> <permission_failure_mode>
+# Reads candidate lines (newest first) on stdin and prints the first whose
+# author's live permission is admin, maintain or write, then returns 0.
+# Returns 1 when none qualifies, when a permission read must fail closed, or
+# (fail-closed-except-404 only) when a candidate's author cannot be read.
+workflow_human_marker_newest_authorized() {
+  local repo="${1:-}" mode="${2:-}" candidate login permission rc
+  case "$mode" in skip-author|fail-closed-except-404) ;; *) return 1 ;; esac
+  while IFS= read -r candidate; do
+    [ -n "$candidate" ] || continue
+    if ! login="$(printf '%s' "$candidate" | jq -r '.by // ""' 2>/dev/null)"; then
+      [ "$mode" = skip-author ] && continue
+      return 1
+    fi
+    [ -n "$login" ] || continue
+    rc=0
+    permission="$(workflow_human_marker_author_permission "$repo" "$login" "$mode")" || rc=$?
+    case "$rc" in
+      0) ;;
+      1) continue ;;
+      *) return 1 ;;
+    esac
+    case "$permission" in
+      admin|maintain|write) printf '%s\n' "$candidate"; return 0 ;;
+    esac
+  done
+  return 1
+}
+
 # Human override of a local-ai-reviewer verdict (#2116). A human records the
 # decision as a PR conversation comment whose FIRST line is exactly:
 #
@@ -5277,38 +6155,54 @@ workflow_review_evidence_ledger_proof() {
 # there is none or anything cannot be read (fail closed).
 workflow_reviewer_human_override_json() {
   local repo="${1:-}" pr="${2:-}" head="${3:-}" platform="${4:-}"
-  local candidates candidate login permission
+  local candidates matched
   [ -n "$repo" ] && [[ "$pr" =~ ^[1-9][0-9]*$ ]] || return 1
   [[ "$head" =~ ^[0-9a-f]{40}$ ]] || return 1
   [ "$platform" = local-ai-reviewer ] || return 1
-  candidates="$(set -o pipefail; gh api "repos/$repo/issues/$pr/comments" --paginate --slurp 2>/dev/null |
-    jq -c --arg head "$head" --arg platform "$platform" '
-      def trim: gsub("^\\s+|\\s+$"; "");
-      [.[]? | if type == "array" then .[] else . end | select(type == "object")
-        | . as $c
-        | (($c.body // "") | capture("\\A[ \\t\\r\\n]*<!-- reviewer-loop-human-override:v1 (?<json>\\{[^\\n]*\\}) -->[ \\t]*(?:\\r?\\n|\\z)")?) as $m
-        | select($m != null)
-        | ($m.json | try fromjson catch null) as $o
-        | select(($o | type) == "object")
-        | select(($o.platform // "") == $platform and ($o.head // "") == $head)
-        | select((($o.reason // null) | type) == "string" and ($o.reason | trim | length) > 0)
-        | select(($c.user.type // "") == "User" and (($c.user.login // "") | length) > 0)
-        | select((($o.by // $c.user.login) | tostring) == $c.user.login)
-        | {platform: $platform, head: $head, by: $c.user.login,
-           reason: ($o.reason | trim | gsub("[\\r\\n\\t]+"; " ") | gsub("<"; "‹") | gsub(">"; "›") | gsub("`"; "\u0027") | .[0:500]),
-           comment_id: ($c.id // null), comment_url: ($c.html_url // ""),
-           created_at: ($c.created_at // "")}]
-      | sort_by(.created_at) | reverse | .[]')" || return 1
-  while IFS= read -r candidate; do
-    [ -n "$candidate" ] || continue
-    login="$(printf '%s' "$candidate" | jq -r '.by // ""')" || continue
-    [ -n "$login" ] || continue
-    permission="$(gh api "repos/$repo/collaborators/$login/permission" --jq '.permission // ""' 2>/dev/null)" || continue
-    case "$permission" in
-      admin|maintain|write) printf '%s\n' "$candidate"; return 0 ;;
-    esac
-  done <<<"$candidates"
-  return 1
+  candidates="$(workflow_human_marker_candidates "$repo" "$pr" "$head" \
+    reviewer-loop-human-override:v1 allow-leading-blank-lines)" || return 1
+  matched="$(printf '%s\n' "$candidates" | jq -c --arg platform "$platform" '
+      select((.payload.platform // "") == $platform)
+      | {platform: $platform, head, by, reason, comment_id, comment_url, created_at}')" || return 1
+  workflow_human_marker_newest_authorized "$repo" skip-author <<<"$matched"
+}
+
+# Human waiver of a codex-github reviewer that never ran (#2276). A
+# machine-local `.ai-dev-workflow.local.yaml` can narrow the reviewers that
+# run on a machine, while the base policy still expects codex-github, so
+# readiness refuses reviewer-check-absent. A human records the waiver for ONE
+# head with a PR conversation comment whose FIRST line is exactly:
+#
+#   <!-- reviewer-waiver:v1 {"platform":"codex-github","head":"<40-hex sha>","reason":"<why>"} -->
+#
+# The waiver is valid only when all of these hold at read time:
+#   - platform is codex-github (the only platform this waiver covers);
+#   - head equals the CURRENT PR head passed by the caller (a push voids it,
+#     because the old marker names another head);
+#   - reason is a non-empty string, and an optional "by" equals the author;
+#   - the author is a GitHub User (not a Bot/App) whose live repository
+#     permission is admin, maintain or write. A 404 permission read (not a
+#     collaborator) only drops that author; any other failed read returns 1.
+# The marker must be on the comment's first line (only spaces or tabs before
+# it, no leading blank lines). These are the shared marker rules of the
+# #2116 override (workflow_human_marker_*), with the two stricter waiver
+# modes: first-line-only and fail-closed-except-404. Agents never post this
+# marker; it is a human decision. The reason is sanitized like the override's.
+# Prints one JSON object {platform, head, by, reason, comment_id, comment_url,
+# created_at} for the newest valid waiver and returns 0; returns 1 when there
+# is none or anything cannot be read (fail closed).
+workflow_reviewer_waiver_json() {
+  local repo="${1:-}" pr="${2:-}" head="${3:-}" platform="${4:-}"
+  local candidates matched
+  [ -n "$repo" ] && [[ "$pr" =~ ^[1-9][0-9]*$ ]] || return 1
+  [[ "$head" =~ ^[0-9a-f]{40}$ ]] || return 1
+  [ "$platform" = codex-github ] || return 1
+  candidates="$(workflow_human_marker_candidates "$repo" "$pr" "$head" \
+    reviewer-waiver:v1 first-line-only)" || return 1
+  matched="$(printf '%s\n' "$candidates" | jq -c --arg platform "$platform" '
+      select((.payload.platform // "") == $platform)
+      | {platform: $platform, head, by, reason, comment_id, comment_url, created_at}')" || return 1
+  workflow_human_marker_newest_authorized "$repo" fail-closed-except-404 <<<"$matched"
 }
 
 # Shared loop/readiness decision. The caller authenticates the request and

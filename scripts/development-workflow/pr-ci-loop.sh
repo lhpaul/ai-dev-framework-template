@@ -739,7 +739,7 @@ while :; do
       else
         while IFS= read -r prev_name; do
           [ -n "$prev_name" ] || continue
-          if ! printf '%s\n' "$current_names" | grep -Fxq "$prev_name"; then
+          if ! grep -Fxq "$prev_name" <<<"$current_names"; then
             missing_checks="${missing_checks:+$missing_checks,}$prev_name"
           fi
         done <<< "$prev_names"

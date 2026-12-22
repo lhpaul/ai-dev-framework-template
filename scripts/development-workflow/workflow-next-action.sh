@@ -597,6 +597,11 @@ if [ ! -d "$development_path" ]; then
   exit 66
 fi
 
+if workflow_inherited_development_folder "$development_path"; then
+  echo "Development path was inherited from the framework template and is not work in this repository: $development_path" >&2
+  exit 66
+fi
+
 spec_file=""
 for f in "$development_path"/1_*_specs.md "$development_path"/1_*_specs.doc.md; do
   [ -f "$f" ] && spec_file="$f" && break
@@ -628,30 +633,36 @@ fi
 #   - Plan-only (no spec) → Refactor → refactor/
 # This avoids cross-matching: a refactor/*-user-auth branch won't be mistaken
 # for progress on a Full Pipeline feature/*-user-auth item, and vice versa.
+# feat/ is the alias of feature/ for branches that already exist (#2146).
 if [ -n "$spec_file" ]; then
   dev_prefix="feature"
+  dev_prefixes="feature feat"
 else
   dev_prefix="refactor"
+  dev_prefixes="refactor"
 fi
 
 # Check for the expected branch (fix/ and hotfix/ don't use development folders).
 if [ -n "$slug" ]; then
   slug_ere="$(ere_escape "$slug")"
-  if git show-ref --verify -q "refs/remotes/origin/${dev_prefix}/$slug" 2>/dev/null; then
-    feature_branch_exists=1
-  else
+  for head_prefix in $dev_prefixes; do
+    if git show-ref --verify -q "refs/remotes/origin/${head_prefix}/$slug" 2>/dev/null; then
+      feature_branch_exists=1
+      break
+    fi
     # Issue-tracker-prefixed branches: [prefix]/[issue-id]-[slug]
     #   Linear/Jira: ENG-123-user-auth  (pattern: [A-Z]+-[0-9]+-)
     #   GitHub Issues: 42-user-auth     (pattern: [0-9]+-)
     # Anchor to end: branch must end with the slug (no extra suffixes like -v2 or -phase-2).
     while IFS= read -r ref; do
       [ -z "$ref" ] && continue
-      if [ "$ref" = "$slug" ] || echo "$ref" | grep -qE "^([A-Z]+-)?[0-9]+-${slug_ere}$"; then
+      if [ "$ref" = "$slug" ] || grep -qE "^([A-Z]+-)?[0-9]+-${slug_ere}$" <<<"$ref"; then
         feature_branch_exists=1
         break
       fi
-    done < <(git show-ref 2>/dev/null | sed -n "s|.*refs/remotes/origin/${dev_prefix}/||p")
-  fi
+    done < <(git show-ref 2>/dev/null | sed -n "s|.*refs/remotes/origin/${head_prefix}/||p")
+    [ "$feature_branch_exists" -eq 0 ] || break
+  done
 fi
 
 # When no live dev branch exists and a plan is present, the item could be either
@@ -669,17 +680,14 @@ if [ "$feature_branch_exists" -eq 0 ] && [ -n "$plan_file" ] && gh_available; th
       [ -n "$arg" ] && merged_pr_args+=("$arg")
     done <<< "$merged_target_args"
   fi
-  if [ "${#merged_pr_args[@]}" -gt 0 ]; then
-    if ! merged_count="$(gh pr list "${merged_pr_args[@]}" --state merged --head "${dev_prefix}/$slug" --limit 100 --json number --jq 'length')"; then
-      echo "workflow-next-action.sh: warning: could not query merged PRs for ${dev_prefix}/$slug; treating as not merged" >&2
+  merged_count=0
+  for head_prefix in $dev_prefixes; do
+    if ! merged_count="$(gh pr list ${merged_pr_args[@]+"${merged_pr_args[@]}"} --state merged --head "${head_prefix}/$slug" --limit 100 --json number --jq 'length')"; then
+      echo "workflow-next-action.sh: warning: could not query merged PRs for ${head_prefix}/$slug; treating as not merged" >&2
       merged_count=0
     fi
-  else
-    if ! merged_count="$(gh pr list --state merged --head "${dev_prefix}/$slug" --limit 100 --json number --jq 'length')"; then
-      echo "workflow-next-action.sh: warning: could not query merged PRs for ${dev_prefix}/$slug; treating as not merged" >&2
-      merged_count=0
-    fi
-  fi
+    [ "${merged_count:-0}" -eq 0 ] || break
+  done
   if [ "${merged_count:-0}" -gt 0 ]; then
     feature_branch_merged=1
   else
@@ -694,10 +702,11 @@ if [ "$feature_branch_exists" -eq 0 ] && [ -n "$plan_file" ] && gh_available; th
       echo "workflow-next-action.sh: warning: could not scan merged PR heads; treating as not merged" >&2
     fi
     if [ -n "$merged_heads_json" ]; then
-      if printf '%s\n' "$merged_heads_json" \
-          | jq -r '.[].headRefName' 2>/dev/null \
-          | sed -n "s|^${dev_prefix}/||p" \
-          | grep -qE "^([A-Z]+-)?[0-9]+-${slug_ere}$"; then
+      # Capture, then match a here-string: a quiet grep at the end of a
+      # pipeline can SIGPIPE the producer under pipefail.
+      merged_feature_heads="$(jq -r '.[].headRefName' 2>/dev/null <<<"$merged_heads_json" \
+          | sed -nE "s#^(${dev_prefixes// /|})/##p")" || merged_feature_heads=""
+      if grep -qE "^([A-Z]+-)?[0-9]+-${slug_ere}$" <<<"$merged_feature_heads"; then
         feature_branch_merged=1
       fi
     fi

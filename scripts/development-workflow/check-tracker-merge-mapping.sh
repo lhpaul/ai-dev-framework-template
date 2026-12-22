@@ -9,7 +9,7 @@
 #   if [[ "$BRANCH" == spec/* ]];              → TARGET_STATUS="Spec Ready"
 #   elif [[ "$BRANCH" == implementation-plan/* → TARGET_STATUS="Plan Ready"
 #   elif [[ "$BRANCH" == feature/* || ...      → TARGET_STATUS="Merged"
-#     (covers feature/*, fix/*, refactor/*, hotfix/*)
+#     (covers feature/*, feat/*, fix/*, refactor/*, hotfix/*)
 #   elif [[ "$BRANCH" == develop-* ]];         → BRANCH_TYPE="graduation"
 #     (invokes graduation-closeout-from-merged-pr.sh closeout fallback)
 #
@@ -100,7 +100,7 @@ expected_merge_status() {
   workflow_tracker_status_for_event merged "$stage"
 }
 
-for prefix in spec implementation-plan feature fix refactor hotfix; do
+for prefix in spec implementation-plan feature feat fix refactor hotfix; do
   if ! expected="$(expected_merge_status "$prefix")" || [ -z "$expected" ]; then
     echo "ERROR: canonical mapping has no merged status for branch '$prefix/*'"
     ERRORS=$((ERRORS + 1))

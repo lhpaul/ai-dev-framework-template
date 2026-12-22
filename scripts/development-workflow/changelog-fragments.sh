@@ -104,7 +104,7 @@ collect_entries() {
 validate_body() {
   local path="$1" normalized first_non_blank top_bullets
   normalized="$(tr -d '\r' < "$path")"
-  if ! printf '%s' "$normalized" | grep -q '[^[:space:]]'; then
+  if ! grep -q '[^[:space:]]' <<<"$normalized"; then
     printf 'empty or whitespace-only file'
     return 1
   fi
@@ -116,11 +116,11 @@ validate_body() {
       return 1
       ;;
   esac
-  if printf '%s\n' "$normalized" | grep -Eq '^(## |### )'; then
+  if grep -Eq '^(## |### )' <<<"$normalized"; then
     printf 'body must not contain level-2 or level-3 markdown headings'
     return 1
   fi
-  if printf '%s\n' "$normalized" | grep -Eq '[[:blank:]]$'; then
+  if grep -Eq '[[:blank:]]$' <<<"$normalized"; then
     printf 'body contains trailing whitespace'
     return 1
   fi
@@ -374,6 +374,12 @@ case "$cmd" in
       esac
     done
     validate_fragments "$dir"
+    # A PR to main must list every template development folder (#2308). This
+    # command is the step markdown-lint.yml runs on each such PR that changes
+    # CHANGELOG.md or a development folder. Outside the template it is a no-op.
+    if [ "${GITHUB_BASE_REF:-}" = "main" ] && [ -f "$SCRIPT_DIR/template-development-folders.sh" ]; then
+      bash "$SCRIPT_DIR/template-development-folders.sh" --check
+    fi
     ;;
   list)
     dir="$REPO_ROOT/$FRAGMENT_DIR"

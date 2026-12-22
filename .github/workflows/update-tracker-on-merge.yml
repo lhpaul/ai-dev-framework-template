@@ -3,7 +3,7 @@
 # Branch-to-status mapping:
 #   spec/*                                  → Spec Ready
 #   implementation-plan/*                   → Plan Ready
-#   feature/*, fix/*, refactor/*, hotfix/*  → Merged (and close the issue)
+#   feature/*, feat/*, fix/*, refactor/*, hotfix/*  → Merged (and close the issue)
 #   develop-<slug> (graduation)             → graduation closeout fallback
 #     (invokes graduation-closeout-from-merged-pr.sh → graduation-closeout.sh)
 #
@@ -75,7 +75,7 @@ jobs:
           elif [[ "$BRANCH" == implementation-plan/* ]]; then
             BRANCH_TYPE="implementation-plan"
             TARGET_STATUS="Plan Ready"
-          elif [[ "$BRANCH" == feature/* || "$BRANCH" == fix/* || "$BRANCH" == refactor/* || "$BRANCH" == hotfix/* ]]; then
+          elif [[ "$BRANCH" == feature/* || "$BRANCH" == feat/* || "$BRANCH" == fix/* || "$BRANCH" == refactor/* || "$BRANCH" == hotfix/* ]]; then
             BRANCH_TYPE="impl"
             TARGET_STATUS="Merged"
           elif [[ "$BRANCH" == develop-* ]]; then
@@ -422,7 +422,7 @@ jobs:
           echo "=== Branch-type → tracker-status mapping (AC-1, AC-2, AC-3) ==="
           echo "  spec/*                                  → Spec Ready"
           echo "  implementation-plan/*                   → Plan Ready"
-          echo "  feature/*, fix/*, refactor/*, hotfix/*  → Merged (and close the issue)"
+          echo "  feature/*, feat/*, fix/*, refactor/*, hotfix/*  → Merged (and close the issue)"
           echo "  develop-<slug> (graduation)             → graduation closeout fallback"
           echo "========================================================"
           if [ "${{ steps.detect.outputs.skip }}" = "true" ]; then

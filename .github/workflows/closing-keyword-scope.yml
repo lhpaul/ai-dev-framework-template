@@ -44,10 +44,24 @@ jobs:
   resolve-targets:
     name: Resolve validation targets
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     # Fork guard, outer half. Every step below can reach a step that writes to
     # the repository, and the Protocol 03 checklist requires an explicit `if:`
     # on those. The validator carries its own guard as defence in depth.
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    #
+    # Event gate (Actions minutes): label and edit events start this job only
+    # when they can change the outcome. The opt-out label is the only label the
+    # validator reads, and an `edited` event matters only when the body, title
+    # or base changed. Review-effort, reviewer-loop and readiness labels were
+    # ~65% of the runs in a consumer measured over two weeks, and each one
+    # billed a runner. A job skipped here allocates no runner; `validate` is
+    # skipped with it.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (!contains(fromJSON('["labeled","unlabeled"]'), github.event.action) ||
+       github.event.label.name == 'multi-issue-intentional') &&
+      (github.event.action != 'edited' || github.event.changes.body ||
+       github.event.changes.title || github.event.changes.base)
     permissions:
       contents: read
       pull-requests: read
@@ -87,7 +101,7 @@ jobs:
           case "$ACTION" in
             opened|reopened|closed)
               issue="$(printf '%s' "$PR_BRANCH" \
-                | sed -nE 's#^(feature|fix|refactor|hotfix|backport/hotfix)/([A-Za-z][A-Za-z0-9]*-)?([0-9]+)(-.*)?$#\3#p')"
+                | sed -nE 's#^(feature|feat|fix|refactor|hotfix|backport/hotfix)/([A-Za-z][A-Za-z0-9]*-)?([0-9]+)(-.*)?$#\3#p')"
               if [ -n "$issue" ]; then
                 # Fail OPEN, not closed. An unreadable listing is an
                 # unreadable GATE INPUT, and the spec requires a neutral check
@@ -168,6 +182,7 @@ jobs:
       needs.resolve-targets.outputs.prs != '' &&
       needs.resolve-targets.outputs.prs != '[]'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       pull-requests: write

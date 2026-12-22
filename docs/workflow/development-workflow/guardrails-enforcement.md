@@ -285,6 +285,16 @@ rollback/cleanup risk. Missing this explanation blocks the merge.
 Merging a high-risk PR requires explicit human selection of `max_merge_risk: high`
 for the stage.
 
+**Advisory expected merge risk (`/run-item`).** Before any mutation, the
+`/run-item` policy confirmation prints an "Expected merge risk" section: a
+read-only prediction of the implementation change's path risk, made with this
+gate's own path rules, compared with the implementation merge ceiling (see
+[bounded-run-prelude.md](bounded-run-prelude.md)). It is advisory. Gate 5
+classifies the real change at merge time and stays authoritative; confirming
+the summary does not waive a Gate 5 risk stop. To keep ordinary product files
+from defaulting to `medium`, see
+[Mapping product paths to low](guardrails.md#mapping-product-paths-to-low).
+
 ### Merge Authority Terminal Contract
 
 The selected merge authority controls whether readiness is terminal:
@@ -481,6 +491,22 @@ A stop is a **terminal condition** for the affected item in this run, not a
 silent skip. Every stop must appear in the run summary under a "Stops" or
 "Blocked" section with its named cause, the affected item, and the unblocking
 action.
+
+### Conditional fourth element — batch-dispatch tracker disclosure
+
+**Scope**: required only when **both** hold: the Work Item Runner's handoff
+carries `BATCH_CONTEXT=true`, and the stop is `reviewer_preflight_blocked`,
+`reviewer_preflight_prerequisite_failed`, or
+`reviewer_preflight_tooling_failed`. In that case Protocol 90 Step 2.5 set the
+item's tracker Status before the preflight stopped it, so the stop message
+adds a fourth element after the three above. It names the Status Step 2.5 set,
+the Status the item holds now, and the corrective action. Protocol 91's
+"Batch-dispatch tracker disclosure" paragraph (§ "Reviewer preflight before
+child dispatch") defines its content for each handoff value. The element is
+omitted for every other stop and for every stop emitted without
+`BATCH_CONTEXT=true`, including direct invocations. When it applies, the run
+summary's Stops / Blocked entry for the item carries it too. The three
+baseline elements above are unchanged and still required.
 
 ### `architecture_decision` escalation content
 

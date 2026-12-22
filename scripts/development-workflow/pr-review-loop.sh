@@ -728,7 +728,9 @@ Subcommands:
   --branch and --repo-root). Example:
     pr-review-loop.sh 123 --branch fix/123-example --repo-root /path/to/worktree \
       --retry-local-review-head <full-40-character-head-sha>
-  Known infrastructure failures and recorded local findings qualify. Publish
+  Known infrastructure failures and recorded local findings qualify, as does a
+  local_finding_unconfirmed record (written by copies of this loop that run a
+  local-blocker confirmation pass; this one does not emit it). Publish
   relevant proof before retrying evidence-only findings; they remain pending
   until the configured reviewer verifies it. Each explicit invocation reserves
   a unique attempt before dispatch and spends one slot on both cycle axes,
@@ -944,6 +946,10 @@ Outputs stable key=value lines including:
   PHASE_AFTER_CLEAN_SKIP_REASON=<result> (emitted when the phase never starts)
   PHASE_AFTER_CLEAN_NET_NEW_BLOCKER=0|1 (compatibility alias for READY_PHASE_NET_NEW_BLOCKER)
   LOCAL_SECOND_PASS=0|1 (1 when a second local pass ran before the ready-phase gate)
+  LOCAL_SECOND_PASS_PLATFORM_NAME / LOCAL_SECOND_PASS_PLATFORM_RESULT (and the
+    pass's other LOCAL_SECOND_PASS_PLATFORM_* keys) when that pass recorded a
+    result. The pass is not a PLATFORM_LIST entry, so it never adds a
+    PLATFORM_<n> block past PLATFORM_COUNT (#2293)
   LOCAL_SECOND_PASS_REASON=not_required|head_changed|prior_findings|no_evidence|no_local_reviewer|failed_for_head|review_inputs_changed|infrastructure_retry|head_moved_during_pass|local_pass_unavailable|human_override
     (head_moved_during_pass: live PR head != loop_head_sha on a proceed path,
     including not_required/no_local_reviewer when no pass ran, and after a
@@ -2118,12 +2124,28 @@ kv_value_default() {
   fi
 }
 
+# reviewer_loop_platform_key_prefix <platform_index|key_prefix>
+#
+# The stdout key prefix for one platform result: PLATFORM_<n> for a numbered
+# PLATFORM_LIST entry. Any non-numeric argument is a dedicated prefix used as
+# is, such as LOCAL_SECOND_PASS_PLATFORM for the #1656 second local pass,
+# which is not a PLATFORM_LIST entry and must not add a PLATFORM_<n> block
+# past PLATFORM_COUNT (#2293).
+reviewer_loop_platform_key_prefix() {
+  case "${1:-}" in
+    ''|*[!0-9]*) printf '%s' "${1:-}" ;;
+    *) printf 'PLATFORM_%s' "$1" ;;
+  esac
+}
+
 emit_prefixed_platform_output() {
   local index="$1"
   local kv_output="$2"
   local line
   local key
   local value
+  local key_prefix
+  key_prefix="$(reviewer_loop_platform_key_prefix "$index")"
 
   while IFS= read -r line; do
     [ -z "${line:-}" ] && continue
@@ -2134,7 +2156,7 @@ emit_prefixed_platform_output() {
         continue
         ;;
     esac
-    print_kv "PLATFORM_${index}_${key}" "$value" || return 2
+    print_kv "${key_prefix}_${key}" "$value" || return 2
   done <<< "$kv_output"
 }
 
@@ -7116,7 +7138,7 @@ is_coderabbit_blocking() {
 # emits a WARN on stderr and returns the default (3).
 thread_audit_max_retries_value() {
   local value="${THREAD_AUDIT_MAX_RETRIES:-3}"
-  if ! printf '%s' "$value" | grep -qE '^[0-9]+$' || [ "$value" -le 0 ] 2>/dev/null; then
+  if ! grep -qE '^[0-9]+$' <<<"$value" || [ "$value" -le 0 ] 2>/dev/null; then
     workflow_diagnostic "WARN: THREAD_AUDIT_MAX_RETRIES must be a positive integer; defaulting to 3" >&2
     value=3
   fi
@@ -8206,7 +8228,7 @@ run_coderabbit_review() {
           | .body // ""
         '
   )"
-  if printf '%s\n' "$phase0_most_recent_body" | grep -qi "reviews\? paused"; then
+  if grep -qi "reviews\? paused" <<<"$phase0_most_recent_body"; then
     workflow_diagnostic "INFO: CodeRabbit is in auto-pause state (most recent CR comment is a pause banner) — posting @coderabbitai resume before entering poll loop" >&2
     local phase0_resume_since_iso
     # Capture the timestamp BEFORE posting so any same-second CodeRabbit response
@@ -9060,8 +9082,7 @@ run_coderabbit_review() {
               '
         )"
         local timeout_skip_banner_count=0
-        if printf '%s\n' "$timeout_latest_cr_body" \
-             | grep -qiE "$CODERABBIT_SKIP_BANNER_RE"; then
+        if grep -qiE "$CODERABBIT_SKIP_BANNER_RE" <<<"$timeout_latest_cr_body"; then
           timeout_skip_banner_count=1
         fi
         if [ "${timeout_skip_banner_count:-0}" -gt 0 ]; then
@@ -10205,7 +10226,7 @@ pr_has_reviewer_failed_label() {
     return 2
   fi
 
-  printf '%s\n' "$labels" | grep -Fxq "$REVIEWER_FAILED_LABEL"
+  grep -Fxq "$REVIEWER_FAILED_LABEL" <<<"$labels"
 }
 
 sync_reviewer_failed_label() {
@@ -10421,7 +10442,7 @@ append_compare_metrics_row() {
   # Derive branch type from the branch name prefix.
   local branch_type
   case "$branch_name_arg" in
-    feature/*)            branch_type="feature" ;;
+    feature/*|feat/*)     branch_type="feature" ;;
     fix/*)                branch_type="fix" ;;
     refactor/*)           branch_type="refactor" ;;
     hotfix/*)             branch_type="hotfix" ;;
@@ -11042,8 +11063,7 @@ reviewer_loop_finding_touches_contract_surface() {
   for entry in "${REVIEWER_LOOP_CONTRACT_SURFACES[@]}"; do
     identity="${entry%%|*}"
     pattern="${entry#*|}"
-    if printf '%s' "$body" \
-      | grep -Eqi "(^|[^[:alnum:]_])(${pattern})([^[:alnum:]_]|\$)"; then
+    if grep -Eqi "(^|[^[:alnum:]_])(${pattern})([^[:alnum:]_]|\$)" <<<"$body"; then
       printf '%s\n' "$identity"
       return 0
     fi
@@ -11637,6 +11657,9 @@ reviewer_loop_record_local_failed_head() {
 
 # A retry authorizes review, never a verdict. Unknown history stays blocked
 # unless a legacy platform record retains the exact raw needs_rerun result.
+# malformed_output is the local reviewer's infrastructure escalation (missing
+# CLI, unusable verdict, failed run); the second-pass gate forwards it as the
+# aggregate reason, so it qualifies like local_pass_unavailable.
 reviewer_loop_local_retry_allowed() {
   local payload="$1" head="$2"
   [ "${retry_local_review_head:-}" = "$head" ] || return 1
@@ -11654,7 +11677,11 @@ reviewer_loop_local_retry_allowed() {
         all($failed[]; .result == "needs_fixes" or .result == "needs_rerun" or
           (.result == "escalate" and
            (.reason == "local_pass_unavailable" or .reason == "failed_for_head" or
-            .reason == "max_cycles_exceeded" or .reason == "max_total_cycles_exceeded"))))
+            .reason == "malformed_output" or
+            .reason == "max_cycles_exceeded" or .reason == "max_total_cycles_exceeded" or
+            # #2251: a finding the confirmation pass could not reproduce is
+            # not a confirmed verdict, so a retry discards nothing.
+            .reason == "local_finding_unconfirmed"))))
   ' >/dev/null 2>&1
 }
 
@@ -12128,7 +12155,7 @@ reviewer_loop_second_local_pass_before_ready_gate() {
   if _sl_override_output="$(reviewer_loop_local_ai_human_override_output "$pr_number_arg" "$branch_name")"; then
     local_second_pass=1
     local_second_pass_reason="human_override"
-    _sl_platform_index=$((${#platforms[@]} + 1))
+    _sl_platform_index=LOCAL_SECOND_PASS_PLATFORM
     reviewer_loop_platform_loop_should_break=0
     reviewer_loop_process_platform_output "local-ai-reviewer" "$_sl_platform_index" "$_sl_override_output" 0 0
     local_second_pass_result="$reviewer_loop_last_platform_result"
@@ -12196,7 +12223,7 @@ reviewer_loop_second_local_pass_before_ready_gate() {
   _sl_status=$?
   set -e
   reviewer_loop_timing_end
-  _sl_platform_index=$((${#platforms[@]} + 1))
+  _sl_platform_index=LOCAL_SECOND_PASS_PLATFORM
   reviewer_loop_platform_loop_should_break=0
   reviewer_loop_process_platform_output "local-ai-reviewer" "$_sl_platform_index" "$_sl_output" "$_sl_status" 0
   _sl_pass_result="$reviewer_loop_last_platform_result"
@@ -12258,11 +12285,13 @@ reviewer_loop_second_local_pass_before_ready_gate() {
   return 1
 }
 
-# reviewer_loop_process_platform_output <platform_name> <platform_index> <output> <status> [update_aggregate]
+# reviewer_loop_process_platform_output <platform_name> <platform_index|key_prefix> <output> <status> [update_aggregate]
 #
 # Shared post-dispatch processor for the platform loop and the second local pass
 # guard (#1656). When update_aggregate is 0, only records telemetry without
-# touching aggregate_* (guard reads pass result separately).
+# touching aggregate_* (guard reads pass result separately). The second pass
+# passes the LOCAL_SECOND_PASS_PLATFORM key prefix instead of an index, so its
+# stdout block never adds a PLATFORM_<n> past PLATFORM_COUNT (#2293).
 reviewer_loop_process_platform_output() {
   local platform_name="$1"
   local platform_index="$2"
@@ -12311,8 +12340,10 @@ reviewer_loop_process_platform_output() {
   fi
   last_platform="$platform_name"
 
-  print_kv "PLATFORM_${platform_index}_NAME" "$platform_name"
-  print_kv "PLATFORM_${platform_index}_RESULT" "$platform_result"
+  local _prt_key_prefix
+  _prt_key_prefix="$(reviewer_loop_platform_key_prefix "$platform_index")"
+  print_kv "${_prt_key_prefix}_NAME" "$platform_name"
+  print_kv "${_prt_key_prefix}_RESULT" "$platform_result"
   emit_prefixed_platform_output "$platform_index" "$platform_output"
   if [ "$platform_name" = "local-ai-reviewer" ]; then
     capture_strict_spec_globals_from_output "$platform_output"
@@ -14742,9 +14773,10 @@ reviewer_loop_timing_end() {
   reviewer_loop_timing_end_epoch="$(date -u +%s)"
 }
 
-# reviewer_loop_record_platform_timing <platform> <index> <output> <result> <reason>
+# reviewer_loop_record_platform_timing <platform> <index|key_prefix> <output> <result> <reason>
 #
-# Prints the D12 PLATFORM_<n>_* keys for one platform outcome and records it.
+# Prints the D12 PLATFORM_<n>_* keys for one platform outcome and records it
+# (LOCAL_SECOND_PASS_PLATFORM_* for the second local pass, #2293).
 # Called from reviewer_loop_process_platform_output (never in a subshell: it
 # appends to platform_timing_records). Without a pending timing context and
 # without STAGE_SKIP=1 it records nothing.
@@ -14752,6 +14784,8 @@ reviewer_loop_record_platform_timing() {
   local platform="${1:-}" index="${2:-}" output="${3:-}" result="${4:-}" reason="${5:-}"
   local no_verdict class requested_at requested_source request_ref
   local start_epoch end_epoch requested_epoch seconds kind start_iso
+  local key_prefix
+  key_prefix="$(reviewer_loop_platform_key_prefix "$index")"
 
   reviewer_loop_last_timing_json=""
   no_verdict="$(kv_value_default NO_VERDICT_YET "$output" 0)"
@@ -14760,8 +14794,8 @@ reviewer_loop_record_platform_timing() {
   if [ "$(kv_value STAGE_SKIP "$output")" = "1" ]; then
     # #1692 replay: no budget, requested-at, or seconds key (D12).
     reviewer_loop_timing_pending=0
-    print_kv "PLATFORM_${index}_OUTCOME_CLASS" "$class"
-    print_kv "PLATFORM_${index}_VERDICT_REUSED" 1
+    print_kv "${key_prefix}_OUTCOME_CLASS" "$class"
+    print_kv "${key_prefix}_VERDICT_REUSED" 1
     reviewer_loop_last_timing_json="$(jq -nc --arg class "$class" '{outcome_class: $class, reused: true}')"
     platform_timing_records+=("$(jq -nc --arg p "$platform" --arg class "$class" --arg r "$result" --arg why "$reason" \
       '{platform: $p, outcome_class: $class, result: $r, reason: $why, reused: true}')")
@@ -14799,17 +14833,17 @@ reviewer_loop_record_platform_timing() {
     *) kind="elapsed" ;;
   esac
 
-  print_kv "PLATFORM_${index}_OUTCOME_CLASS" "$class"
-  print_kv "PLATFORM_${index}_WAIT_BUDGET_SECONDS" "$reviewer_loop_timing_budget"
-  print_kv "PLATFORM_${index}_WAIT_BUDGET_SOURCE" "$reviewer_loop_timing_budget_source"
-  print_kv "PLATFORM_${index}_WAIT_BUDGET_ADJUSTMENT" "${reviewer_loop_timing_budget_adjustment:-none}"
-  print_kv "PLATFORM_${index}_REQUESTED_AT" "$requested_at"
-  print_kv "PLATFORM_${index}_REQUESTED_AT_SOURCE" "$requested_source"
-  [ -n "$request_ref" ] && print_kv "PLATFORM_${index}_REQUEST_REF" "$request_ref"
+  print_kv "${key_prefix}_OUTCOME_CLASS" "$class"
+  print_kv "${key_prefix}_WAIT_BUDGET_SECONDS" "$reviewer_loop_timing_budget"
+  print_kv "${key_prefix}_WAIT_BUDGET_SOURCE" "$reviewer_loop_timing_budget_source"
+  print_kv "${key_prefix}_WAIT_BUDGET_ADJUSTMENT" "${reviewer_loop_timing_budget_adjustment:-none}"
+  print_kv "${key_prefix}_REQUESTED_AT" "$requested_at"
+  print_kv "${key_prefix}_REQUESTED_AT_SOURCE" "$requested_source"
+  [ -n "$request_ref" ] && print_kv "${key_prefix}_REQUEST_REF" "$request_ref"
   case "$kind" in
-    latency) print_kv "PLATFORM_${index}_LATENCY_SECONDS" "$seconds" ;;
-    waited) print_kv "PLATFORM_${index}_WAITED_SECONDS" "$seconds" ;;
-    *) print_kv "PLATFORM_${index}_ELAPSED_SECONDS" "$seconds" ;;
+    latency) print_kv "${key_prefix}_LATENCY_SECONDS" "$seconds" ;;
+    waited) print_kv "${key_prefix}_WAITED_SECONDS" "$seconds" ;;
+    *) print_kv "${key_prefix}_ELAPSED_SECONDS" "$seconds" ;;
   esac
 
   reviewer_loop_last_timing_json="$(jq -nc \
@@ -16233,7 +16267,7 @@ set -e
 _pr_base=""
 if [ "$_pr_base_exit" -eq 0 ]; then
   _pr_base="$_pr_base_raw"
-elif ! printf '%s\n' "$_pr_base_raw" | grep -qi "Could not resolve\|not found"; then
+elif ! grep -qi "Could not resolve\|not found" <<<"$_pr_base_raw"; then
   printf 'WARNING: failed to resolve PR base branch (exit %d): %s — falling back to working-tree config\n' \
     "$_pr_base_exit" "$_pr_base_raw" | workflow_redact_text >&2
 fi

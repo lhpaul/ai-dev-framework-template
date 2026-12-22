@@ -24,4 +24,5 @@ Key rules:
 - Hotfix: branch from `main`, not `develop`
 - In `workflow_hub`, state selected product repository, local path or remote identity, and mutation target before file edits, branch creation, commits, or implementation PR creation; stop when context is missing or ambiguous
 - Always add or update a `changelog.d/` fragment before opening the PR (except spec/plan-only PRs; for fixes to unreleased work, update the existing fragment instead of adding a duplicate; in parallel batches, each PR keeps its own fragment)
+- Render the PR body's `## Model Used` section with `scripts/development-workflow/model-used-section.py render`, and add this agent's entry with `model-used-section.py add --pr` after every push to an open implementation PR; values per `docs/workflow/development-workflow/model-used-section.md`
 - Do not stop at "PR opened"; continue through code review, automated review, and CI until the PR is ready or escalated

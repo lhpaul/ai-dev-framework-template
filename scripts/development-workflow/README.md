@@ -122,6 +122,23 @@ up part of the new text. During the #1531 work that produced a run whose
 pass/fail counts matched neither version of the file, with nothing to indicate
 it. You can now edit freely while a run is in flight.
 
+### The `test-workflow-portfolio-scan*.sh` suites
+
+`test-workflow-portfolio-scan.py` (the `workflow-portfolio-scan` fixture
+proofs) took about 580 seconds locally as one suite, 20 seconds under the
+600-second per-suite CI timeout, and timed out on slower runners (#2341). Its
+test methods now run across four suites,
+`test-workflow-portfolio-scan.sh` and `test-workflow-portfolio-scan-2.sh` …
+`-4.sh`, in source order. `tests/lib/workflow-portfolio-scan-parts.sh` lists
+which tests each part runs. The `.py` file itself is unchanged, because the
+selected-YAML parity fixture pins its line numbers.
+
+Before running, each part checks that every test the `.py` defines (in any
+`TestCase` class, as `Class.method`) belongs to exactly one part, and fails
+otherwise. So when you add a test, add its name to a part (normally the last) in
+the library. `test-workflow-portfolio-scan-partition.sh` proves that check in
+both directions in under a second.
+
 ### How CI decides which suites to run
 
 `.github/workflows/workflow-tests.yml` does not contain a list of suites. It
@@ -367,6 +384,14 @@ Protocol 94 is the source of truth for frozen scope, record schema, retry
 semantics, observation handling, and exit behavior:
 [`94-batch-merge-protocol.md`](../../docs/workflow/development-workflow/protocols/94-batch-merge-protocol.md).
 
+### `template-development-folders.sh`
+
+Template repository only. `--check` names development folders missing from
+`template-development-folders.txt`; `--write` appends them (Protocol 05 runs it
+before a release). Outside the template, the listed folders are ignored by the
+portfolio scan, batch plan, state discovery and issue-number lookup, because
+their issue numbers belong to the template (#2308).
+
 ### `discover-workflow-state.sh`
 
 Prints a compact snapshot of the repository's workflow-related state.
@@ -374,7 +399,7 @@ Prints a compact snapshot of the repository's workflow-related state.
 What it does:
 
 - Shows `git status --short --branch`
-- Lists workflow branches (`spec/`, `implementation-plan/`, `feature/`, `refactor/`, `fix/`, `hotfix/`, `release/`)
+- Lists workflow branches (`spec/`, `implementation-plan/`, `feature/`, `feat/`, `refactor/`, `fix/`, `hotfix/`, `release/`)
 - Lists active git worktrees
 - Lists directories under `docs/specs/developments/` if they exist
 - Lists open pull requests, labels, and check summaries when `gh` is available
@@ -678,6 +703,12 @@ rejects #, ?, ^, ~, :, backslash, and spaces with a compliant replacement
 example. It does not replace Git ref-format validation; it enforces the
 repository workflow convention before guarded creation and PR paths continue.
 
+New branches use `feature/`. A new `feat/` name exits `2` and names `feature/`;
+`--existing` accepts `feat/` for a branch that already exists.
+`validate-branch-reuse.sh` and `run-nested-artifact-guard.sh` pass it after
+confirming the branch exists, and report their own verification failure when a
+ref cannot be read.
+
 ### `run-nested-artifact-guard.sh`
 
 Prevents nested or spawned agents from silently creating duplicate issue-scoped
@@ -757,6 +788,28 @@ What it does:
   default expectation cannot be read (detached HEAD or not a checkout), and `2`
   on usage errors. Every non-zero exit is a stop before mutation.
 
+### `model-used-section.py`
+
+Renders, adds and reads the `## Model Used` section of an implementation PR
+body (#2111). The format and the rules for choosing values are in
+[`model-used-section.md`](../../docs/workflow/development-workflow/model-used-section.md).
+Standard library only; run it as `python3 -I -B`.
+
+- `render --stage S --runner R --how-known reported|configured|unknown
+  [--model M] [--effort E] [--reason T]` prints a new section.
+- `add --body-file PATH|-` prints the body with the entry added;
+  `add --pr N --expected-branch B [--repo OWNER/NAME]` updates a live PR body,
+  runs `pr-ownership-guard.sh`, and checks the PR's edit history so a
+  concurrent edit is repaired once or reported as `conflict`. Results go to
+  stderr as `MODEL_USED_RESULT=` and `MODEL_USED_REASON=`; exits are `0`
+  success, `2` usage, `3` unreadable, `4` `gh` failure, `5` ownership refused,
+  `6` conflict.
+- `read --body-file PATH|- | --pr N [--repo OWNER/NAME]` prints
+  `{"result","reason","entries"}` as JSON.
+
+Tests: `tests/test-model-used-section.sh` (stub `gh` in
+`tests/lib/model-used-gh-stub.py`; no GitHub call).
+
 ### `item-completion-self-check.sh`
 
 Builds the mandatory ground-truth verification section for Work Item Runner and
@@ -801,8 +854,10 @@ What it does:
 - Records each filed follow-up issue's disposition through repeatable
   `--followup <issue|LINEAR-ID>=<fixed|deferred>` (#1331, Linear IDs such as
   `LEA-123` #2221): `deferred` issues must be open and not closed by the PR body;
-  `fixed` issues are listed as eligible to close. Linear state is not read, only
-  the closing-keyword check applies.
+  `fixed` issues are listed as eligible to close. A deferred Linear follow-up
+  also needs `--followup-observed-state <LINEAR-ID>=<status>` read through the
+  Linear MCP: only a recognized open status verifies it, a terminal one is a
+  `discrepancy`, and a missing or unrecognized one is `unavailable_required`.
 - Exits non-zero for any `discrepancy` or `unavailable_required` result.
 
 Use this when:
@@ -1249,6 +1304,30 @@ configuration-error repair. Public classifier CLI/result keys remain unchanged.
 Ordinary release-named docs no longer trigger a release-tooling floor. Missing
 changed-file evidence still yields High risk, governed by the existing ceiling.
 
+**Plan path extraction (`--plan-paths`, #1449).** With `--plan-paths`, the
+helper instead reads an implementation plan from the required
+`--plan-file <path>` (never stdin) and prints `{"paths": [...]}`: the
+repository-relative paths the plan names anywhere in the document (code spans,
+plain text, Markdown link targets and fenced blocks read as plain text), in
+first-occurrence order. `--repo-root` stays required because some rules check
+whether a path exists. The optional `--plan-path <repo-relative plan path>`
+resolves relative link targets. `--plan-file` and `--plan-path` are accepted
+only with `--plan-paths`; a missing or unreadable plan file, or an invalid
+`--plan-path`, exits `2`. The extraction is syntactic and errs toward
+including a mentioned path, so a prediction can only be too high, never too
+low. It makes no network call. The `/run-item` expected merge risk uses it for
+plan evidence.
+
+**Classifier path-only mode.** `run-epic-risk-classifier.sh --paths-only
+--input <file> --json` classifies only the `changed_files` in the input with
+the same built-in categories, project path risk map and high floors as the
+merge gate, and prints `{risk, reasons, files, read_only_guarantee}`, where
+each `files` entry is `{path, risk, reasons, floor}` and `floor` marks a path
+the map cannot lower. It skips blockers, CI policy, why-safe evidence and
+merge-session metadata, rejects `--pr`, `--why-safe-file` and
+`--merge-session` (exit `64`), requires `--json`, and ignores `--max-risk`.
+The default `--pr` and `--input` modes and their output keys are unchanged.
+
 ### `workflow-merge-budget.py`
 
 Creates a private, owner-bound local journal for an authorized merge sequence. `begin` receives selected identities and planned phases, resolves owning issue/cleanup targets read-only, and samples actual GraphQL quota; it does not accept caller quota or success flags. The returned JSON includes the absolute `session` path. The complete lifecycle and ordered outcomes are normative in [Protocol 94 section 3.6](../../docs/workflow/development-workflow/protocols/94-batch-merge-protocol.md#36-merge-session-admission-and-recovery).
@@ -1449,6 +1528,158 @@ bash scripts/development-workflow/mockup-manifest-verify.sh manifest design/mock
   root. The root decides which linked stylesheets are inside the repository.
 - Suite: `tests/test-mockup-manifest-verify.sh`, with fixtures in
   `tests/fixtures/mockup-manifest-verify/`.
+
+### `design-reference-check.sh`
+
+Checks that a spec's `## Design References` section or a plan's
+`## Design Mapping` section cites mockup screens and states that resolve
+(#2209), against the contract in
+[Citing designs from specs and plans](../../docs/workflow/development-workflow/mockup-framework.md#citing-designs-from-specs-and-plans).
+The Bash entry point validates arguments, reads the opt-in with
+`workflow_design_opt_in`, adds the design root prefix from
+`workflow_design_root_prefix`, and runs the standard-library module
+`design-reference-check.py` as `python3 -I -B`. Each declaration is resolved
+by `mockup-manifest-verify.sh resolve`. The check creates, changes and
+deletes nothing and uses no network.
+
+<!-- workflow-shell-contract: bash -->
+```bash
+bash scripts/development-workflow/design-reference-check.sh spec docs/specs/developments/<folder>/1_<slug>_specs.md
+bash scripts/development-workflow/design-reference-check.sh plan docs/specs/developments/<folder>/2_<slug>_implementation-plan.md
+```
+
+`--repo-root <dir>` defaults to the Git toplevel of the document's folder. A
+plan's spec is the single `1_<slug>_specs.md` or `1_<slug>_specs.doc.md` file
+in the plan's development folder; a plan without one is a refactor plan.
+
+| Key | When | Value |
+| --- | --- | --- |
+| `DESIGN_REFERENCES`, `DESIGN_REFERENCES_LABEL` | always | stage outcome code and display label |
+| `STAGE`, `DOCUMENT` | always | `spec` or `plan`; repository-relative path |
+| `SPEC_DOCUMENT` | plan, opted in | repository-relative path, or `none` for a refactor plan |
+| `DESIGN_PROBLEM_COUNT`, `DESIGN_PROBLEM` (repeated) | Invalid configuration | the `workflow_design_opt_in` lines, unchanged |
+| `DESIGN_ROOT`, `DESIGN_HOME` | opted in | from the opt-in |
+| `SECTION` | opted in | `present`, `missing`, `duplicate`, `empty`, `both` or `unrecognized_table` |
+| `DECLARATION_COUNT` | section present | number of declaration rows |
+| `DECLARATION_<n>`, `DECLARATION_<n>_RESULT`, `DECLARATION_<n>_RESULT_LABEL` | per row | `<mockup> <screen_id> <state_id or whole screen>`; `resolves`, `does_not_resolve`, `cannot_check` or `malformed` |
+| `DECLARATION_<n>_DETAIL` | per row that does not resolve | what is wrong, for example `unknown state` or `link keys out of order: expected #screen=<id>&state=<id>` |
+| `ACTION_COUNT`, `ACTION` (repeated) | any item needing action | `<document>: <declaration>: <what is wrong>; <label>; <action needed>` |
+| `CHECKED_HEAD` | always | `git rev-parse HEAD` of the root, or `unknown` |
+| `CHECKED_CLEAN` | always | `true` when Git reports no uncommitted change to the document, its spec, the design root and `.ai-dev-workflow.yaml` (only the document and the configuration file when not opted in); `false` or `unknown` otherwise |
+
+- Exit `0` is a continuing outcome (Not applicable, No screens affected, All
+  references resolve); `1` a not-ready or stopped outcome (Section missing,
+  Broken references, Undeclared reference, Mapping incomplete, Invalid
+  configuration); `2` a caller or environment error with stderr only and
+  empty stdout: a usage error, a missing or non-UTF-8 document, a document
+  outside the root, more than one spec beside a plan, a missing `python3`, a
+  failed opt-in read, or exit 2 or a timeout (60 s) from the verify script.
+- When the repository is not opted in, only the `always` keys are printed and
+  the document is not read. A non-UTF-8 document and more than one spec beside
+  a plan are caller errors only when the repository is opted in.
+- Git is run read-only with `GIT_OPTIONAL_LOCKS=0`.
+- Suites: `tests/test-design-reference-check.sh` (end to end, over disposable
+  repositories; it also runs the parser unit tests in
+  `tests/test-design-reference-check.py`) and
+  `tests/test-design-reference-surface-parity.sh` (spec and plan writer
+  surfaces).
+
+### `fleet-report.sh`
+
+Turns a run's terminal condition into one Fleet report (#1744). Protocol 91
+Step 6, "Fleet report (sessions started by Fleet)", is the contract: when a
+run is under Fleet, how to fill the input, and how to record the outcome.
+Protocol 90 Step 6, "Fleet report for the batch", adds the batch rules. The
+Bash entry point requires `python3` and runs the standard-library module
+`fleet-report.py` as `python3 -I -B`. The helper reads no workflow
+configuration and no environment variable other than `PATH`, `HOME` and the
+test-only `FLEET_REPORT_SEND_TIMEOUT`; the `fleet` child inherits the
+caller's environment unchanged.
+
+<!-- workflow-shell-contract: bash -->
+```bash
+bash scripts/development-workflow/fleet-report.sh check --input report.json --full-report full-report.md --form structured
+bash scripts/development-workflow/fleet-report.sh send --input report.json --full-report full-report.md --form structured --project example-project
+```
+
+- **Input**: one JSON object with the keys `scope`, `row`, `detail`,
+  `blocker`, `options`, `recommendation`, `reason`, `links` and `items`, as
+  listed in Protocol 91 Step 6. Any other key is a problem.
+- **Text rules**: line breaks are collapsed to spaces; a GitHub pull request
+  or issue URL in text becomes `<repo>#<number>`, any other web address
+  becomes `(see full report)`, and a field that would start with `/` gets the
+  prefix `- `. The state, each blocker line, each option and the
+  recommendation are cut to 200 characters, the reason to 400 and a link label
+  to 40, each ending with `(see full report)` (lengths in UTF-16 code units,
+  as Fleet counts). Fleet itself drops an over-long label; the helper cuts it
+  and keeps it when it still passes Fleet's label rule. The detail and the
+  blocker may not hold internal codes, script names or workflow label names.
+- **Links**: only `https://github.com/<owner>/<repo>/(pull|issues)/<n>` links,
+  at most five, duplicates removed; any other entry, and any link past the
+  fifth, is counted in `FLEET_REPORT_LINKS_DROPPED`, as Fleet counts it.
+- **Size**: the report is measured as Fleet renders it, links block included,
+  and never sent above 3,900 characters. A batch above it loses its reason
+  (`FLEET_REPORT_REDUCED=reason_removed`, structured form), then blocker lines
+  (`lines_reduced`), ending with one line counting the items left out.
+- **Secret check**: before anything is kept or sent, the full report and every
+  input string (link URLs and labels included) pass through
+  `workflow-config-resolver.py redact-text`. Any change, or a sanitizer that
+  is missing, fails or times out, stops the send with nothing kept. The
+  sanitizer also matches some ordinary wording (`basic` or `bearer` before a
+  word, a word starting `sk-`, a secret-named word before a colon); reword it.
+- `check --input <file> [--form structured|prose] [--full-report <file>]`
+  prints `FLEET_REPORT_CHECK=ok|invalid`, one `FLEET_REPORT_PROBLEM=<text>`
+  line per problem (a field name, never a matched secret),
+  `FLEET_REPORT_CHARS=<n>`, `FLEET_REPORT_REDUCED=none|reason_removed|lines_reduced`,
+  a line `---` and, when `ok`, the payload it would send with the placeholder
+  location `~/.git/workflow-fleet-reports/check.md`. It writes no file. Exit
+  `0` ok, `1` invalid, `2` usage error.
+- `send --input <file> --full-report <file> --form structured|prose
+  [--project <fleet-project>] [--repo-root <dir>]` runs, in order: no
+  `--project` gives `not_applicable` (nothing kept or sent); the secret check;
+  keeping the full report; project and input validation; finding `fleet`;
+  one `fleet notify <project> <payload>`; and, when Fleet refuses it as too
+  long, one shorter retry. It prints `FLEET_REPORT_OUTCOME`
+  (`structured`, `prose`, `shortened`, `not_delivered` or `not_applicable`),
+  `FLEET_REPORT_LABEL`, `FLEET_REPORT_KEPT` (when a copy was kept),
+  `FLEET_REPORT_REASON` (`not_delivered` only, a fixed reason; Fleet's own
+  text is never copied) and `FLEET_REPORT_LINKS_DROPPED`. Exit `0` for every
+  delivery outcome, `2` for a usage error (nothing written, no command run),
+  an unexpected internal error in `send` is reported as `not_delivered` with
+  a fixed reason (exit `0`), so delivery never stops the caller.
+- **Kept copy**: `<git common dir>/workflow-fleet-reports/<UTC time>-<project>-<scope>-<6 hex>.md`,
+  folder mode `0700`, file mode `0600`, created exclusively. It holds the full
+  report unchanged, a blank line and `Fleet report: <label>`. It is outside
+  version control and shared by every worktree of the clone; files
+  accumulate and the folder is always safe to delete.
+- Suites: `tests/test-fleet-report.sh` (end to end with a stub `fleet` on a
+  minimal `PATH`; it never runs the real command and first runs the unit
+  cases in `tests/test-fleet-report.py`).
+  `FLEET_REPORT_HELPER=<path>` and `FLEET_REPORT_PY=<path>` run them against
+  another copy (planted-violation proofs).
+
+### `check-documentation-stage-alignment.sh`
+
+Checks that a `spec/*` or `implementation-plan/*` pull request contains only
+documentation-stage artifacts before `ready-for-human-review` (Protocol 91
+Step 8a). Exit `0` is aligned or not applicable, `8` a mismatch, `10` an
+infrastructure error, `64` a usage error and `1` an unreadable or malformed
+`--input` fixture.
+
+A spec pull request may carry design tree files (the design README, the token
+file and files under the mockups folder of the design root) when the same
+pull request changes a spec document and `.ai-dev-workflow.yaml` at the pull
+request head opts the repository in with the Knowledge repository home
+(#2209, BR12). The configuration is read only when such a spec pull request
+still has a file the other rules reject: in `--pr` mode through
+`gh api repos/<repo>/git/trees/<head-sha>` and `git/blobs/<sha>`, and in
+`--input` mode from the fixture's `head_config` text (`null` or absent for no
+file) or `head_config_error: true` for a failed read. A failed read keeps
+today's result and adds a note to the reason. When the configuration was
+consulted and the repository is not "Not opted in", the JSON result gains
+`design_opt_in` (and `design_home` when opted in) and the text output gains
+`DESIGN_OPT_IN=`. Suite: `tests/test-check-documentation-stage-alignment.sh`;
+`DOC_STAGE_CHECKER=<path>` runs it against another copy of the checker.
 
 ### `post-merge-cleanup.sh`
 

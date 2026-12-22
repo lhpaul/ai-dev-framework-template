@@ -1,0 +1,7 @@
+interface:
+  display_name: "Workflow Design Reviewer"
+  short_description: "Design review of declared screen states; acts only with the design block."
+  default_prompt: "Use $workflow-design-reviewer to run the design review of the current implementation PR; it does nothing in a repository without the design block."
+
+policy:
+  allow_implicit_invocation: true
