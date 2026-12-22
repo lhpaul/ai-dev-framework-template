@@ -471,10 +471,11 @@ class Root:
         roots = [self.rel]
         if inside(self.real, self.repo.real):
             roots.append(os.path.relpath(self.real, self.repo.real))
+        # Another spelling is rejected by _classify, which names the right one.
+        roots = [root for root in roots
+                 if self.repo.left_out and not self.repo.other_spelling(root)]
         for path in self.repo.left_out:
             for root in roots:
-                if self.repo.other_spelling(root):
-                    continue  # rejected by _classify, which names the right spelling
                 tops = [root] if root != "." else ["README.md", "tokens.json", "mockups"]
                 if any(inside(folded(path), folded(top)) or inside(folded(top), folded(path))
                        for top in tops):
@@ -1559,11 +1560,19 @@ class Journal:
                     raise OSError("changed by someone else")
                 os.unlink(name, dir_fd=parent)
                 return
-            if current is None or (current != original and not data.startswith(current)):
-                raise OSError("changed by someone else")
-            fd = os.open(name, os.O_WRONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC,
+            if current == original:
+                return
+            fd = os.open(name, os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC,
                          dir_fd=parent)
             try:
+                # Someone else's file stays, also one put here with the same bytes.
+                info = os.fstat(fd)
+                if (info.st_dev, info.st_ino) != identity:
+                    raise OSError("replaced by someone else")
+                with os.fdopen(os.dup(fd), "rb") as handle:
+                    if not data.startswith(handle.read()):
+                        raise OSError("changed by someone else")
+                os.lseek(fd, 0, os.SEEK_SET)
                 os.ftruncate(fd, 0)
                 self._fill(fd, original)
             finally:

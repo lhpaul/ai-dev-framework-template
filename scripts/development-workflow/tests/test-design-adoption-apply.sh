@@ -593,6 +593,31 @@ expect "an edit someone else made during the run is kept and named" 2 \
 check "with their line in the file" grep -qx '# theirs' "$REPO/$CFG"
 only_changed "the viewer is still undone" "$CFG"
 
+# A file replaced during the run is someone else's, even with the same bytes.
+# replaced <name> <copy command> — the tree check replaces the configuration.
+replaced() {
+  new_repo "replaced-$PASS-$FAIL" tree
+  cp "$REPO/$CFG" "$REPO.original"
+  # shellcheck disable=SC2016
+  stub_verify 'if [ "$1" = tree ]; then
+  '"$1"' "$3.new"; mv "$3.new" "$3/.ai-dev-workflow.yaml"; exit 2
+fi'
+  commit_all "$REPO" stub
+  # shellcheck disable=SC2086
+  approve $ANSWERS
+}
+# shellcheck disable=SC2016
+replaced 'cp "$3/.ai-dev-workflow.yaml"'
+expect "a file replaced by one with the same bytes is kept and named" 2 \
+  "ADOPTION_OUTCOME=not_completed" "LEFT_IN_PLACE=$CFG"
+check "the replacement is not overwritten" grep -q '^design:' "$REPO/$CFG"
+check "and the original is kept" cmp -s "$REPO.original" "$(value ORIGINALS_KEPT_IN)/originals/$CFG"
+# shellcheck disable=SC2016
+replaced 'cp "$3.original"'
+expect "a file someone else already put back needs no restore" 2 "ADOPTION_OUTCOME=not_completed"
+check "nothing is named as left" lacks "LEFT_IN_PLACE="
+only_changed "nothing differs"
+
 # A stop while the template is read, before anything is approved.
 new_repo stopped-fetch tree
 BEFORE="$(snapshot "$REPO")"
