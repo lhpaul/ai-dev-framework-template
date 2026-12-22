@@ -15,8 +15,10 @@
 #
 # Issue #2343: agents run and copy the shell snippets in the workflow docs, so
 # the executable fences of every tracked docs/workflow/**/*.md get the same
-# check. Fences are read as workflow-shell-snippet-lint.py reads them; prose,
-# and fences in other languages, may still name the pattern.
+# check. Fences are read as workflow-shell-snippet-lint.py reads them, plus
+# fences inside blockquotes; prose, and fences in other languages, may still
+# name the pattern. workflow-tests.yml does not start on a docs-only PR, so
+# there the scheduled full run reports a new hit, not the PR itself.
 #
 # duration: 5
 # covers: scripts/*.sh
@@ -50,6 +52,7 @@ run_test() {
 scan() {
   python3 - "$REPO_ROOT/scripts/lint" "$@" <<'PY'
 import importlib.util
+import re
 import sys
 
 
@@ -96,7 +99,8 @@ for path in paths:
     text = open(path, encoding="utf-8").read()
     rows = list(enumerate(text.split("\n"), start=1))
     if path.endswith(".md"):
-        rows = executable_rows(rows)
+        rows = executable_rows([(number, re.sub(r"^\s*(?:>\s?)+", "", content))
+                                for number, content in rows])
     lines = [lint.AddedLine(path, number, content) for number, content in rows]
     for line in lint.logical_lines(lines, join_comment_lines=False):
         stripped = line.content.strip()
@@ -192,16 +196,18 @@ run_test "doc_plant_reported_at_planted_line" "yes" \
   "$(grep -Fq "$planted_doc:$planted_doc_line:" <<<"$planted_doc_report" && echo yes || echo no)"
 run_test "doc_plant_removed_clean" "hits=0 files=1" "$(tail -n 1 <<<"$(scan "$clean_doc")")"
 
-# Fence selection: shell-tagged, shell-looking untagged and unclosed fences are
-# scanned; prose, other languages and an empty file are not reported.
+# Fence selection: shell-tagged, shell-looking untagged, blockquoted and
+# unclosed fences are scanned; prose, other languages, untagged fences without a
+# shell signal and an empty file are not reported.
 sample="echo \"\$x\" $pipe grep -q y"
 fence_doc="$PLANT_TMP/fences.md"
 : > "$fence_doc"
 run_test "doc_empty_file_clean" "hits=0 files=1" "$(tail -n 1 <<<"$(scan "$fence_doc")")"
-printf '%s\n' "Prose: $sample" '```text' "$sample" '```' > "$fence_doc"
+printf '%s\n' "Prose: $sample" '```text' "$sample" '```' '```' "$sample" '```' > "$fence_doc"
 run_test "doc_prose_and_other_languages_ignored" "hits=0 files=1" "$(tail -n 1 <<<"$(scan "$fence_doc")")"
-printf '%s\n' '```sh' "$sample" '```' '```' 'set -e' "$sample" '```' '```bash' "$sample" >> "$fence_doc"
-run_test "doc_shell_fences_scanned" "hits=3 files=1" "$(tail -n 1 <<<"$(scan "$fence_doc")")"
+printf '%s\n' '```sh' "$sample" '```' '```' 'set -e' "$sample" '```' \
+  '> ```bash' "> $sample" '> ```' '```bash' "$sample" >> "$fence_doc"
+run_test "doc_shell_fences_scanned" "hits=4 files=1" "$(tail -n 1 <<<"$(scan "$fence_doc")")"
 
 echo "${PASS_COUNT} passed, ${FAIL_COUNT} failed"
 [ "$FAIL_COUNT" -eq 0 ]
