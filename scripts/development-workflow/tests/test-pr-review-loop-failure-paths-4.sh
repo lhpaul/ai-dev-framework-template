@@ -64,9 +64,16 @@ echo "=== Area 13: PR #801 reviewer-loop failure paths (part 4 of 4) ==="
 
 # Issue #1980: real receipt bodies captured from the three affected consumers.
 # Keep all body bytes, including the vendor footer; URLs identify the captures.
+# Issue #2354: "short_footer" is a public capture of the footer Codex sends since
+# 2026-12-22, without the "Codex can also answer questions" paragraph.
 _codex_receipt_dir="$(mktemp -d)"
 cat > "$_codex_receipt_dir/fixtures.json" <<'CODEX_RECEIPT_FIXTURES'
 [
+  {
+    "name": "short_footer",
+    "body": "<!-- codex-review-receipt:v1 -->\n\nCodex Review: Didn't find any major issues. Bravo.\n\n**Reviewed commit:** `22cb433b35`\n\n<details> <summary>ℹ️ About Codex in GitHub</summary>\n<br/>\n\n[Your team has set up Codex to review pull requests in this repo](https://chatgpt.com/codex/cloud/settings/general). Reviews are triggered when you\n- Open a pull request for review\n- Mark a draft as ready\n- Comment \"@codex review\".\n\nIf Codex has suggestions, it will comment; otherwise it will react with 👍.\n\n\n</details>",
+    "html_url": "https://github.com/TypeGrain-SW/SmartAIKeyboard/pull/712#issuecomment-7966542427"
+  },
   {
     "name": "baum",
     "body": "<!-- codex-review-receipt:v1 -->\n\nCodex Review: Didn't find any major issues. :tada:\n\n**Reviewed commit:** `f37c7cdee2`\n\n<details> <summary>ℹ️ About Codex in GitHub</summary>\n<br/>\n\n[Your team has set up Codex to review pull requests in this repo](https://chatgpt.com/codex/cloud/settings/general). Reviews are triggered when you\n- Open a pull request for review\n- Mark a draft as ready\n- Comment \"@codex review\".\n\nIf Codex has suggestions, it will comment; otherwise it will react with 👍.\n\n\n\n\nCodex can also answer questions or update the PR. Try commenting \"@codex address that feedback\".\n            \n</details>",
@@ -142,13 +149,32 @@ _codex_receipt_run_adapter() {
          "$(printf '%s\n' "$output" | grep '^REASON=')" ;;
   esac
 }
-for _receipt_name in baum leasity radar; do
+for _receipt_name in short_footer baum leasity radar; do
   _receipt_body="$(jq -r --arg name "$_receipt_name" '.[] | select(.name == $name) | .body' "$_codex_receipt_dir/fixtures.json")"
   _receipt_head="$(printf '%s\n' "$_receipt_body" | sed -n 's/^\*\*Reviewed commit:\*\* `\([0-9a-f]*\)`/\1/p')"
   _codex_receipt_run_adapter "$_receipt_name" 0 "$_receipt_body" "$_receipt_head"
   for _receipt_script in codex-github-reviewer apply-readiness-labels; do
     run_test "codex_receipt_${_receipt_name}_${_receipt_script}_approval" 0 \
       "$(_codex_receipt_approval_status "$REPO_ROOT/scripts/development-workflow/$_receipt_script.sh" "$_receipt_body")"
+  done
+done
+# Issue #2354: only the whole paragraph is optional. Text added to the short
+# footer, or a partial or repeated paragraph, must still escalate.
+_receipt_short="$(jq -r '.[] | select(.name == "short_footer") | .body' "$_codex_receipt_dir/fixtures.json")"
+_receipt_paragraph='Codex can also answer questions or update the PR. Try commenting "@codex address that feedback".'
+_receipt_short_head='22cb433b35'
+_receipt_short_case=0
+for _receipt_insert in \
+  'Rename the unsafe function.' \
+  'Codex can also answer questions or update the PR.' \
+  "$_receipt_paragraph $_receipt_paragraph" \
+  "$_receipt_paragraph Rename the unsafe function."; do
+  _receipt_short_case=$((_receipt_short_case + 1))
+  _receipt_negative="${_receipt_short%</details>}$_receipt_insert"$'\n</details>'
+  _codex_receipt_run_adapter "short_footer_extra_$_receipt_short_case" 2 "$_receipt_negative" "$_receipt_short_head"
+  for _receipt_script in codex-github-reviewer apply-readiness-labels; do
+    run_test "codex_receipt_${_receipt_script}_short_footer_extra_${_receipt_short_case}_rejected" 1 \
+      "$(_codex_receipt_approval_status "$REPO_ROOT/scripts/development-workflow/$_receipt_script.sh" "$_receipt_negative")"
   done
 done
 _receipt_legacy="${_receipt_body#*-->}"
@@ -178,6 +204,7 @@ done
 rm -rf "$_codex_receipt_dir"
 unset _codex_receipt_dir _receipt_name _receipt_body _receipt_head _receipt_legacy
 unset _receipt_metadata _receipt_script _receipt_source _receipt_negative
+unset _receipt_short _receipt_short_head _receipt_short_case _receipt_paragraph _receipt_insert
 unset -f _codex_receipt_approval_status _codex_receipt_run_adapter
 
 # Evidenced flavor token: ':tada:' (issue #1491 follow-up; approved by the bounded placeholder)

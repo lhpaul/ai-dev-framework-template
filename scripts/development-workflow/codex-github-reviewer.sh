@@ -853,8 +853,13 @@ codex_normalize_whitespace() {
 # is treated as an accepted, disclosed trade — see Decision 2 second
 # addendum and Risks & Mitigations for the full accounting — not a zero-
 # risk claim.
+#
+# Optional closing paragraph (issue #2354): on 2026-12-22 Codex stopped sending
+# "Codex can also answer questions or update the PR. ..." at the end of the
+# footer. The group accepts that exact paragraph once or not at all; a partial,
+# reworded or repeated paragraph still fails the match and escalates.
 CODEX_APPROVED_TEMPLATES=(
-  '^Codex Review: Didn'"'"'t find any major issues\. [^*`[:cntrl:]]{1,60} \*\*Reviewed commit:\*\* `[0-9a-f]{7,40}` <details> <summary>ℹ️ About Codex in GitHub</summary> <br/> \[Your team has set up Codex to review pull requests in this repo\]\(https://chatgpt\.com/codex/cloud/settings/general\)\. Reviews are triggered when you - Open a pull request for review - Mark a draft as ready - Comment "@codex review"\. If Codex has suggestions, it will comment; otherwise it will react with 👍\. Codex can also answer questions or update the PR\. Try commenting "@codex address that feedback"\. </details>$'
+  '^Codex Review: Didn'"'"'t find any major issues\. [^*`[:cntrl:]]{1,60} \*\*Reviewed commit:\*\* `[0-9a-f]{7,40}` <details> <summary>ℹ️ About Codex in GitHub</summary> <br/> \[Your team has set up Codex to review pull requests in this repo\]\(https://chatgpt\.com/codex/cloud/settings/general\)\. Reviews are triggered when you - Open a pull request for review - Mark a draft as ready - Comment "@codex review"\. If Codex has suggestions, it will comment; otherwise it will react with 👍\.( Codex can also answer questions or update the PR\. Try commenting "@codex address that feedback"\.)? </details>$'
 )
 
 # `APPROVED` consumes complete leading HTML metadata comments (#1980), then

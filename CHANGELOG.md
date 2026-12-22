@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.54.1] - 2026-12-22
+
+### Fixed
+
+- **Clean Codex reviews are recognized again** (#2354, hotfix): Codex stopped sending the last paragraph of its clean verdict footer, so pull requests that use `codex-github` escalated with `codex_current_verdict_unrecognized` and could not get readiness labels. `codex-github-reviewer.sh` and `apply-readiness-labels.sh` now accept the footer with or without that exact paragraph. Any other text still escalates.
+
 ## [0.54.0] - 2026-12-22
 
 ### Added
@@ -3564,7 +3570,8 @@ Known limitation: human-verification headings split by HTML comments can still b
 - `.claude/settings.json` with pre-approved permissions for common git and fetch operations; `.claude/settings.local.json.example` documenting machine-specific overrides for optional integrations
 - `.gitignore` covering local Claude settings, `.env` files, and common system files
 
-[Unreleased]: https://github.com/lhpaul/ai-dev-framework-template/compare/v0.54.0...HEAD
+[Unreleased]: https://github.com/lhpaul/ai-dev-framework-template/compare/v0.54.1...HEAD
+[0.54.1]: https://github.com/lhpaul/ai-dev-framework-template/compare/v0.54.0...v0.54.1
 [0.54.0]: https://github.com/lhpaul/ai-dev-framework-template/compare/v0.53.0...v0.54.0
 [0.53.0]: https://github.com/lhpaul/ai-dev-framework-template/compare/v0.52.0...v0.53.0
 [0.52.0]: https://github.com/lhpaul/ai-dev-framework-template/compare/v0.51.0...v0.52.0
