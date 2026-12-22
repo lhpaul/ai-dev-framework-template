@@ -495,8 +495,9 @@ bash "$repo/scripts/development-workflow/design-adoption.sh" apply \
 ```
 
 `apply` writes nothing when the configuration, a manifest or a viewer file
-changed since the summary, or when a file to be written has uncommitted changes
-or can no longer be written safely. Otherwise it makes the
+changed since the summary, when a file to be written has uncommitted changes or
+can no longer be written safely, or when the starter tree was approved and the
+design root is no longer empty. Otherwise it makes the
 approved change, compares again, writes the block when no pending difference
 remains, and runs the exit check: the opt-in check and the verify script's tree
 check. When it fails or is stopped it restores what it wrote.

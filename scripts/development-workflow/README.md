@@ -1624,7 +1624,7 @@ is accepted.
 | --- | --- | --- |
 | `ADOPTION_START` | `start` | `awaiting_answers`, `adopted` or an outcome code of rows 1 to 4 |
 | `ADOPTION_OUTCOME`, `ADOPTION_LABEL` | the run ended | outcome code and display label |
-| `CAUSE`, `CORRECTION`, `DESIGN_PROBLEM` (`CAUSE` and `DESIGN_PROBLEM` repeated) | the run stopped | why, and how to resolve it |
+| `CAUSE`, `CORRECTION`, `DESIGN_PROBLEM` (`DESIGN_PROBLEM` repeated) | the run stopped | why, and how to resolve it |
 | `ROOT_CHECK`, `ROOT_PATH`, `ROOT_DETAIL` | `check-root`, or a rejected root | `accepted`, `other_repository` or `ask_again`; the normalized path; the reason |
 | `DESIGN_ROOT`, `DESIGN_HOME`, `DESIGN_HOME_LABEL`, `DESIGN_KIND`, `DESIGN_KIND_LABEL` | `start` when adopted; the root also in `compare`; the root and labels in the exit check | the values of the block or the answers |
 | `REPOSITORY_TYPE_LABEL` | `compare` | display label of the repository type |
@@ -1634,9 +1634,9 @@ is accepted.
 | `NOT_MOCKUP_UNUSED` (repeated) | `compare` | a `--not-mockup` folder that settled no question |
 | `TEMPLATE_VERSION`, `VIEWER_STATE`, `VIEWER_DETAIL`, `CHANGE_OFFER` | `compare` | the recorded version or `none`; the state and why; `none`, `install_viewer`, `update_viewer` or `starter_tree` |
 | `VIEWER_RESULT`, `VIEWER_RESULT_LABEL` | the viewer was decided | viewer result code and display label |
-| `BLOCK_WRITE`, `WRITE_COUNT`, `WRITE_<n>_FILE`, `WRITE_<n>_UNCOMMITTED`, `APPROVAL_TOKEN` | `compare` with every answer | `yes`, `if_resolved`, `no` or `existing`; the files; the token when there is something to write |
+| `BLOCK_WRITE`, `WRITE_COUNT`, `WRITE_<n>_FILE`, `WRITE_<n>_UNCOMMITTED`, `APPROVAL_TOKEN` | `compare` with every answer | `yes`, `if_resolved`, `no` or `existing`; the files, and whether each has uncommitted changes (also `true` when Git is told not to report them); the token when there is something to write |
 | `OPT_IN_CHECK`, `OPT_IN_CHECK_LABEL`, `TREE_CHECK`, `TREE_CHECK_LABEL`, `TREE_PROBLEM` | `apply`, exit check | both answers and what does not conform |
-| `CHANGED_FILE`, `LEFT_IN_PLACE` (repeated), `ORIGINALS_KEPT_IN` | `apply` | files changed; paths that could not be restored and where their originals are |
+| `CHANGED_FILE`, `LEFT_IN_PLACE` (repeated), `ORIGINALS_KEPT_IN` | `apply` | files changed; paths that could not be restored, and the folder whose `originals/` holds their originals under the same paths |
 | `REPORT_BEGIN` to `REPORT_END` | comparison | the Markdown report |
 
 - Exit `0` is a continuing answer, Adopted or Already adopted; `1` an outcome
@@ -1646,6 +1646,8 @@ is accepted.
   version, and the content of the configuration, the manifests and the two viewer
   files. When any of it changed, `apply` writes nothing. Other files, such as
   pages and tokens, are not covered: the second comparison judges them.
+- Tracked files under the design root that a sparse checkout leaves out are a
+  check that could not run: they look absent, but they are the team's files.
 - On a failure, a hang-up, an interrupt or a termination signal, `apply`
   restores every file it wrote and removes what it created.
 - The template version is read with Git into a temporary partial clone; a local

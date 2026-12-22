@@ -171,6 +171,42 @@ root_case sub 1 other_repository
 adopt compare --root sub --type single_app
 expect "compare rejects the same root" 1 "ROOT_CHECK=other_repository"
 
+# Names that differ only in letter case, where the file system does not tell.
+new_repo letter-case tree
+if [ -e "$REPO/DESIGN" ]; then
+  root_case Design 1 ask_again
+  check "the name on disk is given" shows "design: use the same letter case"
+  root_case Design/new 1 ask_again
+  root_case design 0 accepted false
+  mv "$REPO/design/mockups/shared" "$REPO/design/mockups/moved"
+  mv "$REPO/design/mockups/moved" "$REPO/design/mockups/Shared"
+  # shellcheck disable=SC2086
+  read_only "a viewer folder in another letter case" compare $OPEN
+  check "its viewer is not offered a change" has "CHANGE_OFFER=none"
+  check "the reason is given" shows "has another name on disk, Shared"
+else
+  skip "letter case of the design root (the file system tells the difference)"
+fi
+
+# Committed files that a sparse checkout leaves out are not absent.
+new_repo sparse tree
+printf 'junk\n' > "$REPO/design/mockups/example-app/mockup-manifest.js"
+commit_all "$REPO" junk
+git -C "$REPO" sparse-checkout set scripts docs
+adopt check-root --root design
+expect "check-root in a sparse checkout" 2
+check "it names the sparse checkout" shows "(sparse checkout)"
+# shellcheck disable=SC2086
+read_only "a sparse checkout" compare $ANSWERS
+expect "a design root left out by a sparse checkout" 2 "ADOPTION_OUTCOME=not_completed"
+check "no write is offered" lacks "APPROVAL_TOKEN="
+git -C "$REPO" sparse-checkout set scripts docs design/mockups/shared
+# shellcheck disable=SC2086
+read_only "a partly left out design root" compare $ANSWERS
+expect "a design root left out in part" 2 "ADOPTION_OUTCOME=not_completed"
+adopt check-root --root ui
+expect "another design root is not affected" 0 "ROOT_CHECK=accepted" "EMPTY=true"
+
 # ── A conforming tree (AC4) ─────────────────────────────────────────────────
 
 new_repo conforming tree

@@ -377,6 +377,76 @@ uncommitted "an ignored viewer" design/mockups/shared/viewer.css \
   "git rm -q -r --cached design/mockups/shared; echo design/mockups/shared/ > .gitignore; git add .gitignore; git commit -qm ignored" \
   --accept-change
 
+for flag in skip-worktree assume-unchanged; do
+  new_repo "flag-$flag" tree
+  git -C "$REPO" update-index "--$flag" "$CFG"
+  printf '# local\n' >> "$REPO/$CFG"
+  BEFORE="$(snapshot "$REPO")"
+  # shellcheck disable=SC2086
+  approve $ANSWERS
+  failed_run "a configuration marked $flag" "Git is told not to report changes in $CFG"
+done
+
+# A sparse checkout leaves the committed tree out: nothing may replace it.
+new_repo sparse tree
+printf '{ "color": { "primary": "#000000" } }\n' > "$REPO/design/tokens.json"
+commit_all "$REPO" own-tokens
+git -C "$REPO" sparse-checkout set scripts docs
+check "sparse: the design folder is off the disk" test ! -e "$REPO/design"
+BEFORE="$(snapshot "$REPO")"
+# shellcheck disable=SC2086
+approve $ANSWERS $STARTER
+failed_run "a design root left out by a sparse checkout" "(sparse checkout)"
+check "sparse: no design folder was written" test ! -e "$REPO/design"
+
+# An edit made while the run checks its copy of the configuration.
+# race <name> <sed code for the module> <file> [args...]
+race() {
+  local name="$1" code="$2" file="$3"
+  shift 3
+  new_repo "race-$PASS-$FAIL" tree
+  cp "$OLD"/mockups/shared/viewer.* "$REPO/design/mockups/shared/"
+  edit "$code" "$REPO/scripts/development-workflow/design-adoption.py"
+  commit_all "$REPO" race
+  # shellcheck disable=SC2086
+  approve $ANSWERS "$@"
+  expect "$name ends as Not completed" 1 "ADOPTION_OUTCOME=not_completed" \
+    "CAUSE=$file changed since the approval"
+  check "$name: the edit is kept" test "$(tail -n 1 "$REPO/$file")" = "# concurrent"
+  check "$name: only that edit is left" test "$(git -C "$REPO" status --porcelain)" = " M $file"
+}
+APPEND='open(self.repo.abs(name), "a").write("# concurrent\\n")'
+race "a configuration edited during the run" \
+  "s/^        mismatch = opt_in_mismatch(read_facts(plan.repo.path, \"opt-in\", folder).*/        name = CONFIG; self.repo = plan.repo; $APPEND\\
+&/" "$CFG"
+race "a viewer file edited during the run" \
+  "s/^                self.journal.write(name, data, .*/                if name.endswith(\"viewer.css\"): self.repo = plan.repo; $APPEND\\
+&/" design/mockups/shared/viewer.css --accept-change
+
+# A template source that serves partial clones: blobs are read one by one.
+new_repo partial-source tree
+cp "$OLD"/mockups/shared/viewer.* "$REPO/design/mockups/shared/"
+commit_all "$REPO" old-viewer
+git -C "$TEMPLATE" config uploadpack.allowFilter true
+# shellcheck disable=SC2086
+approve $ANSWERS --accept-change
+git -C "$TEMPLATE" config --unset uploadpack.allowFilter
+expect "a template source with partial clones works" 0 "ADOPTION_OUTCOME=adopted" \
+  "VIEWER_RESULT=updated"
+
+new_repo crlf tree
+python3 -I - "$REPO/$CFG" <<'PY'
+import sys
+data = open(sys.argv[1], "rb").read()
+open(sys.argv[1], "wb").write(data.replace(b"\n", b"\r\n"))
+PY
+commit_all "$REPO" crlf
+# shellcheck disable=SC2086
+approve $ANSWERS
+expect "a configuration with CRLF line ends" 0 "ADOPTION_OUTCOME=adopted"
+check "every line still ends with CRLF" test \
+  "$(grep -c '' "$REPO/$CFG")" = "$(grep -c $'\r$' "$REPO/$CFG")"
+
 # ── Failures after the first write (AC26, AC27, AC28, BR14) ─────────────────
 
 # viewer_repo <name> [stub code] — a repository whose viewer can be installed.
@@ -455,8 +525,8 @@ expect "a folder that holds someone else's file is named" 2 "ADOPTION_OUTCOME=no
   "LEFT_IN_PLACE=design/mockups/shared"
 only_changed "someone else's file stays" design/mockups/shared/theirs.txt
 RECORD="$(value ORIGINALS_KEPT_IN)"
-check "the record with the originals is kept" test -f "$RECORD/original-2"
-check "and holds the original configuration" cmp -s "$RECORD/original-2" "$REPO/$CFG"
+check "the record with the originals is kept" test -f "$RECORD/originals/$CFG"
+check "and holds the original configuration" cmp -s "$RECORD/originals/$CFG" "$REPO/$CFG"
 
 # stopped <name> <signal> <args...> — a signal while the exit check waits.
 stopped() {

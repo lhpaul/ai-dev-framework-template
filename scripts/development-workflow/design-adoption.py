@@ -14,6 +14,7 @@ Standard library only; Python 3.9+.
 import hashlib
 import json
 import os
+import pathlib
 import posixpath
 import re
 import shutil
@@ -23,6 +24,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 
 CONFIG = ".ai-dev-workflow.yaml"
 MANIFEST = "mockup-manifest.js"
@@ -236,7 +238,6 @@ def child_env():
     env["GIT_TERMINAL_PROMPT"] = "0"
     env["GCM_INTERACTIVE"] = "never"
     env["GIT_ASKPASS"] = env["SSH_ASKPASS"] = "false"
-    env.setdefault("GIT_SSH_COMMAND", "ssh -o BatchMode=yes")
     return env
 
 
@@ -252,7 +253,8 @@ def run(command, what, timeout=CHECK_TIMEOUT, data=None, cwd=None):
     """(exit code, stdout bytes). A stop signal or a time-out kills the whole group."""
     try:
         process = subprocess.Popen(
-            command, cwd=cwd, env=child_env(), start_new_session=True,
+            command, cwd=cwd, env=child_env(),
+            start_new_session=True,  # no terminal either, so nothing can ask for input
             stdin=subprocess.DEVNULL if data is None else subprocess.PIPE,
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     except OSError:
@@ -326,8 +328,32 @@ def read_file(path):
         os.close(fd)
 
 
+def other_case(top, relative):
+    """(path, name on disk) of the first part that exists only under another spelling.
+
+    A case-insensitive file system finds it, but Git and other systems do not.
+    """
+    current = top
+    parts = [] if relative == "." else relative.split("/")
+    for index, part in enumerate(parts):
+        if not os.path.lexists(os.path.join(current, part)):
+            return None
+        try:
+            names = os.listdir(current)
+        except OSError:
+            return None
+        # macOS can store a name decomposed; Git records it composed.
+        if part not in names and part not in [unicodedata.normalize("NFC", n) for n in names]:
+            def fold(name):
+                return unicodedata.normalize("NFC", name).casefold()
+            actual = [name for name in names if fold(name) == fold(part)]
+            return "/".join(parts[:index + 1]), actual[0] if actual else "another name"
+        current = os.path.join(current, part)
+    return None
+
+
 class Repo:
-    """The repository and its submodule records (P5)."""
+    """The repository, its submodule records (P5) and what Git does not watch."""
 
     def __init__(self, path):
         self.path = os.path.abspath(path)
@@ -339,11 +365,22 @@ class Repo:
         self.load_index()
 
     def load_index(self):
-        code, out = git(self.path, "ls-files", "-s", "-z")
+        code, out = git(self.path, "ls-files", "-s", "-v", "-z")
         if code != 0:
             raise CannotRun("the Git index could not be read")
-        self.gitlinks = [os.fsdecode(entry.split(b"\t", 1)[1]) for entry in out.split(b"\0")
-                         if entry.startswith(b"160000 ")]
+        self.gitlinks = []
+        self.unwatched = set()  # skip-worktree or assume-unchanged: git status is silent
+        self.left_out = []      # tracked files a sparse checkout keeps off the disk
+        for entry in out.split(b"\0"):
+            meta, _, name = entry.partition(b"\t")
+            tag, _, meta = meta.partition(b" ")
+            path = os.fsdecode(name)
+            if meta.startswith(b"160000 "):
+                self.gitlinks.append(path)
+            elif tag in (b"S", b"s") or tag.islower():
+                self.unwatched.add(path)
+                if tag in (b"S", b"s") and not os.path.lexists(self.abs(path)):
+                    self.left_out.append(path)
         self.link_ids = set()
         for link in self.gitlinks:
             try:
@@ -398,6 +435,7 @@ class Root:
         self.exists = False
         self.problem = ""       # a pending difference in an adopted repository
         self.unacceptable = ""  # also asked again for a new answer
+        self._refuse_left_out()
         self._classify()
         self.empty = self._empty()
 
@@ -407,10 +445,29 @@ class Root:
     def shown(self, relative):
         return join(self.rel, relative)
 
+    def _refuse_left_out(self):
+        """Files that a sparse checkout leaves out look absent, but they are the team's."""
+        roots = [self.rel]
+        if inside(self.real, self.repo.real):
+            roots.append(os.path.relpath(self.real, self.repo.real))
+        for path in self.repo.left_out:
+            for root in roots:
+                tops = [root] if root != "." else ["README.md", "tokens.json", "mockups"]
+                if any(inside(path, top) or inside(top, path) for top in tops):
+                    raise CannotRun("%s is tracked but not in the working copy (sparse "
+                                    "checkout); check out the whole design root, then run again"
+                                    % path)
+
     def _classify(self):
         if self.repo.in_submodule(self.abs):
             self.submodule = True
             self.unacceptable = self.problem = "a Git submodule, or a path inside one"
+            return
+        spelled = other_case(self.repo.path, self.rel)
+        if spelled:
+            self.linked = ""
+            self.unacceptable = self.problem = (
+                "%s, whose name on disk is %s: use the same letter case" % spelled)
             return
         linked = ""
         current = self.repo.path
@@ -641,7 +698,8 @@ class Template:
     def _source(source, repository):
         value = source or repository or TEMPLATE_REPO
         if source and os.path.isdir(source):
-            return os.path.abspath(source)
+            # As a URL: Git cannot read blobs later from a remote named by a plain path.
+            return pathlib.Path(os.path.abspath(source)).as_uri()
         if re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", value):
             return "https://github.com/%s.git" % value
         return value
@@ -1120,6 +1178,9 @@ def path_block(repo, relative):
     """Why a file at this path cannot be written safely, or "" (Viewer resolution, BR15)."""
     if repo.in_submodule(repo.abs(relative)):
         return "%s is in a Git submodule" % relative
+    spelled = other_case(repo.path, relative)
+    if spelled:
+        return "%s has another name on disk, %s" % spelled
     parts = relative.split("/")
     for index in range(1, len(parts)):
         name = "/".join(parts[:index])
@@ -1335,7 +1396,8 @@ class Plan:
             raise CannotRun("git status could not run")
         changed = [os.fsdecode(entry[3:]) for entry in out.split(b"\0") if entry]
         # Git can name an ignored or untracked folder instead of the file in it.
-        return {name for name in self.writes if name in changed or (
+        return {name for name in self.writes if name in self.repo.unwatched
+                or name in changed or (
             os.path.lexists(self.repo.abs(name))
             and any(entry.endswith("/") and name.startswith(entry) for entry in changed))}
 
@@ -1416,11 +1478,15 @@ class Journal:
         while view:
             view = view[os.write(fd, view):]
 
-    def write(self, relative, data):
-        """Create the file, or replace its content in place so that it keeps its mode."""
+    def write(self, relative, data, original):
+        """Create the file, or replace its content in place so that it keeps its mode.
+
+        `original` is what the approved comparison read, None for no file. A file
+        that holds anything else by now has someone's edit, and is left alone.
+        """
         check_stop()
         name = posixpath.basename(relative)
-        original = read_file(self.repo.abs(relative))
+        changed = Changed("%s changed since the approval" % relative)
         try:
             parent = self._parent(relative, True)
             try:
@@ -1428,15 +1494,21 @@ class Journal:
                     fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
                                  | os.O_CLOEXEC, 0o666, dir_fd=parent)
                 else:
-                    copy = os.path.join(self.record, "original-%d" % len(self.files))
+                    copy = os.path.join(self.record, "originals", relative)
+                    os.makedirs(os.path.dirname(copy), exist_ok=True)
                     with open(copy, "wb") as handle:
                         handle.write(original)
-                    fd = os.open(name, os.O_WRONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+                    fd = os.open(name, os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK
                                  | os.O_CLOEXEC, dir_fd=parent)
                 try:
                     info = os.fstat(fd)
                     if not stat.S_ISREG(info.st_mode):
                         raise OSError("not a regular file")
+                    if original is not None:
+                        with os.fdopen(os.dup(fd), "rb") as handle:
+                            if handle.read() != original:
+                                raise changed
+                        os.lseek(fd, 0, os.SEEK_SET)
                     self.files.append((relative, original, data, (info.st_dev, info.st_ino)))
                     os.ftruncate(fd, 0)
                     self._fill(fd, data)
@@ -1444,6 +1516,8 @@ class Journal:
                     os.close(fd)
             finally:
                 os.close(parent)
+        except FileExistsError:
+            raise changed from None
         except OSError as exc:
             raise WriteFailed("%s could not be written (%s)" % (
                 relative, exc.strerror or exc)) from None
@@ -1504,22 +1578,19 @@ class Journal:
             shutil.rmtree(self.record, ignore_errors=True)
 
 
-def config_with_block(repo, block_root, home, kind):
+def config_with_block(data, block_root, home, kind):
     """The configuration with the block appended, as setup's Step 10.6 appends it."""
-    path = repo.abs(CONFIG)
-    data = read_file(path)
     if data is None:
-        if path_kind(path) != "absent":
-            raise WriteFailed("%s could not be read" % CONFIG)
         data = b"schema_version: 2\n"
+    end = b"\r\n" if b"\n" in data and data.count(b"\r\n") == data.count(b"\n") else b"\n"
     if data and not data.endswith(b"\n"):
-        data += b"\n"
+        data += end
     lines = ["", "# HTML Mockup Framework opt-in, added by adoption in an existing repository.",
              "design:"]
     if block_root != "design/":
         lines.append("  root: " + json.dumps(block_root, ensure_ascii=False))
     lines += ["  home: " + home, "  kind: " + kind]
-    return data + ("\n".join(lines) + "\n").encode("utf-8")
+    return data + b"".join(line.encode("utf-8") + end for line in lines)
 
 
 def opt_in_mismatch(values, expected):
@@ -1543,6 +1614,7 @@ class Apply:
         self.plan = None
         self.journal = None
         self.comparison = None
+        self.before = {}  # content of each file to write, as the approval saw it
         self.exit_pairs = []
         self.result = "restored" if options["accept_change"] else ""
         self.code = ""
@@ -1587,6 +1659,12 @@ class Apply:
             raise UsageError("apply needs --home and --kind")
         if not self.options["accept_change"]:
             self.result = plan.result
+        # Read before the token check, so that a match vouches for these bytes.
+        for name in plan.writes:
+            path = plan.repo.abs(name)
+            self.before[name] = read_file(path)
+            if self.before[name] is None and path_kind(path) == "file":
+                raise WriteFailed("%s could not be read" % name)
         approved = self.options["approved"]
         if approved is None and plan.writes:
             raise UsageError("apply needs --approved with the token of the last comparison")
@@ -1594,6 +1672,10 @@ class Apply:
             raise Changed("the configuration, a manifest, a viewer file or what would be written "
                           "changed since the approval")
         changed = plan.uncommitted()
+        unwatched = sorted(changed & plan.repo.unwatched)
+        if unwatched:
+            raise Changed("Git is told not to report changes in %s (skip-worktree or "
+                          "assume-unchanged)" % ", ".join(unwatched))
         if changed:
             raise Changed("uncommitted changes in %s" % ", ".join(sorted(changed)))
         for name in plan.writes:
@@ -1615,7 +1697,7 @@ class Apply:
         starter = plan.accepted and plan.offer == "starter_tree"
         if plan.accepted:
             for name, data in plan.changes.items():
-                self.journal.write(name, data)
+                self.journal.write(name, data, self.before[name])
             self.result = "updated" if plan.offer == "update_viewer" else "installed"
             if not starter:
                 self._keep_conforming()
@@ -1654,7 +1736,8 @@ class Apply:
 
     def _write_block(self):
         plan = self.plan
-        data = config_with_block(plan.repo, plan.block_root, plan.home, plan.kind)
+        data = config_with_block(self.before[CONFIG], plan.block_root, plan.home,
+                                 plan.kind)
         folder = os.path.join(self.journal.record, "configuration")
         os.mkdir(folder)
         with open(os.path.join(folder, CONFIG), "wb") as handle:
@@ -1662,7 +1745,7 @@ class Apply:
         mismatch = opt_in_mismatch(read_facts(plan.repo.path, "opt-in", folder), plan.expected)
         if mismatch:
             raise NotConforming("on a copy of the new configuration, " + mismatch)
-        self.journal.write(CONFIG, data)
+        self.journal.write(CONFIG, data, self.before[CONFIG])
 
     def _exit_check(self):
         """Step 7 (BR13): both answers, printed whatever they are."""
