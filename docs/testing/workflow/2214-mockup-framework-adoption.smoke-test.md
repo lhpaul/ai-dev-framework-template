@@ -198,7 +198,7 @@ problems. Nothing changes.
 
 1. Run `bash "$T/scripts/development-workflow/tests/test-design-adoption-apply.sh"`
    and read the lines for uncommitted changes, a changed configuration, a new
-   symbolic link, a failed write, a check that cannot run, a stopped run and a
+   symbolic link, a new Git submodule, a failed write, a check that cannot run, a stopped run and a
    tree check that fails after the block is written.
 2. By hand, edit the configuration between the summary and the approval.
    Confirm Not completed and that only your edit remains.

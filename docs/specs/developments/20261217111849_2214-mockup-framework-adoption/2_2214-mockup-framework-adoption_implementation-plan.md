@@ -30,9 +30,9 @@ spec needs (P9).
 **Dependencies**:
 
 - #2206, #2207, #2208 and #2211, all merged (V1).
-- **#2212 merges before this item's implementation starts** (PR #2350, open at
-  plan time). The plan is written against that order; P14 lists the shared
-  files.
+- **#2212 comes before this item's implementation.** It was open when this plan
+  was written and merged on 2026-12-22 as PR #2350 (`3ad89701`, V14); P14 lists
+  the shared files.
 
 **Template-Fit Check (Protocol 02 Step 0)**: passed. Adoption is
 stack-agnostic, optional and inert until a person asks for it.
@@ -276,8 +276,10 @@ Each decision is stated here once; other sections refer to it by label.
   2. Recompute the token. Check that each file to be written has no
      uncommitted change (`git status --porcelain --ignored`, which also shows a
      deleted, untracked or ignored file), that an accepted starter tree still
-     has an empty root, and that every part of each path has the right type.
-     Any failure is Not completed; nothing is written. Parent folders are
+     has an empty root, and that every part of each path has the right type, is
+     not a symbolic link and, by the P5 submodule test run again on every
+     destination, is not a Git submodule or inside one (BR15). Any failure is
+     Not completed; nothing is written. Parent folders are
      opened one by one without following links, so a link that appears later
      makes the write fail.
   3. Save the original bytes and the absent paths in a private folder outside
@@ -297,7 +299,8 @@ Each decision is stated here once; other sections refer to it by label.
      difference remains (BR13): the opt-in check reports the expected root, home
      and kind, and `mockup-manifest-verify.sh tree` answers Conforms or No
      mockups found (Conforms after a starter tree). Both answers are printed.
-  8. Decide the outcome, only now: a failure below first (row 7), then row 8
+  8. For a run that got past steps 1 and 2, decide the outcome only now: a
+     failure that ends as Not completed first (row 7), then row 8
      for a pending difference or a tree that does not conform, then rows 9 and
      10. So an exit check that cannot run is Not completed even when a pending
      difference remains (BR14).
@@ -401,6 +404,7 @@ worktree, or in disposable repositories outside it.
 | V11 | Scaffold files | `git ls-files template/design-scaffold/design` | 8 files, the same ones setup's answers check and write snippet list |
 | V12 | Surfaces that only point | `grep -n "sync-template.md" .codex/skills/workflow-sync-template/SKILL.md`; `grep -n "workflow-sync-template" .agents/skills/sync-template/SKILL.md`; `grep -n "design-scaffold" README.md` | The Codex skill follows `.claude/commands/sync-template.md`; the alias follows the skill; `README.md` 162 says the scaffold is copied by setup or adoption |
 | V13 | Scaffold files the coverage check exempts | `grep -n "design-scaffold/design/" sync-manifest.yaml`; `scripts/development-workflow/check-sync-manifest-coverage.py` | Five of the eight files are exempt; a test that names one of the others by full path is reported as a gap |
+| V14 | #2212 merged, and what it shares with P1 | At `3ad89701`: `git show --stat --format=%s 3ad89701` | PR #2350; of the P1 files it changes only `docs/workflow/development-workflow/mockup-framework.md` |
 
 Reproduction block, run from the repository root with Bash:
 
@@ -530,7 +534,9 @@ with a verify script whose `tree` answer does not conform.
 **Coverage intent**: one case per row of the P6 table on each side it applies
 to, per outcome row, per viewer row and per P11 failure, and
 an adopted repository with a pending difference whose exit check answers, and
-whose exit check cannot run. That is enough because
+whose exit check cannot run. The change-since-approval cases include a symbolic
+link, a Git submodule and a wrong type that appear on the way to a file to be
+written, each before the first write. That is enough because
 each is a separate branch with its own result. The cases are indicative and may
 be merged when one repository exercises several. Report tests assert the
 grouping itself: two manifests that break the same rule give two manifest
@@ -587,7 +593,7 @@ None. The suites and the runbook build every repository they use.
 | The helper damages a team's repository | Low | High | One approved write path, limited to three kinds of file; token, uncommitted-change check, restore, and tests for each failure (P11) |
 | The starter tree drifts from setup's | Med | Med | The byte comparison and file-list tests (P10) |
 | The helper and the verify script disagree about a tree | Low | Med | The script is the only judge of a manifest's content; the exit check runs it over the tree, and a disagreement ends as Pending differences |
-| #2212 changes before it merges | Med | Low | One shared file in different sections; step 1 rechecks P14 |
+| #2216 changes a shared file before this item merges | Med | Low | Different sections; the one that merges second rechecks P14 |
 | The session is killed and cannot restore | Low | Low | Changes stay uncommitted and visible in Git; the next run judges what it finds (BR21) |
 | A repository with many manifests is slow | Low | Low | One verify process per manifest, each with a 60-second limit; a time-out is a check that could not run |
 
