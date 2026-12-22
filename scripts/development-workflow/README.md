@@ -1469,10 +1469,12 @@ GitHub stamp proof reads each owning issue's version milestone; finalization
 reads the uniquely matching closed milestone. Linear remains deferred until
 the existing `record-provider-result` bridge receives independent owning proof.
 For `--phase release_stamp`, supply `releaseVersion`, frozen `releaseMarker`
-(configured field/value or release label), `markerId`, provider/repo/issue,
-distinct mutation/read request IDs and a fresh `observedAt`; tracker proof keeps
-its existing statusName/statusId contract. Both proof kinds bind declared intent
-and recovery generation. Guidance or best-effort success never discharges them.
+(configured field/value or release label), `markerId`, provider/repo/issue and a
+fresh `observedAt`; tracker proof supplies statusName/statusId instead of the
+release fields. Both proof kinds bind declared intent and recovery generation,
+and both need distinct mutation/read request IDs or, when the Linear client
+exposes none, the issue's `updatedAt`; see the evidence levels in
+[Durable merge-operation bridge](../../docs/workflow/development-workflow/integrations/linear.md#durable-merge-operation-bridge). Guidance or best-effort success never discharges them.
 
 At interruptions after production merge, during publication, after backport or
 partial cleanup, use `resume --session "$MERGE_SESSION"` before continuation.

@@ -222,9 +222,33 @@ After mutation, make an independent MCP issue read against the owning tracker.
 Supply normalized proof to `record-provider-result` with the same declared
 tracker step and `--evidence <proof.json>`. The proof contains `provider`
 (`linear`), `issue`, `repo` (owning tracker repository), `statusName`,
-`statusId`, distinct `mutationRequestId` and `readRequestId`, and `observedAt`
-after the journaled intent. Preserve the source responses/request identifiers
-as reviewable evidence; an echoed mutation response is not an independent read.
+`statusId`, `observedAt` after the journaled intent, and one of the evidence
+levels below. The helper derives the level and journals it as `evidenceLevel`.
+Preserve the source responses as reviewable evidence; an echoed mutation
+response is not an independent read.
+
+| `evidenceLevel` | When | Additional proof fields |
+| --- | --- | --- |
+| `request-ids` | The Linear client exposes request identifiers | Distinct, non-empty `mutationRequestId` and `readRequestId` |
+| `read-only` | The client exposes none, as with the official Linear MCP | Neither identifier, plus `updatedAt` copied from the independent read: later than the journaled intent and not later than `observedAt` |
+
+Never invent identifiers. A proof with only one identifier, an empty one, or the
+same value twice is refused; omit both fields to use `read-only`.
+
+**Status changed outside this step.** When the issue already holds the expected
+status and this step did not write it (a person or a Linear automation moved it,
+or the forward-only rule skipped the update), its `updatedAt` can be older than
+the intent. Add `"statusChange": "outside-session"` to the `read-only` proof.
+`updatedAt` may then predate the intent, but it is still required, and
+`observedAt` must still be a fresh read. The declaration is journaled. Do not use
+it for a mutation this step made. If the tracker step is still `pending`, there
+is no intent to bind the proof to:
+
+1. If the session is not `Admitted`, request `resume`.
+2. Record the intent with `before-step` for the declared tracker step. Do not
+   mutate the issue.
+3. Read the issue independently and submit the proof, with
+   `"statusChange": "outside-session"`, through `record-provider-result`.
 
 For recovery, first request explicit `resume` to establish the current recovery
 attempt. If it requires fresh Linear evidence, independently read the owning
