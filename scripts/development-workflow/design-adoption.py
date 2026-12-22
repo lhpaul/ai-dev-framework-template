@@ -1467,8 +1467,9 @@ class Journal:
     def __init__(self, repo):
         self.repo = repo
         self.record = tempfile.mkdtemp(prefix="design-adoption-record.")
-        self.files = []  # [relative, original bytes or None, written bytes, (dev, ino)]
-        self.folders = []
+        # [relative, original bytes or None, new bytes, how many were written, (dev, ino)]
+        self.files = []
+        self.folders = []  # [relative, (dev, ino)]
         self.left = []
         if inside(os.path.realpath(self.record), repo.real):
             shutil.rmtree(self.record, ignore_errors=True)
@@ -1487,8 +1488,10 @@ class Journal:
                     if not create:
                         raise
                     os.mkdir(part, dir_fd=fd)
-                    self.folders.append("/".join(parts[:index + 1]))
+                    folder = ["/".join(parts[:index + 1]), None]
+                    self.folders.append(folder)
                     child = os.open(part, flags, dir_fd=fd)
+                    folder[1] = self._identity(child)
                 os.close(fd)
                 fd = child
         except OSError:
@@ -1497,10 +1500,23 @@ class Journal:
         return fd
 
     @staticmethod
-    def _fill(fd, data):
-        view = memoryview(data)
-        while view:
-            view = view[os.write(fd, view):]
+    def _identity(fd):
+        info = os.fstat(fd)
+        return info.st_dev, info.st_ino
+
+    @staticmethod
+    def _read(fd):
+        os.lseek(fd, 0, os.SEEK_SET)
+        with os.fdopen(os.dup(fd), "rb") as handle:
+            return handle.read()
+
+    @staticmethod
+    def _replace(fd, data, entry):
+        """The content of an open file; `entry` always knows how much of it is there."""
+        os.lseek(fd, 0, os.SEEK_SET)
+        os.ftruncate(fd, 0)
+        while entry[3] < len(data):
+            entry[3] += os.write(fd, memoryview(data)[entry[3]:])
 
     def write(self, relative, data, original):
         """Create the file, or replace its content in place so that it keeps its mode.
@@ -1525,17 +1541,13 @@ class Journal:
                     fd = os.open(name, os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK
                                  | os.O_CLOEXEC, dir_fd=parent)
                 try:
-                    info = os.fstat(fd)
-                    if not stat.S_ISREG(info.st_mode):
+                    if not stat.S_ISREG(os.fstat(fd).st_mode):
                         raise OSError("not a regular file")
-                    if original is not None:
-                        with os.fdopen(os.dup(fd), "rb") as handle:
-                            if handle.read() != original:
-                                raise changed
-                        os.lseek(fd, 0, os.SEEK_SET)
-                    self.files.append((relative, original, data, (info.st_dev, info.st_ino)))
-                    os.ftruncate(fd, 0)
-                    self._fill(fd, data)
+                    if original is not None and self._read(fd) != original:
+                        raise changed
+                    entry = [relative, original, data, 0, self._identity(fd)]
+                    self.files.append(entry)
+                    self._replace(fd, data, entry)
                 finally:
                     os.close(fd)
             finally:
@@ -1546,39 +1558,55 @@ class Journal:
             raise WriteFailed("%s could not be written (%s)" % (
                 relative, exc.strerror or exc)) from None
 
-    def _undo(self, relative, original, data, identity):
-        parent = self._parent(relative, False)
+    def _undo(self, entry):
+        """Undo one write, only on the file this run wrote and with what it wrote there."""
+        relative, original, data, written, identity = entry
+        name = posixpath.basename(relative)
+        flags = os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
         try:
-            name = posixpath.basename(relative)
-            current = read_file(self.repo.abs(relative))
+            parent = self._parent(relative, False)
+        except FileNotFoundError:
             if original is None:
-                try:
-                    info = os.stat(name, dir_fd=parent, follow_symlinks=False)
-                except FileNotFoundError:
-                    return
-                if (info.st_dev, info.st_ino) != identity or not data.startswith(current or b""):
-                    raise OSError("changed by someone else")
-                os.unlink(name, dir_fd=parent)
+                return  # someone removed what this run created
+            raise
+        try:
+            if original is not None and read_file(self.repo.abs(relative)) == original:
                 return
-            if current == original:
-                return
-            fd = os.open(name, os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC,
-                         dir_fd=parent)
             try:
-                # Someone else's file stays, also one put here with the same bytes.
-                info = os.fstat(fd)
-                if (info.st_dev, info.st_ino) != identity:
-                    raise OSError("replaced by someone else")
-                with os.fdopen(os.dup(fd), "rb") as handle:
-                    if not data.startswith(handle.read()):
-                        raise OSError("changed by someone else")
-                os.lseek(fd, 0, os.SEEK_SET)
-                os.ftruncate(fd, 0)
-                self._fill(fd, original)
+                fd = os.open(name, flags | (os.O_RDONLY if original is None else os.O_RDWR),
+                             dir_fd=parent)
+            except FileNotFoundError:
+                if original is None:
+                    return
+                raise
+            try:
+                # Someone else's file or edit stays, whatever its bytes are.
+                if self._identity(fd) != identity or self._read(fd) != data[:written]:
+                    raise OSError("changed by someone else")
+                if original is None:
+                    os.unlink(name, dir_fd=parent)
+                    return
+                self._replace(fd, original, [relative, None, original, 0, identity])
+                if self._read(fd) != original:
+                    raise OSError("not restored")
             finally:
                 os.close(fd)
-            if read_file(self.repo.abs(relative)) != original:
-                raise OSError("not restored")
+        finally:
+            os.close(parent)
+
+    def _remove_folder(self, relative, identity):
+        name = posixpath.basename(relative)
+        try:
+            parent = self._parent(relative, False)
+        except FileNotFoundError:
+            return
+        try:
+            info = os.stat(name, dir_fd=parent, follow_symlinks=False)
+            if identity and (info.st_dev, info.st_ino) != identity:
+                raise OSError("replaced by someone else")
+            os.rmdir(name, dir_fd=parent)
+        except FileNotFoundError:
+            pass
         finally:
             os.close(parent)
 
@@ -1589,21 +1617,17 @@ class Journal:
                 continue
             self.files.remove(entry)
             try:
-                self._undo(*entry)
+                self._undo(entry)
             except OSError:
                 self.left.append(entry[0])
         for folder in list(reversed(self.folders)):
-            if any(inside(entry[0], folder) for entry in self.files):
+            if any(inside(entry[0], folder[0]) for entry in self.files):
                 continue
             self.folders.remove(folder)
             try:
-                parent = self._parent(folder, False)
-                try:
-                    os.rmdir(posixpath.basename(folder), dir_fd=parent)
-                finally:
-                    os.close(parent)
+                self._remove_folder(*folder)
             except OSError:
-                self.left.append(folder)
+                self.left.append(folder[0])
 
     def close(self):
         if not self.left:

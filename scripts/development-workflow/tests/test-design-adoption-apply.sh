@@ -618,6 +618,110 @@ expect "a file someone else already put back needs no restore" 2 "ADOPTION_OUTCO
 check "nothing is named as left" lacks "LEFT_IN_PLACE="
 only_changed "nothing differs"
 
+# The journal alone: an interrupted write is undone, someone else's change is not.
+mkdir "$WORK/journal"
+OUT="$(python3 -I -B - "$BASE/scripts/development-workflow/design-adoption.py" "$WORK/journal" <<'PY'
+import importlib.util
+import os
+import sys
+import types
+spec = importlib.util.spec_from_file_location("design_adoption", sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+top = os.path.realpath(sys.argv[2])
+OLD, NEW = b"old content\n", b"new content, longer\n"
+
+
+def case(name, original, act, expected, left, fail_after=None):
+    """Write one file, act as someone else, restore, and compare what is there."""
+    folder = os.path.join(top, name.replace(" ", "-"))
+    os.mkdir(folder)
+    repo = types.SimpleNamespace(path=folder, real=folder,
+                                 abs=lambda relative: os.path.join(folder, relative))
+    relative = "a/b/file" if original is None else "file"
+    path = os.path.join(folder, relative)
+    if original is not None:
+        with open(path, "wb") as handle:
+            handle.write(original)
+    journal = module.Journal(repo)
+    real_write = os.write
+    if fail_after is not None:
+        calls = []
+
+        def short_write(fd, data):
+            if calls:
+                raise OSError(28, "No space left on device")
+            calls.append(1)
+            return real_write(fd, bytes(data)[:fail_after])
+        os.write = short_write
+    try:
+        journal.write(relative, NEW, original)
+        failed = False
+    except module.WriteFailed:
+        failed = True
+    finally:
+        os.write = real_write
+    act(path)
+    journal.restore()
+    if os.path.isfile(path):
+        os.chmod(path, 0o644)
+        with open(path, "rb") as handle:
+            found = handle.read()
+    else:
+        found = "folder" if os.path.isdir(os.path.dirname(path)) else None
+    good = (found == expected and journal.left == left and failed == (fail_after is not None))
+    print("%s: %s" % ("ok" if good else "BAD %r %r" % (found, journal.left), name))
+
+
+def put(data):
+    def act(path):
+        with open(path, "r+b") as handle:
+            handle.truncate(0)
+            handle.write(data)
+    return act
+
+
+def hide(path):
+    put(NEW + b"theirs\n")(path)
+    os.chmod(path, 0)
+
+
+def new_folder(path):
+    os.unlink(path)
+    os.rename(os.path.dirname(path), os.path.dirname(path) + "-old")
+    os.mkdir(os.path.dirname(path))
+
+
+def drop(path):
+    os.unlink(path)
+    os.rmdir(os.path.dirname(path))
+
+
+nothing = lambda path: None
+case("a finished write", OLD, nothing, OLD, [])
+case("an interrupted write", OLD, nothing, OLD, [], fail_after=5)
+case("a write that never began", OLD, nothing, OLD, [], fail_after=0)
+case("an interrupted new file", None, nothing, None, [], fail_after=5)
+case("a file someone shortened", OLD, put(NEW[:5]), NEW[:5], ["file"])
+case("a file someone emptied", OLD, put(b""), b"", ["file"])
+case("an interrupted write someone completed", OLD, put(NEW), NEW, ["file"], fail_after=5)
+case("a new file someone shortened", None, put(NEW[:5]), NEW[:5], ["a/b/file", "a/b", "a"])
+case("a new file someone removed with its folder", None, drop, None, [])
+case("a new folder someone replaced", None, new_folder, "folder", ["a/b", "a"])
+if os.geteuid():
+    case("a new file someone edited and hid", None, hide, NEW + b"theirs\n",
+         ["a/b/file", "a/b", "a"])
+print("journal cases done")
+PY
+)" || true
+check "the journal cases ran" has "journal cases done"
+while IFS= read -r line; do
+  case "$line" in
+    "ok: "*) pass "journal: ${line#ok: }" ;;
+    "BAD "*) fail "journal: $line" ;;
+  esac
+done <<<"$OUT"
+
 # A stop while the template is read, before anything is approved.
 new_repo stopped-fetch tree
 BEFORE="$(snapshot "$REPO")"
