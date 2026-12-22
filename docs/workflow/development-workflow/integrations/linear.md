@@ -233,7 +233,8 @@ response is not an independent read.
 | `read-only` | The client exposes none, as with the official Linear MCP | Neither identifier, plus `updatedAt` copied from the independent read: later than the journaled intent (up to 60 seconds earlier is tolerated, because Linear's clock and this machine's can differ) and not later than `observedAt` |
 
 Never invent identifiers. A proof with only one identifier, an empty one, or the
-same value twice is refused; omit both fields to use `read-only`.
+same value twice is refused; omit both fields (do not send
+them as `null`) to use `read-only`.
 
 **Change made outside this step.** When the issue already holds exactly the
 expected status and this step did not write it (a person or a Linear automation
@@ -250,8 +251,10 @@ Two cases have no automatic recovery. Stop and report them to a human:
 
 - The issue is at a status beyond the target. The proof must match the expected
   status exactly, so it is refused until a person decides which status is right.
-- This step's own mutation is refused because the clocks differ by more than the
-  tolerance. Neither `updatedAt` nor the journaled intent changes on a new read.
+- This step's own mutation is refused because the local clock is ahead of
+  Linear's by more than the tolerance. Neither `updatedAt` nor the journaled
+  intent changes on a new read. When the local clock is behind, a later read
+  succeeds.
 
 If the tracker step is still `pending`, there is no intent to bind the proof to:
 
