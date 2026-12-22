@@ -158,7 +158,9 @@ has "$REVIEW reading of a check that cannot run" \
   "$(section "$REVIEW" '### Reading the evidence')" \
   'A check that cannot run makes the gate Blocked.' 'exits 2' \
   '`section_missing`, `invalid_configuration`, `not_applicable` | Blocked' \
-  '`invalid_configuration`, `not_opted_in` | Blocked'
+  '`invalid_configuration`, `not_opted_in` | Blocked' \
+  '`INVENTORY_RESULT=cannot_check` means that manifest does not conform' \
+  'prints no `INVENTORY_RESULT` is a check that could not run'
 
 # A read-only reviewer gets the checkout and outputs from its dispatcher.
 has "$REVIEW read-only reviewer rule" \

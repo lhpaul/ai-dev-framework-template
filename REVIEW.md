@@ -534,8 +534,9 @@ appearing in `git status`.
   commit BR2 names, made for this review in a new temporary directory (for
   example `git worktree add --detach <dir> <commit>`) and removed afterwards.
   For a reviewer dispatched read-only, the session that dispatches it makes the
-  checkout, runs this section's commands, passes the checkout path and their
-  outputs to the reviewer, and removes the checkout; the reviewer judges from
+  checkout, runs this section's commands (including `inventory` for every
+  manifest when BR8 is judged), passes the checkout path and their outputs to
+  the reviewer, and removes the checkout; the reviewer judges from
   those and does not report Blocked for being unable to make it. An output it
   needs and was not given is a check that could not run.
 - `SPEC` and `PLAN` are the item's documents inside `ROOT`; the reference check
@@ -589,9 +590,10 @@ the two tables do not list; any `DESIGN_OPT_IN` other than `opted_in`,
 (`DESIGN_OPT_IN`, `DESIGN_REFERENCES` or `TREE_RESULT`).
 
 To judge BR8, list a manifest's ids with
-`mockup-manifest-verify.sh inventory <manifest>`. An answer other than
-`INVENTORY_RESULT=listed` means that manifest does not conform, which is
-already the BR9 finding; never read it as a manifest that lacks the state.
+`mockup-manifest-verify.sh inventory <manifest>`.
+`INVENTORY_RESULT=cannot_check` means that manifest does not conform, which is
+already the BR9 finding; never read it as a manifest that lacks the state. A run
+that exits 2 or prints no `INVENTORY_RESULT` is a check that could not run.
 
 ### The item's path and documents
 
