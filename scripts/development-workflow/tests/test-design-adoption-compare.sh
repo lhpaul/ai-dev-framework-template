@@ -526,26 +526,31 @@ usage_case() {
   check "caller error: $name" test "$rc:$OUT" = "2:"
 }
 new_repo inputs tree
-R=(--repo-root "$REPO" --template-source "$TEMPLATE")
+# usage_inputs <name> <subcommand> <args...> — the same, on REPO with a source.
+usage_inputs() {
+  local name="$1" sub="$2"
+  shift 2
+  usage_case "$name" "$sub" --repo-root "$REPO" --template-source "$TEMPLATE" "$@"
+}
 usage_case "no subcommand"
 usage_case "an unknown subcommand" other
 usage_case "no repository" start
 usage_case "a repository that is not a folder" start --repo-root "$REPO/none"
 usage_case "a folder that is not the top of the repository" check-root --repo-root "$REPO/design" --root x
-usage_case "an unknown option" compare "${R[@]}" --root design --type single_app --other x
+usage_inputs "an unknown option" compare --root design --type single_app --other x
 usage_case "an option of another subcommand" start --repo-root "$REPO" --root design
-usage_case "a missing value" compare "${R[@]}" --root
-usage_case "no type" compare "${R[@]}" --root design
-usage_case "an unknown type" compare "${R[@]}" --root design --type other
-usage_case "an unconfirmed type with no block" compare "${R[@]}" --root design --type unknown
-usage_case "Knowledge repository with Single app" compare "${R[@]}" --root design --type single_app --home knowledge
-usage_case "Product repository with Knowledge repo" compare "${R[@]}" --root design --type knowledge_repo --home product
-usage_case "accepting a change that is not offered" compare "${R[@]}" --root design --type single_app --accept-change
-usage_case "a product with no starter tree" compare "${R[@]}" --root design --type single_app --product P
-usage_case "apply with no token" apply "${R[@]}" --root design --type monorepo_apps --home product --kind design-intent
+usage_inputs "a missing value" compare --root
+usage_inputs "no type" compare --root design
+usage_inputs "an unknown type" compare --root design --type other
+usage_inputs "an unconfirmed type with no block" compare --root design --type unknown
+usage_inputs "Knowledge repository with Single app" compare --root design --type single_app --home knowledge
+usage_inputs "Product repository with Knowledge repo" compare --root design --type knowledge_repo --home product
+usage_inputs "accepting a change that is not offered" compare --root design --type single_app --accept-change
+usage_inputs "a product with no starter tree" compare --root design --type single_app --product P
+usage_inputs "apply with no token" apply --root design --type monorepo_apps --home product --kind design-intent
 add_block "$REPO"
-usage_case "a root in an adopted repository" compare "${R[@]}" --root design --type single_app
-usage_case "a type the block's home excludes" compare "${R[@]}" --type knowledge_repo
+usage_inputs "a root in an adopted repository" compare --root design --type single_app
+usage_inputs "a type the block's home excludes" compare --type knowledge_repo
 
 # ── Viewer state (AC17 to AC20, AC22, Viewer resolution) ────────────────────
 
