@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.54.0] - 2026-12-22
+
+### Added
+
+- **`/run-item` shows the expected merge risk before it starts** (#1449): the policy confirmation predicts the risk of the item's change from its open pull request, implementation branch or plan, and reports whether it fits the `--max-risk` ceiling. The section is advisory; the merge gate stays authoritative. `guardrails.md` explains how to map product paths to `low` risk.
+- **Runs started by Fleet end with a structured report** (#1744): `/run-item` and `/run-items` send one Fleet report with the final state, the blocker when a human is needed, up to three options with a recommendation, and links. The new `fleet-report.sh` falls back to prose for an older Fleet. Runs not started by Fleet are unchanged, and no configuration is needed.
+- **Implementation PRs record the model used** (#2111): a `## Model Used` section names each contributing runner and model, how the model is known, and the effort when reported. It is informational only; spec and plan PRs follow in #2316.
+- **Specs and plans cite mockup screens and states by id** (#2209): in a repository opted in to the HTML Mockup Framework, specs carry a Design References section and plans a Design Mapping section. The new `design-reference-check.sh` stops the stage on a broken, undeclared or unmapped reference. A spec pull request in a repository with the Knowledge home may now carry design-tree files. Repositories without the `design` block see no change.
+- **Smoke tests and design review open the declared mockup states** (#2213): in an opted-in repository, both compare exactly the screen states the spec declares, at every declared viewport, instead of guessing pages from changed files. A design that cannot be opened is reported Blocked, and a Blocked design review keeps the pull request from readiness. Codex and DSH gain the shared `workflow-design-reviewer` skill. Repositories without the `design` block see no change.
+- **Human waiver for a `codex-github` reviewer that never ran** (#2276): a human with write, maintain or admin permission can post a head-bound `reviewer-waiver:v1` comment, and `apply-readiness-labels.sh` then applies the label and reports who waived it and why. Any Codex review, verdict, open finding or unavailability notice keeps the refusal, and agents never post the marker. Without a marker, two verdicts change: an unreadable or malformed occupancy timeline now escalates for every comment-only reviewer that reads it, and an unavailability notice on the current head now refuses as `reviewer-unavailable` instead of `reviewer-check-absent`.
+
+### Changed
+
+- **Preflight stops in a batch name the tracker Status already set** (#1809): when `/run-items` dispatches an item and its reviewer preflight stops it, the message says which Status batch dispatch set, the Status the item holds now, and whether to reset it or leave it for a re-run.
+- **Provider contingency playbook covers swapping to an expensive reviewer** (#1813): it explains that `codex-github` needs `local-ai-reviewer` in the effective configuration, the `expensive_gate_local_reviewer_not_configured` escalation shown when it is missing, and the three ways out.
+- **Living design sources are cited, never copied** (#2210): the design-assets convention separates snapshots from living sources committed in the repository. The spec stage copies snapshots only, and backlog capture records living sources by repository path.
+- **Template workflows start runners only on events that change the outcome** (#2337): `closing-keyword-scope.yml` skips label and edit events that cannot change its result, `pr-agent.yml` cancels reviews superseded by a newer push, and the touched jobs plus `pr-policy.yml` get `timeout-minutes`. Consumers get this after syncing the workflows.
+
+### Fixed
+
+- **Base sync before the internal review gate** (#1865): Protocol 91 merges the PR's base branch before Step 7a runs, so a routine sync no longer invalidates the approval and forces a second review round.
+- **Existing `feat/` branches are handled like `feature/`** (#2146): target resolution, portfolio scan, branch and PR evidence, QA scope, closing-keyword and reviewer-loop guards, and tracker updates on merge no longer skip them. New branches must use `feature/`: a new `feat/` name is rejected.
+- **Local review can be retried after an unconfirmed finding** (#2251): `--retry-local-review-head` is no longer refused when the head's history holds a `local_finding_unconfirmed` escalation.
+- **COUNT001 no longer checks changelog entries** (#2284): `markdown-heuristic-lint.py` skips the count check on `CHANGELOG.md` and `changelog.d/` fragments. GLOB001 still runs there.
+- **The reviewer loop no longer prints an extra `PLATFORM_<n>` result** (#2293): the second local review pass is printed under its own `LOCAL_SECOND_PASS_PLATFORM_*` keys, so `PLATFORM_<n>` blocks line up with `PLATFORM_LIST`. The overall `RESULT` is unchanged.
+- **A deferred Linear follow-up fails closed** (#2299): `item-completion-self-check.sh` verifies it only with a recognized open status passed as `--followup-observed-state <LINEAR-ID>=<status>`; without one the row is `unavailable_required`. The closing-keyword scan covers every Linear magic word, lists of issues and issue URLs. `run-work-router.sh` also strips a leading `./`.
+- **Repositories created from the template no longer read its development folders as their own** (#2308): the portfolio scan, batch plan, state discovery and issue-number lookup ignore them outside the template. Two folders for the same issue now hold that item instead of aborting the scan. Existing repositories get this on their next sync.
+- **The portfolio scan ignores another repository's issue as a local dependency** (#2320): `owner/repo#71` in a `Dependencies` declaration is no longer parsed as local issue #71, and `None open` is accepted as an explicit absence when it ends the clause.
+- **The completion self-check no longer fails on a `gh` hint or a tracker warning** (#2336, #1870): `item-completion-self-check.sh` parses stdout only, and shows stderr as evidence when a read fails or the tracker status does not match.
+- **Pipe-fed quiet `grep` no longer misses matches under `pipefail`** (#2341): the remaining sites in workflow and lint scripts and in the protocol 90/91 snippets use a here-string, and `test-no-pipe-fed-quiet-grep.sh` keeps the pattern out. `--retry-local-review-head` also admits `malformed_output` local-reviewer escalations.
+
 ## [0.53.0] - 2026-12-09
 
 ### Added
@@ -3533,7 +3564,8 @@ Known limitation: human-verification headings split by HTML comments can still b
 - `.claude/settings.json` with pre-approved permissions for common git and fetch operations; `.claude/settings.local.json.example` documenting machine-specific overrides for optional integrations
 - `.gitignore` covering local Claude settings, `.env` files, and common system files
 
-[Unreleased]: https://github.com/lhpaul/ai-dev-framework-template/compare/v0.53.0...HEAD
+[Unreleased]: https://github.com/lhpaul/ai-dev-framework-template/compare/v0.54.0...HEAD
+[0.54.0]: https://github.com/lhpaul/ai-dev-framework-template/compare/v0.53.0...v0.54.0
 [0.53.0]: https://github.com/lhpaul/ai-dev-framework-template/compare/v0.52.0...v0.53.0
 [0.52.0]: https://github.com/lhpaul/ai-dev-framework-template/compare/v0.51.0...v0.52.0
 [0.51.0]: https://github.com/lhpaul/ai-dev-framework-template/compare/v0.50.0...v0.51.0
