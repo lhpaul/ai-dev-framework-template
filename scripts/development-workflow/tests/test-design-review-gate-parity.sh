@@ -160,7 +160,8 @@ has "$REVIEW reading of a check that cannot run" \
   '`section_missing`, `invalid_configuration`, `not_applicable` | Blocked' \
   '`invalid_configuration`, `not_opted_in` | Blocked' \
   '`INVENTORY_RESULT=cannot_check` means that manifest does not conform' \
-  'prints no `INVENTORY_RESULT` is a check that could not run'
+  'prints no `INVENTORY_RESULT` is a check that could not run' \
+  'Only `INVENTORY_RESULT=listed` is a usable inventory: any value other than it and the `cannot_check` above is also a check that could not run, so the gate is Blocked.'
 
 # A read-only reviewer gets the checkout and outputs from its dispatcher.
 has "$REVIEW read-only reviewer rule" \

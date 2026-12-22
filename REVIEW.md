@@ -597,6 +597,9 @@ from the tree verification is relative to it) with
 `INVENTORY_RESULT=cannot_check` means that manifest does not conform, which is
 already the BR9 finding; never read it as a manifest that lacks the state. A run
 that exits 2 or prints no `INVENTORY_RESULT` is a check that could not run.
+Only `INVENTORY_RESULT=listed` is a usable inventory: any value other than it
+and the `cannot_check` above is also a check that could not run, so the gate is
+Blocked.
 
 ### The item's path and documents
 
