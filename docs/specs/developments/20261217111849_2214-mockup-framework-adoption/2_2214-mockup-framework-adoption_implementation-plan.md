@@ -383,18 +383,56 @@ worktree, or in disposable repositories outside it.
 
 | # | Check | Command / query | Result |
 | --- | --- | --- | --- |
-| V1 | Dependencies and spec are on the base | `git ls-files` for the scaffold, the verify script, setup Step 8.5 and the spec; `gh pr view 2350 --json state,files` | All present; spec merged as PR #2338; PR #2350 open, head `645ffcd0` |
+| V1 | Dependencies and spec are on the base | `git ls-files template/design-scaffold/design scripts/development-workflow/mockup-manifest-verify.sh docs/specs/developments/20261217111849_2214-mockup-framework-adoption`; `grep -n "Step 8.5" docs/workflow/setup/protocol.md`; `gh pr view 2350 --json state,headRefOid,files` | All present; spec merged as PR #2338; PR #2350 open, head `645ffcd0` when read |
 | V2 | Live deferrals to #2214 | `git grep -n "2214" -- docs/workflow scripts README.md AGENTS.md .claude .cursor .codex .agents` | `mockup-framework.md` 1031; `design-assets.md` 151 and 379; `setup/protocol.md` 525 to 532 (three pointers). The other hits are data lists of folder names and test cases, not guidance |
 | V3 | How the helper reaches consumers | `grep -n -A3 "path: scripts/development-workflow/$" sync-manifest.yaml` | Glob `**/*`, `hub_only`: single repositories and hubs receive it, hub-driven product repositories do not, which matches D11 |
 | V4 | Reading a published version | Bare repository; `git fetch --depth 1 --filter=blob:none <template url> 'refs/tags/v*:refs/tags/v*'`; `git cat-file blob v0.54.0:<viewer.js>`; the same from a local path; a missing tag; a missing source | 1.7 s and 552 KB for all version tags; the file is read; a local path works (the filter is ignored with a warning); both failures exit 128 |
-| V5 | Setup's write snippet cannot be reused | Read `setup/protocol.md` Step 10.6 | It stops on an existing block or `design/`, and reads `template/design-scaffold/design` in the project |
-| V6 | Submodule evidence | Disposable repositories: a clone without downloading the submodule, the same with its folder removed, and a nested repository not recorded | Mode `160000` listed in the first two; the third is not in the index and has a `.git` entry |
-| V7 | Verify script limits | Scaffold copy with the manifest as a symbolic link; with `tokens.json` linked outside the design root; with a token value changed in `viewer.css` | Conforms; Conforms; Does not conform (contract BR10). The last case is how AC21 is caused |
+| V5 | Setup's write snippet cannot be reused | `grep -nE 'scaffold=\|DESIGN_OPT_IN=\|-e design' docs/workflow/setup/protocol.md` | In Step 10.6 it stops on an existing block (816) or `design/` (820), and reads `template/design-scaffold/design` in the project (798) |
+| V6 | Submodule evidence | Reproduction block, V6 | Mode `160000` is listed for a submodule that was not downloaded and again after its folder is removed; a nested repository that is not recorded is not in the index and has a `.git` entry |
+| V7 | Verify script limits | Reproduction block, V7 | Conforms; Conforms; Does not conform (contract BR10). The last case is how AC21 is caused |
 | V8 | Contract rule codes | `grep -oE '"BR[0-9]+"\|"BR[0-9]+ manifest' scripts/development-workflow/mockup-manifest-verify.py`, unique | BR1 to BR8, BR10, BR11, BR19 |
-| V9 | Viewer versions published | Blob ids of both viewer files at each tag | First present in `v0.53.0`; identical in `v0.54.0` |
-| V10 | Opt-in answers used by P4 and P5 | `workflow_design_opt_in` on disposable repositories | `root: .` is Opted in; a configuration that is a symbolic link to a readable file is read normally, so row 3 needs its own test; a broken link is a `configuration` problem |
+| V9 | Viewer versions published | Reproduction block, V9: both viewer paths in every `v*` tag of the template (73 tags, newest `v0.54.0`) | Only `v0.53.0` and `v0.54.0` hold them, with the same blobs: `viewer.js` `90c55b46`, `viewer.css` `cd5d9346` |
+| V10 | Opt-in answers used by P4 and P5 | Reproduction block, V10 | `root: .` is Opted in; a configuration that is a symbolic link to a readable file is read normally, so row 3 needs its own test; a broken link is a `configuration` problem |
 | V11 | Scaffold files | `git ls-files template/design-scaffold/design` | 8 files, the same ones setup's answers check and write snippet list |
 | V12 | Surfaces that only point | `grep -n "sync-template.md" .codex/skills/workflow-sync-template/SKILL.md`; `grep -n "workflow-sync-template" .agents/skills/sync-template/SKILL.md`; `grep -n "design-scaffold" README.md` | The Codex skill follows `.claude/commands/sync-template.md`; the alias follows the skill; `README.md` 162 says the scaffold is copied by setup or adoption |
+| V13 | Scaffold files the coverage check exempts | `grep -n "design-scaffold/design/" sync-manifest.yaml`; `scripts/development-workflow/check-sync-manifest-coverage.py` | Five of the eight files are exempt; a test that names one of the others by full path is reported as a gap |
+
+Reproduction block, run from the repository root with Bash:
+
+```bash
+R=$PWD; W=$(mktemp -d); S=template/design-scaffold/design
+
+# V9
+for t in $(git tag -l 'v*' --sort=v:refname); do
+  git ls-tree "$t" -- "$S/mockups/shared/viewer.js" "$S/mockups/shared/viewer.css" | sed "s|^|$t |"
+done
+cd "$W"
+
+# V6
+git init -q sub; git -C sub commit -q --allow-empty -m s; git init -q con
+git -C con -c protocol.file.allow=always submodule --quiet add "$W/sub" design/ext
+git -C con commit -qm m; git clone -q con c2
+git -C c2 ls-files -s design/ext; rmdir c2/design/ext; git -C c2 ls-files -s design/ext
+git init -q c2/design/emb; git -C c2 ls-files -s design/emb; ls -d c2/design/emb/.git
+
+# V7
+M=design/mockups/example-app/mockup-manifest.js
+for d in link token css; do git init -q $d; cp -R "$R/$S" $d/; done
+mv link/$M link/m.js; ln -s ../../../m.js link/$M
+mv token/design/tokens.json token/t.json; ln -s ../t.json token/design/tokens.json
+printf ':root{--color-primary:#000}\n' >> css/design/mockups/shared/viewer.css
+for d in link token css; do
+  bash "$R/scripts/development-workflow/mockup-manifest-verify.sh" manifest $d/$M --repo-root $d
+done
+
+# V10
+mkdir root linked broken; echo 'schema_version: 2' > real.yaml
+printf 'design:\n  root: .\n  home: product\n  kind: design-intent\n' > root/.ai-dev-workflow.yaml
+ln -s ../real.yaml linked/.ai-dev-workflow.yaml; ln -s nowhere broken/.ai-dev-workflow.yaml
+for d in root linked broken; do
+  bash -c 'source "$1/scripts/development-workflow/workflow-lib.sh"; workflow_design_opt_in "$2"' _ "$R" $d
+done
+```
 
 ---
 
@@ -463,7 +501,7 @@ when only the helper changes. The suite that holds a P10 test or the label test
 also covers the files that test reads. Both suites and the fixture library name
 the scaffold by folder or glob, never one of its files by full path:
 `check-sync-manifest-coverage.py` reports such a file as a gap unless
-`sync-manifest.yaml` exempts it, and P1 leaves that file unchanged. Where the scaffold is absent (a synced repository) the
+`sync-manifest.yaml` exempts it (V13), and P1 leaves that file unchanged. Where the scaffold is absent (a synced repository) the
 cases that need it report Not applicable, as `test-mockup-viewer.sh` does.
 
 | Criteria | Where proved |
