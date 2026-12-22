@@ -194,7 +194,8 @@ Each decision is stated here once; other sections refer to it by label.
   2. **Pending differences by rule**, for what belongs to no manifest: pages
      without a manifest, linked folders, submodules, unreadable folders, links
      out of the tree, the design root. One heading per rule, its correction
-     once, then the paths.
+     once, then every path with what was found and what was expected (BR7).
+     What is the same for every path is written once, beside the correction.
   3. **Layout differences by rule**, in the same form.
 
   Each heading carries its count, and the report opens with one line of
@@ -359,7 +360,7 @@ who decides each row and where it is proved.
 | 5 | Declined | The agent, before approval, with no block | AC4 |
 | 6 | Recorded for another repository | The agent | AC15 |
 | 7 | Not completed | `compare` or `apply` | AC25, AC26, AC27 |
-| 8 | Pending differences | `compare` with nothing to write; otherwise `apply` | AC6, AC11, AC28 |
+| 8 | Pending differences | `compare` with no block and nothing to write; otherwise `apply` | AC6, AC11, AC28 |
 | 9 | Already adopted | `apply` | AC14 |
 | 10 | Adopted | `apply` | AC9, AC10, AC13 |
 
@@ -486,7 +487,8 @@ each is a separate branch with its own result. The cases are indicative and may
 be merged when one repository exercises several. Report tests assert the
 grouping itself: two manifests that break the same rule give two manifest
 headings, and one manifest with two problems of one rule gives one rule entry
-with two places. Gate B self-check: the suites protect a helper that writes in
+with two places. They also assert that every entry of the three groups carries
+what was found and what was expected. Gate B self-check: the suites protect a helper that writes in
 other teams' repositories, so their size is proportionate; no matcher is added
 for prose beyond the label test.
 
@@ -574,14 +576,15 @@ Illustrative report (P7) — adapt during implementation:
 ## Pending differences by rule
 
 ### Pages without a manifest — 1
-Correction: add a manifest to the folder, or say it is not a mockup.
-- `design/drafts/`
+Correction: add a manifest to the folder, or say it is not a mockup. Expected:
+a manifest in the folder or in one above it within the design root.
+- `design/drafts/`: found `page.html` and no manifest
 
 ## Layout differences by rule
 
 ### Missing file — 1
-Correction: copy it from the template's scaffold.
-- `design/mockups/README.md`
+Correction: copy it from the template's scaffold. Expected: a regular file.
+- `design/mockups/README.md`: absent
 ```
 
 ---

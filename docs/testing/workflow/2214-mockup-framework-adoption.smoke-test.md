@@ -88,7 +88,8 @@ Conforms.
 2. Follow `S` to the report.
 3. Confirm the report is grouped: one heading per manifest with its rules under
    it, then the other pending differences by rule, then the layout differences
-   by rule. It is not a flat list.
+   by rule. It is not a flat list, and every entry says what was found, what
+   was expected and how to correct it.
 4. Confirm every problem of `several-problems.js` is listed with what was
    found, what was expected and a correction.
 5. Answer that `design/drafts` and `design/linked` are not mockups. Confirm
