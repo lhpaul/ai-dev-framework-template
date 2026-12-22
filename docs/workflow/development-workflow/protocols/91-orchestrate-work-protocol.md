@@ -2697,8 +2697,9 @@ The prompt names the stage protocol, `REVIEW.md`, spec/brief and plan paths,
 reviewed base/head, and active pass. For a plan review or code review pass, the
 parent also makes the detached checkout that `REVIEW.md` →
 `UX/Design Gate (opted-in repositories)` requires, runs that section's
-commands, puts the checkout path and their outputs in the prompt, and removes
-the checkout after the verdict. Include the `STAGE_ROLE_TOOL_OR_PATH_DENIED:` report contract and instruct the reviewer to report an explicit access denial before returning an ordinary verdict. The receiver checks the report and established access evidence before applying any ordinary verdict; a confirmed denial stops under the stage-role decision contract and never enters the fixer loop solely as `NEEDS REVISION`. A generic `NEEDS REVISION` without evidence of denial retains the normal review path. Request a read-only review and exactly one
+commands, puts the checkout path and their outputs in the prompt (a
+`DESIGN_OPT_IN=not_opted_in` answer included, and the item's tracker type for a
+plan review), and removes the checkout after the verdict. Include the `STAGE_ROLE_TOOL_OR_PATH_DENIED:` report contract and instruct the reviewer to report an explicit access denial before returning an ordinary verdict. The receiver checks the report and established access evidence before applying any ordinary verdict; a confirmed denial stops under the stage-role decision contract and never enters the fixer loop solely as `NEEDS REVISION`. A generic `NEEDS REVISION` without evidence of denial retains the normal review path. Request a read-only review and exactly one
 `VERDICT: APPROVED` or `VERDICT: NEEDS REVISION`. The parent applies deterministic
 fixes, commits and pushes them, and re-runs the required reviewers after the push.
 Preserve existing CLI permission controls; never add permission-bypass flags or

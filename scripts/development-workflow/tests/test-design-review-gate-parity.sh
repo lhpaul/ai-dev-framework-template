@@ -119,20 +119,18 @@ has() {
   fi
 }
 
-# row <subsection> <start of the row> <rest of the row> - one line of that
-# subsection of the gate starts and ends as given.
+# row <subsection> <row> - one line of that subsection of the gate is exactly
+# the given table row.
 row() {
   local text line
   text="$(section "$REVIEW" "### $1")"
   while IFS= read -r line; do
-    case "$line" in
-      "$2"*"$3")
-        pass "$REVIEW '$1' has the row '$2'"
-        return 0
-        ;;
-    esac
+    if [ "$line" = "$2" ]; then
+      pass "$REVIEW '$1' has the row '$2'"
+      return 0
+    fi
   done <<< "$text"
-  fail "$REVIEW '$1' lacks the row '$2' ... '$3'"
+  fail "$REVIEW '$1' lacks the row '$2'"
 }
 
 # The gate section and the two checklist links (AC1).
@@ -168,40 +166,41 @@ has "$REVIEW read-only reviewer rule" \
   'For a reviewer dispatched read-only, the session that dispatches it makes the checkout' \
   "runs this section's commands" 'passes the checkout path and their outputs' \
   'does not report Blocked for being unable to make it' \
-  'An output it needs and was not given is a check that could not run.'
+  'An output it needs and was not given is a check that could not run.' \
+  "with the item's tracker type for a plan review" \
+  'for a read-only reviewer still passes that answer on, and the reviewer writes no gate line'
 
 # Every row of the plan review table.
 T='Plan review decision table'
-row "$T" '| 1 | Not opted in' '| Nothing; no result line |'
-row "$T" '| 2 | Invalid design block, or the opt-in cannot be read' '| Blocked |'
-row "$T" '| 3 | The declarations or the design section cannot be read' 'are still judged (BR11) |'
-row "$T" '| 4 | The reference check on the plan answers No screens affected' '| Result: No UI change |'
-row "$T" '| 5 | Anything else' '| Reference check, BR5, BR7, and BR11 for each declaration |'
+row "$T" '| 1 | Not opted in | Nothing; no result line |'
+row "$T" '| 2 | Invalid design block, or the opt-in cannot be read (BR1) | Blocked |'
+row "$T" '| 3 | The declarations or the design section cannot be read (a missing design section included), the reference check cannot run, or, for a feature, the spec cannot be found or its check does not answer No screens affected or All references resolve (BR4, BR11) | Blocked; for every declaration that was read, BR5 and unlisted screens (BR7) are still judged (BR11) |'
+row "$T" '| 4 | The reference check on the plan answers No screens affected, and the planned change does not touch the interface (BR3) | Result: No UI change |'
+row "$T" '| 5 | Anything else | Reference check, BR5, BR7, and BR11 for each declaration |'
 
 # Every row of the code review table.
 T='Code review decision table'
-row "$T" '| 1 | Not opted in' '| Nothing; no result line |'
-row "$T" '| 2 | Invalid design block, or the opt-in cannot be read' '| Blocked |'
-row "$T" '| 3 | No spec or plan by path, and the change does not touch' '| Result: No UI change |'
-row "$T" '| 4 | No spec or plan by path, and the change touches' '| BR8 and BR9 (BR10) |'
-row "$T" '| 5 | Feature or refactor whose declarations or mapping cannot be read' 'are still judged (BR11) |'
-row "$T" '| 6 | Feature or refactor whose reference check on the plan answers No screens affected' \
-  '| Result: No UI change |'
-row "$T" '| 7 | Anything else' '| Reference check, BR6, BR7, BR8, BR9, and BR11 for each declaration |'
+row "$T" '| 1 | Not opted in | Nothing; no result line |'
+row "$T" '| 2 | Invalid design block, or the opt-in cannot be read (BR1) | Blocked |'
+row "$T" '| 3 | No spec or plan by path, and the change does not touch the interface (BR3) | Result: No UI change |'
+row "$T" '| 4 | No spec or plan by path, and the change touches the interface (BR3) | BR8 and BR9 (BR10) |'
+row "$T" '| 5 | Feature or refactor whose declarations or mapping cannot be read (a missing design section included), or whose reference check cannot run, or a feature whose spec cannot be found or whose spec check does not answer No screens affected or All references resolve (BR4, BR11) | Blocked; BR8 and BR9 are still checked, and for every declaration that was read, BR6 and unlisted screens (BR7) are still judged (BR11) |'
+row "$T" '| 6 | Feature or refactor whose reference check on the plan answers No screens affected, and the change does not touch the interface (BR3) | Result: No UI change |'
+row "$T" '| 7 | Anything else | Reference check, BR6, BR7, BR8, BR9, and BR11 for each declaration |'
 
 # Every row of the gate result table, the severities and the output line.
 T='Gate result and output'
-row "$T" '| Blocked | Any Blocked finding' '| NEEDS REVISION |'
-row "$T" '| Findings | Any other gate finding' "| Follows the contract's existing severity rules |"
-row "$T" '| No UI change | Plan row 4, or code rows 3 and 6' '| Decided by the rest of the review |'
-row "$T" '| Passed | Any other case' '| Decided by the rest of the review |'
-row "$T" '| Any Blocked finding' '| blocking |'
-row "$T" '| Declaration with no implementation path or task (BR5)' '| blocking |'
-row "$T" '| Declared change missing' '| blocking |'
-row "$T" '| Unlisted screen or state the reviewer can name (BR7)' '| blocking |'
-row "$T" '| Shared change whose affected screens cannot be determined (BR7)' '| important |'
-row "$T" '| New or changed state no manifest holds (BR8)' '| blocking |'
-row "$T" '| Manifest verification failed (BR9)' '| blocking |'
+row "$T" '| Blocked | Any Blocked finding | NEEDS REVISION |'
+row "$T" "| Findings | Any other gate finding | Follows the contract's existing severity rules |"
+row "$T" '| No UI change | Plan row 4, or code rows 3 and 6 | Decided by the rest of the review |'
+row "$T" '| Passed | Any other case: the gate judged the change and found nothing | Decided by the rest of the review |'
+row "$T" '| Any Blocked finding (labelled `Blocked`) | blocking |'
+row "$T" '| Declaration with no implementation path or task (BR5) | blocking |'
+row "$T" '| Declared change missing, or delivered elsewhere without a documented deviation (BR6) | blocking |'
+row "$T" '| Unlisted screen or state the reviewer can name (BR7) | blocking |'
+row "$T" '| Shared change whose affected screens cannot be determined (BR7) | important |'
+row "$T" '| New or changed state no manifest holds (BR8) | blocking |'
+row "$T" '| Manifest verification failed (BR9) | blocking |'
 has "$REVIEW gate output line" "$(section "$REVIEW" "### $T")" "$OUTPUT_LINE" \
   '`Passed`, `Findings`, `Blocked` or `No UI change`'
 
@@ -243,7 +242,8 @@ case "$dispatch" in
 esac
 has "$P91 cross-runner paragraph hands over the gate evidence" "$cross" \
   'the parent also makes the detached checkout' "\`REVIEW.md\` → \`$SECTION\`" \
-  "runs that section's commands" 'puts the checkout path and their outputs in the prompt'
+  "runs that section's commands" 'puts the checkout path and their outputs in the prompt' \
+  '`DESIGN_OPT_IN=not_opted_in` answer included' "the item's tracker type for a plan review"
 
 has "$FRAMEWORK subsection '### UX/design gate'" \
   "$(section "$FRAMEWORK" '### UX/design gate')" \

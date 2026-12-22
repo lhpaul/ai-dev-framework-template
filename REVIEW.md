@@ -536,9 +536,10 @@ appearing in `git status`.
   For a reviewer dispatched read-only, the session that dispatches it makes the
   checkout, runs this section's commands (including `inventory` for every
   manifest when BR8 is judged), passes the checkout path and their outputs to
-  the reviewer, and removes the checkout; the reviewer judges from
-  those and does not report Blocked for being unable to make it. An output it
-  needs and was not given is a check that could not run.
+  the reviewer, with the item's tracker type for a plan review, and removes the
+  checkout once the verdict is in; the reviewer judges from those and does not
+  report Blocked for being unable to make it. An output it needs and was not
+  given is a check that could not run.
 - `SPEC` and `PLAN` are the item's documents inside `ROOT`; the reference check
   rejects a document outside its `--repo-root`.
 
@@ -554,8 +555,9 @@ bash "$TOOL_ROOT/scripts/development-workflow/mockup-manifest-verify.sh" tree --
 ```
 
 Run the first one first. When it answers `DESIGN_OPT_IN=not_opted_in`, remove
-the checkout and stop: the gate does nothing. Run the others only when a table
-below needs them.
+the checkout and stop: the gate does nothing. A session that runs these commands
+for a read-only reviewer still passes that answer on, and the reviewer writes no
+gate line. Run the others only when a table below needs them.
 
 A reference check result counts only when `CHECKED_HEAD` is the commit `ROOT`
 was checked out at and `CHECKED_CLEAN=true`.
