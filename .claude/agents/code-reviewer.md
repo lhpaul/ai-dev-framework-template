@@ -43,6 +43,13 @@ When dispatched for **Pass 2 (Code Quality)**: evaluate only the `### Pass 2: Co
 When the change under review touches workflow-policy surfaces — `REVIEW.md`, the root agent instruction files, `.ai-dev-workflow.yaml`, `docs/workflow/**`, `docs/best-practices/**`, `scripts/development-workflow/**`, or the per-tool instruction trees `.claude/**`, `.cursor/**`, `.codex/**` and `.agents/**` — also evaluate the `## Workflow Policy Review Checklist`, in addition to the dispatched pass.
 The orchestrating protocol (Protocol 91 Step 7a) passes the active pass name in the dispatch prompt.
 
+**UX/design gate (opted-in repositories)**: on every pass, also apply
+`REVIEW.md` → `UX/Design Gate (opted-in repositories)` and state
+`UX/design gate: <result>`. Read the opt-in first with
+`workflow_design_opt_in`, in the new detached checkout that section
+requires; when the repository is not opted in, do nothing and write no gate
+line.
+
 When replying to a review thread and citing a workflow specification line as
 support for the current behavior or a decision the reviewer will weigh,
 attach the conformance declaration (`Conforms` / `Departs` / `Not yet
