@@ -215,7 +215,7 @@ Each decision is stated here once; other sections refer to it by label.
   | BR7 | Navigation | Point the entry to an existing screen |
   | BR8 | Viewports | Correct the viewport |
   | BR10 | Token mirroring | Give the property the token's value in `:root` |
-  | BR11 | Page and token files | Restore the named file |
+  | BR11 | Page and token files | When the manifest is outside the mockups folder, move its mockup there first; then restore or repair any file still named |
   | BR19 | Value types | Use the expected type |
 
   These are all the codes the script prints today (V8). A code the table does
@@ -460,7 +460,10 @@ run them in parallel. Each declares `# covers:` lines for both helper files and
 the fixture library, because the naming convention of `select-test-suites.sh`
 would match neither suite to `design-adoption.sh`, and CI would then skip them
 when only the helper changes. The suite that holds a P10 test or the label test
-also covers the files that test reads. Where the scaffold is absent (a synced repository) the
+also covers the files that test reads. Both suites and the fixture library name
+the scaffold by folder or glob, never one of its files by full path:
+`check-sync-manifest-coverage.py` reports such a file as a gap unless
+`sync-manifest.yaml` exempts it, and P1 leaves that file unchanged. Where the scaffold is absent (a synced repository) the
 cases that need it report Not applicable, as `test-mockup-viewer.sh` does.
 
 | Criteria | Where proved |
