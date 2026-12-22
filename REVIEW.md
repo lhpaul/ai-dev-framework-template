@@ -744,7 +744,8 @@ The gate result is the first that applies.
 In an opted-in repository every internal plan review and code review writes one
 line, `UX/design gate: <result>`, with `<result>` one of `Passed`, `Findings`,
 `Blocked` or `No UI change`, and lists the gate's findings with the rest of the
-review. Each finding names the screen and state, what is wrong and the action
+review. Each finding names the screen and state, or the document, shared change
+or manifest problem when that is what failed, then what is wrong and the action
 needed. No result is stored: each review evaluates the gate again at the commit
 it reviews.
 
