@@ -147,8 +147,8 @@ recorded by path under row 2, and the spec stage treats it under the
 framework's rules unchanged: a declaration on it cannot be checked and stops
 the stage ([Reference check](mockup-framework.md#reference-check)).
 
-Citing a design tree in another repository is not supported here (follow-up
-#2214), and design-tool node resolution under row 5 stays with #1389.
+Citing a design tree in another repository is not supported yet, and
+design-tool node resolution under row 5 stays with #1389.
 
 ---
 
@@ -376,7 +376,8 @@ by asking the human once which reference is authoritative.
 - Promoting design-reviewer to the primary fidelity gate
 - Treating sibling issues as asset sources
 - Version pinning or drift detection for living design sources
-- Citing a living design source in another repository (#2214)
+- Citing a living design source in another repository, which is not supported
+  yet
 - Retroactive clean-up of development folders that already hold a copy of a
   living mockup; when an agent meets both, the conflict rule under
   [Discovery order (agents)](#discovery-order-agents) applies

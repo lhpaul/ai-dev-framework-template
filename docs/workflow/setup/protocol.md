@@ -522,14 +522,16 @@ lists whenever the scaffold's tracked files change.
 - **Not set up (configuration unreadable)**: repair `.ai-dev-workflow.yaml`
   first, then opt in. When the file is readable but not in block style,
   rewrite it in block style and run setup again.
-- **Already present**: nothing was changed. Adoption in an existing
-  repository (#2214) compares an existing design tree and block with the
-  framework.
+- **Already present**: nothing was changed. [Adoption in an
+  existing repository](../development-workflow/mockup-framework.md#adopting-the-framework-in-an-existing-repository)
+  compares an existing design tree and block with the framework.
 - **Skipped (no UI)** and **Declined**: nothing was changed. The team can opt
-  in later through adoption in an existing repository (#2214).
+  in later through
+  [adoption in an existing repository](../development-workflow/mockup-framework.md#adopting-the-framework-in-an-existing-repository).
 - **Recorded for another repository**: the home, the named home repository
   when given, and the instruction to run the design step there: project setup
-  when that repository is new, adoption in an existing repository (#2214)
+  when that repository is new,
+  [adoption in an existing repository](../development-workflow/mockup-framework.md#adopting-the-framework-in-an-existing-repository)
   when it already exists.
 - **Not set up (scaffold unavailable)**: the home and kind chosen, the reason
   (a missing scaffold file, or the failing command after approval), and where

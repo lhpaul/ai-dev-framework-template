@@ -11,8 +11,8 @@ disagreement, how a project opts in, and what a mockup manifest contains.
 This page is the canonical contract for the layout, repository types, tokens,
 README sections, source-of-truth hierarchy and the `design` opt-in block
 (#2211), for the mockup manifest and its verify script (#2206), for the
-viewer and shell (#2207), and for how specs and plans cite screens and states
-(#2209). The vault standard `HTML Mockup Framework.md` keeps the rationale
+viewer and shell (#2207), for how specs and plans cite screens and states
+(#2209), and for adoption in an existing repository (#2214). The vault standard `HTML Mockup Framework.md` keeps the rationale
 and history behind these rules and points here; when the two differ, this
 page wins. Later changes to the contract are made here first.
 
@@ -295,6 +295,303 @@ The scaffold includes the viewer, the shell and a working example mockup
 (`mockups/example-app/`) to rename; see Viewer and shell.
 
 Copying the scaffold does not by itself opt the project in; only step 5 does.
+
+## Adopting the framework in an existing repository
+
+Use this section when a repository that already exists wants to opt in, whether
+or not it has a design tree, or when an adopted repository wants to be compared
+again or to receive the viewer. It can be followed more than once. A new
+project uses the design step of project setup instead
+([Step 8.5 of the setup protocol](../setup/protocol.md#step-85-design-mockups-optional)).
+
+Adoption runs only when a person asks for it; no workflow stage and no template
+sync runs it. Say this in the first message:
+
+> Adoption is optional. It starts by comparing this repository with the
+> framework, which changes nothing, and it writes only after you approve a
+> summary that names each file. It never edits your screens, manifests, tokens
+> or READMEs, and never moves a design tree.
+
+The helper `scripts/development-workflow/design-adoption.sh` does every check
+and every write. Show its report and labels; do not judge a difference by hand
+and do not write a file for it. When it exits 2 with nothing on standard
+output, the call itself is wrong: read the error, correct the call and repeat it.
+When it exits 2 with a `CAUSE`, a check could not run: the outcome is Not
+completed, also when `check-root` printed it.
+Show home, kind, repository types, outcomes and
+viewer states by their display labels.
+
+### 1. Start checks
+
+Run this from the repository, before any question:
+
+<!-- workflow-shell-contract: bash-zsh -->
+```bash
+repo="$(git rev-parse --show-toplevel)"
+scripts="$repo/scripts/development-workflow"
+if [ -f "$scripts/design-adoption.sh" ] && [ -f "$scripts/workflow-lib.sh" ]; then
+  bash "$scripts/design-adoption.sh" start --repo-root "$repo" || true
+else
+  echo "ADOPTION_START=framework_not_available"
+  echo "ADOPTION_LABEL=Not run (framework not available)"
+fi
+```
+
+- `ADOPTION_START=awaiting_answers`: the repository has no `design` block.
+  Continue with step 2.
+- `ADOPTION_START=adopted`: the repository has a valid block. Take the design
+  root, home and kind from the output, ask for none of them, and continue with
+  the repository type in step 2.
+- Any other value is one of rows 1 to 4 of
+  [Outcome resolution](#outcome-resolution). Report its label, every `CAUSE`
+  and `DESIGN_PROBLEM`, the `CORRECTION` and the row's next action, and stop.
+
+### 2. Design root and repository type
+
+1. Propose `design/` as the design root; the person keeps it or names another.
+   Check the answer:
+
+   <!-- workflow-shell-contract: bash-zsh -->
+   ```bash
+   repo="$(git rev-parse --show-toplevel)"
+   bash "$repo/scripts/development-workflow/design-adoption.sh" check-root \
+     --repo-root "$repo" --root "<answer>"
+   ```
+
+   `ROOT_CHECK=accepted`: use it. `ask_again`: say the `ROOT_DETAIL` and ask
+   again. `other_repository`: say that the path is a Git submodule or inside
+   one, so that tree belongs to another repository; the person names another
+   design root or answers that the tree does not live here (step 4).
+2. Ask which [repository type](#repository-types) applies: Monorepo apps,
+   Single app or Knowledge repo. In an adopted repository whose home is
+   Knowledge repository, do not ask: it is Knowledge repo.
+
+An answer outside the offered options is asked again.
+
+### 3. Compare
+
+<!-- workflow-shell-contract: bash-zsh -->
+```bash
+repo="$(git rev-parse --show-toplevel)"
+bash "$repo/scripts/development-workflow/design-adoption.sh" compare \
+  --repo-root "$repo" \
+  --root "<design root>" --type "<monorepo_apps, single_app or knowledge_repo>"
+```
+
+In an adopted repository leave `--root` out: the block gives it. When the team
+syncs from a fork, a mirror or a local clone of the template, add
+`--template-source "<URL or path>"` here and to every later `compare` and
+`apply`; the default is the repository in `template.repository`, or the public
+template.
+
+1. Show the text between `REPORT_BEGIN` and `REPORT_END` as it is. It lists
+   every difference with where it is, what was found, what was expected and how
+   to correct it. Pending differences come first, grouped by manifest and then
+   by rule; they hold the block back. Layout differences never do.
+2. For each `QUESTION_<n>_FOLDER`, ask whether it holds mockups. For
+   `linked_folder`, say that it is a symbolic link whose content was not read.
+   For each folder that does not hold mockups, run `compare` again with one
+   `--not-mockup "<folder>"`. A question left open counts as a mockup.
+
+### 4. Home and kind
+
+Skip this step in an adopted repository.
+
+1. Ask the home question exactly as
+   [Choosing the home and kind](#choosing-the-home-and-kind) words it, and
+   whether the tree lives in this repository.
+2. When it does not live here, the outcome is Recorded for another repository.
+   Ask no kind question, offer nothing and change nothing. Report the
+   repository the person named, if any, and row 6's next action. When the last
+   comparison found a design tree here, say that it is still here, that the
+   same tree must not be kept in both places and that moving it is the team's
+   decision. When the proposed root was a Git submodule, name the submodule
+   instead.
+3. Ask the kind question from the same section. Show `MANIFEST_KINDS`, the
+   kinds the existing manifests declare. A manifest of the other kind is not a
+   difference.
+4. Make the repository type agree with the home:
+   - Home Knowledge repository with another type: say that the type is
+     Knowledge repo, use it and compare again.
+   - Home Product repository with type Knowledge repo: ask the type again, with
+     Monorepo apps and Single app as the options.
+
+### 5. The offered change
+
+`CHANGE_OFFER` says what can be offered; the
+[Viewer resolution](#viewer-resolution) table says why. Name the
+`TEMPLATE_VERSION` and the files, and ask whether to make the change. It is
+optional and independent of the opt-in.
+
+- `install_viewer` or `update_viewer`: the two shared viewer files. Say that
+  pages that use a viewer of their own under other file names keep using it and
+  are not touched.
+- `starter_tree`: the design root is empty, so the starter tree can be copied
+  as project setup copies it, under the rules of
+  [Step 8.5](../setup/protocol.md#step-85-design-mockups-optional) and
+  [Step 10.6](../setup/protocol.md#step-106-set-up-the-design-tree-set-up-only)
+  of the setup protocol. When the person accepts, ask for the product name and,
+  unless the type is Single app, the app names.
+- `none`: offer nothing. Say what `VIEWER_DETAIL` says. When the viewer is the
+  project's own, the team may migrate to the template's viewer later.
+
+### 6. Approval summary
+
+Run `compare` once more with every answer. Add `--accept-change` when the
+person accepted the change, and `--product` and `--apps` with a starter tree:
+
+<!-- workflow-shell-contract: bash-zsh -->
+```bash
+repo="$(git rev-parse --show-toplevel)"
+bash "$repo/scripts/development-workflow/design-adoption.sh" compare \
+  --repo-root "$repo" \
+  --root "<design root>" --type "<type>" \
+  --home "<knowledge or product>" --kind "<design-intent or reproduction>"
+```
+
+In an adopted repository leave out `--root`, `--home` and `--kind`. Show:
+
+- the design root, home, kind and repository type;
+- every `WRITE_<n>_FILE`, and that no other file is written;
+- the template version, when a change was accepted;
+- each file whose `WRITE_<n>_UNCOMMITTED` is `true`, because the run would end
+  as Not completed until it is committed or reverted. A file that Git is told
+  not to report (skip-worktree or assume-unchanged) also shows `true`, even
+  unchanged, until the person removes that mark with
+  `git update-index --no-skip-worktree` or
+  `git update-index --no-assume-unchanged`;
+- each `WRITE_<n>_PROBLEM`: why that file cannot be written, such as a linked
+  path, another hard link or a file that Git ignores. The run would end as Not
+  completed until it is resolved;
+- what happens to the block, from `BLOCK_WRITE`: `yes`, it is written if the
+  manifests still conform; `if_resolved`, it is written only if the approved
+  viewer change resolves the pending differences; `no`, the pending differences
+  hold it back; `existing`, the block is there and does not change.
+
+When `WRITE_COUNT` is `0`, say that nothing would be written and ask for no
+approval. If the output has an `ADOPTION_OUTCOME`, that is the run's outcome;
+otherwise run step 7 without `--approved`.
+
+Until the summary is approved or shown with nothing to write, the person may
+correct any answer of this run. Decide again what depends on it, compare again
+and show the summary again; only the last summary can be approved.
+
+- Design root: ask about the new root's pages and offer the change that applies
+  to it. Earlier answers about pages and the change no longer count.
+- Repository type, home or kind: an accepted starter tree follows the new
+  answer. Ask for a product or app name it now needs, and leave `--apps` out when
+  the type becomes Single app. When the home stops being Knowledge repository,
+  ask the repository type again.
+- The place of the tree: when it becomes another repository, step 4.2 applies.
+- In an adopted repository the root, home and kind are not corrected here.
+  Changing them is a human edit of the block.
+
+### 7. Write and check
+
+After the approval, run `apply` with the same arguments as the last `compare`
+and its `APPROVAL_TOKEN`:
+
+<!-- workflow-shell-contract: bash-zsh -->
+```bash
+repo="$(git rev-parse --show-toplevel)"
+bash "$repo/scripts/development-workflow/design-adoption.sh" apply \
+  --repo-root "$repo" \
+  --root "<design root>" --type "<type>" \
+  --home "<knowledge or product>" --kind "<design-intent or reproduction>" \
+  --approved "<APPROVAL_TOKEN>"
+```
+
+`apply` writes nothing when the configuration, a manifest or a viewer file
+changed since the summary, when a file to be written has uncommitted changes or
+cannot be written safely, or when the starter tree was approved and the
+design root is no longer empty. Otherwise it makes the
+approved change, compares again, writes the block when no pending difference
+remains, and runs the exit check: the opt-in check and the verify script's tree
+check. When it fails or is stopped it restores what it wrote.
+
+### When the person stops
+
+- Before the summary is settled (approved, or shown with nothing to write), with
+  no block: the outcome is Declined and nothing is written. Leaving only the
+  question about pages open is not declining.
+- Before the approval, with a valid block: the stop only refuses the change.
+  Run `compare`, then step 7 without `--accept-change`, passing `--type unknown`
+  when the type was not confirmed; the checks decide the outcome.
+- After a summary with nothing to write: there is nothing to refuse. Finish the
+  remaining checks; they decide the outcome.
+- After the approval and before `apply` starts: do not run it. The outcome is
+  Not completed. When the approved summary had a viewer change or the starter
+  tree, the viewer result is Not changed (restored), whatever `compare` printed.
+- While `apply` runs: stop the command with an interrupt and let it finish
+  restoring. The outcome is Not completed.
+- When the session is cut off and nothing can be restored, the changes stay
+  uncommitted in the working copy. The next run judges the repository as it
+  finds it.
+
+### Outcome resolution
+
+Every run ends in exactly one outcome: the first row that matches. The agent
+decides rows 5 and 6 from the person's answers; the helper decides the others.
+
+| # | Situation | Outcome | Next action for the person |
+| --- | --- | --- | --- |
+| 1 | The repository is the template itself | Not offered | None |
+| 2 | The framework reference, the opt-in check or the verify script is missing | Not run (framework not available) | Run template sync first. A product repository driven by a workflow hub is not covered yet |
+| 3 | The workflow configuration cannot be read; or it has no `design` block and is not in block style, or is a symbolic link | Not run (configuration unreadable) | Resolve the named problem, then run again: repair the configuration, rewrite it in block style, replace the symbolic link with a file, or fix the environment when the check could not run |
+| 4 | The `design` block exists and is invalid | Not run (design block invalid) | Repair each named problem, then run again |
+| 5 | No block exists, and the person stops answering, stops the run or refuses the summary before it is settled | Declined | None; adoption can run again |
+| 6 | No block exists, and the tree does not live in this repository | Recorded for another repository | Run adoption there, or project setup when that repository is new. Neither is available yet in a product repository driven by a workflow hub |
+| 7 | Something changed since the approval, the person stopped the run after approving, a write failed, a check could not run, the copied starter tree does not conform, or the opt-in check does not report the expected values | Not completed | Resolve the named cause, then run again |
+| 8 | At least one pending difference remains, or the tree check does not conform | Pending differences | Correct the listed differences in the team's own pull request, then run again. When this run changed the viewer files, open a pull request with them |
+| 9 | The block existed before this run | Already adopted | Open a pull request when this run changed files; layout differences are optional work |
+| 10 | None of rows 1 to 9 apply | Adopted | Open the pull request with the changes |
+
+### Viewer resolution
+
+The helper decides the viewer state from the first row that matches, when the
+design root is not empty. Rows 2 to 4 also need every existing part of the path
+to be a real folder, and each existing viewer file to be a regular file, that
+can be read; otherwise row 5 applies.
+
+| # | Situation | Viewer state | Offered to the person |
+| --- | --- | --- | --- |
+| 1 | The last template sync recorded no version, or that version or one of its viewer files cannot be read | Not available | Nothing; the report says why |
+| 2 | Neither viewer file exists | Missing | Install |
+| 3 | Both files are identical to those of the recorded version | Current | Nothing |
+| 4 | Both files are identical to those of one earlier published version | Earlier version | Update |
+| 5 | Anything else, such as an edited file, the project's own viewer, only one of the files, or a linked or blocked path | Project's own | Nothing; the report says what differs, and the team may migrate to the template's viewer |
+
+The viewer result is part of the final report:
+
+| Viewer result | Meaning |
+| --- | --- |
+| Installed | The viewer files were added, alone or with the starter tree |
+| Updated | An earlier template version was replaced |
+| Already current | The files are those of the recorded version |
+| Project's own, not changed | The viewer is not an unmodified template pair, or its path is linked, in a Git submodule or blocked |
+| Not changed (refused) | A change could be offered, and the person refused it or stopped before approving it |
+| Not changed (restored) | The approved change was undone, or not made because the run stopped first |
+| Not available | No version is recorded, or that version or a needed file could not be read |
+
+### Final report
+
+Report, using the labels:
+
+- the outcome, its cause when there is one, and the row's next action;
+- the viewer result with the template version, except for Recorded for another
+  repository;
+- the exit check, when it ran: the opt-in check with the design root, home and
+  kind, and the tree check;
+- the files this run changed, and any `LEFT_IN_PLACE` path that could not be
+  restored, with `ORIGINALS_KEPT_IN`, the folder that holds the originals;
+- the last comparison, with every pending difference and the remaining layout
+  differences. With Pending differences, repeat the home and kind chosen and
+  say that they are not stored.
+
+After a viewer change, tell the team to open a mockup and confirm it still
+looks right. The changes stay uncommitted: they reach the integration branch
+through the repository's normal pull request path, with this report in the
+description. Adoption never merges.
 
 ## Manifest
 
@@ -600,8 +897,9 @@ manifest.
   cleanup reads the issue from the branch name and would close the declaring
   item before its spec exists.
 
-A design tree that lives in another repository cannot be cited; the opt-in and
-the manifests are read from the repository that owns the spec and plan.
+Citing a design tree that lives in another repository is not supported yet; the
+opt-in and the manifests are read from the repository that owns the spec and
+plan.
 
 ### Reference check
 
@@ -1032,10 +1330,3 @@ fails when Chrome is missing in CI, and reports a visible skip when Chrome is
 missing elsewhere. The suite runs on a pull request only when the workflow test
 harness starts, so a pull request changing only scaffold files is covered by the
 nightly full run.
-
-## Forthcoming
-
-These parts of the framework are delivered by later items and are not part of
-this contract yet:
-
-- Adoption in an existing repository — #2214.
