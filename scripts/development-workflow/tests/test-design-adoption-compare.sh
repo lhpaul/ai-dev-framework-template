@@ -102,7 +102,9 @@ expect "a linked configuration has its own correction" 1 "ADOPTION_START=config_
 new_repo start-no-python
 mkdir -p "$WORK/no-python"
 for tool in bash dirname; do ln -sf "$(command -v "$tool")" "$WORK/no-python/$tool"; done
+# shellcheck disable=SC2034  # read by expect, in the fixture library
 RC=0
+# shellcheck disable=SC2034
 OUT="$(PATH="$WORK/no-python" bash "$REPO/scripts/development-workflow/design-adoption.sh" start \
   --repo-root "$REPO" 2>&1)" || RC=$?
 expect "no Python: configuration unreadable, naming the environment" 1 \
