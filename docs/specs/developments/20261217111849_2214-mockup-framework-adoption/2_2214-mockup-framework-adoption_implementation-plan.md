@@ -80,7 +80,8 @@ Each decision is stated here once; other sections refer to it by label.
 
 - **P3 — Helper contract.** Every subcommand takes `--repo-root <dir>` and
   prints escaped `KEY=value` lines in the format of `workflow_design_opt_in`.
-  Only `apply` writes.
+  Only `apply` writes in the repository; every Git command that reads it runs
+  with `GIT_OPTIONAL_LOCKS=0`, so a comparison does not refresh the index.
 
   | Subcommand | Input | Answers |
   | --- | --- | --- |
@@ -95,10 +96,20 @@ Each decision is stated here once; other sections refer to it by label.
   the home. No answer is stored: a correction
   (BR20) is a new `compare` with the corrected inputs, and only the last token
   is valid. `compare` works before the home and kind questions, as Use Case 1
-  orders them; it then prints no files to write and no token. Exit 0 is an answer the run can continue or end well with; 1 is a
-  match of rows 1 to 4, a rejected design root, or row 7 or 8; 2 is a caller
-  error or a check that could not run. When `compare` or `apply` cannot run a check,
-  it also prints `ADOPTION_OUTCOME=not_completed` and `CAUSE` (row 7).
+  orders them; it then prints no files to write and no token.
+
+  With no block, the configuration is one of the files to write when there is
+  no pending difference, and also when a viewer change is accepted while there
+  are some, because that change can resolve them: a page that links a missing
+  `viewer.css` does not conform until the viewer is installed. The summary then
+  says the block is written only if they are resolved (UX Rules). With pending
+  differences and no accepted change there is nothing to write.
+
+  Exit 0 is an answer the run can continue or end well with; 1 is a match of
+  rows 1 to 4, a rejected design root, row 8, or row 7 for any cause other than
+  a check that could not run; 2 is a caller error or a check that could not
+  run. In that last case `compare` and `apply` also print
+  `ADOPTION_OUTCOME=not_completed` and `CAUSE` (row 7).
 
 - **P4 — Start checks (rows 1 to 4).** Evaluated in this order:
 
@@ -221,8 +232,8 @@ Each decision is stated here once; other sections refer to it by label.
   The helper creates a bare repository in a private temporary folder, fetches
   the version tags with `--depth 1 --filter=blob:none`, and reads files with
   `git cat-file blob <tag>:<path>`. File content is downloaded only for the
-  files read (V4). Prompts are disabled, the fetch has a 120-second limit, and
-  the folder is removed at the end. A failed fetch, a missing tag or a missing
+  files read (V4). Prompts are disabled, the fetch and each file read have a
+  120-second limit, and the folder is removed at the end. A failed fetch, a missing tag or a missing
   file makes only what needs it Not available (BR16) and is never a run
   failure. Nothing is fetched when no version is recorded.
 
@@ -233,7 +244,9 @@ Each decision is stated here once; other sections refer to it by label.
 
   - Rows 1 to 5 are evaluated in order with the path test of the spec's
     Viewer resolution, applied to each part from the repository root down.
-  - Row 3 compares bytes with the named version. Row 4 compares the pair's
+  - The template's viewer files are `mockups/shared/viewer.js` and
+    `mockups/shared/viewer.css` in the folder P10 names. Row 3 compares bytes
+    with the named version. Row 4 compares the pair's
     `git hash-object --no-filters` ids with the ids each earlier tag records
     for the two paths, so no earlier file content is downloaded.
   - `CHANGE_OFFER` is one of `none`, `install_viewer`, `update_viewer` or
@@ -272,7 +285,8 @@ Each decision is stated here once; other sections refer to it by label.
      conformed before; if one no longer does, restore the viewer
      (`restored`) and continue without it.
   5. Repeat the comparison. If a pending difference remains, the outcome is
-     Pending differences and step 6 is skipped; a viewer change stays.
+     Pending differences and step 6 is skipped; a viewer change stays. After a
+     starter tree, it is the first failure below instead.
   6. With no block, build the configuration in the private folder by appending
      the block as setup does, run the opt-in check on that copy, then write it
      in place so the file keeps its mode. `root` is written only when it is not
@@ -307,7 +321,9 @@ Each decision is stated here once; other sections refer to it by label.
   resolution and Viewer resolution tables with the spec's labels; the final
   report. The agent decides only what a person's answer decides: Declined
   (row 5), Recorded for another repository (row 6), and the repository type
-  rules of BR4. All other outcomes are read from the helper. For row 6 the
+  rules of BR4. When the person stops after approving and before `apply`
+  starts, the agent does not run it and reports Not completed (BR21). All other
+  outcomes are read from the helper. For row 6 the
   agent uses the last comparison to say whether a tree is still here. The
   starter tree rules are a link to setup's Step 8.5 and Step 10.6 (BR19).
 
@@ -439,7 +455,11 @@ as regression, documentation lint, and the smoke runbook.
 Both suites build repositories with `mktemp -d`, use a local disposable
 template source with two versions, and use no network. A listing with checksums
 before and after proves "changes nothing". They are separate files so CI can
-run them in parallel. Where the scaffold is absent (a synced repository) the
+run them in parallel. Each declares `# covers:` lines for both helper files and
+the fixture library, because the naming convention of `select-test-suites.sh`
+would match neither suite to `design-adoption.sh`, and CI would then skip them
+when only the helper changes. The suite that holds a P10 test or the label test
+also covers the files that test reads. Where the scaffold is absent (a synced repository) the
 cases that need it report Not applicable, as `test-mockup-viewer.sh` does.
 
 | Criteria | Where proved |
@@ -583,7 +603,9 @@ Correction: copy it from the template's scaffold.
    scripts README entry and the label test.
 8. Run both new suites, then the suites that cover the changed files as
    `select-test-suites.sh` selects them, and
-   `test-check-sync-manifest-coverage.sh`. Confirm all pass and that no file
+   `test-check-sync-manifest-coverage.sh`. Confirm that the selection for a
+   change to `design-adoption.py` alone includes both new suites, that all
+   suites pass and that no file
    P1 lists as not changed is in the diff.
 9. Add `changelog.d/2214.added.mockup-framework-adoption.md`:
 

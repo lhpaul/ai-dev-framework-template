@@ -157,8 +157,10 @@ edited section are layout differences.
 **Maps to**: AC17, AC18, AC19, AC20, AC21, AC22
 
 1. With the published template as source, delete both viewer files from a
-   conforming tree, commit, run and accept. Confirm Installed and that only the
-   two files and the configuration changed. Repeat with a bad manifest present:
+   conforming tree, commit, run and accept. Confirm the report shows the missing
+   stylesheet as a pending difference, the summary says the block is written
+   only if it is resolved, and the run ends as Adopted and Installed with only
+   the two files and the configuration changed. Repeat with a bad manifest present:
    Installed, with Pending differences.
 2. With a disposable template source that has two versions, start from the
    earlier viewer and accept. Confirm Updated.
@@ -167,8 +169,8 @@ edited section are layout differences.
    Project's own, not changed.
 4. Remove the recorded version, then record `v99.0.0`. Confirm Not available
    both times and that the run can end as Adopted.
-5. Use a template version whose `viewer.css` gives a token another value in
-   `:root`. Accept and confirm Not changed (restored) and the original bytes.
+5. Start again from the earlier viewer, with a named template version whose
+   `viewer.css` gives a token another value in `:root`. Accept and confirm Not changed (restored) and the original bytes.
 6. At the summary, correct the design root to a second tree with its own
    viewer. Confirm the report and offer are for the second tree and nothing is
    written in the first.
