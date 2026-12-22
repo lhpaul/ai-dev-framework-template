@@ -519,9 +519,8 @@ The gate judges a change when both conditions hold:
    does not touch the interface. An item that states no screen is affected but
    alters what a user sees or does is judged under BR7.
 
-The decision tables below set the order. An opt-in, a declaration or a check
-that cannot be read or run is Blocked even when the change does not seem to
-touch the interface.
+The decision tables below set the order: a row that says Blocked applies even
+when the change does not seem to touch the interface.
 
 ### Reading the evidence
 
