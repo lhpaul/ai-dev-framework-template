@@ -1184,11 +1184,12 @@ codex_response_is_blocking() {
 }
 
 # Must stay byte-identical to codex-github-reviewer.sh's
-# CODEX_APPROVED_TEMPLATES (flavor-slot cap 60 since issue #1878; see that
-# script's comment block for the bound derivation). A parity test in
-# test-pr-review-loop.sh fails if the two copies drift.
+# CODEX_APPROVED_TEMPLATES (flavor-slot cap 60 since issue #1878, optional
+# closing footer paragraph since issue #2354; see that script's comment block
+# for both). A parity test in test-pr-review-loop-failure-paths-4.sh fails if
+# the two copies drift.
 CODEX_APPROVED_TEMPLATES=(
-  '^Codex Review: Didn'"'"'t find any major issues\. [^*`[:cntrl:]]{1,60} \*\*Reviewed commit:\*\* `[0-9a-f]{7,40}` <details> <summary>ℹ️ About Codex in GitHub</summary> <br/> \[Your team has set up Codex to review pull requests in this repo\]\(https://chatgpt\.com/codex/cloud/settings/general\)\. Reviews are triggered when you - Open a pull request for review - Mark a draft as ready - Comment "@codex review"\. If Codex has suggestions, it will comment; otherwise it will react with 👍\. Codex can also answer questions or update the PR\. Try commenting "@codex address that feedback"\. </details>$'
+  '^Codex Review: Didn'"'"'t find any major issues\. [^*`[:cntrl:]]{1,60} \*\*Reviewed commit:\*\* `[0-9a-f]{7,40}` <details> <summary>ℹ️ About Codex in GitHub</summary> <br/> \[Your team has set up Codex to review pull requests in this repo\]\(https://chatgpt\.com/codex/cloud/settings/general\)\. Reviews are triggered when you - Open a pull request for review - Mark a draft as ready - Comment "@codex review"\. If Codex has suggestions, it will comment; otherwise it will react with 👍\.( Codex can also answer questions or update the PR\. Try commenting "@codex address that feedback"\.)? </details>$'
 )
 
 codex_response_is_approved() {
