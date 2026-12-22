@@ -1,0 +1,234 @@
+#!/usr/bin/env bash
+# test-design-review-gate-parity.sh - Surface parity for the UX/design gate of
+# the review contract (#2212, BR13, AC1, AC11, AC12, AC14): REVIEW.md holds the
+# gate section with its tables, output line and reviewer rules; every plan
+# review and code review surface (Claude Code, Cursor, and the Codex/DSH
+# skills) and both review wrapper protocols carry the pointer paragraph;
+# Protocol 91 Step 7a carries the hosted-reviewer paragraph; and
+# mockup-framework.md has its subsection.
+#
+# This is a doc-consistency check: it detects a surface that drops the gate,
+# not whether a reviewer applies it. Every path resolves under
+# DESIGN_GATE_PARITY_ROOT (default: this repository), so a planted-removal run
+# can point it at a mutated copy of the files and prove the suite fails. A
+# failure names the file and what it lacks.
+#
+# covers: REVIEW.md
+# covers: .claude/agents/implementation-plan-reviewer.md
+# covers: .claude/agents/code-reviewer.md
+# covers: .cursor/agents/implementation-plan-reviewer.md
+# covers: .cursor/agents/code-reviewer.md
+# covers: .cursor/commands/review-implementation-plan.md
+# covers: .cursor/commands/review-code.md
+# covers: .codex/skills/workflow-plan-reviewer/SKILL.md
+# covers: .codex/skills/workflow-code-reviewer/SKILL.md
+# covers: .agents/skills/workflow-plan-reviewer/SKILL.md
+# covers: .agents/skills/workflow-code-reviewer/SKILL.md
+# covers: docs/workflow/development-workflow/protocols/02-review-implementation-plan-protocol.md
+# covers: docs/workflow/development-workflow/protocols/03-review-implementation-protocol.md
+# covers: docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md
+# covers: docs/workflow/development-workflow/mockup-framework.md
+# duration: 5
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
+ROOT="${DESIGN_GATE_PARITY_ROOT:-$REPO_ROOT}"
+
+if [ ! -d "$ROOT" ]; then
+  echo "FAIL: DESIGN_GATE_PARITY_ROOT is not a directory: $ROOT"
+  exit 1
+fi
+
+PASS_COUNT=0
+FAIL_COUNT=0
+
+pass() { echo "PASS: $1"; PASS_COUNT=$((PASS_COUNT + 1)); }
+fail() { echo "FAIL: $1"; FAIL_COUNT=$((FAIL_COUNT + 1)); }
+
+REVIEW=REVIEW.md
+P91=docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md
+FRAMEWORK=docs/workflow/development-workflow/mockup-framework.md
+SECTION='UX/Design Gate (opted-in repositories)'
+OUTPUT_LINE='`UX/design gate: <result>`'
+CHECKLIST_LINK='[UX/Design Gate](#uxdesign-gate-opted-in-repositories)'
+
+SURFACES=(
+  .claude/agents/implementation-plan-reviewer.md
+  .claude/agents/code-reviewer.md
+  .cursor/agents/implementation-plan-reviewer.md
+  .cursor/agents/code-reviewer.md
+  .cursor/commands/review-implementation-plan.md
+  .cursor/commands/review-code.md
+  .codex/skills/workflow-plan-reviewer/SKILL.md
+  .codex/skills/workflow-code-reviewer/SKILL.md
+  docs/workflow/development-workflow/protocols/02-review-implementation-plan-protocol.md
+  docs/workflow/development-workflow/protocols/03-review-implementation-protocol.md
+)
+
+# section <file> <heading line> - the text below the heading, up to the next
+# heading of the same or a higher level. Fenced code is not read as headings.
+section() {
+  [ -f "$ROOT/$1" ] || return 0
+  HEADING="$2" awk '
+    BEGIN { want = ENVIRON["HEADING"]; match(want, /^#+/); level = RLENGTH }
+    /^[ \t]*```/ { fence = !fence }
+    !fence && /^#+ / {
+      if (inside) { match($0, /^#+/); if (RLENGTH <= level) exit }
+      else if ($0 == want) { inside = 1; next }
+    }
+    inside { print }
+  ' "$ROOT/$1"
+}
+
+# paragraph <file> <start of its first line> - from that line to a blank line.
+paragraph() {
+  [ -f "$ROOT/$1" ] || return 0
+  START="$2" awk '
+    !inside && index($0, ENVIRON["START"]) == 1 { inside = 1 }
+    inside && /^[ \t]*$/ { exit }
+    inside { print }
+  ' "$ROOT/$1"
+}
+
+# has <what> <text> <token>... - every token is in the text. Prose is wrapped,
+# so runs of whitespace are collapsed first.
+has() {
+  local what="$1" text token missing=""
+  text="$(printf '%s' "$2" | tr '\n\t' '  ' | tr -s ' ')"
+  shift 2
+  case "$text" in
+    *[!\ ]*) ;;
+    *)
+      fail "$what is missing"
+      return 0
+      ;;
+  esac
+  for token in "$@"; do
+    case "$text" in
+      *"$token"*) ;;
+      *) missing="${missing}${missing:+, }'$token'" ;;
+    esac
+  done
+  if [ -z "$missing" ]; then
+    pass "$what"
+  else
+    fail "$what lacks $missing"
+  fi
+}
+
+# row <subsection> <start of the row> <rest of the row> - one line of that
+# subsection of the gate starts and ends as given.
+row() {
+  local text line
+  text="$(section "$REVIEW" "### $1")"
+  while IFS= read -r line; do
+    case "$line" in
+      "$2"*"$3")
+        pass "$REVIEW '$1' has the row '$2'"
+        return 0
+        ;;
+    esac
+  done <<< "$text"
+  fail "$REVIEW '$1' lacks the row '$2' ... '$3'"
+}
+
+# The gate section and the two checklist links (AC1).
+has "$REVIEW section '$SECTION'" "$(section "$REVIEW" "## $SECTION")" \
+  'workflow_design_opt_in' 'design-reference-check.sh' 'mockup-manifest-verify.sh' \
+  'new detached checkout' 'CHECKED_HEAD' 'CHECKED_CLEAN=true' \
+  'BR1' 'BR2:' 'BR3' 'BR4:' 'BR5:' 'BR6:' 'BR7:' 'BR8:' 'BR9:' 'BR10:' 'BR11:' 'BR12'
+has "$REVIEW Plan Review Checklist link to the gate" \
+  "$(section "$REVIEW" '## Plan Review Checklist')" "$CHECKLIST_LINK"
+code_intro="$(section "$REVIEW" '## Code Review Checklist' | awk '!done && /^### / { done = 1 } !done { print }')"
+has "$REVIEW Code Review Checklist introduction link to the gate" \
+  "$code_intro" "$CHECKLIST_LINK" 'every pass evaluates'
+
+# Who decides (AC11, D1).
+has "$REVIEW automated-reviewer and hosted-reviewer rules" \
+  "$(section "$REVIEW" '### Who decides the gate')" \
+  '`coderabbit`' '`codex-github`' 'the agent conducting the session applies the gate' \
+  'may report findings' 'do not decide the gate' \
+  'never report it Blocked for being unable to run a check' 'does not satisfy the gate'
+
+# Fail-closed readings of the evidence (BR11).
+has "$REVIEW reading of a check that cannot run" \
+  "$(section "$REVIEW" '### Reading the evidence')" \
+  'A check that cannot run makes the gate Blocked.' 'exits 2' \
+  '`section_missing`, `invalid_configuration`, `not_applicable` | Blocked' \
+  '`invalid_configuration`, `not_opted_in` | Blocked'
+
+# Every row of the plan review table.
+T='Plan review decision table'
+row "$T" '| 1 | Not opted in' '| Nothing; no result line |'
+row "$T" '| 2 | Invalid design block, or the opt-in cannot be read' '| Blocked |'
+row "$T" '| 3 | The declarations or the design section cannot be read' 'are still judged (BR11) |'
+row "$T" '| 4 | The reference check on the plan answers No screens affected' '| Result: No UI change |'
+row "$T" '| 5 | Anything else' '| Reference check, BR5, BR7, and BR11 for each declaration |'
+
+# Every row of the code review table.
+T='Code review decision table'
+row "$T" '| 1 | Not opted in' '| Nothing; no result line |'
+row "$T" '| 2 | Invalid design block, or the opt-in cannot be read' '| Blocked |'
+row "$T" '| 3 | No spec or plan by path, and the change does not touch' '| Result: No UI change |'
+row "$T" '| 4 | No spec or plan by path, and the change touches' '| BR8 and BR9 (BR10) |'
+row "$T" '| 5 | Feature or refactor whose declarations or mapping cannot be read' 'are still judged (BR11) |'
+row "$T" '| 6 | Feature or refactor whose reference check on the plan answers No screens affected' \
+  '| Result: No UI change |'
+row "$T" '| 7 | Anything else' '| Reference check, BR6, BR7, BR8, BR9, and BR11 for each declaration |'
+
+# Every row of the gate result table, the severities and the output line.
+T='Gate result and output'
+row "$T" '| Blocked | Any Blocked finding' '| NEEDS REVISION |'
+row "$T" '| Findings | Any other gate finding' "| Follows the contract's existing severity rules |"
+row "$T" '| No UI change | Plan row 4, or code rows 3 and 6' '| Decided by the rest of the review |'
+row "$T" '| Passed | Any other case' '| Decided by the rest of the review |'
+row "$T" '| Any Blocked finding' '| blocking |'
+row "$T" '| Declaration with no implementation path or task (BR5)' '| blocking |'
+row "$T" '| Declared change missing' '| blocking |'
+row "$T" '| Unlisted screen or state the reviewer can name (BR7)' '| blocking |'
+row "$T" '| Shared change whose affected screens cannot be determined (BR7)' '| important |'
+row "$T" '| New or changed state no manifest holds (BR8)' '| blocking |'
+row "$T" '| Manifest verification failed (BR9)' '| blocking |'
+has "$REVIEW gate output line" "$(section "$REVIEW" "### $T")" "$OUTPUT_LINE" \
+  '`Passed`, `Findings`, `Blocked` or `No UI change`'
+
+# Every internal review surface points at the gate (AC12, BR13).
+for file in "${SURFACES[@]}"; do
+  has "$file UX/design gate pointer" \
+    "$(paragraph "$file" '**UX/design gate (opted-in repositories)**')" \
+    'on every pass' "\`REVIEW.md\` → \`$SECTION\`" '`workflow_design_opt_in`' \
+    "$OUTPUT_LINE" 'when the repository is not opted in, do nothing and write no gate line'
+done
+
+# DSH and repo-scoped skills resolve to the Codex copy.
+for skill in workflow-plan-reviewer workflow-code-reviewer; do
+  if [ -L "$ROOT/.agents/skills/$skill" ] &&
+    [ -f "$ROOT/.codex/skills/$skill/SKILL.md" ] &&
+    cmp -s "$ROOT/.agents/skills/$skill/SKILL.md" "$ROOT/.codex/skills/$skill/SKILL.md"; then
+    pass ".agents/skills/$skill is a symlink to the .codex copy"
+  else
+    fail ".agents/skills/$skill is not a symlink to the .codex copy"
+  fi
+done
+
+# The hosted-reviewer paragraph sits on the dispatch path (AC14).
+dispatch="$(section "$P91" '### Reviewer dispatch map')"
+hosted_start='**UX/design gate with a hosted reviewer**'
+case "$dispatch" in
+  *"$hosted_start"*) hosted="$(paragraph "$P91" "$hosted_start")" ;;
+  *) hosted="" ;;
+esac
+has "$P91 hosted-reviewer paragraph in 'Reviewer dispatch map'" "$hosted" \
+  '`coderabbit`' '`codex-github`' 'the agent conducting the session applies' \
+  "\`REVIEW.md\` → \`$SECTION\`" "$OUTPUT_LINE" 'does not decide the gate' '`NEEDS REVISION`'
+
+has "$FRAMEWORK subsection '### UX/design gate'" \
+  "$(section "$FRAMEWORK" '### UX/design gate')" \
+  'REVIEW.md#uxdesign-gate-opted-in-repositories' 'Blocked, never approved'
+
+echo ""
+echo "Passed: $PASS_COUNT"
+echo "Failed: $FAIL_COUNT"
+[ "$FAIL_COUNT" -eq 0 ]

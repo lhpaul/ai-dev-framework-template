@@ -2709,6 +2709,16 @@ permission denial, or missing/ambiguous verdict is a review failure, not an
 availability result.
 Every dispatched failure is a review failure under either policy.
 
+**UX/design gate with a hosted reviewer**: when a configured reviewer of a
+plan review or code review pass is hosted (`coderabbit` or `codex-github`),
+the agent conducting the session applies
+`REVIEW.md` → `UX/Design Gate (opted-in repositories)` on that pass, reading
+the opt-in as that section says. In an opted-in repository it records
+`UX/design gate: <result>` in the Step 7a summary comment; otherwise it does
+nothing and writes no gate line. The hosted service does not decide the gate.
+A Blocked or blocking gate result makes the pass `NEEDS REVISION`, whatever
+the hosted verdict is.
+
 ### Branch-type detection
 
 Before running any reviewers, classify the PR branch to determine which execution path applies:
