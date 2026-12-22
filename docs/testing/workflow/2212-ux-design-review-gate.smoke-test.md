@@ -63,7 +63,10 @@ the gate line, the findings and the verdict.
 
 **Maps to**: AC2, AC3
 
-1. Delete the mapping row from the plan. Plan review.
+1. In the starting copy, declare and map `sign-in` / `filled` as well, so the
+   mapping table keeps a row; then delete the `sign-in` / `invalid` row from
+   the plan. Plan review. (Deleting the only row leaves an empty section, which
+   the check answers `section_missing`: that case is Blocked.)
 2. Restore it, and add a plan step that changes what the `account` screen
    shows. Plan review.
 
