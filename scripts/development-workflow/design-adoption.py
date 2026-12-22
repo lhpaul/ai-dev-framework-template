@@ -1221,6 +1221,17 @@ def path_block(repo, relative):
     return ""
 
 
+def link_block(repo, relative):
+    """Why writing this file would change another path as well, or ""."""
+    try:
+        info = os.lstat(repo.abs(relative))
+    except OSError:
+        return ""
+    if stat.S_ISREG(info.st_mode) and info.st_nlink > 1:
+        return "%s has another hard link, so a write would change that file too" % relative
+    return ""
+
+
 def viewer_state(repo, root, template):
     """(state, detail) by the rows of the spec's Viewer resolution table."""
     missing = template.missing(VIEWER)
@@ -1245,6 +1256,10 @@ def viewer_state(repo, root, template):
         return "current", "both files are those of template version %s" % template.version
     earlier = template.published_earlier(contents)
     if earlier:
+        for name in names:
+            block = link_block(repo, name)
+            if block:
+                return "own", block
         return "earlier", "both files are those of template version %s" % earlier
     return "own", ("%s differ from template version %s and the pair is not that of an earlier "
                    "version" % (" and ".join(different), template.version))
@@ -1545,6 +1560,8 @@ class Journal:
                         raise OSError("not a regular file")
                     if original is not None and self._read(fd) != original:
                         raise changed
+                    if os.fstat(fd).st_nlink > 1:
+                        raise OSError("it has another hard link")
                     entry = [relative, original, data, 0, self._identity(fd)]
                     self.files.append(entry)
                     self._replace(fd, data, entry)
@@ -1735,7 +1752,7 @@ class Apply:
         if changed:
             raise Changed("uncommitted changes in %s" % ", ".join(sorted(changed)))
         for name in plan.writes:
-            block = path_block(plan.repo, name)
+            block = path_block(plan.repo, name) or link_block(plan.repo, name)
             if block:
                 raise Changed(block)
 

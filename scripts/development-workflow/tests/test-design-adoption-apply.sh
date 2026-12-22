@@ -387,6 +387,24 @@ for flag in skip-worktree assume-unchanged; do
   failed_run "a configuration marked $flag" "Git is told not to report changes in $CFG"
 done
 
+# A write in place would also change the other names of a hard-linked file.
+new_repo hard-link-config tree
+ln "$REPO/$CFG" "$REPO.other"
+BEFORE="$(snapshot "$REPO")"
+# shellcheck disable=SC2086
+approve $ANSWERS
+failed_run "a configuration with another hard link" "$CFG has another hard link"
+check "its other name is unchanged" test -z "$(grep '^design:' "$REPO.other")"
+new_repo hard-link-viewer tree
+cp "$OLD"/mockups/shared/viewer.* "$REPO/design/mockups/shared/"
+ln "$REPO/design/mockups/shared/viewer.css" "$REPO/design/screen.css"
+commit_all "$REPO" linked-viewer
+# shellcheck disable=SC2086
+adopt compare $ANSWERS
+expect "a viewer file with another hard link is not offered a change" 0 "VIEWER_STATE=own" \
+  "CHANGE_OFFER=none" \
+  "VIEWER_DETAIL=design/mockups/shared/viewer.css has another hard link, so a write would change that file too"
+
 # A sparse checkout leaves the committed tree out: nothing may replace it.
 new_repo sparse tree
 printf '{ "color": { "primary": "#000000" } }\n' > "$REPO/design/tokens.json"
@@ -711,6 +729,20 @@ case("a new folder someone replaced", None, new_folder, "folder", ["a/b", "a"])
 if os.geteuid():
     case("a new file someone edited and hid", None, hide, NEW + b"theirs\n",
          ["a/b/file", "a/b", "a"])
+linked = os.path.join(top, "linked")
+os.mkdir(linked)
+with open(os.path.join(linked, "file"), "wb") as handle:
+    handle.write(OLD)
+os.link(os.path.join(linked, "file"), os.path.join(linked, "other"))
+journal = module.Journal(types.SimpleNamespace(
+    path=linked, real=linked, abs=lambda relative: os.path.join(linked, relative)))
+try:
+    journal.write("file", NEW, OLD)
+    result = "BAD written"
+except module.WriteFailed:
+    with open(os.path.join(linked, "other"), "rb") as handle:
+        result = "ok" if handle.read() == OLD and not journal.files else "BAD changed"
+print("%s: a file that got another hard link before the write" % result)
 print("journal cases done")
 PY
 )" || true
