@@ -18,7 +18,7 @@
 # check. Fences are read as workflow-shell-snippet-lint.py reads them, plus
 # fences inside blockquotes; prose, and fences in other languages, may still
 # name the pattern. workflow-tests.yml does not start on a docs-only PR, so
-# there the scheduled full run reports a new hit, not the PR itself.
+# there the scheduled full run, where enabled, reports a new hit instead.
 #
 # duration: 5
 # covers: scripts/*.sh
