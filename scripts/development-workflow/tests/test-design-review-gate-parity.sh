@@ -195,7 +195,7 @@ has "$REVIEW gate output line" "$(section "$REVIEW" "### $T")" "$OUTPUT_LINE" \
   '`Passed`, `Findings`, `Blocked` or `No UI change`'
 
 # Every internal review surface points at the gate (AC12, BR13).
-for file in "${SURFACES[@]}"; do
+for file in ${SURFACES[@]+"${SURFACES[@]}"}; do
   has "$file UX/design gate pointer" \
     "$(paragraph "$file" '**UX/design gate (opted-in repositories)**')" \
     'on every pass' "\`REVIEW.md\` → \`$SECTION\`" '`workflow_design_opt_in`' \
