@@ -13,10 +13,20 @@
 # and requires zero unsuppressed hits, with a planted-violation proof in both
 # directions.
 #
+# Issue #2343: agents run and copy the shell snippets in the workflow docs, so
+# the executable fences of every tracked docs/workflow/**/*.md get the same
+# check. Fences are read as workflow-shell-snippet-lint.py reads them, plus
+# fences inside blockquotes; prose, and fences in other languages, may still
+# name the pattern. workflow-tests.yml does not start on a docs-only PR, so
+# there the scheduled full run, where enabled, reports a new hit instead.
+#
 # duration: 5
 # covers: scripts/*.sh
 # covers: scripts/**/*.sh
 # covers: scripts/lint/workflow-shell-guard-lint.py
+# covers: scripts/lint/workflow-shell-snippet-lint.py
+# covers: docs/workflow/*.md
+# covers: docs/workflow/**/*.md
 
 set -euo pipefail
 
@@ -38,23 +48,60 @@ run_test() {
 }
 
 # scan <file>... prints one "path:line: content" per unsuppressed hit, then
-# "hits=<n> files=<n>".
+# "hits=<n> files=<n>". In a Markdown file only executable fences are scanned.
 scan() {
-  python3 - "$REPO_ROOT/scripts/lint/workflow-shell-guard-lint.py" "$@" <<'PY'
+  python3 - "$REPO_ROOT/scripts/lint" "$@" <<'PY'
 import importlib.util
+import re
 import sys
 
-spec = importlib.util.spec_from_file_location("workflow_shell_guard_lint", sys.argv[1])
-lint = importlib.util.module_from_spec(spec)
-sys.modules[spec.name] = lint
-spec.loader.exec_module(lint)
+
+def load(filename):
+    name = filename.replace("-", "_")
+    spec = importlib.util.spec_from_file_location(name, f"{sys.argv[1]}/{filename}.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+lint = load("workflow-shell-guard-lint")
+snippets = load("workflow-shell-snippet-lint")
+
+
+def executable_rows(rows):
+    """Return the (number, content) rows inside executable fences."""
+    kept = []
+    index = 0
+    while index < len(rows):
+        opener = snippets.FENCE.match(rows[index][1])
+        if not opener:
+            index += 1
+            continue
+        closer = index + 1
+        while closer < len(rows) and not rows[closer][1].lstrip().startswith("```"):
+            closer += 1
+        body = rows[index + 1 : closer]
+        language = (opener.group("lang") or "").lower()
+        if language:
+            executable = language in snippets.SHELL_LANGS
+        else:
+            executable = bool(snippets.SHELL_SIGNAL.search("\n".join(row for _, row in body)))
+        if executable:
+            kept.extend(body)
+        index = closer + 1
+    return kept
+
 
 hits = 0
 paths = sys.argv[2:]
 for path in paths:
     text = open(path, encoding="utf-8").read()
-    lines = [lint.AddedLine(path, number, content)
-             for number, content in enumerate(text.split("\n"), start=1)]
+    rows = list(enumerate(text.split("\n"), start=1))
+    if path.endswith(".md"):
+        rows = executable_rows([(number, re.sub(r"^\s*(?:>\s?)+", "", content))
+                                for number, content in rows])
+    lines = [lint.AddedLine(path, number, content) for number, content in rows]
     for line in lint.logical_lines(lines, join_comment_lines=False):
         stripped = line.content.strip()
         if not stripped or stripped.startswith("#"):
@@ -113,6 +160,54 @@ suppressed_copy="$PLANT_TMP/changelog-fragments-suppressed.sh"
 cp "$clean_copy" "$suppressed_copy"
 printf 'if echo "$x" %s grep -q y; then :; fi  # workflow-shell-guard: allow SH006 - fixture\n' "$pipe" >> "$suppressed_copy"
 run_test "suppressed_plant_allowed" "hits=0 files=1" "$(tail -n 1 <<<"$(scan "$suppressed_copy")")"
+
+# --- 3. Workflow docs: executable snippets (#2343) ---------------------------
+DOCS=()
+while IFS= read -r -d '' tracked; do
+  DOCS+=("$REPO_ROOT/$tracked")
+done < <(git -C "$REPO_ROOT" ls-files -z -- 'docs/workflow/*.md')
+docs_report="$(scan ${DOCS[@]+"${DOCS[@]}"})"
+docs_summary="$(tail -n 1 <<<"$docs_report")"
+if [ "$docs_summary" != "hits=0 files=${#DOCS[@]}" ]; then
+  printf '%s\n' "$docs_report"
+fi
+run_test "workflow_docs_have_no_pipe_fed_quiet_grep" "hits=0 files=${#DOCS[@]}" "$docs_summary"
+docs_listing="$(printf '%s\n' ${DOCS[@]+"${DOCS[@]}"})"
+run_test "workflow_docs_include_setup_protocol" "yes" \
+  "$(grep -Fqx "$REPO_ROOT/docs/workflow/setup/protocol.md" <<<"$docs_listing" && echo yes || echo no)"
+
+# Revert one converted check in a copy of the real setup protocol: the guard
+# must report that line, and the unmodified copy must stay clean.
+clean_doc="$PLANT_TMP/protocol.md"
+cp "$REPO_ROOT/docs/workflow/setup/protocol.md" "$clean_doc"
+planted_doc="$PLANT_TMP/protocol-planted.md"
+converted="grep -qx 'TREE_RESULT=conforms' <<<\"\$tree\""
+reverted="printf '%s\\n' \"\$tree\" $pipe grep -qx 'TREE_RESULT=conforms'"
+planted_doc_line="$(grep -nF -- "$converted" "$clean_doc" | cut -d: -f1)"
+while IFS= read -r row; do
+  case "$row" in
+    *"$converted"*) printf '%s\n' "  elif ! $reverted; then" ;;
+    *) printf '%s\n' "$row" ;;
+  esac
+done < "$clean_doc" > "$planted_doc"
+planted_doc_report="$(scan "$planted_doc")"
+run_test "doc_plant_reported" "hits=1 files=1" "$(tail -n 1 <<<"$planted_doc_report")"
+run_test "doc_plant_reported_at_planted_line" "yes" \
+  "$(grep -Fq "$planted_doc:$planted_doc_line:" <<<"$planted_doc_report" && echo yes || echo no)"
+run_test "doc_plant_removed_clean" "hits=0 files=1" "$(tail -n 1 <<<"$(scan "$clean_doc")")"
+
+# Fence selection: shell-tagged, shell-looking untagged, blockquoted and
+# unclosed fences are scanned; prose, other languages, untagged fences without a
+# shell signal and an empty file are not reported.
+sample="echo \"\$x\" $pipe grep -q y"
+fence_doc="$PLANT_TMP/fences.md"
+: > "$fence_doc"
+run_test "doc_empty_file_clean" "hits=0 files=1" "$(tail -n 1 <<<"$(scan "$fence_doc")")"
+printf '%s\n' "Prose: $sample" '```text' "$sample" '```' '```' "$sample" '```' > "$fence_doc"
+run_test "doc_prose_and_other_languages_ignored" "hits=0 files=1" "$(tail -n 1 <<<"$(scan "$fence_doc")")"
+printf '%s\n' '```sh' "$sample" '```' '```' 'set -e' "$sample" '```' \
+  '> ```bash' "> $sample" '> ```' '```bash' "$sample" >> "$fence_doc"
+run_test "doc_shell_fences_scanned" "hits=4 files=1" "$(tail -n 1 <<<"$(scan "$fence_doc")")"
 
 echo "${PASS_COUNT} passed, ${FAIL_COUNT} failed"
 [ "$FAIL_COUNT" -eq 0 ]

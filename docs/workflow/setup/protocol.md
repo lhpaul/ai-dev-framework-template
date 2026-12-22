@@ -356,11 +356,11 @@ if [ -f .ai-dev-workflow.yaml ]; then
   first="${first#"${first%%[![:space:]]*}"}"
 fi
 opt_in="$(workflow_design_opt_in "$PWD")"
-if printf '%s\n' "$opt_in" | grep -q '^DESIGN_PROBLEM=configuration:'; then
+if grep -q '^DESIGN_PROBLEM=configuration:' <<<"$opt_in"; then
   echo "DESIGN_STEP_START=config_unreadable"
 elif case "$first" in '{'*|'['*) true ;; *) false ;; esac; then
   echo "DESIGN_STEP_START=config_unreadable"
-elif printf '%s\n' "$opt_in" | grep -Eq '^DESIGN_OPT_IN=opted_in$|^DESIGN_OPT_IN=invalid$' \
+elif grep -Eq '^DESIGN_OPT_IN=opted_in$|^DESIGN_OPT_IN=invalid$' <<<"$opt_in" \
   || [ -e design ] || [ -L design ]; then
   echo "DESIGN_STEP_START=already_present"
 else
@@ -457,9 +457,9 @@ say("ok", path)
 result="$(printf '%s\n' "$root_check" | sed -n 's/^ROOT_CHECK=//p')"
 detail="$(printf '%s\n' "$root_check" | sed -n 's/^ROOT_DETAIL=//p')"
 opt_in="$(workflow_design_opt_in "$PWD")"
-if printf '%s\n' "$opt_in" | grep -q '^DESIGN_OPT_IN=opted_in$' \
-  || { printf '%s\n' "$opt_in" | grep -q '^DESIGN_OPT_IN=invalid$' \
-       && ! printf '%s\n' "$opt_in" | grep -q '^DESIGN_PROBLEM=configuration:'; }; then
+if grep -q '^DESIGN_OPT_IN=opted_in$' <<<"$opt_in" \
+  || { grep -q '^DESIGN_OPT_IN=invalid$' <<<"$opt_in" \
+       && ! grep -q '^DESIGN_PROBLEM=configuration:' <<<"$opt_in"; }; then
   echo "DESIGN_ANSWERS_CHECK=already_present"
   echo "DESIGN_DETAIL=the configuration already has a design block"
   exit 0
@@ -808,12 +808,12 @@ if [ -f "$cfg" ]; then
   first="${first#"${first%%[![:space:]]*}"}"
 fi
 opt_in="$(workflow_design_opt_in "$PWD")"
-if printf '%s\n' "$opt_in" | grep -q '^DESIGN_PROBLEM=configuration:'; then
+if grep -q '^DESIGN_PROBLEM=configuration:' <<<"$opt_in"; then
   stop config_unreadable "the configuration cannot be read"
 fi
 case "$first" in '{'*|'['*) stop config_unreadable "the configuration is not in block style" ;; esac
 # Row 3: a design block, or something at the design root.
-if printf '%s\n' "$opt_in" | grep -Eq '^DESIGN_OPT_IN=opted_in$|^DESIGN_OPT_IN=invalid$'; then
+if grep -Eq '^DESIGN_OPT_IN=opted_in$|^DESIGN_OPT_IN=invalid$' <<<"$opt_in"; then
   stop already_present "the configuration already has a design block"
 fi
 # Row 3 for the default root too, also when a named root was given.
@@ -971,10 +971,10 @@ fi
 } >> "$new" || fail "append the design block"
 want_root="$root"; [ "$root" = design ] && want_root="design/"
 copy_check="$(workflow_design_opt_in "$rec/cfg")"
-printf '%s\n' "$copy_check" | grep -qx 'DESIGN_OPT_IN=opted_in' \
-  && printf '%s\n' "$copy_check" | grep -qxF "DESIGN_ROOT=$want_root" \
-  && printf '%s\n' "$copy_check" | grep -qx "DESIGN_HOME=$home" \
-  && printf '%s\n' "$copy_check" | grep -qx "DESIGN_KIND=$kind" \
+grep -qx 'DESIGN_OPT_IN=opted_in' <<<"$copy_check" \
+  && grep -qxF "DESIGN_ROOT=$want_root" <<<"$copy_check" \
+  && grep -qx "DESIGN_HOME=$home" <<<"$copy_check" \
+  && grep -qx "DESIGN_KIND=$kind" <<<"$copy_check" \
   || fail "opt-in check on the configuration copy"
 { cat "$new" > "$cfg"; } 2>/dev/null || fail "cat $new > $cfg"
 echo "DESIGN_WRITE=done"
@@ -1037,12 +1037,12 @@ if [ -z "$failed" ]; then
   want_root="$root"; [ "$root" = design ] && want_root="design/"
   opt_in="$(workflow_design_opt_in "$PWD")"
   tree="$(bash scripts/development-workflow/mockup-manifest-verify.sh tree --repo-root "$PWD" 2>&1 || true)"
-  if ! { printf '%s\n' "$opt_in" | grep -qx 'DESIGN_OPT_IN=opted_in' \
-      && printf '%s\n' "$opt_in" | grep -qxF "DESIGN_ROOT=$want_root" \
-      && printf '%s\n' "$opt_in" | grep -qx "DESIGN_HOME=$home" \
-      && printf '%s\n' "$opt_in" | grep -qx "DESIGN_KIND=$kind"; }; then
+  if ! { grep -qx 'DESIGN_OPT_IN=opted_in' <<<"$opt_in" \
+      && grep -qxF "DESIGN_ROOT=$want_root" <<<"$opt_in" \
+      && grep -qx "DESIGN_HOME=$home" <<<"$opt_in" \
+      && grep -qx "DESIGN_KIND=$kind" <<<"$opt_in"; }; then
     failed="opt-in check: not Opted in with the chosen root, home and kind"
-  elif ! printf '%s\n' "$tree" | grep -qx 'TREE_RESULT=conforms'; then
+  elif ! grep -qx 'TREE_RESULT=conforms' <<<"$tree"; then
     failed="tree check: $(printf '%s\n' "$tree" | grep -m1 '^TREE_RESULT=' || echo 'no result')"
   fi
 fi

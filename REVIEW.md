@@ -158,6 +158,7 @@ Read before reviewing:
 Check:
 
 - Every use case and acceptance criterion from the spec (or from the work item brief for Refactor items) is addressed
+- In a repository opted in to the HTML Mockup Framework, the [UX/Design Gate](#uxdesign-gate-opted-in-repositories) is applied at the commit under review and its result line is stated
 - Plan PRs include a current `Document Quality Gate` log in the PR description; a missing, obviously incomplete, stale, or contradictory log is an important finding by default and blocking when it claims unchecked coverage
 - Plan PRs that add or modify complex workflow decision-gate behavior classify
   applicability and include matrix coverage for gate inputs, allowed outcomes,
@@ -292,6 +293,8 @@ Typical `important` issues:
 ## Code Review Checklist
 
 For implementation PRs (`feature/*`, `fix/*`, `refactor/*`, `hotfix/*`), this checklist is divided into two sequential passes (Pass 1 then Pass 2). Spec and plan PRs use a single-pass review and are not affected by this split.
+
+- In a repository opted in to the HTML Mockup Framework, every pass evaluates the [UX/Design Gate](#uxdesign-gate-opted-in-repositories) at the commit it reviews and states its result line, whichever pass is dispatched.
 
 Read before reviewing:
 
@@ -474,6 +477,285 @@ Typical `important` issues:
 - Important edge cases missed
 - Unnecessary complexity
 - Inconsistent architecture or unclear code structure
+
+---
+
+## UX/Design Gate (opted-in repositories)
+
+In a repository opted in to the [HTML Mockup Framework](docs/workflow/development-workflow/mockup-framework.md),
+a spec declares the screens and states its item affects and the plan maps each
+one to the code that builds it. This gate checks that at plan review and code
+review. In a repository that is not opted in it does nothing: no design check runs, no
+gate line is written and no finding, label or severity rule of this section
+applies.
+
+### Who decides the gate
+
+- The internal plan review and code review decide the gate: the review agents,
+  commands and skills of every tool, or a human following this contract.
+- When a configured Step 7a reviewer is hosted (`coderabbit` or
+  `codex-github`), the agent conducting the session applies the gate in its
+  place and records the result. The hosted service does not decide it.
+- **Automated reviewers** (BR12), hosted services and the automated pull
+  request reviewers included, may report findings about what this section
+  covers, and those are handled like any other finding. They do not decide the
+  gate, write no gate line and never report it Blocked for being unable to run
+  a check. Their clean result does not satisfy the gate.
+
+### When the gate applies
+
+The gate judges a change when both conditions hold:
+
+1. **The repository is opted in** (BR1). Read the opt-in on every review, from
+   the versioned configuration of the item's artifact repository, the one that
+   owns its spec and plan. An invalid design block is Blocked and names every
+   block problem. An opt-in read that fails is Blocked too, never read as Not
+   opted in.
+2. **The change touches the interface** (BR3): the diff changes a file under
+   the design root, the item declares one or more screens, or the change alters
+   what a user sees or does. At plan review, the diff is the changes the plan
+   sets out. File names are a hint, not the rule: a change to files that look
+   like interface code, with no visible or behavioural change for the user,
+   does not touch the interface. An item that states no screen is affected but
+   alters what a user sees or does is judged under BR7.
+
+The decision tables below set the order: a row that says Blocked applies even
+when the change does not seem to touch the interface.
+
+### Reading the evidence
+
+Read everything from a new detached checkout, never from a working tree that
+someone edits: an untracked or ignored file there can change a result without
+appearing in `git status`.
+
+- `TOOL_ROOT` is the checkout that holds the workflow scripts (the hub in
+  `workflow_hub` mode).
+- `ROOT` is a new detached checkout of the item's artifact repository at the
+  commit BR2 names, made for this review in a new temporary directory (for
+  example `git worktree add --detach <dir> <commit>`) and removed afterwards.
+  For a reviewer dispatched read-only, the session that dispatches it makes the
+  checkout, runs this section's commands (including `inventory` for every
+  manifest when BR8 is judged), passes the checkout path and their outputs to
+  the reviewer, with the item's tracker type for a plan review, and removes the
+  checkout once the verdict is in; the reviewer judges from those and does not
+  report Blocked for being unable to make it. An output it needs and was not
+  given is a check that could not run.
+- `SPEC` and `PLAN` are the item's documents inside `ROOT`; the reference check
+  rejects a document outside its `--repo-root`.
+
+Run each command on its own. Exit 1 is an answer; exit 2 is a check that could
+not run.
+
+<!-- workflow-shell-contract: bash -->
+```bash
+bash -c 'source "$1/scripts/development-workflow/workflow-lib.sh" && workflow_design_opt_in "$2"' _ "$TOOL_ROOT" "$ROOT"
+bash "$TOOL_ROOT/scripts/development-workflow/design-reference-check.sh" spec "$SPEC" --repo-root "$ROOT"
+bash "$TOOL_ROOT/scripts/development-workflow/design-reference-check.sh" plan "$PLAN" --repo-root "$ROOT"
+bash "$TOOL_ROOT/scripts/development-workflow/mockup-manifest-verify.sh" tree --repo-root "$ROOT"
+```
+
+Run the first one first. When it answers `DESIGN_OPT_IN=not_opted_in`, remove
+the checkout and stop: the gate does nothing. A session that runs these commands
+for a read-only reviewer still passes that answer on, and the reviewer writes no
+gate line. Run the others only when a table below needs them.
+
+A reference check result counts only when `CHECKED_HEAD` is the commit `ROOT`
+was checked out at and `CHECKED_CLEAN=true`.
+
+Reference check answers, once the opt-in read says Opted in:
+
+| `DESIGN_REFERENCES` | Gate reading |
+| --- | --- |
+| `resolved`, `no_screens` | The document was read |
+| `broken` | Blocked, one finding per `DECLARATION_<n>` that does not resolve |
+| `section_missing`, `invalid_configuration`, `not_applicable` | Blocked |
+| `undeclared_reference`, `mapping_incomplete` | Ordinary blocking finding per `ACTION` line (BR11) |
+
+The check stops at the first of these problems, so on any answer other than
+`resolved` or `no_screens` still compare the plan's mapping with the declared
+set (BR11). The declared set is the spec check's `DECLARATION_<n>` lines, or
+the plan check's for a refactor; a `broken` answer still prints every line.
+
+Tree verification answers:
+
+| `TREE_RESULT` | Gate reading |
+| --- | --- |
+| `conforms`, `no_mockups_found` | Passes |
+| `does_not_conform` | BR9 finding that names each `MANIFEST_<n>_PROBLEM` and each `UNREADABLE_FOLDER` |
+| `invalid_configuration`, `not_opted_in` | Blocked |
+
+**A check that cannot run makes the gate Blocked.** That covers a checkout that
+cannot be made; a command that exits 2 or cannot be started; a reference result
+whose `CHECKED_HEAD` or `CHECKED_CLEAN` fails the condition above; any answer
+the two tables do not list; any `DESIGN_OPT_IN` other than `opted_in`,
+`not_opted_in` or `invalid`; and any output without its answer key
+(`DESIGN_OPT_IN`, `DESIGN_REFERENCES` or `TREE_RESULT`).
+
+To judge BR8, list the ids of each manifest inside `ROOT` (`MANIFEST_<n>_PATH`
+from the tree verification is relative to it) with
+`bash "$TOOL_ROOT/scripts/development-workflow/mockup-manifest-verify.sh" inventory "$ROOT/<path>" --repo-root "$ROOT"`.
+`INVENTORY_RESULT=cannot_check` means that manifest does not conform, which is
+already the BR9 finding; never read it as a manifest that lacks the state. A run
+that exits 2 or prints no `INVENTORY_RESULT` is a check that could not run.
+Only `INVENTORY_RESULT=listed` is a usable inventory: any value other than it
+and the `cannot_check` above is also a check that could not run, so the gate is
+Blocked.
+
+### The item's path and documents
+
+The path comes from the pull request's head branch, never from the files
+found. Rows are evaluated in order; the first match decides.
+
+| Head branch | Path | Documents expected |
+| --- | --- | --- |
+| `feature/<id>-<slug>-mockups` (or `feat/`) that meets every mockup-only condition below | Mockup-only pull request (BR10) | None |
+| Any other `feature/*` or `feat/*` | Feature | Spec and plan |
+| `refactor/*` | Refactor | Plan |
+| `fix/*`, `hotfix/*` | Fast Track, hotfix | None |
+| Anything else | Other | None |
+
+A pull request is mockup-only when all of these hold; one that fails any of
+them is read by the next row that matches:
+
+- the branch name ends in `-mockups` and `<id>` is its item;
+- `DESIGN_HOME` is `product` (Product repository);
+- the diff changes at least one design tree file and otherwise only
+  `changelog.d/` fragments ("design tree file" as
+  [Spec pull request contents](docs/workflow/development-workflow/mockup-framework.md#spec-pull-request-contents)
+  defines it);
+- item `<id>` has no spec or plan of its own. Decide this by listing the
+  development folders for `<id>` in `ROOT`; when that listing cannot be made,
+  this condition fails.
+
+At plan review the head branch is `implementation-plan/*`, so the path comes
+from the work item's type in the tracker, or from its brief when there is no
+tracker: a Refactor expects the plan only; any other item, including one whose
+type cannot be read, expects a spec and a plan.
+
+The documents are `1_<slug>_specs.md` and `2_<slug>_implementation-plan.md` in
+the item's development folder. An item whose path expects a document is never
+treated as Fast Track because that document cannot be found.
+
+### Gate rules
+
+- **BR2: Evidence is read at the reviewed commit.** Declarations, mapping and
+  design tree are read from the item's artifact repository: at the reviewed
+  pull request's head when that repository holds the pull request, otherwise at
+  the current head of its artifact base branch. A result recorded for an older
+  commit decides nothing.
+- **BR4: The declared set is read, never inferred.** It is the spec's design
+  references, or the plan's own declarations for a refactor. Plan review and
+  code review of a feature or refactor run the reference check on the plan
+  before any result, No UI change included. For a feature they also run it on
+  the spec: the plan's answer alone never shows that the spec was read. A
+  feature whose spec cannot be found, or whose spec check does not answer No
+  screens affected or All references resolve, is Blocked, whatever the plan's
+  check answers.
+- **BR5: Every declaration is mapped.** At plan review, each declared screen
+  and state has at least one implementation path and one task, both present in
+  the plan and able to build the declared change.
+- **BR6: The mapping is honoured.** At code review, each declared change is
+  present and delivered at its mapped paths. A missing change is blocking.
+  Delivery somewhere else is blocking unless the pull request documents the
+  deviation.
+- **BR7: Unlisted screens and states.** A plan that would change, or an
+  implementation that changes, a screen or state no declaration covers is
+  blocking when the reviewer can name it, including through a shared component,
+  style or token. When a shared change may reach screens the reviewer cannot
+  determine, it is an important finding that names the shared change. Naming a
+  screen means naming the screen, route or page a user sees, whether or not the
+  manifest has it yet. A state of a declared screen that no declaration covers
+  is unlisted; a whole-screen declaration covers the screen's states.
+- **BR8: New or changed states exist in the manifest.** A state of the
+  interface that the implementation adds or changes and that no manifest holds
+  is blocking, on every path.
+- **BR9: The manifest verification passes.** At code review, whenever the gate
+  judges the change (code rows 4, 5 and 7 below), a failed verification is
+  blocking, including tokens that a design-intent mockup does not mirror in
+  `:root`, and whether or not this change introduced the failure. Do not repeat
+  by hand what the verification decides.
+- **BR10: Fast Track, hotfix and other pull requests with no spec or plan.**
+  BR4 to BR7 do not apply. BR8 and BR9 apply when the change touches the
+  interface (BR3), a change to the design tree included. The mockup-only pull
+  request is reviewed under this rule, not as a feature that expects a spec and
+  a plan.
+- **BR11: Blocked is never approved.** The gate is Blocked when the design
+  block is invalid; the declarations of a feature or refactor cannot be read or
+  their section is missing; a referenced screen or state is malformed, does not
+  resolve or cannot be checked; or a check the gate needs cannot run. A
+  declaration the check reports as unmapped or undeclared was read: it is an
+  ordinary blocking finding, not Blocked. A Broken answer does not clear
+  undeclared or unmapped entries, because the check reports Broken references
+  first: still compare the plan's mapping with the declared set and judge BR5
+  (plan review) or BR6 (code review) and BR7 for every declaration that was
+  read. This holds whichever document is broken and in every Blocked row below.
+
+When something cannot be read, name the screen and state or the document, what
+was wrong and the action needed, and still carry out every check that does not
+depend on it. Never add, remove or rewrite a declaration to clear the finding,
+and never judge against a substitute: a similar screen, a screenshot, a
+design-tool frame or framework defaults. Declaring one more screen needs a spec
+amendment (a refactor amends its plan). The finding stays until a later review
+reads the design at the new commit.
+
+Comparing the running interface with the mockup by eye stays with the design
+review.
+
+### Plan review decision table
+
+Rows are evaluated in order; the first match decides.
+
+| # | Situation | Gate does |
+| --- | --- | --- |
+| 1 | Not opted in | Nothing; no result line |
+| 2 | Invalid design block, or the opt-in cannot be read (BR1) | Blocked |
+| 3 | The declarations or the design section cannot be read (a missing design section included), the reference check cannot run, or, for a feature, the spec cannot be found or its check does not answer No screens affected or All references resolve (BR4, BR11) | Blocked; for every declaration that was read, BR5 and unlisted screens (BR7) are still judged (BR11) |
+| 4 | The reference check on the plan answers No screens affected, and the planned change does not touch the interface (BR3) | Result: No UI change |
+| 5 | Anything else | Reference check, BR5, BR7, and BR11 for each declaration |
+
+### Code review decision table
+
+Rows are evaluated in order; the first match decides. The item's path, not the
+files found, says whether a spec or a plan is expected.
+
+| # | Situation | Gate does |
+| --- | --- | --- |
+| 1 | Not opted in | Nothing; no result line |
+| 2 | Invalid design block, or the opt-in cannot be read (BR1) | Blocked |
+| 3 | No spec or plan by path, and the change does not touch the interface (BR3) | Result: No UI change |
+| 4 | No spec or plan by path, and the change touches the interface (BR3) | BR8 and BR9 (BR10) |
+| 5 | Feature or refactor whose declarations or mapping cannot be read (a missing design section included), or whose reference check cannot run, or a feature whose spec cannot be found or whose spec check does not answer No screens affected or All references resolve (BR4, BR11) | Blocked; BR8 and BR9 are still checked, and for every declaration that was read, BR6 and unlisted screens (BR7) are still judged (BR11) |
+| 6 | Feature or refactor whose reference check on the plan answers No screens affected, and the change does not touch the interface (BR3) | Result: No UI change |
+| 7 | Anything else | Reference check, BR6, BR7, BR8, BR9, and BR11 for each declaration |
+
+### Gate result and output
+
+The gate result is the first that applies.
+
+| Result | When | Review verdict |
+| --- | --- | --- |
+| Blocked | Any Blocked finding | NEEDS REVISION |
+| Findings | Any other gate finding | Follows the contract's existing severity rules |
+| No UI change | Plan row 4, or code rows 3 and 6 | Decided by the rest of the review |
+| Passed | Any other case: the gate judged the change and found nothing | Decided by the rest of the review |
+
+| Finding | Severity |
+| --- | --- |
+| Any Blocked finding (labelled `Blocked`) | blocking |
+| Declaration with no implementation path or task (BR5) | blocking |
+| Declared change missing, or delivered elsewhere without a documented deviation (BR6) | blocking |
+| Unlisted screen or state the reviewer can name (BR7) | blocking |
+| Shared change whose affected screens cannot be determined (BR7) | important |
+| New or changed state no manifest holds (BR8) | blocking |
+| Manifest verification failed (BR9) | blocking |
+
+In an opted-in repository every internal plan review and code review writes one
+line, `UX/design gate: <result>`, with `<result>` one of `Passed`, `Findings`,
+`Blocked` or `No UI change`, and lists the gate's findings with the rest of the
+review. Each finding names the screen and state, or the document, shared change,
+manifest problem or check when that is what failed, then what is wrong and the action
+needed. No result is stored: each review evaluates the gate again at the commit
+it reviews.
 
 ---
 

@@ -735,6 +735,16 @@ subsection states how the design review is routed and decided. They use the
 [Chrome-off mode](#chrome-off-mode-and-captures) and
 [Test hooks](#test-hooks) sections below, unchanged.
 
+### UX/design gate
+
+In an opted-in repository, the internal plan review and code review also check
+the declarations: every declared screen and state is mapped and delivered, no
+unlisted screen or state changes, new states exist in the manifest, and the
+manifest verification passes. A design that cannot be read is reported Blocked,
+never approved. The rules, decision tables and result line are in the review
+contract's
+[UX/Design Gate](../../../REVIEW.md#uxdesign-gate-opted-in-repositories).
+
 ## Viewer and shell
 
 A mockup page built on the shell shows the product full-bleed, with a pages
