@@ -633,6 +633,9 @@ class Template:
             self._fetch(self._source(source, repository))
         except CannotRun:
             pass
+        except BaseException:  # a stop: leave no temporary folder
+            self.close()
+            raise
 
     @staticmethod
     def _source(source, repository):
@@ -1305,6 +1308,8 @@ class Plan:
             raise UsageError("a starter tree needs --apps for this repository type")
         if any(ord(char) < 32 or ord(char) == 127 for char in product + apps):
             raise UsageError("--product and --apps cannot hold control characters")
+        if any(0xD800 <= ord(char) <= 0xDFFF for char in product + apps):
+            raise UsageError("--product and --apps must be valid UTF-8 text")
         files = starter_files(self.template, self.type, self.home, self.kind, product, apps)
         self.changes = {self.root.shown(name): data for name, data in files.items()}
 
@@ -1447,16 +1452,18 @@ class Journal:
         parent = self._parent(relative, False)
         try:
             name = posixpath.basename(relative)
+            current = read_file(self.repo.abs(relative))
             if original is None:
                 try:
                     info = os.stat(name, dir_fd=parent, follow_symlinks=False)
                 except FileNotFoundError:
                     return
-                current = read_file(self.repo.abs(relative))
                 if (info.st_dev, info.st_ino) != identity or not data.startswith(current or b""):
                     raise OSError("changed by someone else")
                 os.unlink(name, dir_fd=parent)
                 return
+            if current is None or (current != original and not data.startswith(current)):
+                raise OSError("changed by someone else")
             fd = os.open(name, os.O_WRONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC,
                          dir_fd=parent)
             try:
@@ -1873,6 +1880,10 @@ def main(argv):
             pairs = [("ADOPTION_OUTCOME", "not_completed"),
                      ("ADOPTION_LABEL", OUTCOMES["not_completed"])] + pairs
         emit(pairs)
+        return 2
+    except Exception as exc:
+        sys.stderr.write("design-adoption: unexpected %s: %s\n" % (
+            type(exc).__name__, escape(str(exc))))
         return 2
 
 

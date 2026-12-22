@@ -491,6 +491,43 @@ stopped "stopped with a block before" HUP --type monorepo_apps --accept-change
 check "no temporary folder is left but the named record" \
   test "$(ls -A "$TMPDIR")" = "$(basename "$RECORD")"
 
+# shellcheck disable=SC2016
+viewer_repo foreign-edit 'if [ "$1" = tree ]; then
+  printf "# theirs\n" >> "$3/.ai-dev-workflow.yaml"; exit 2
+fi'
+# shellcheck disable=SC2086
+approve $ANSWERS --accept-change
+expect "an edit someone else made during the run is kept and named" 2 \
+  "ADOPTION_OUTCOME=not_completed" "LEFT_IN_PLACE=$CFG"
+check "with their line in the file" grep -qx '# theirs' "$REPO/$CFG"
+only_changed "the viewer is still undone" "$CFG"
+
+# A stop while the template is read, before anything is approved.
+new_repo stopped-fetch tree
+BEFORE="$(snapshot "$REPO")"
+LEFT_BEFORE="$(ls -A "$TMPDIR")"
+mkdir -p "$WORK/slow-git"
+{
+  printf '#!/usr/bin/env bash\n'
+  # shellcheck disable=SC2016
+  printf 'case " $* " in *" fetch "*) : > "%s"; sleep 60 ;; esac\n' "$WORK/fetching"
+  printf 'exec "%s" "$@"\n' "$(command -v git)"
+} > "$WORK/slow-git/git"
+chmod +x "$WORK/slow-git/git"
+# shellcheck disable=SC2086
+PATH="$WORK/slow-git:$PATH" bash "$REPO/scripts/development-workflow/design-adoption.sh" compare \
+  --repo-root "$REPO" --template-source "$TEMPLATE" $ANSWERS > "$WORK/stopped.out" 2>&1 &
+STOP_PID=$!
+tries=0
+while [ ! -e "$WORK/fetching" ] && [ "$tries" -lt 300 ]; do sleep 0.1; tries=$((tries + 1)); done
+kill -TERM "$STOP_PID"
+RC=0
+wait "$STOP_PID" || RC=$?
+OUT="$(cat "$WORK/stopped.out")"
+failed_run "stopped while the template is read" "the run was stopped"
+check "stopped while the template is read: no temporary folder is left" \
+  test "$LEFT_BEFORE" = "$(ls -A "$TMPDIR")"
+
 # ── The starter tree follows project setup (P10) ────────────────────────────
 
 SETUP="$REPO_ROOT/docs/workflow/setup/protocol.md"
