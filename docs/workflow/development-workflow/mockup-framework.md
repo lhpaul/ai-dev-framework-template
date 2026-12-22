@@ -460,6 +460,9 @@ In an adopted repository leave out `--root`, `--home` and `--kind`. Show:
   unchanged, until the person removes that mark with
   `git update-index --no-skip-worktree` or
   `git update-index --no-assume-unchanged`;
+- each `WRITE_<n>_PROBLEM`: why that file cannot be written, such as a linked
+  path, another hard link or a file that Git ignores. The run would end as Not
+  completed until it is resolved;
 - what happens to the block, from `BLOCK_WRITE`: `yes`, it is written if the
   manifests still conform; `if_resolved`, it is written only if the approved
   viewer change resolves the pending differences; `no`, the pending differences
@@ -500,7 +503,7 @@ bash "$repo/scripts/development-workflow/design-adoption.sh" apply \
 
 `apply` writes nothing when the configuration, a manifest or a viewer file
 changed since the summary, when a file to be written has uncommitted changes or
-can no longer be written safely, or when the starter tree was approved and the
+cannot be written safely, or when the starter tree was approved and the
 design root is no longer empty. Otherwise it makes the
 approved change, compares again, writes the block when no pending difference
 remains, and runs the exit check: the opt-in check and the verify script's tree

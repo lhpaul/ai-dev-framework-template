@@ -1634,7 +1634,7 @@ is accepted.
 | `NOT_MOCKUP_UNUSED` (repeated) | `compare` | a `--not-mockup` folder that settled no question |
 | `TEMPLATE_VERSION`, `VIEWER_STATE`, `VIEWER_DETAIL`, `CHANGE_OFFER` | `compare` | the recorded version or `none`; the state and why; `none`, `install_viewer`, `update_viewer` or `starter_tree` |
 | `VIEWER_RESULT`, `VIEWER_RESULT_LABEL` | the viewer was decided | viewer result code and display label |
-| `BLOCK_WRITE`, `WRITE_COUNT`, `WRITE_<n>_FILE`, `WRITE_<n>_UNCOMMITTED`, `APPROVAL_TOKEN` | `compare` with every answer | `yes`, `if_resolved`, `no` or `existing`; the files, and whether each has uncommitted changes (also `true` when Git is told not to report them); the token when there is something to write |
+| `BLOCK_WRITE`, `WRITE_COUNT`, `WRITE_<n>_FILE`, `WRITE_<n>_UNCOMMITTED`, `WRITE_<n>_PROBLEM`, `APPROVAL_TOKEN` | `compare` with every answer | `yes`, `if_resolved`, `no` or `existing`; the files, and whether each has uncommitted changes (also `true` when Git is told not to report them); why a file cannot be written (absent when it can); the token when there is something to write |
 | `OPT_IN_CHECK`, `OPT_IN_CHECK_LABEL`, `TREE_CHECK`, `TREE_CHECK_LABEL`, `TREE_PROBLEM` | `apply`, exit check | both answers and what does not conform |
 | `CHANGED_FILE`, `LEFT_IN_PLACE` (repeated), `ORIGINALS_KEPT_IN` | `apply` | files changed; paths that could not be restored, and the folder whose `originals/` holds their originals under the same paths |
 | `REPORT_BEGIN` to `REPORT_END` | comparison | the Markdown report |

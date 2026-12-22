@@ -1440,6 +1440,29 @@ class Plan:
             os.path.lexists(self.repo.abs(name))
             and any(entry.endswith("/") and name.startswith(entry) for entry in changed))}
 
+    def write_problems(self):
+        """{file to write: why it cannot be written}, for the summary and again before writing."""
+        problems = {}
+        for name in self.writes:
+            block = path_block(self.repo, name) or link_block(self.repo, name)
+            if block:
+                problems[name] = block
+        rest = [name for name in self.writes if name not in problems]
+        if rest:
+            # Tracked files are not named here, whatever .gitignore says.
+            # It refuses literal pathspecs; "./" keeps a name from being read as magic.
+            code, out = run(["git", "--no-literal-pathspecs", "-C", self.repo.path,
+                             "check-ignore", "-z", "--stdin"], "git check-ignore",
+                            data=b"".join(b"./" + os.fsencode(name) + b"\0" for name in rest))
+            if code not in (0, 1):
+                raise CannotRun("git check-ignore could not run")
+            for entry in out.split(b"\0"):
+                if entry:
+                    name = os.fsdecode(entry)[2:]
+                    problems[name] = ("Git ignores %s, so it would be missing from the pull "
+                                      "request" % name)
+        return problems
+
     def token(self):
         """SHA-256 over what the person approves (P11)."""
         if not self.writes:
@@ -1751,10 +1774,9 @@ class Apply:
                           "assume-unchanged)" % ", ".join(unwatched))
         if changed:
             raise Changed("uncommitted changes in %s" % ", ".join(sorted(changed)))
-        for name in plan.writes:
-            block = path_block(plan.repo, name) or link_block(plan.repo, name)
-            if block:
-                raise Changed(block)
+        problems = plan.write_problems()
+        if problems:
+            raise Changed("; ".join(problems[name] for name in plan.writes if name in problems))
 
     def _compare(self):
         plan = self.plan
@@ -1915,6 +1937,7 @@ def cmd_compare(repo_path, options):
         plan = Plan(repo_path, options, facts, template)
         comparison = plan.comparison
         uncommitted = plan.uncommitted()
+        problems = plan.write_problems()
         token = plan.token()
         pairs = [
             ("DESIGN_ROOT", plan.root.rel), ("EMPTY", yes_no(plan.root.empty)),
@@ -1944,6 +1967,8 @@ def cmd_compare(repo_path, options):
             for number, name in enumerate(plan.writes, 1):
                 pairs += [("WRITE_%d_FILE" % number, name),
                           ("WRITE_%d_UNCOMMITTED" % number, yes_no(name in uncommitted))]
+                if name in problems:
+                    pairs.append(("WRITE_%d_PROBLEM" % number, problems[name]))
             if token:
                 pairs.append(("APPROVAL_TOKEN", token))
         exit_code = 0

@@ -394,6 +394,9 @@ BEFORE="$(snapshot "$REPO")"
 # shellcheck disable=SC2086
 approve $ANSWERS
 failed_run "a configuration with another hard link" "$CFG has another hard link"
+# shellcheck disable=SC2086
+adopt compare $ANSWERS
+check "the summary says so before the approval" shows "WRITE_1_PROBLEM=$CFG has another hard link"
 check "its other name is unchanged" test -z "$(grep '^design:' "$REPO.other")"
 new_repo hard-link-viewer tree
 cp "$OLD"/mockups/shared/viewer.* "$REPO/design/mockups/shared/"
@@ -404,6 +407,33 @@ adopt compare $ANSWERS
 expect "a viewer file with another hard link is not offered a change" 0 "VIEWER_STATE=own" \
   "CHANGE_OFFER=none" \
   "VIEWER_DETAIL=design/mockups/shared/viewer.css has another hard link, so a write would change that file too"
+
+# A file Git ignores would be missing from the pull request.
+new_repo ignored-target
+printf 'exports/\n' > "$REPO/.gitignore"
+commit_all "$REPO" ignore
+IGNORED="Git ignores design/mockups/example-app/exports/overview.svg, so it would be missing from the pull request"
+# shellcheck disable=SC2086
+adopt compare $ANSWERS $STARTER
+check "an ignored file of the starter tree is named in the summary" shows "_PROBLEM=$IGNORED"
+check "and only that file" test "$(grep -c '_PROBLEM=' <<<"$OUT")" = 1
+BEFORE="$(snapshot "$REPO")"
+# shellcheck disable=SC2086
+approve $ANSWERS $STARTER
+failed_run "a starter tree with an ignored file" "$IGNORED"
+new_repo ignored-odd-name
+printf 'exports/\n' > "$REPO/.gitignore"
+commit_all "$REPO" ignore
+# shellcheck disable=SC2086
+adopt compare --root ':ui [1]*' --type monorepo_apps --home product --kind design-intent $STARTER
+check "also under a root with pathspec characters" shows \
+  "_PROBLEM=Git ignores :ui [1]*/mockups/example-app/exports/overview.svg,"
+new_repo ignored-but-tracked tree
+printf '%s\n' "$CFG" > "$REPO/.gitignore"
+commit_all "$REPO" ignore
+# shellcheck disable=SC2086
+approve $ANSWERS
+expect "a tracked file that .gitignore names is written" 0 "ADOPTION_OUTCOME=adopted"
 
 # A sparse checkout leaves the committed tree out: nothing may replace it.
 new_repo sparse tree
