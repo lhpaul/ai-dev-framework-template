@@ -536,7 +536,8 @@ appearing in `git status`.
   For a reviewer dispatched read-only, the session that dispatches it makes the
   checkout, runs this section's commands, passes the checkout path and their
   outputs to the reviewer, and removes the checkout; the reviewer judges from
-  those and does not report Blocked for being unable to make it.
+  those and does not report Blocked for being unable to make it. An output it
+  needs and was not given is a check that could not run.
 - `SPEC` and `PLAN` are the item's documents inside `ROOT`; the reference check
   rejects a document outside its `--repo-root`.
 

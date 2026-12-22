@@ -165,7 +165,8 @@ has "$REVIEW read-only reviewer rule" \
   "$(section "$REVIEW" '### Reading the evidence')" \
   'For a reviewer dispatched read-only, the session that dispatches it makes the checkout' \
   "runs this section's commands" 'passes the checkout path and their outputs' \
-  'does not report Blocked for being unable to make it'
+  'does not report Blocked for being unable to make it' \
+  'An output it needs and was not given is a check that could not run.'
 
 # Every row of the plan review table.
 T='Plan review decision table'
