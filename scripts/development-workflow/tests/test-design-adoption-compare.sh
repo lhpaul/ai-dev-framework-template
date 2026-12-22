@@ -171,22 +171,34 @@ root_case sub 1 other_repository
 adopt compare --root sub --type single_app
 expect "compare rejects the same root" 1 "ROOT_CHECK=other_repository"
 
-# Names that differ only in letter case, where the file system does not tell.
+# Names that differ only in letter case. The index tells on every file system.
 new_repo letter-case tree
-if [ -e "$REPO/DESIGN" ]; then
-  root_case Design 1 ask_again
-  check "the name on disk is given" shows "design: use the same letter case"
-  root_case Design/new 1 ask_again
-  root_case design 0 accepted false
-  mv "$REPO/design/mockups/shared" "$REPO/design/mockups/moved"
-  mv "$REPO/design/mockups/moved" "$REPO/design/mockups/Shared"
-  # shellcheck disable=SC2086
-  read_only "a viewer folder in another letter case" compare $OPEN
-  check "its viewer is not offered a change" has "CHANGE_OFFER=none"
-  check "the reason is given" shows "has another name on disk, Shared"
+root_case Design 1 ask_again
+check "the tracked name is given" shows "which Git tracks as design: use exactly that spelling"
+root_case Design/new 1 ask_again
+root_case design 0 accepted false
+mv "$REPO/design" "$REPO/moved"
+root_case Design 1 ask_again
+check "also when the folder is not on disk" shows "which Git tracks as design"
+mv "$REPO/moved" "$REPO/design"
+git -C "$REPO" mv design/mockups/shared design/mockups/moved
+git -C "$REPO" mv design/mockups/moved design/mockups/Shared
+commit_all "$REPO" renamed
+# shellcheck disable=SC2086
+read_only "a viewer folder in another letter case" compare $OPEN
+check "its viewer is not offered a change" has "CHANGE_OFFER=none"
+check "the reason is given" shows "which Git tracks as design/mockups/Shared"
+mkdir "$REPO/Loose"
+if [ -e "$REPO/loose" ]; then
+  root_case loose 1 ask_again
+  check "the name on disk is given" shows "whose name on disk is Loose"
 else
-  skip "letter case of the design root (the file system tells the difference)"
+  skip "the letter case of an untracked folder (the file system tells the difference)"
 fi
+new_repo letter-case-adopted tree
+add_block "$REPO" Design
+adopt compare --type monorepo_apps
+check "in an adopted repository it is a pending difference" has "PENDING_COUNT=1"
 
 # Committed files that a sparse checkout leaves out are not absent.
 new_repo sparse tree

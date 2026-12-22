@@ -328,28 +328,13 @@ def read_file(path):
         os.close(fd)
 
 
-def other_case(top, relative):
-    """(path, name on disk) of the first part that exists only under another spelling.
+def composed(name):
+    return unicodedata.normalize("NFC", name)
 
-    A case-insensitive file system finds it, but Git and other systems do not.
-    """
-    current = top
-    parts = [] if relative == "." else relative.split("/")
-    for index, part in enumerate(parts):
-        if not os.path.lexists(os.path.join(current, part)):
-            return None
-        try:
-            names = os.listdir(current)
-        except OSError:
-            return None
-        # macOS can store a name decomposed; Git records it composed.
-        if part not in names and part not in [unicodedata.normalize("NFC", n) for n in names]:
-            def fold(name):
-                return unicodedata.normalize("NFC", name).casefold()
-            actual = [name for name in names if fold(name) == fold(part)]
-            return "/".join(parts[:index + 1]), actual[0] if actual else "another name"
-        current = os.path.join(current, part)
-    return None
+
+def folded(name):
+    """The same text for names that some file systems take as one."""
+    return composed(composed(name).casefold())
 
 
 class Repo:
@@ -371,10 +356,17 @@ class Repo:
         self.gitlinks = []
         self.unwatched = set()  # skip-worktree or assume-unchanged: git status is silent
         self.left_out = []      # tracked files a sparse checkout keeps off the disk
+        self.tracked = {}       # folded path: spellings in the index, folders included
+        folders = set()
         for entry in out.split(b"\0"):
             meta, _, name = entry.partition(b"\t")
             tag, _, meta = meta.partition(b" ")
             path = os.fsdecode(name)
+            above = path
+            while above and above not in folders:
+                folders.add(above)
+                self.tracked.setdefault(folded(above), set()).add(above)
+                above = posixpath.dirname(above)
             if meta.startswith(b"160000 "):
                 self.gitlinks.append(path)
             elif tag in (b"S", b"s") or tag.islower():
@@ -392,6 +384,35 @@ class Repo:
 
     def abs(self, relative):
         return os.path.normpath(os.path.join(self.path, relative))
+
+    def other_spelling(self, relative):
+        """Why this path is not spelled as in Git or on disk, or "".
+
+        A case-insensitive file system takes both spellings as one path, but Git
+        and other systems do not. The index also knows files that are not on disk.
+        """
+        parts = [] if relative == "." else relative.split("/")
+        folder = self.path
+        for index, part in enumerate(parts):
+            name = "/".join(parts[:index + 1])
+            spellings = self.tracked.get(folded(name), ())
+            if spellings and name not in spellings:
+                return "%s, which Git tracks as %s: use exactly that spelling" % (
+                    name, sorted(spellings)[0])
+            if folder and os.path.lexists(os.path.join(folder, part)):
+                try:
+                    names = os.listdir(folder)
+                except OSError:
+                    names = [part]
+                # macOS can store a name decomposed; Git records it composed.
+                if part not in names and part not in map(composed, names):
+                    actual = [entry for entry in names if folded(entry) == folded(part)]
+                    return "%s, whose name on disk is %s: use exactly that spelling" % (
+                        name, actual[0] if actual else "another one")
+                folder = os.path.join(folder, part)
+            else:
+                folder = ""
+        return ""
 
     def _under_submodule(self, path, top):
         if not inside(path, top):
@@ -452,8 +473,11 @@ class Root:
             roots.append(os.path.relpath(self.real, self.repo.real))
         for path in self.repo.left_out:
             for root in roots:
+                if self.repo.other_spelling(root):
+                    continue  # rejected by _classify, which names the right spelling
                 tops = [root] if root != "." else ["README.md", "tokens.json", "mockups"]
-                if any(inside(path, top) or inside(top, path) for top in tops):
+                if any(inside(folded(path), folded(top)) or inside(folded(top), folded(path))
+                       for top in tops):
                     raise CannotRun("%s is tracked but not in the working copy (sparse "
                                     "checkout); check out the whole design root, then run again"
                                     % path)
@@ -463,11 +487,10 @@ class Root:
             self.submodule = True
             self.unacceptable = self.problem = "a Git submodule, or a path inside one"
             return
-        spelled = other_case(self.repo.path, self.rel)
-        if spelled:
+        spelling = self.repo.other_spelling(self.rel)
+        if spelling:
             self.linked = ""
-            self.unacceptable = self.problem = (
-                "%s, whose name on disk is %s: use the same letter case" % spelled)
+            self.unacceptable = self.problem = spelling
             return
         linked = ""
         current = self.repo.path
@@ -1178,9 +1201,9 @@ def path_block(repo, relative):
     """Why a file at this path cannot be written safely, or "" (Viewer resolution, BR15)."""
     if repo.in_submodule(repo.abs(relative)):
         return "%s is in a Git submodule" % relative
-    spelled = other_case(repo.path, relative)
-    if spelled:
-        return "%s has another name on disk, %s" % spelled
+    spelling = repo.other_spelling(relative)
+    if spelling:
+        return spelling
     parts = relative.split("/")
     for index in range(1, len(parts)):
         name = "/".join(parts[:index])

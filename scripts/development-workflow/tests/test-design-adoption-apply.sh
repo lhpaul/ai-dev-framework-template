@@ -399,6 +399,27 @@ approve $ANSWERS $STARTER
 failed_run "a design root left out by a sparse checkout" "(sparse checkout)"
 check "sparse: no design folder was written" test ! -e "$REPO/design"
 
+# The same tree under a name in another letter case, left out or moved away.
+# other_case <name> <tracked root> <answer> <shell code>
+other_case() {
+  new_repo "other-case-$PASS-$FAIL"
+  write_scaffold "$REPO/$2" "0.10.0"
+  printf '{ "color": { "primary": "#000000" } }\n' > "$REPO/$2/tokens.json"
+  commit_all "$REPO" own-tokens
+  (cd "$REPO" && eval "$4")
+  BEFORE="$(snapshot "$REPO")"
+  # shellcheck disable=SC2086
+  approve --root "$3" --type monorepo_apps --home product --kind design-intent $STARTER
+  expect "$1 is asked again" 1 "ROOT_CHECK=ask_again"
+  check "$1: the tracked name is given" shows "which Git tracks as $2"
+  check "$1: nothing is written" test "$BEFORE" = "$(snapshot "$REPO")"
+}
+other_case "a left out Design with the answer design" Design design \
+  "git sparse-checkout set scripts docs"
+other_case "a left out design with the answer Design" design Design \
+  "git sparse-checkout set scripts docs"
+other_case "a moved design with the answer Design" design Design "mv design ../moved-design"
+
 # An edit made while the run checks its copy of the configuration.
 # race <name> <sed code for the module> <file> [args...]
 race() {
