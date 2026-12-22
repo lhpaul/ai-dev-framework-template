@@ -533,6 +533,10 @@ appearing in `git status`.
 - `ROOT` is a new detached checkout of the item's artifact repository at the
   commit BR2 names, made for this review in a new temporary directory (for
   example `git worktree add --detach <dir> <commit>`) and removed afterwards.
+  For a reviewer dispatched read-only, the session that dispatches it makes the
+  checkout, runs this section's commands, passes the checkout path and their
+  outputs to the reviewer, and removes the checkout; the reviewer judges from
+  those and does not report Blocked for being unable to make it.
 - `SPEC` and `PLAN` are the item's documents inside `ROOT`; the reference check
   rejects a document outside its `--repo-root`.
 

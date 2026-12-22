@@ -4,7 +4,8 @@
 # gate section with its tables, output line and reviewer rules; every plan
 # review and code review surface (Claude Code, Cursor, and the Codex/DSH
 # skills) and both review wrapper protocols carry the pointer paragraph;
-# Protocol 91 Step 7a carries the hosted-reviewer paragraph; and
+# Protocol 91 Step 7a carries the hosted-reviewer paragraph and the read-only
+# reviewer sentence; and
 # mockup-framework.md has its subsection.
 #
 # This is a doc-consistency check: it detects a surface that drops the gate,
@@ -159,6 +160,13 @@ has "$REVIEW reading of a check that cannot run" \
   '`section_missing`, `invalid_configuration`, `not_applicable` | Blocked' \
   '`invalid_configuration`, `not_opted_in` | Blocked'
 
+# A read-only reviewer gets the checkout and outputs from its dispatcher.
+has "$REVIEW read-only reviewer rule" \
+  "$(section "$REVIEW" '### Reading the evidence')" \
+  'For a reviewer dispatched read-only, the session that dispatches it makes the checkout' \
+  "runs this section's commands" 'passes the checkout path and their outputs' \
+  'does not report Blocked for being unable to make it'
+
 # Every row of the plan review table.
 T='Plan review decision table'
 row "$T" '| 1 | Not opted in' '| Nothing; no result line |'
@@ -223,6 +231,16 @@ esac
 has "$P91 hosted-reviewer paragraph in 'Reviewer dispatch map'" "$hosted" \
   '`coderabbit`' '`codex-github`' 'the agent conducting the session applies' \
   "\`REVIEW.md\` → \`$SECTION\`" "$OUTPUT_LINE" 'does not decide the gate' '`NEEDS REVISION`'
+
+# The cross-runner paragraph, dispatched read-only, does the same.
+cross_start='When a local-runtime reviewer does not match the driving runner'
+case "$dispatch" in
+  *"$cross_start"*) cross="$(paragraph "$P91" "$cross_start")" ;;
+  *) cross="" ;;
+esac
+has "$P91 cross-runner paragraph hands over the gate evidence" "$cross" \
+  'the parent also makes the detached checkout' "\`REVIEW.md\` → \`$SECTION\`" \
+  "runs that section's commands" 'puts the checkout path and their outputs in the prompt'
 
 has "$FRAMEWORK subsection '### UX/design gate'" \
   "$(section "$FRAMEWORK" '### UX/design gate')" \
