@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import argparse
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import fcntl
 from functools import cmp_to_key
 import hashlib
@@ -2197,6 +2197,35 @@ def summary(state, final=False):
     return result
 
 
+# updatedAt is Linear's clock and intentAt is ours; neither changes on a re-read.
+PROVIDER_CLOCK_SKEW = timedelta(seconds=60)
+
+
+def provider_evidence_level(evidence, entry):
+    """Classify owning proof as request-ids or read-only; None refuses it.
+
+    The official Linear MCP returns no request identifiers (#2267). Only a proof
+    that omits both is read-only; a partial, empty or repeated pair is malformed.
+    Read-only proof carries the issue's own updatedAt from the independent read:
+    after the journaled intent (within PROVIDER_CLOCK_SKEW), unless the caller declares that the current state
+    was not produced by this step (statusChange outside-session).
+    """
+    request_ids = ("mutationRequestId", "readRequestId")
+    if any(field in evidence for field in request_ids):
+        values = [evidence.get(field) for field in request_ids]
+        return "request-ids" if all(isinstance(v, str) and v for v in values) and values[0] != values[1] else None
+    outside = evidence.get("statusChange") == "outside-session"
+    if "statusChange" in evidence and not outside:
+        return None
+    try:
+        updated = timestamp(evidence.get("updatedAt"))
+        coherent = updated <= timestamp(evidence.get("observedAt"))
+        after_intent = outside or updated > timestamp(entry.get("intentAt")) - PROVIDER_CLOCK_SKEW
+    except Stop:
+        return None
+    return "read-only" if coherent and after_intent else None
+
+
 def provider(args):
     evidence = decode(Path(args.evidence).read_text())
     if not isinstance(evidence, dict):
@@ -2218,16 +2247,19 @@ def provider(args):
         fields = (("releaseVersion", "releaseMarker", "markerId") if args.phase == "release_stamp" else ("statusName", "statusId"))
         match = (evidence.get("releaseVersion") == expected_status and evidence.get("releaseMarker") == state["releasePair"]["projection"].get("linearMarker")
                  if args.phase == "release_stamp" else evidence.get("statusName") == issue["status"])
+        level = provider_evidence_level(evidence, entry)
         valid = (evidence.get("provider") == "linear" and evidence.get("issue") == issue["id"] and
                  evidence.get("repo") == issue["repo"] and match and
-                 all(isinstance(evidence.get(field), str) and evidence[field] for field in (fields[-1], "mutationRequestId", "readRequestId")) and
-                 evidence["mutationRequestId"] != evidence["readRequestId"] and
+                 isinstance(evidence.get(fields[-1]), str) and evidence[fields[-1]] and level and
                  newer(evidence.get("observedAt"), entry.get("intentAt"), state.get("recoveryStartedAt")))
         if not valid:
             entry["status"] = "uncertain"
             state["outcome"], state["reason"] = "Interrupted", "provider read-back unavailable or mismatched"
         else:
-            entry["providerEvidence"] = {k: evidence[k] for k in ("provider", "issue", "repo", *fields, "mutationRequestId", "readRequestId", "observedAt")}
+            proof_fields = (("mutationRequestId", "readRequestId") if level == "request-ids" else
+                            ("updatedAt", *(["statusChange"] if "statusChange" in evidence else [])))
+            entry["providerEvidence"] = {k: evidence[k] for k in ("provider", "issue", "repo", *fields, *proof_fields, "observedAt")}
+            entry["providerEvidence"]["evidenceLevel"] = level
             entry["providerEvidence"]["recoveryGeneration"] = state.get("recoveryGeneration", 0)
             entry["status"] = "completed"
             entry["verifiedAt"] = now()

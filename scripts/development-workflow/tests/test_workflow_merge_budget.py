@@ -5,6 +5,7 @@ covers: scripts/development-workflow/workflow-merge-budget.py
 covers: scripts/development-workflow/tests/fixtures/workflow-merge-budget.develop-baseline.py
 """
 import argparse
+from datetime import datetime, timedelta, timezone
 import hashlib
 import importlib.util
 import json
@@ -747,6 +748,67 @@ class Admission(unittest.TestCase):
         with self.assertRaises(budget.Stop):
             budget.provider(self.args)  # prior read timestamp cannot authorize a later recovery
 
+    def test_linear_read_only_proof_needs_issue_timestamp_or_declared_outside_change(self):
+        # The official Linear MCP returns no request identifiers (#2267).
+        issue = {'id':'ENG-12','provider':'linear','repo':'org/repo','status':'Merged','tracker':True,'close':False}
+        patcher = patch.object(budget,'inspect',return_value={'issues':[issue]})
+        patcher.start(); self.addCleanup(patcher.stop)
+        self.live['state'] = 'MERGED'
+        before_intent = (datetime.now(timezone.utc)-timedelta(hours=1)).isoformat()
+        self.begin()
+        self.args.phase,self.args.step,self.args.issue,self.args.status = 'tracker','tracker:ENG-12:pre','ENG-12','Merged'
+        self.args.evidence = str(self.owner/'2267-proof.json')
+        entry = lambda: budget.snapshot(self.args.session)['prs'][0]['steps'][self.args.step]
+        observed = lambda: datetime.now(timezone.utc).isoformat()
+        def record(**extra):
+            read = observed()
+            proof = {'provider':'linear','repo':'org/repo','issue':'ENG-12','statusName':'Merged',
+                     'statusId':'merged','updatedAt':read,'observedAt':read,**extra}
+            Path(self.args.evidence).write_text(json.dumps({k:v for k,v in proof.items() if v is not None}))
+            return budget.provider(self.args)
+        with self.assertRaisesRegex(budget.Stop,'no declared intent'):
+            record(statusChange='outside-session')
+        budget.before(self.args)
+        future = (datetime.now(timezone.utc)+timedelta(hours=1)).isoformat()
+        around_intent = lambda seconds: (datetime.fromisoformat(entry()['intentAt'])+timedelta(seconds=seconds)).isoformat()
+        for label,extra in {
+                'stale issue timestamp':{'updatedAt':before_intent},
+                'just beyond clock skew':{'updatedAt':around_intent(-60)},
+                'missing issue timestamp':{'updatedAt':None},
+                'empty issue timestamp':{'updatedAt':''},
+                'blank issue timestamp':{'updatedAt':'  '},
+                'timestamp without offset':{'updatedAt':'2026-12-01T10:00:00'},
+                'non-string timestamp':{'updatedAt':7},
+                'update later than its read':{'updatedAt':future},
+                'undeclared outside value':{'updatedAt':before_intent,'statusChange':'human'},
+                'non-string outside value':{'statusChange':False},
+                'outside without timestamp':{'updatedAt':None,'statusChange':'outside-session'},
+                'outside with stale read':{'updatedAt':before_intent,'observedAt':before_intent,'statusChange':'outside-session'},
+                'outside with other status':{'statusName':'Done','statusChange':'outside-session'},
+                'missing status id':{'statusId':None},
+                'mutation id only':{'mutationRequestId':'m'},
+                'read id only':{'readRequestId':'r'},
+                'empty ids':{'mutationRequestId':'','readRequestId':''},
+                'repeated id':{'mutationRequestId':'same','readRequestId':'same'}}.items():
+            with self.subTest(label):
+                with self.assertRaisesRegex(budget.Stop,'unavailable or mismatched'):
+                    record(**extra)
+                self.assertEqual(entry()['status'],'uncertain')
+                self.assertNotIn('providerEvidence',entry())
+        record(updatedAt=around_intent(-59))  # local clock ahead of Linear's
+        self.assertEqual(entry()['status'],'completed')
+        record()
+        self.assertEqual(entry()['providerEvidence']['evidenceLevel'],'read-only')
+        self.assertNotIn('statusChange',entry()['providerEvidence'])
+        self.assertNotIn('mutationRequestId',entry()['providerEvidence'])
+        record(updatedAt=before_intent,statusChange='outside-session')
+        self.assertEqual(entry()['providerEvidence']['evidenceLevel'],'read-only')
+        self.assertEqual(entry()['providerEvidence']['statusChange'],'outside-session')
+        self.assertEqual(entry()['providerEvidence']['updatedAt'],before_intent)
+        record(updatedAt=None,mutationRequestId='m',readRequestId='r')
+        self.assertEqual(entry()['providerEvidence']['evidenceLevel'],'request-ids')
+        self.assertEqual(entry()['providerEvidence']['readRequestId'],'r')
+
     def test_provider_proof_cannot_release_surviving_mutating_child(self):
         issue = {'id':'ENG-12','provider':'linear','repo':'org/repo','status':'Merged','tracker':True,'close':False}
         patcher = patch.object(budget,'inspect',return_value={'issues':[issue]})
@@ -1231,6 +1293,63 @@ class Composed(unittest.TestCase):
              'phases':['local_merge','base_push','merge_api','cleanup'],
              'policySkipped':['remote_delete','local_cleanup']} for n in (12,13)]}))
         return path
+
+    def test_actual_linear_batch_without_request_ids_completes(self):
+        """#2267: neither a bridged nor an externally moved issue strands the batch."""
+        (self.repo/'.ai-dev-workflow.yaml').write_text('issue_tracker:\n  provider: linear\n')
+        self.command(['git','checkout','-q','develop'])
+        heads = {}
+        for number in (12,13):
+            branch = 'feature/ENG-%s-item' % number
+            self.command(['git','checkout','-qb',branch,'develop'])
+            (self.repo/('eng-%s.txt' % number)).write_text('item\n')
+            self.command(['git','add','eng-%s.txt' % number]);self.command(['git','commit','-qm','item %s' % number])
+            heads[number] = self.command(['git','rev-parse','HEAD']).stdout.strip()
+            self.command(['git','push','-q','origin',branch])
+            self.command(['git','--git-dir',str(self.origin),'update-ref','refs/pull/%s/head' % number,heads[number]])
+            self.data['prs'][str(number)] = dict(self.data['prs']['12'],number=number,headRefName=branch,headRefOid=heads[number])
+        self.command(['git','checkout','-q','develop'])
+        self.data['missingGithubIssue'] = True;self.fixture.write_text(json.dumps(self.data))
+        path = self.root/'2267-batch.json'
+        path.write_text(json.dumps({'ownerRoot':str(self.repo),'prs':[
+            {'repo':'org/repo','pr':n,'head':heads[n],'base':'develop','root':str(self.repo),
+             'phases':['local_merge','base_push','merge_api','cleanup'],
+             'policySkipped':['remote_delete','local_cleanup']} for n in (12,13)]}))
+        session = json.loads(self.helper('begin','--input',path).stdout)['session']
+        def merge(number):
+            self.command(['bash',str(self.scripts/'batch-merge.sh'),'--merge-session',session,
+                          'merge','--pr',str(number),'--expected-head-sha',heads[number]],self.env)
+        def cleanup(number):
+            return subprocess.run(['bash',str(self.scripts/'post-merge-cleanup.sh'),'--merge-session',session,
+                '--repo-root',str(self.repo),'--base','develop','--pr',str(number),'feature/ENG-%s-item' % number],
+                cwd=self.repo,env=self.env,text=True,capture_output=True)
+        def linear(command,number,*extra):
+            issue = 'ENG-%s' % number
+            return self.helper(command,'--session',session,'--repo','org/repo','--pr',number,'--phase','tracker',
+                               '--step','tracker:%s:pre' % issue,'--issue',issue,'--status','Merged',*extra)
+        def record(number,updated,**extra):
+            proof = self.root/'2267-proof.json'  # exactly what the Linear MCP read returns, plus the caller's facts
+            proof.write_text(json.dumps(dict(provider='linear',repo='org/repo',issue='ENG-%s' % number,
+                statusName='Merged',statusId='merged',updatedAt=updated,observedAt=budget.now(),**extra)))
+            linear('record-provider-result',number,'--evidence',proof)
+        merge(12)
+        self.assertNotEqual(cleanup(12).returncode,0)  # hands the Linear mutation to the caller
+        mutated = budget.now()  # before recovery starts, as in an already stranded session
+        self.helper('resume','--session',session,success=False)
+        record(12,mutated)
+        self.assertEqual(json.loads(self.helper('resume','--session',session).stdout)['outcome'],'Admitted')
+        finished = cleanup(12);self.assertEqual(finished.returncode,0,finished.stdout+finished.stderr)
+        merge(13)
+        moved = budget.now()  # a human or Linear automation moves the issue before any journaled intent
+        linear('before-step',13)
+        record(13,moved,statusChange='outside-session')
+        finished = cleanup(13);self.assertEqual(finished.returncode,0,finished.stdout+finished.stderr)
+        self.assertNotIn('TRACKER_ACTION_REQUIRED=',finished.stdout)
+        report = json.loads(self.helper('report','--session',session).stdout)
+        self.assertEqual(report['outcome'],'Completed',report)
+        self.assertEqual([p['steps']['tracker:ENG-%s:pre' % p['pr']]['providerEvidence']['evidenceLevel'] for p in report['prs']],
+                         ['read-only','read-only'])
+        self.assertEqual(json.loads(self.fixture.read_text())['events'].count(['pr','merge']),2)
 
     def test_actual_full_batch_refuses_affordable_prefix_and_no_fallback(self):
         self.data['quota']['remaining'] = 1150  # single125+reserve fits; whole195+reserve does not
@@ -3216,6 +3335,15 @@ class ReleasePair(unittest.TestCase):
         state=json.loads(Path(self.session).read_text())
         self.assertEqual(state['prs'][1]['steps']['release_stamp:ENG-12']['status'],'completed')
         self.assertNotEqual(state['outcome'],'Completed')
+        for field in ('mutationRequestId','readRequestId'):
+            evidence.pop(field)
+        argv=('record-provider-result','--session',self.session,'--repo','org/repo','--pr',13,
+            '--phase','release_stamp','--step','release_stamp:ENG-12','--issue','ENG-12','--evidence',proof)
+        for updated,accepted in (('2026-01-01T00:00:00+00:00',False),(budget.now(),True)):
+            evidence.update(updatedAt=updated,observedAt=budget.now());proof.write_text(json.dumps(evidence))
+            self.assertEqual(self.helper(*argv,success=accepted).returncode==0,accepted)
+        stamped=json.loads(Path(self.session).read_text())['prs'][1]['steps']['release_stamp:ENG-12']
+        self.assertEqual((stamped['status'],stamped['providerEvidence']['evidenceLevel']),('completed','read-only'))
         self.reload();self.assertNotIn(['issue','close'],self.data['events'])
 
     def test_release_pair_component_linked_checkout_keeps_hub_tracker_ownership(self):
