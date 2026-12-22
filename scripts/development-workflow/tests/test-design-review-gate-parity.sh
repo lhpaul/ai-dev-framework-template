@@ -137,7 +137,9 @@ row() {
 has "$REVIEW section '$SECTION'" "$(section "$REVIEW" "## $SECTION")" \
   'workflow_design_opt_in' 'design-reference-check.sh' 'mockup-manifest-verify.sh' \
   'new detached checkout' 'CHECKED_HEAD' 'CHECKED_CLEAN=true' \
-  'BR1' 'BR2:' 'BR3' 'BR4:' 'BR5:' 'BR6:' 'BR7:' 'BR8:' 'BR9:' 'BR10:' 'BR11:' 'BR12'
+  '**The repository is opted in** (BR1)' '**The change touches the interface** (BR3)' \
+  '**Automated reviewers** (BR12)' \
+  'BR2:' 'BR4:' 'BR5:' 'BR6:' 'BR7:' 'BR8:' 'BR9:' 'BR10:' 'BR11:'
 has "$REVIEW Plan Review Checklist link to the gate" \
   "$(section "$REVIEW" '## Plan Review Checklist')" "$CHECKLIST_LINK"
 code_intro="$(section "$REVIEW" '## Code Review Checklist' | awk '!done && /^### / { done = 1 } !done { print }')"
@@ -169,6 +171,30 @@ has "$REVIEW read-only reviewer rule" \
   'An output it needs and was not given is a check that could not run.' \
   "with the item's tracker type for a plan review" \
   'for a read-only reviewer still passes that answer on, and the reviewer writes no gate line'
+
+# Every answer of the reference check and of the tree verification.
+T='Reading the evidence'
+row "$T" '| `resolved`, `no_screens` | The document was read |'
+row "$T" '| `broken` | Blocked, one finding per `DECLARATION_<n>` that does not resolve |'
+row "$T" '| `section_missing`, `invalid_configuration`, `not_applicable` | Blocked |'
+row "$T" '| `undeclared_reference`, `mapping_incomplete` | Ordinary blocking finding per `ACTION` line (BR11) |'
+row "$T" '| `conforms`, `no_mockups_found` | Passes |'
+row "$T" '| `does_not_conform` | BR9 finding that names each `MANIFEST_<n>_PROBLEM` and each `UNREADABLE_FOLDER` |'
+row "$T" '| `invalid_configuration`, `not_opted_in` | Blocked |'
+
+# Every row of the path table and the mockup-only conditions (BR10, D10).
+T="The item's path and documents"
+row "$T" '| `feature/<id>-<slug>-mockups` (or `feat/`) that meets every mockup-only condition below | Mockup-only pull request (BR10) | None |'
+row "$T" '| Any other `feature/*` or `feat/*` | Feature | Spec and plan |'
+row "$T" '| `refactor/*` | Refactor | Plan |'
+row "$T" '| `fix/*`, `hotfix/*` | Fast Track, hotfix | None |'
+row "$T" '| Anything else | Other | None |'
+has "$REVIEW mockup-only conditions and missing documents" "$(section "$REVIEW" "### $T")" \
+  'the first match decides' 'the branch name ends in `-mockups` and `<id>` is its item' \
+  '`DESIGN_HOME` is `product`' 'changes at least one design tree file and otherwise only `changelog.d/` fragments' \
+  'item `<id>` has no spec or plan of its own' 'when that listing cannot be made, this condition fails' \
+  'type cannot be read, expects a spec and a plan' \
+  'never treated as Fast Track because that document cannot be found'
 
 # Every row of the plan review table.
 T='Plan review decision table'
@@ -243,7 +269,9 @@ esac
 has "$P91 cross-runner paragraph hands over the gate evidence" "$cross" \
   'the parent also makes the detached checkout' "\`REVIEW.md\` → \`$SECTION\`" \
   "runs that section's commands" 'puts the checkout path and their outputs in the prompt' \
-  '`DESIGN_OPT_IN=not_opted_in` answer included' "the item's tracker type for a plan review"
+  "the item's tracker type for a plan review" \
+  'answers `DESIGN_OPT_IN=not_opted_in`, it passes that answer alone' \
+  'made where the reviewer can read it' 'use what it was given and not to make its own'
 
 has "$FRAMEWORK subsection '### UX/design gate'" \
   "$(section "$FRAMEWORK" '### UX/design gate')" \

@@ -485,7 +485,7 @@ Typical `important` issues:
 In a repository opted in to the [HTML Mockup Framework](docs/workflow/development-workflow/mockup-framework.md),
 a spec declares the screens and states its item affects and the plan maps each
 one to the code that builds it. This gate checks that at plan review and code
-review. In a repository that is not opted in it does nothing: no check runs, no
+review. In a repository that is not opted in it does nothing: no design check runs, no
 gate line is written and no finding, label or severity rule of this section
 applies.
 
@@ -591,8 +591,9 @@ the two tables do not list; any `DESIGN_OPT_IN` other than `opted_in`,
 `not_opted_in` or `invalid`; and any output without its answer key
 (`DESIGN_OPT_IN`, `DESIGN_REFERENCES` or `TREE_RESULT`).
 
-To judge BR8, list a manifest's ids with
-`mockup-manifest-verify.sh inventory <manifest>`.
+To judge BR8, list the ids of each manifest inside `ROOT` (`MANIFEST_<n>_PATH`
+from the tree verification is relative to it) with
+`bash "$TOOL_ROOT/scripts/development-workflow/mockup-manifest-verify.sh" inventory "$ROOT/<path>" --repo-root "$ROOT"`.
 `INVENTORY_RESULT=cannot_check` means that manifest does not conform, which is
 already the BR9 finding; never read it as a manifest that lacks the state. A run
 that exits 2 or prints no `INVENTORY_RESULT` is a check that could not run.
@@ -748,8 +749,8 @@ The gate result is the first that applies.
 In an opted-in repository every internal plan review and code review writes one
 line, `UX/design gate: <result>`, with `<result>` one of `Passed`, `Findings`,
 `Blocked` or `No UI change`, and lists the gate's findings with the rest of the
-review. Each finding names the screen and state, or the document, shared change
-or manifest problem when that is what failed, then what is wrong and the action
+review. Each finding names the screen and state, or the document, shared change,
+manifest problem or check when that is what failed, then what is wrong and the action
 needed. No result is stored: each review evaluates the gate again at the commit
 it reviews.
 
