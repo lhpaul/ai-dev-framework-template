@@ -285,17 +285,22 @@ Each decision is stated here once; other sections refer to it by label.
   4. Write the viewer files or the starter tree. Check again the manifests that
      conformed before; if one no longer does, restore the viewer
      (`restored`) and continue without it.
-  5. Repeat the comparison. If a pending difference remains, the outcome is
-     Pending differences and step 6 is skipped; a viewer change stays. After a
-     starter tree, it is the first failure below instead.
+  5. Repeat the comparison. If a pending difference remains, skip step 6 and
+     go on to step 7; a viewer change stays. After a starter tree, it is the
+     first failure below instead.
   6. With no block, build the configuration in the private folder by appending
      the block as setup does, run the opt-in check on that copy, then write it
      in place so the file keeps its mode. `root` is written only when it is not
      `design/`. With no configuration file, create one with
      `schema_version: 2` and the block.
-  7. Exit check, whenever the repository has a block: the opt-in check reports the expected root, home and kind, and
-     `mockup-manifest-verify.sh tree` answers Conforms or No mockups found
-     (Conforms after a starter tree).
+  7. Exit check, whenever the repository has a block, also when a pending
+     difference remains (BR13): the opt-in check reports the expected root, home
+     and kind, and `mockup-manifest-verify.sh tree` answers Conforms or No
+     mockups found (Conforms after a starter tree). Both answers are printed.
+  8. Decide the outcome, only now: a failure below first (row 7), then row 8
+     for a pending difference or a tree that does not conform, then rows 9 and
+     10. So an exit check that cannot run is Not completed even when a pending
+     difference remains (BR14).
 
   Outcomes after a failure:
 
@@ -523,7 +528,9 @@ AC27 with a termination signal sent while a replaced verify script waits; AC28
 with a verify script whose `tree` answer does not conform.
 
 **Coverage intent**: one case per row of the P6 table on each side it applies
-to, per outcome row, per viewer row and per P11 failure. That is enough because
+to, per outcome row, per viewer row and per P11 failure, and
+an adopted repository with a pending difference whose exit check answers, and
+whose exit check cannot run. That is enough because
 each is a separate branch with its own result. The cases are indicative and may
 be merged when one repository exercises several. Report tests assert the
 grouping itself: two manifests that break the same rule give two manifest
