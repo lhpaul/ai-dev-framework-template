@@ -525,6 +525,7 @@ RC=0
 wait "$STOP_PID" || RC=$?
 OUT="$(cat "$WORK/stopped.out")"
 failed_run "stopped while the template is read" "the run was stopped"
+check "stopped while the template is read: exit 1" test "$RC" = 1
 check "stopped while the template is read: no temporary folder is left" \
   test "$LEFT_BEFORE" = "$(ls -A "$TMPDIR")"
 

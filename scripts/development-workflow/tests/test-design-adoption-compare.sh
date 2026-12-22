@@ -657,6 +657,15 @@ write_scaffold "$REPO/design" "0.9.0"
 viewer_case "but the viewer needs only its own files" earlier update_viewer refused
 TEMPLATE="$GOOD_TEMPLATE"
 
+# An unexpected error is a run that ended, never a silent caller error.
+new_repo unexpected tree
+edit 's/^def build_report(comparison):$/def build_report(comparison):\
+    raise KeyError("planted")/' "$REPO/scripts/development-workflow/design-adoption.py"
+# shellcheck disable=SC2086
+read_only "an unexpected error" compare $OPEN
+expect "an unexpected error ends as Not completed" 2 "ADOPTION_OUTCOME=not_completed" \
+  "CAUSE=an unexpected KeyError stopped the run"
+
 # ── Labels (Outcome coverage) ───────────────────────────────────────────────
 
 OUT="$(python3 -I -B - "$BASE/scripts/development-workflow/design-adoption.py" \

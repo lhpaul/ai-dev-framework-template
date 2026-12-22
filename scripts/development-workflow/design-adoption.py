@@ -1880,10 +1880,15 @@ def main(argv):
             pairs = [("ADOPTION_OUTCOME", "not_completed"),
                      ("ADOPTION_LABEL", OUTCOMES["not_completed"])] + pairs
         emit(pairs)
-        return 2
-    except Exception as exc:
+        return 2 if isinstance(exc, CannotRun) else 1
+    except Exception as exc:  # reported as a run that ended, not as a caller error
         sys.stderr.write("design-adoption: unexpected %s: %s\n" % (
             type(exc).__name__, escape(str(exc))))
+        pairs = [("CAUSE", "an unexpected %s stopped the run" % type(exc).__name__)]
+        if argv[0] in ("compare", "apply"):
+            pairs = [("ADOPTION_OUTCOME", "not_completed"),
+                     ("ADOPTION_LABEL", OUTCOMES["not_completed"])] + pairs
+        emit(pairs)
         return 2
 
 

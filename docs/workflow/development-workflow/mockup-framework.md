@@ -316,6 +316,8 @@ The helper `scripts/development-workflow/design-adoption.sh` does every check
 and every write. Show its report and labels; do not judge a difference by hand
 and do not write a file for it. When it exits 2 with nothing on standard
 output, the call itself is wrong: read the error, correct the call and repeat it.
+When it exits 2 with a `CAUSE`, a check could not run: the outcome is Not
+completed, also when `check-root` printed it.
 Show home, kind, repository types, outcomes and
 viewer states by their display labels.
 
@@ -351,8 +353,9 @@ fi
 
    <!-- workflow-shell-contract: bash-zsh -->
    ```bash
-   bash scripts/development-workflow/design-adoption.sh check-root \
-     --repo-root "$(git rev-parse --show-toplevel)" --root "<answer>"
+   repo="$(git rev-parse --show-toplevel)"
+   bash "$repo/scripts/development-workflow/design-adoption.sh" check-root \
+     --repo-root "$repo" --root "<answer>"
    ```
 
    `ROOT_CHECK=accepted`: use it. `ask_again`: say the `ROOT_DETAIL` and ask
@@ -369,12 +372,17 @@ An answer outside the offered options is asked again.
 
 <!-- workflow-shell-contract: bash-zsh -->
 ```bash
-bash scripts/development-workflow/design-adoption.sh compare \
-  --repo-root "$(git rev-parse --show-toplevel)" \
+repo="$(git rev-parse --show-toplevel)"
+bash "$repo/scripts/development-workflow/design-adoption.sh" compare \
+  --repo-root "$repo" \
   --root "<design root>" --type "<monorepo_apps, single_app or knowledge_repo>"
 ```
 
-In an adopted repository leave `--root` out: the block gives it.
+In an adopted repository leave `--root` out: the block gives it. When the team
+syncs from a fork, a mirror or a local clone of the template, add
+`--template-source "<URL or path>"` here and to every later `compare` and
+`apply`; the default is the repository in `template.repository`, or the public
+template.
 
 1. Show the text between `REPORT_BEGIN` and `REPORT_END` as it is. It lists
    every difference with where it is, what was found, what was expected and how
@@ -434,8 +442,9 @@ person accepted the change, and `--product` and `--apps` with a starter tree:
 
 <!-- workflow-shell-contract: bash-zsh -->
 ```bash
-bash scripts/development-workflow/design-adoption.sh compare \
-  --repo-root "$(git rev-parse --show-toplevel)" \
+repo="$(git rev-parse --show-toplevel)"
+bash "$repo/scripts/development-workflow/design-adoption.sh" compare \
+  --repo-root "$repo" \
   --root "<design root>" --type "<type>" \
   --home "<knowledge or product>" --kind "<design-intent or reproduction>"
 ```
@@ -463,8 +472,9 @@ and show the summary again; only the last summary can be approved.
 - Design root: ask about the new root's pages and offer the change that applies
   to it. Earlier answers about pages and the change no longer count.
 - Repository type, home or kind: an accepted starter tree follows the new
-  answer. When the home stops being Knowledge repository, ask the repository
-  type again.
+  answer. Ask for a product or app name it now needs, and leave `--apps` out when
+  the type becomes Single app. When the home stops being Knowledge repository,
+  ask the repository type again.
 - The place of the tree: when it becomes another repository, step 4.2 applies.
 - In an adopted repository the root, home and kind are not corrected here.
   Changing them is a human edit of the block.
@@ -476,29 +486,39 @@ and its `APPROVAL_TOKEN`:
 
 <!-- workflow-shell-contract: bash-zsh -->
 ```bash
-bash scripts/development-workflow/design-adoption.sh apply \
-  --repo-root "$(git rev-parse --show-toplevel)" \
+repo="$(git rev-parse --show-toplevel)"
+bash "$repo/scripts/development-workflow/design-adoption.sh" apply \
+  --repo-root "$repo" \
   --root "<design root>" --type "<type>" \
   --home "<knowledge or product>" --kind "<design-intent or reproduction>" \
   --approved "<APPROVAL_TOKEN>"
 ```
 
-`apply` writes nothing when something changed since the summary. It makes the
+`apply` writes nothing when the configuration, a manifest or a viewer file
+changed since the summary, or when a file to be written has uncommitted changes
+or can no longer be written safely. Otherwise it makes the
 approved change, compares again, writes the block when no pending difference
 remains, and runs the exit check: the opt-in check and the verify script's tree
 check. When it fails or is stopped it restores what it wrote.
 
 ### When the person stops
 
-- Before the approval, with no block: the outcome is Declined and nothing is
-  written. Leaving only the question about pages open is not declining.
+- Before the summary is settled (approved, or shown with nothing to write), with
+  no block: the outcome is Declined and nothing is written. Leaving only the
+  question about pages open is not declining.
 - Before the approval, with a valid block: the stop only refuses the change.
   Run `compare`, then step 7 without `--accept-change`, passing `--type unknown`
   when the type was not confirmed; the checks decide the outcome.
+- After a summary with nothing to write: there is nothing to refuse. Finish the
+  remaining checks; they decide the outcome.
 - After the approval and before `apply` starts: do not run it. The outcome is
-  Not completed.
+  Not completed. When the approved summary had a viewer change or the starter
+  tree, the viewer result is Not changed (restored), whatever `compare` printed.
 - While `apply` runs: stop the command with an interrupt and let it finish
   restoring. The outcome is Not completed.
+- When the session is cut off and nothing can be restored, the changes stay
+  uncommitted in the working copy. The next run judges the repository as it
+  finds it.
 
 ### Outcome resolution
 
