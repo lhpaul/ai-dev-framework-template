@@ -301,7 +301,7 @@ applies to every declaration.
 | 6 | The route does not resolve (BR4), the step does not say which of several applications it means (BR5), the instructions the state needs or its visible sign are missing (BR6), or the step leaves out a part the declaration says changes (BR8) | Stopped | Complete the runbook step or the manifest's route |
 | 7 | The mockup state is not reached (#2213 BR6) | Stopped | Fix the mockup or make it available |
 | 8 | The application is not running or not reachable, or the run lacks something the step names, such as a signed-in session or test data | Skipped | Supply what the reason names |
-| 9 | The application answers that the route does not exist, including with a "not found" page of its own | Stopped | Correct the route, or build the missing page |
+| 9 | The application answers that the route does not exist, including with a "not found" page of its own, unless that page is the declared screen | Stopped | Correct the route, or build the missing page |
 | 10 | The page opens with any other application error, or the step is followed and its visible sign does not appear | Finding | Fix the implementation |
 | 11 | The check cannot complete, for example a capture or a page reading fails | Stopped | Fix the named cause and run again |
 | 12 | At least one token finding (BR9) or one marked text or control missing (BR11) | Finding | Fix the implementation, or the design through its own path |
@@ -324,8 +324,9 @@ evaluated in order; the first match decides.
 | 3 | Any Skipped, or any reason #2213 already has for Skipped | Skipped, naming each declaration not compared |
 | 4 | Anything else: every result is Conforms or Not applicable, and the by-eye comparison and today's checks find nothing | Approved |
 
-When a declared state is not reached in the implementation, the conformance
-result gives the cause and takes the place of #2213's "cannot be brought to the
+A Not applicable result leaves every reason of #2213 unchanged. For any other
+result, when a declared state is not reached in the implementation, the
+conformance result gives the cause and takes the place of #2213's "cannot be brought to the
 declared state": only result row 10 counts as that reason. A state not reached
 because the run lacked a session or data is therefore Skipped, not Needs
 Revision.
@@ -337,11 +338,13 @@ change in these ways, and Protocol 04 and Protocol 91 are updated to match:
 - A value outside the tokens, or a missing marked text or control, is Needs
   Revision and FAIL. Other small visual differences stay observations.
 - A route the application does not have, or a runbook step that does not say
-  how to reach the state, is Blocked and BLOCKED, instead of Needs Revision and
-  FAIL.
+  how to reach the state, is Blocked and BLOCKED, instead of Needs Revision,
+  FAIL or, when the application is not running, Skipped.
 - Blocked and BLOCKED also cover those cases and a check that cannot complete,
   not only a design that could not be read or opened.
-- A state the run could not reach for lack of a session or data is Skipped.
+- A state the run could not reach for lack of a session or data is Skipped, and
+  a smoke run with such a step is not PASSED: it stops at its prerequisites, as
+  it does today when the application cannot be started.
 - A review that compared only some of the declarations is never Approved.
 
 | Result | Smoke step (#2213) | UX/design gate at code review (#2212) |
@@ -349,7 +352,7 @@ change in these ways, and Protocol 04 and Protocol 91 are updated to match:
 | Conforms | Decided by eye, as today | Nothing to add |
 | Finding | FAIL, with expected versus actual | A blocking finding; gate result Findings |
 | Stopped | BLOCKED | A Blocked finding; gate result Blocked |
-| Skipped | Result row 8: a prerequisite is missing, so the step stops there and records neither PASS nor FAIL. Result row 5: a person who can open both pages decides by eye, and the step says the check was skipped and why | Nothing to add; never read as a pass |
+| Skipped | Result row 8: a prerequisite is missing, so the step stops there and records neither PASS nor FAIL. The run is not PASSED: it is reported as stopped at its prerequisites, naming what is missing, and is repeated once that is supplied; a FAIL or BLOCKED in another step still decides the verdict. Result row 5: a person who can open both pages decides by eye, and the step says the check was skipped and why | Nothing to add; never read as a pass |
 | Not applicable | Decided by eye, as today | Nothing to add |
 
 The UX/design gate only reads the result the design review recorded for the
@@ -489,7 +492,7 @@ with marks, and a small web page that stands in for the implementation.
   Approved.
 - [ ] AC16: The smoke rules state that Finding is FAIL and Stopped is BLOCKED,
   that a missing application, session or test data stops the step with neither
-  PASS nor FAIL, and that otherwise Skipped and Not applicable leave the step to
+  PASS nor FAIL and keeps the run from being PASSED, and that otherwise Skipped and Not applicable leave the step to
   the by-eye result and are named in its details.
 - [ ] AC17: The UX/design gate rules state that a Finding recorded for the
   commits of BR3 is a blocking finding and a Stopped is Blocked, and that a
