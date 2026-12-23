@@ -5291,19 +5291,19 @@ workflow_is_plan_document_path() {
 # a command's own 124 or death by signal, 127 when it cannot start.
 #
 # Timeout cleanup (#2359) signals single pids, never the process group, which
-# also holds the prelude, and only pids proven to descend from the command. It
-# freezes the command, then its children, and so on until a process listing
-# shows nothing new: a frozen parent can neither fork nor reap, so a listed
-# child's pid cannot be reused before it is killed. A descendant whose own
-# parent already exited is recognized by a random id that the command gets in
-# its environment and every descendant inherits. No frozen parent holds such an
-# orphan's pid, so it is killed only after a later listing shows the id on the
-# frozen process, which can no longer exit; otherwise it is resumed and left
-# alone. An orphan is missed when it cleared its environment or when ps hides it
-# (macOS system binaries).
-# Without a usable `ps`, only the command itself is killed. The cleanup is
-# bounded to about 3 seconds. SIGTERM or SIGINT during it still kills everything
-# already identified, if the supervisor's grace period leaves time.
+# also holds the prelude, and kills only pids proven to descend from the
+# command. Each process listing shows the whole tree, which is frozen at once;
+# listings repeat until one shows nothing new. A child of a process that was
+# already frozen is safe to kill: that parent can neither fork nor reap, so the
+# pid cannot be reused. Any other descendant is killed only after a later
+# listing shows it again while frozen, when it can no longer exit; otherwise it
+# is resumed and left alone. A descendant whose own parent already exited is
+# recognized by a random id that the command gets in its environment and every
+# descendant inherits. It is missed when it cleared its environment or when ps
+# hides it (macOS system binaries). The cleanup is bounded to about 4 seconds:
+# with a `ps` that is unusable or too slow for two listings in 3 seconds, only
+# what was proven by then is killed. SIGTERM or SIGINT during the cleanup still
+# kills that, if the supervisor's grace period leaves time.
 workflow_expected_risk_call() {
   local stdin_file="" deadline out src status
   if [ "${1:-}" = "--stdin-file" ]; then
@@ -5350,36 +5350,46 @@ def processes(mark, timeout):
     return rows
 
 
-def freeze_tree(tree, orphans, mark):
-    # tree: pids that are safe to kill. orphans: pids seen with the mark whose
-    # identity still has to be confirmed while they are frozen.
-    limit = time.monotonic() + 2
+def freeze_tree(tree, unproven, mark):
+    # tree: pids that are safe to kill. unproven: frozen pids that a later
+    # listing still has to show again.
+    limit = time.monotonic() + 3
     while time.monotonic() < limit:
         # Every pass repeats the freeze, in case something sent a SIGCONT.
-        for pid in tree + orphans:
+        for pid in tree + unproven:
             send(pid, signal.SIGSTOP)
+        frozen = set(tree + unproven)
         rows = processes(mark, max(0.1, limit - time.monotonic()))
         if not rows:
             break
-        for pid in list(orphans):
-            if rows.get(pid, (0, False))[1]:
-                tree.append(pid)
-            else:  # It exited, and its pid may already belong to someone else.
+        found = True
+        while found:
+            found = [pid for pid, (ppid, marked) in rows.items() if pid not in tree
+                     and (ppid in tree and ppid in frozen or marked and pid in unproven)]
+            tree += found
+        for pid in unproven:
+            if pid not in tree:  # It exited: the pid may be someone else's now.
                 send(pid, signal.SIGCONT)
-            orphans.remove(pid)
-        children = [pid for pid, (ppid, _) in rows.items() if ppid in tree and pid not in tree]
-        tree += children
-        orphans += [pid for pid, (_, marked) in rows.items() if marked and pid not in tree]
-        if not children and not orphans:
+        unproven.clear()
+        found = True
+        while found:
+            found = [pid for pid, (ppid, marked) in rows.items()
+                     if pid not in tree and pid not in unproven
+                     and (marked or ppid in tree or ppid in unproven)]
+            unproven += found
+        # Now, not after the next check of the limit.
+        for pid in tree + unproven:
+            send(pid, signal.SIGSTOP)
+        if not unproven and frozen.issuperset(tree):
             break
 
 
 def stop_tree(root, mark):
-    tree, orphans = [root], []
+    tree, unproven = [root], []
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda signum, _frame: sys.exit(128 + signum))
     try:
-        freeze_tree(tree, orphans, mark)
+        freeze_tree(tree, unproven, mark)
     finally:
         try:
             for sig in (signal.SIGTERM, signal.SIGINT):
@@ -5388,7 +5398,7 @@ def stop_tree(root, mark):
             # Children before parents: each parent still holds its child's pid.
             for pid in reversed(tree):
                 send(pid, signal.SIGKILL)
-            for pid in orphans:  # Never confirmed: do not leave it frozen.
+            for pid in unproven:  # Never confirmed: do not leave it frozen.
                 send(pid, signal.SIGCONT)
     return tree[1:]
 
