@@ -203,7 +203,7 @@ A clean outcome here is only this reviewer's outcome. The whole loop is clean on
 - [ ] **AC20**: Automated tests cover every other criterion except AC19, and the implementation pull request adds a changelog fragment.
 - [ ] **AC21**: After a clean result that depends on valid deferrals, and with every other gate passing, readiness labels are applied and the completion self-check and the delegated merge gate accept the local AI reviewer's verdict.
 - [ ] **AC22**: A "needs fixes" verdict with no listed finding, or whose list does not match its count, stays "needs fixes" whatever deferrals exist.
-- [ ] **AC23**: After a deferral is removed, the next loop run on the same head reports "needs fixes" and the guard turns red, unless another valid deferral covers the finding.
+- [ ] **AC23**: After a deferral is removed, and if no other review evidence changed (BR25), the next loop run on the same head reports "needs fixes" and the guard turns red, unless another valid deferral covers the finding.
 - [ ] **AC24**: With two valid deferrals for the same finding and head, the summary shows the newest one.
 - [ ] **AC25**: A deferred finding does not count toward the small-findings stop.
 - [ ] **AC26**: A fully deferred verdict leaves the pull request's risk level, pending human checkpoints and merge authority unchanged.
