@@ -132,7 +132,7 @@ stays `needs_fixes`, as today.
 | `needs_fixes`, `finding_deferrals` not empty | Yes | Only those in `finding_deferrals`. The other findings follow today's rules, including the small-findings stop |
 | `clean`, neither key present nor that reason | No | None |
 | `needs_fixes`, no `finding_deferrals` | No | None |
-| Any other combination, such as `finding_deferral` without items | Unreadable, never independent | None |
+| Any other `clean` or `needs_fixes` record, such as `finding_deferral` without items | Unreadable, never independent | None |
 
 ### P5: Shared functions in `workflow-lib.sh`
 
@@ -176,13 +176,17 @@ calls it with its head, so the override and the waiver behave as today.
    or the ledger is malformed. It reads comments with
    `gh_api_bounded --paginate --slurp`, the call shape the delegated gate and
    the audit trail already use.
-4. `workflow_local_verdict_deferral_state <repo> <pr> <head> <payload>` applies
-   the dependence rule (P4) to the latest `local-ai-reviewer` record of that
-   head and prints `{"state", "deferrals"}`:
+4. `workflow_local_verdict_deferral_state <repo> <pr> <head> <payload>` picks
+   one `local-ai-reviewer` record of that head: the newer of the latest
+   completed verdict (`clean` or `needs_fixes`) and the latest human override
+   (`skipped`, raw reason `human_override`). A later attempt without a verdict
+   (waiting, failed, re-run) is passed over, so it cannot hide a verdict that
+   depends on deferrals. The function applies the dependence rule (P4) and
+   prints `{"state", "deferrals"}`:
 
    | State | Meaning |
    | --- | --- |
-   | `independent` | No record for this head, or the record does not depend on deferrals |
+   | `independent` | No such record for this head, a human override, or a verdict that does not depend on deferrals. Today's checks alone decide |
    | `covered` | Every identifier that must be covered is deferrable and has a valid deferral now |
    | `uncovered` | At least one is not covered |
    | `unreadable` | The record is malformed, or function 2 returned 1 |
@@ -209,15 +213,15 @@ current round. A later attempt that failed or timed out does not replace it,
 which is the spec's definition.
 
 `reviewer_loop_local_deferral_state` compares that verdict with the live
-deferrals and answers one of the states below. When two fit, `full` wins, then
-`withdrawn`, then `partial`.
+deferrals. The first state that fits, from top to bottom, is the answer:
 
 | State | When |
 | --- | --- |
-| `none` | None of the other three: no recorded verdict, no findings record, row 6, evidence changed or unknown (fingerprint missing, not collectable or different), or no valid deferral on a record that does not depend on deferrals |
-| `full` | Every finding is covered |
-| `partial` | The record is `needs_fixes` and some findings are covered |
+| `none` | No recorded verdict, a verdict without findings, an unreadable record (P4), row 6, or evidence that changed or is unknown (fingerprint missing, not collectable or different) |
+| `full` | Every finding of `blocking_findings` is covered |
 | `withdrawn` | The record depends on deferrals and an identifier that must be covered no longer is, including when deferrals cannot be read |
+| `partial` | The record is `needs_fixes` and some findings are covered |
+| `none` | Anything else, such as a `needs_fixes` record without a valid deferral |
 
 **Dispatch sites.** Both sites keep the human override first (BR20).
 
@@ -283,10 +287,12 @@ deferrals return to the parent through one private temporary file, because
 or read, the deferrals are not applied and the result stays `needs_fixes`.
 
 **No stale reuse** (BR22). `reviewer_loop_platform_clean_for_head` answers the
-new state `deferral_dependent` for a `clean` record that depends on deferrals. The
+new state `deferral_dependent` for a `clean` record that depends on deferrals or
+is unreadable (P4). The
 staging step replays only `clean_current`, so it never replays such a record.
 `reviewer_loop_local_pass_required` maps the state to `deferral_recheck`, which
-leads to dispatch site 2.
+leads to dispatch site 2. An unreadable record has the state `none` there, so
+the reviewer runs under the existing rules (row 3).
 
 **Telemetry.** `reviewer_loop_local_latest_verdict` reports whether the record
 depends on deferrals, and the missed-finding records treat such a verdict as
@@ -547,6 +553,9 @@ script is restored before the next plant.
 | Let `covered` pass without checking the recorded result | Readiness and self-check, two findings with one deferred |
 | Store only the remaining findings on a replay | Second deferral added and first one removed |
 | Require every finding of a `needs_fixes` record to be covered | Small-findings stop with one other finding deferred |
+| Treat a human override record as unreadable | Override without deferrals, each gate |
+| Read only the newest record of the head in P5.4 | Deferred clean result, failed attempt, deferral deleted |
+| Test coverage before the evidence | Fully deferred verdict, description edited |
 | Treat only `clean` records as withdrawn | Deferral removed from a partly deferred verdict |
 | Let a replay trigger the small-findings stop | Two small findings, one deferred, ready phase |
 | Require a failed review for a fresh request | Deferral posted before the first verdict |
@@ -712,13 +721,13 @@ No test uses the network or posts a marker.
 | Suite | Coverage intent | AC |
 | --- | --- | --- |
 | `test-local-finding-deferral.sh` with `test-local-finding-deferral.py` (new) | Identifiers, deferrable flags, count checks, resolution, encoding, cut rule, text recovery, parser cases below | AC5, AC10, AC12, AC15, AC16, AC22 |
-| `test-finding-deferral-markers.sh` (new) | Marker validity, follow-up forms, occupancy, permissions, newest wins with fallback, trusted ledger, the four states | AC3, AC4, AC5, AC6, AC8, AC24 |
+| `test-finding-deferral-markers.sh` (new) | Marker validity, follow-up forms, occupancy, permissions, newest wins with fallback, trusted ledger, the four states with every record of P4, an override without deferrals, and a failed attempt after a deferred clean result | AC3, AC4, AC5, AC6, AC8, AC24 |
 | `test-pr-review-loop-finding-deferral.sh` (new, shared loop harness) | Reuse, partial, withdrawn and partial replays (`needs_fixes` below and at each cap, counts unchanged; `escalate` when another reviewer also blocks at a cap), a second deferral added while the first is removed, two small findings with one deferred in the ready phase, a deferral removed from a partly deferred verdict, a deferral posted before the first verdict and then a fresh request, a fresh request after an older `escalate` on the head, a fresh request under an override at a cap, findings published under an override, PR-Agent verification after a deferral, fresh request, caps, override, small findings, other blockers; each in a draft-phase and a ready-phase configuration where the paths differ | AC1, AC2, AC4, AC7, AC9, AC11, AC12, AC13, AC18, AC23, AC25, AC27, AC28 |
 | `test-local-ai-reviewer.sh` (added cases) | Origin of reviewer and framework entries; a finding that tries to forge the key | AC10 |
 | `test-review-evidence-context.sh` (added cases, stubbed `gh`; the wrapper also declares `workflow-lib.sh` and `local-finding-deferral.py` in `# covers:`) | Each row of P10: a deferral posted, edited and deleted, with and without text after it, keeps the fingerprint; feedback behind a malformed, bot or unauthorized marker changes it when posted or edited; a corrected typo restores it; an author with 404 does not block the evidence, any other failed permission read does. In `test-review-evidence-context.py`: a second snapshot keeps the hash, and `verify` rejects the marker comment as proof | AC11, AC28 |
 | `test-apply-readiness-labels.sh` (added block) | Covered and clean passes; two findings with one deferred, removed, permission lost, unreadable and edited description refuse | AC14, AC21, AC28 |
 | `test-item-completion-self-check.sh` (added cases) | The four states; two findings with one deferred is not verified; a small-findings stop with one other finding deferred is verified, and is a discrepancy once that deferral is removed; every follow-up form open, closed, closed by this pull request and unreadable | AC14, AC17, AC21 |
-| `test-run-epic-delegated-gate.sh` (added cases) | The four states with a caller that reports clean; pending checkpoint, risk and authority unchanged | AC14, AC21, AC26 |
+| `test-run-epic-delegated-gate.sh` (added cases) | The four states with a caller that reports clean; an override without deferrals; a failed attempt after a deferred clean result; pending checkpoint, risk and authority unchanged | AC14, AC21, AC26 |
 | `test-private-source-authority.sh`, `test-private-source-consumers.sh`, `test-run-epic-risk-classifier.sh` (stub only) | They run the delegated gate, which now reads comments: their `gh` stub answers that read | AC21 |
 | `test-run-epic-audit-trail.sh` (added cases) | Section rendered; omitted deferral refused | AC17 |
 
