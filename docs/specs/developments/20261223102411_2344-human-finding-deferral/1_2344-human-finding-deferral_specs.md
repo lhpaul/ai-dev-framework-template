@@ -117,7 +117,7 @@ In this document:
 
 - **BR11**: The local AI reviewer must have returned a verdict on the current head. A deferral never replaces a review that did not run, failed, timed out or gave no verdict.
 - **BR12**: Posting, editing or deleting a deferral never causes a new review by itself, and does not count as a change to the review evidence, for the loop or for readiness. The loop applies deferrals to the recorded verdict.
-- **BR13**: When the recorded verdict has at least one blocking finding and valid deferrals cover all of them, the loop uses that verdict without running the local AI reviewer again, unless the operator explicitly asks for a fresh review. This spends no review cycle and is allowed when the cycle limit is already reached.
+- **BR13**: When the recorded verdict has at least one blocking finding, valid deferrals cover all of them, and no other review evidence has changed since that verdict (BR25), the loop uses that verdict without running the local AI reviewer again, unless the operator explicitly asks for a fresh review. This spends no review cycle and is allowed when the cycle limit is already reached. A result that is clean only because of deferrals does not make the head ineligible for a fresh review.
 - **BR14**: When some blocking finding is not deferred, the result stays "needs fixes" and the existing rules decide whether the reviewer runs again.
 - **BR15**: If the reviewer runs again on the same head, the new verdict becomes the recorded one. A finding keeps its identifier only when its location and text are unchanged. A finding with another identifier needs its own decision.
 - **BR16**: If one identifier matches more than one finding in the recorded verdict, a deferral naming it has no effect. The loop summary marks those findings as not deferrable; the way out is a fix or the human override (#2116).
@@ -132,7 +132,7 @@ In this document:
 - **BR22**: The completion guard reports the latest loop summary. If a deferral is removed after a clean summary, the guard changes only when the loop runs again; BR21 protects readiness and delegated merge in the meantime. That next run checks the deferrals again and never reuses the earlier clean result without doing so.
 - **BR23**: A deferral grants no merge authority, satisfies no human checkpoint and does not change the pull request's risk level.
 - **BR24**: The follow-up named by an applied deferral is reported as deferred work in the completion self-check, so the existing checks apply: this pull request must not close it, and it must be open. A follow-up in another repository or given as a URL is resolved to its issue first. When its state cannot be read, the self-check reports it as unavailable, not as passed.
-- **BR25**: Other evidence that changes after the verdict, such as the pull request description or an ordinary comment, keeps its current effect: readiness refuses the older verdict. The operator then asks for a fresh review, and BR15 decides whether the deferral still applies.
+- **BR25**: Other evidence that changes after the verdict, such as the pull request description or an ordinary comment, keeps its current effect: readiness refuses the older verdict, and the next loop run reviews the head again. If the loop cannot tell whether the evidence changed, it treats it as changed. BR15 decides whether each deferral still applies.
 
 ### Publishing findings
 
@@ -143,19 +143,20 @@ In this document:
 
 ## Decision Matrix
 
-Inputs are the local AI reviewer's state on the head, the deferrals, and the other blockers. Rows are evaluated in order and the first match wins.
+Inputs are the local AI reviewer's state on the head and the deferrals. Rows are evaluated in order and the first match wins. Blockers from other reviewers and gates are not a column: BR19 and the note under the table cover them.
 
 | # | Local AI reviewer on the head | Deferrals for the head | Outcome for this reviewer | Next action |
 | --- | --- | --- | --- | --- |
 | 1 | Valid human override | Any | Skipped by override, as today | Continue with the other reviewers |
-| 2 | Operator asked for a fresh review | Any | Decided by the new attempt through rows 3 to 9 | Run the reviewer within the existing limits; if they refuse it, the existing refusal stands |
+| 2 | Operator asked for a fresh review | Any | Decided by the new attempt through rows 3 to 10 | Run the reviewer within the existing cycle limits; if they refuse it, the existing refusal stands |
 | 3 | No completed verdict that can be read (not run, failed, timed out, asked for a re-run, unreadable record) | Any | As today | The existing run, wait, retry or escalation rules apply |
-| 4 | Clean | Any | Clean | Continue; deferrals are not needed and not listed |
-| 5 | Needs fixes, but no blocking finding is listed or the list does not match its count | Any | Needs fixes; deferrals have no effect | Operator asks for a fresh review |
-| 6 | Blocking findings, at least one not deferrable (BR16, BR17) | Any | Needs fixes | Resolve that entry; valid deferrals are still listed |
-| 7 | Blocking findings, all deferrable | Valid for all | Clean, with deferrals listed | Continue without a new review |
-| 8 | Blocking findings, all deferrable | Valid for some | Needs fixes for the rest | Fix the rest, or a human defers them |
-| 9 | Blocking findings, all deferrable | None valid (absent, malformed, other head, posted before the head returned, other finding, no permission, unreadable) | Needs fixes | Fix, or a human posts a valid deferral |
+| 4 | Completed verdict, but other review evidence changed since, or this cannot be determined (BR25) | Any | Decided by the new attempt through rows 3 to 10 | Run the reviewer under the existing rules |
+| 5 | Clean | Any | Clean | Continue; deferrals are not needed and not listed |
+| 6 | Needs fixes, but no blocking finding is listed or the list does not match its count | Any | Needs fixes; deferrals have no effect | Operator asks for a fresh review |
+| 7 | Blocking findings, at least one not deferrable (BR16, BR17) | Any | Needs fixes | Resolve that entry; valid deferrals are still listed |
+| 8 | Blocking findings, all deferrable | Valid for all | Clean, with deferrals listed | Continue without a new review |
+| 9 | Blocking findings, all deferrable | Valid for some | Needs fixes for the rest | Fix the rest, or a human defers them |
+| 10 | Blocking findings, all deferrable | None valid (absent, malformed, other head, posted before the head returned, other finding, no permission, unreadable) | Needs fixes | Fix, or a human posts a valid deferral |
 
 A clean outcome here is only this reviewer's outcome. The whole loop is clean only when the other reviewers and gates also pass (BR19).
 
@@ -163,9 +164,9 @@ A clean outcome here is only this reviewer's outcome. The whole loop is clean on
 
 **Examples**:
 
-- Two blocking findings, one deferred: row 8. The summary lists one deferred and one blocking finding, and the guard stays red.
+- Two blocking findings, one deferred: row 9. The summary lists one deferred and one blocking finding, and the guard stays red.
 - One blocking finding, deferred, then a push: the new head has no verdict, so row 3 applies.
-- One blocking finding, deferred by a user with read permission: row 9.
+- One blocking finding, deferred by a user with read permission: row 10.
 
 ---
 
@@ -180,7 +181,7 @@ A clean outcome here is only this reviewer's outcome. The whole loop is clean on
 
 ## Acceptance Criteria
 
-- [ ] **AC1**: On a pull request whose only blocking finding has a valid deferral, the next loop run on the same head finishes clean, does not run the local AI reviewer again, and the completion guard turns green. This also holds in a repository that runs reviewers after the pull request leaves draft.
+- [ ] **AC1**: On a pull request whose only blocking finding has a valid deferral, the next loop run on the same head, with no other change to the review evidence, finishes clean, does not run the local AI reviewer again, and the completion guard turns green. This also holds in a repository that runs reviewers after the pull request leaves draft.
 - [ ] **AC2**: That loop summary has a "Deferred by human decision" section with the finding identifier, location, text, author, reason, follow-up item and a link to the comment. The same cut rule as AC15 applies to the text.
 - [ ] **AC3**: A deferral has no effect when its author lacks write permission, is a bot or app, or does not match the optional `by` value.
 - [ ] **AC4**: A deferral that names another head has no effect, and a push after a valid deferral makes the finding block again if the reviewer reports it on the new head. After pushing from commit A to B and back to A, a deferral posted during the first A has no effect.
@@ -189,8 +190,8 @@ A clean outcome here is only this reviewer's outcome. The whole loop is clean on
 - [ ] **AC7**: With two blocking findings and one valid deferral, the loop result is "needs fixes"; the summary lists one finding as blocking and the other as deferred.
 - [ ] **AC8**: When comments, permissions or the history of the head cannot be read, no deferral is applied and the finding still blocks.
 - [ ] **AC9**: A deferral on a head where the local AI reviewer has no completed verdict does not make the loop clean.
-- [ ] **AC10**: A blocking entry added by the framework is marked as not deferrable, and a deferral that names it has no effect.
-- [ ] **AC11**: Posting, editing or deleting a deferral does not by itself start a new review or spend a review cycle, and a fully deferred verdict finishes clean even when the cycle limit is reached.
+- [ ] **AC10**: The loop summary marks as not deferrable a blocking entry added by the framework and findings that share an identifier, and a deferral that names one of them has no effect.
+- [ ] **AC11**: Posting, editing or deleting a deferral does not by itself start a new review or spend a review cycle, and a fully deferred verdict with no other change to the review evidence finishes clean even when the cycle limit is reached.
 - [ ] **AC12**: When the reviewer runs again on the same head, a finding with the same location and text keeps its identifier and its deferral, and a finding whose text changed blocks.
 - [ ] **AC13**: A blocking finding from another reviewer, a failing check or an unresolved review thread still blocks when every local AI reviewer finding is deferred.
 - [ ] **AC14**: After a clean result that depends on a deferral, deleting the comment, removing the author's write permission or making the deferrals unreadable makes readiness labels, the completion self-check and the delegated merge gate refuse, even when the caller reports the verdict as clean.
@@ -206,8 +207,8 @@ A clean outcome here is only this reviewer's outcome. The whole loop is clean on
 - [ ] **AC24**: With two valid deferrals for the same finding and head, the summary shows the newest one.
 - [ ] **AC25**: A deferred finding does not count toward the small-findings stop.
 - [ ] **AC26**: A fully deferred verdict leaves the pull request's risk level, pending human checkpoints and merge authority unchanged.
-- [ ] **AC27**: When the operator asks for a fresh review of a fully deferred head, the reviewer runs within the existing limits and the new verdict decides the result.
-- [ ] **AC28**: After a clean result that depends on a deferral, editing the pull request description makes readiness refuse until a fresh review runs.
+- [ ] **AC27**: When the operator asks for a fresh review of a fully deferred head, the reviewer runs within the existing cycle limits and the new verdict decides the result.
+- [ ] **AC28**: After a clean result that depends on a deferral, editing the pull request description makes readiness refuse, and the next loop run reviews the head again without an operator request.
 
 ---
 
@@ -215,7 +216,7 @@ A clean outcome here is only this reviewer's outcome. The whole loop is clean on
 
 - **Deferring findings of other reviewers.** The brief's marker has a reviewer field, but the reported problem is specific to the local AI reviewer. Other reviewers post their findings on GitHub, where they already have their own resolution paths. The field stays in the marker so support can be added later. Human confirmation requested when this spec is reviewed.
 - **Naming a finding by path and line.** The brief allows either an identifier or a path and line; this spec keeps only the identifier (BR5).
-- Creating the follow-up item, or checking that it exists or is open.
+- Creating the follow-up item, or having the reviewer loop check that it exists or is open. The completion self-check does that check (BR24).
 - Readiness-check exceptions (#2264). This feature adds none and does not depend on them.
 - Changing what the local AI reviewer reports as blocking, including recorded open questions on specs (#1752).
 - Explaining in the loop summary why an invalid deferral was not applied. The finding stays listed as blocking.
