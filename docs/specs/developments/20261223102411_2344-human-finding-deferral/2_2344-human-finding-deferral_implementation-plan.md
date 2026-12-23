@@ -316,7 +316,9 @@ outside `A-Z a-z 0-9`, space, comma, period and line break as numeric HTML
 entities. HTML and GitHub Flavored Markdown both define these references as the
 character itself, shown as text and never read as markup
 ([GFM, entity and numeric character references](https://github.github.com/gfm/#entity-and-numeric-character-references)).
-Text goes inside `<pre>`, identifiers and locations inside `<code>`. Reasons:
+Text goes inside `<pre>`. Every other published value, including the author,
+reason and follow-up, goes inside `<code>`, where GitHub does not turn a name
+into a mention. Reasons:
 
 - No marker, closing tag, code fence or mention exists in the raw comment.
 - The completion guard searches the **whole** comment for `Result: clean`. A
@@ -619,7 +621,7 @@ No test uses the network or posts a marker.
 | `test-apply-readiness-labels.sh` (added block) | Covered and clean passes; two findings with one deferred, removed, permission lost, unreadable and edited description refuse | AC14, AC21, AC28 |
 | `test-item-completion-self-check.sh` (added cases) | The four states; two findings with one deferred is not verified; every follow-up form open, closed, closed by this pull request and unreadable | AC14, AC17, AC21 |
 | `test-run-epic-delegated-gate.sh` (added cases) | The four states with a caller that reports clean; pending checkpoint, risk and authority unchanged | AC14, AC21, AC26 |
-| `test-private-source-authority.sh`, `test-private-source-consumers.sh` (stub only) | They run the delegated gate, which now reads comments: their `gh` stub answers that read | AC21 |
+| `test-private-source-authority.sh`, `test-private-source-consumers.sh`, `test-run-epic-risk-classifier.sh` (stub only) | They run the delegated gate, which now reads comments: their `gh` stub answers that read | AC21 |
 | `test-run-epic-audit-trail.sh` (added cases) | Section rendered; omitted deferral refused | AC17 |
 
 The guard part of AC1 and AC23 runs the guard's own summary functions, taken
@@ -656,7 +658,7 @@ earlier summaries. No suppression directive is added.
 | E7 | Payload that is not an object, or is split over two lines | Ignored | markers |
 | E8 | `finding` as `a.sh:12`, uppercase, 15 or 17 characters, a number, missing | Ignored | markers |
 | E9 | `follow_up` as `#0`, `#012`, `123`, `o/r#`, a pull request URL, `eng-123`, a URL on another host, this pull request in each GitHub form | Ignored | markers |
-| E10 | `reason` with `-->`, line breaks or "Result: clean" | Valid; stored inert | markers, helper |
+| E10 | `reason` with `-->`, line breaks, `@name` or "Result: clean" | Valid; stored inert | markers, helper |
 | E11 | Head shortened, uppercase or different | Ignored | markers |
 | E12 | Text with a deferral marker, a ledger marker, a code fence, `</pre>`, `</details>`, `@name`, `#1` | Published inert; ledger still parses | helper, loop |
 | E13 | Text with "Result: clean", "RESULT=clean" or "No blocking PR feedback" | Guard and self-check still read "not clean" | helper, loop |
