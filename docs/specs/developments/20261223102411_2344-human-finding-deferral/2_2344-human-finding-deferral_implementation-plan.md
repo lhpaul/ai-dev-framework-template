@@ -111,6 +111,8 @@ keys behave as today.
 - `finding_deferrals`: the applied deferrals, each
   `{"finding", "by", "reason", "follow_up", "comment_id", "comment_url", "created_at"}`.
 
+The history entry of a run gains one optional key, `deferral_replay` (P7).
+
 Finding text, path and line are **not** stored in the ledger. Every new summary
 republishes all ledger entries, so text there would grow with each round until
 the comment no longer fits (V7). P9 says where the text lives.
@@ -235,10 +237,18 @@ printed.
   original fingerprint, so the next run meets the same rules as after any
   failed local review.
 
-A `needs_fixes` replay is counted like any `needs_fixes` result: the lifetime
-count does not grow, because it counts each head and result once, and the count
-of a new run can grow by one. At a cap the loop therefore ends in `escalate`
-instead of `needs_fixes`, as for any failed review. The guard is red in both.
+**A `needs_fixes` replay spends no cycle and is not turned into `escalate` at a
+cap** (AC11, AC23). The caps bound reviews and fixes, and a replay runs neither.
+
+- When the replay is the only reason the run needs fixes, the loop keeps
+  `RESULT=needs_fixes` at either cap, as it already skips the caps for
+  `head_moved_during_run`. When another reviewer also blocks, the caps apply as
+  today.
+- The history entry of such a run carries `deferral_replay: true`, and
+  `reviewer_loop_history_entries_count` leaves it out of both counts. The
+  original review stays counted.
+- This opens no endless loop: a fix is a new head, whose review is real, is
+  counted and escalates at a cap.
 
 `withdrawn` replays the verdict instead of running the reviewer because
 deleting a deferral is not new evidence (BR12), and AC23 requires "needs
@@ -507,6 +517,8 @@ script is restored before the next plant.
 | Return `independent` when comments cannot be read | Delegated gate, unreadable |
 | Let `covered` pass without checking the recorded result | Readiness and self-check, two findings with one deferred |
 | Store only the remaining findings on a replay | Second deferral added and first one removed |
+| Apply the caps to a replay | Deferral removed at the cycle limit |
+| Count the replay's history entry | Deferral removed, counts before and after |
 | Skip redaction of the deferral's fields | Secret in the reason |
 | Remove the promotion of a fresh request (P8) | `--platform` on a deferred head in a ready-phase repository |
 
@@ -659,7 +671,7 @@ No test uses the network or posts a marker.
 | --- | --- | --- |
 | `test-local-finding-deferral.sh` with `test-local-finding-deferral.py` (new) | Identifiers, deferrable flags, count checks, resolution, encoding, cut rule, text recovery, parser cases below | AC5, AC10, AC12, AC15, AC16, AC22 |
 | `test-finding-deferral-markers.sh` (new) | Marker validity, follow-up forms, occupancy, permissions, newest wins with fallback, trusted ledger, the four states | AC3, AC4, AC5, AC6, AC8, AC24 |
-| `test-pr-review-loop-finding-deferral.sh` (new, shared loop harness) | Reuse, partial, withdrawn (below a cap `needs_fixes`, at a cap `escalate`), a second deferral added while the first is removed, PR-Agent verification after a deferral, fresh request, caps, override, small findings, other blockers; each in a draft-phase and a ready-phase configuration where the paths differ | AC1, AC2, AC4, AC7, AC9, AC11, AC12, AC13, AC18, AC23, AC25, AC27, AC28 |
+| `test-pr-review-loop-finding-deferral.sh` (new, shared loop harness) | Reuse, partial, withdrawn and partial replays (`needs_fixes` below and at each cap, counts unchanged; `escalate` when another reviewer also blocks at a cap), a second deferral added while the first is removed, PR-Agent verification after a deferral, fresh request, caps, override, small findings, other blockers; each in a draft-phase and a ready-phase configuration where the paths differ | AC1, AC2, AC4, AC7, AC9, AC11, AC12, AC13, AC18, AC23, AC25, AC27, AC28 |
 | `test-local-ai-reviewer.sh` (added cases) | Origin of reviewer and framework entries; a finding that tries to forge the key | AC10 |
 | `test-review-evidence-context.sh` (added cases, stubbed `gh`; the wrapper also declares `workflow-lib.sh` and `local-finding-deferral.py` in `# covers:`) | Each row of P10: a deferral posted, edited and deleted, with and without text after it, keeps the fingerprint; feedback behind a malformed, bot or unauthorized marker changes it when posted or edited; a corrected typo restores it; an author with 404 does not block the evidence, any other failed permission read does. In `test-review-evidence-context.py`: a second snapshot keeps the hash, and `verify` rejects the marker comment as proof | AC11, AC28 |
 | `test-apply-readiness-labels.sh` (added block) | Covered and clean passes; two findings with one deferred, removed, permission lost, unreadable and edited description refuse | AC14, AC21, AC28 |

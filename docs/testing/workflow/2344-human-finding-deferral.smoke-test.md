@@ -102,7 +102,8 @@ count for the small-findings stop.
 Use the output of step 3.
 
 **Expected result**: after a removal the next run reports "needs fixes" and the
-guard code reads it as not clean. A new head needs a new decision. A description
+guard code reads it as not clean, also at the cycle limit, and no cycle is
+spent. A new head needs a new decision. A description
 edit makes the next run review the head again.
 
 ### Step 6: Ask for a fresh review and use an override
