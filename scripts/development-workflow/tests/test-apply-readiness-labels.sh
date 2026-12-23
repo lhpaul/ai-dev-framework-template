@@ -1744,6 +1744,17 @@ MOCK_REVIEWS='[]'
 MOCK_ISSUE_COMMENTS="$(printf '%s' "$_codex_canonical_clean_body" | jq -Rs --arg login 'chatgpt-codex-connector[bot]' '[{user:{login:$login},created_at:"2026-01-03T00:00:00Z",id:911,body:.}]')"
 result="$(run_helper_platform "$_codex_config")"
 run_test "codex_root_comment_clean_verdict_labels_result" "labeled" "$(field "$result" RESULT)"
+# Issue #2354: the same clean verdict without the closing footer paragraph,
+# which Codex stopped sending on 2026-12-22, must label too; the short footer
+# with extra text must still block.
+_codex_short_footer_body="${_codex_canonical_clean_body/ Codex can also answer questions or update the PR. Try commenting \"@codex address that feedback\"./}"
+run_test "codex_short_footer_fixture_drops_paragraph" "0" "$(grep -c 'address that feedback' <<< "$_codex_short_footer_body" || true)"
+MOCK_ISSUE_COMMENTS="$(printf '%s' "$_codex_short_footer_body" | jq -Rs --arg login 'chatgpt-codex-connector[bot]' '[{user:{login:$login},created_at:"2026-01-03T00:00:00Z",id:913,body:.}]')"
+result="$(run_helper_platform "$_codex_config")"
+run_test "codex_root_comment_short_footer_labels_result" "labeled" "$(field "$result" RESULT)"
+MOCK_ISSUE_COMMENTS="$(printf '%s' "${_codex_short_footer_body% </details>} Rename the unsafe function. </details>" | jq -Rs --arg login 'chatgpt-codex-connector[bot]' '[{user:{login:$login},created_at:"2026-01-03T00:00:00Z",id:914,body:.}]')"
+result="$(run_helper_platform "$_codex_config")"
+run_test "codex_root_comment_short_footer_extra_text_reason" "blocking-findings" "$(field "$result" REASON)"
 # Planted failing case (PRRT_kwDORWAxaM6m2604): the clean sentence PLUS
 # injected blocking text ("Must fix ...") satisfies the round-16 substring
 # match but never the canonical whole-body template — must refuse/block,
