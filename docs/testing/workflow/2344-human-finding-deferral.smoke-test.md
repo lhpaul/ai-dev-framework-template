@@ -119,7 +119,7 @@ and without deferrals.
 
 ### Step 7: Evidence and origin
 
-**Maps to**: AC10, AC11
+**Maps to**: AC10, AC11, AC28
 
 ```bash
 bash scripts/development-workflow/tests/test-review-evidence-context.sh
@@ -127,7 +127,8 @@ bash scripts/development-workflow/tests/test-local-ai-reviewer.sh
 ```
 
 **Expected result**: posting, editing and deleting a deferral keep the evidence
-fingerprint. The entry added by the framework is marked as such, and a finding
+fingerprint, also with text after the marker. Feedback behind a malformed or
+unauthorized marker stays evidence. The entry added by the framework is marked as such, and a finding
 cannot forge its origin.
 
 ### Step 8: Readiness labels
