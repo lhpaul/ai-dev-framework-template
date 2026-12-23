@@ -78,6 +78,8 @@ one:
 `lf-` followed by the first 16 hexadecimal characters of the SHA-256 of the
 compact JSON array `[path, line, sha256(text)]`.
 
+- The text is opaque. The design accepts any wording, matches none of it and
+  assumes no shape; an entry with empty text is handled below.
 - `text` is the redacted body with every literal `\n` pair turned into a line
   break and outer white space removed. The same normalized text is the one
   published.
@@ -103,6 +105,9 @@ keys behave as today.
 - `blocking_findings`:
   `{"reported": n, "listed": n, "items": [{"id", "deferrable", "why"}]}`.
   Written for every verdict with blocking entries, on every pull request type.
+  It always describes the complete original verdict, never the remaining
+  findings, and every replay copies it unchanged. Otherwise a later run could
+  read `full` from a shortened list and miss a deferral that was removed.
 - `finding_deferrals`: the applied deferrals, each
   `{"finding", "by", "reason", "follow_up", "comment_id", "comment_url", "created_at"}`.
 
@@ -222,6 +227,11 @@ printed.
   original fingerprint, so the next run meets the same rules as after any
   failed local review.
 
+A `needs_fixes` replay is counted like any `needs_fixes` result: the lifetime
+count does not grow, because it counts each head and result once, and the count
+of a new run can grow by one. At a cap the loop therefore ends in `escalate`
+instead of `needs_fixes`, as for any failed review. The guard is red in both.
+
 `withdrawn` replays the verdict instead of running the reviewer because
 deleting a deferral is not new evidence (BR12), and AC23 requires "needs
 fixes".
@@ -296,10 +306,17 @@ head, whether or not a deferral exists (BR26):
 
 With a valid human override the block is absent, as today (AC18).
 
+**Redaction first** (BR27). Finding text arrives already redacted. The
+deferral's `reason` and `follow_up` do not, so they go through
+`workflow_redact_text` when the record is built, before the ledger and before
+any encoding: once encoded, a secret would no longer match the patterns.
+
 **Inert text** (BR27). Every published value is written with all characters
 outside `A-Z a-z 0-9`, space, comma, period and line break as numeric HTML
-entities. Text goes inside `<pre>`, identifiers and locations inside `<code>`.
-Reasons:
+entities. HTML and GitHub Flavored Markdown both define these references as the
+character itself, shown as text and never read as markup
+([GFM, entity and numeric character references](https://github.github.com/gfm/#entity-and-numeric-character-references)).
+Text goes inside `<pre>`, identifiers and locations inside `<code>`. Reasons:
 
 - No marker, closing tag, code fence or mention exists in the raw comment.
 - The completion guard searches the **whole** comment for `Result: clean`. A
@@ -353,16 +370,23 @@ still receives the comment as context, and validity is decided by P5.
 
 Each gate calls function 4 of P5 and never trusts its caller for this.
 
+**The state only adds a refusal; it never replaces the check of the recorded
+result.** `covered` means that the deferrals the record depends on are valid. A
+`needs_fixes` record with one of two findings deferred is `covered` and still
+blocks, because the gate then applies today's rules to its result.
+
 | Gate | `independent` | `covered` | `uncovered` or `unreadable` |
 | --- | --- | --- | --- |
-| Readiness labels, ledger adapter | As today | Passes, after today's head and fingerprint checks | `reviewer-evidence-unreadable`, the refusal a `needs_fixes` verdict gets today |
-| Self-check, `pull_request.local_reviewer_head` | As today | `verified`, naming the deferred findings | `discrepancy` for `uncovered`, `unavailable_required` for `unreadable` |
+| Readiness labels, ledger adapter | As today | Today's checks decide: only a `clean` result on this head with an unchanged fingerprint passes | `reviewer-evidence-unreadable`, the refusal a `needs_fixes` verdict gets today |
+| Self-check, `pull_request.local_reviewer_head` | As today | Today's checks decide: `verified` for a `clean` record, or for a `needs_fixes` record that `small_findings_completion_evidence` accepts. The row names the deferred findings | `discrepancy` for `uncovered`, `unavailable_required` for `unreadable` |
 | Delegated gate | As today | As today | A reason that starts with "reviewer blocking", which the gate already maps to `fix_required` |
 
 - Readiness re-runs its adapter just before it writes a label, so a deferral
   removed in between is caught.
 - The self-check evaluates the state before its small-findings exception, so
   that exception cannot hide a withdrawn deferral.
+- The delegated gate takes the repository from its input and falls back to
+  `repo_slug`, as its other live checks do.
 - The delegated gate reads the ledger with function 3 of P5. No summary means
   `independent`: nothing in the loop's record depends on a deferral. Unreadable
   comments, only untrusted summaries, or a summary with no valid head in the
@@ -440,6 +464,9 @@ script is restored before the next plant.
 | Skip the hash check on recovered text | Forged earlier summary |
 | Test the stripped body in `bookkeeping()` | Marker after a blank line |
 | Return `independent` when comments cannot be read | Delegated gate, unreadable |
+| Let `covered` pass without checking the recorded result | Readiness and self-check, two findings with one deferred |
+| Store only the remaining findings on a replay | Second deferral added and first one removed |
+| Skip redaction of the deferral's fields | Secret in the reason |
 | Remove the promotion of a fresh request (P8) | `--platform` on a deferred head in a ready-phase repository |
 
 ### P17: Interpretations for the reviewer
@@ -450,9 +477,11 @@ These follow the spec but are choices of this plan:
 2. A mistyped marker does not count as evidence: P10.
 3. A clean result reached through the small-findings stop also depends on the
    deferrals it applied: P4.
-4. PR-Agent's own verification step keeps its result (BR19). When it refuses a
-   head because the local review failed there, a deferral does not change that;
-   the existing explicit retry does.
+4. PR-Agent's own verification step keeps its result (BR19). It refuses a head
+   whose local review failed, and only the existing explicit retry changes that.
+   It treats a `clean` record that depends on deferrals the same way, through
+   the new field of `reviewer_loop_local_latest_verdict`. Otherwise a second run
+   would call the reviewer directly and break BR13.
 
 ---
 
@@ -484,6 +513,8 @@ read at `c97816fc`; `git diff --stat c97816fc 9fc8d6b5` lists only
 | V17 | Redaction is stable | `workflow_redact_text` applied twice to a synthetic line with an `lf-` identifier, a location and fake secrets | Second pass equals the first; the identifier is kept |
 | V18 | Design opt-in | `workflow_design_opt_in` | `not_opted_in` |
 | V19 | Suite selection | `select-test-suites.sh --changed-files -` with `workflow-lib.sh` | Triggers the full run |
+| V20 | Readers of the loop summary | `git grep -n -E 'Reviewer Loop Summary\|No blocking PR feedback' -- S .github ':!S/tests'` | Readers: `pr-policy.yml:106`, `apply-readiness-labels.sh:1323`, `item-completion-self-check.sh:481` and `:919`, `pr-review-loop.sh:14063`, `review-evidence-context.py:20`, `reviewer-loop-history.py:8`, `workflow-lib.sh:5978`, `workflow-next-action.sh:473` and `:565`; the other matches are writers, comments and help text |
+| V21 | Callers of the delegated gate and the audit trail | `git grep -n -E 'run-epic-delegated-gate\.sh\|run-epic-audit-trail\.sh' -- S .github ':!S/tests'`; the same names with `git grep -ln` in `docs/workflow .claude .agents .cursor .codex` | In scripts: only help text, comments, the risk path list and `run-epic-audit-trail.sh:811`, which runs itself. In documents: protocols 91, 93, 94 and 95, `guardrails-enforcement.md` and the run-epic, run-items and orchestrator commands |
 
 ---
 
@@ -497,17 +528,22 @@ read at `c97816fc`; `git diff --stat c97816fc 9fc8d6b5` lists only
 | same | PR-Agent verification (`:6512`) | Reads `RESULT` and evidence keys; the new keys are ignored |
 | `reviewer_loop_platform_clean_for_head` | Staging step (`:11847`) | Replays only `clean_current`; the new state dispatches to `run_platform_review`, which rechecks |
 | same | `reviewer_loop_local_pass_required` (`:11714`) | New value `deferral_recheck`; every other answer unchanged |
-| `reviewer_loop_local_latest_verdict` | `:6500` PR-Agent verification | Reads `outcome` and `head_sha`; unchanged |
+| `reviewer_loop_local_latest_verdict` | `:6500` PR-Agent verification | Refuses a dependent `clean` as it refuses `needs_fixes` (P17) |
 | same | `:11393` retention | Reached only for `not_required`, which a dependent record never gives |
 | same | `:12879` missed findings | Uses the new field (P7, Telemetry) |
 | `run_platform_review` output | Expensive reviewer gate | Peer evidence `clean` with reason `finding_deferral` passes the unchanged clean check |
 | same | Final evidence guard | Compares the original fingerprint with the current one; equal, because deferral comments are excluded (P10) |
 | Ledger keys (P4) | `reviewer-effectiveness-report.sh`, `workflow_review_evidence_ledger_proof` | Read other platforms' records; unchanged |
-| Loop summary | Completion guard | Reads the result line and the last entry's head; unchanged, and P9 keeps findings out of its search |
+| Loop summary (V20) | Completion guard in `pr-policy.yml` | Reads the result line and the last entry's head; unchanged, and P9 keeps findings out of its search |
+| same | `item-completion-self-check.sh:481`, `:919` | Same as the guard, for its three phrases |
+| same | `apply-readiness-labels.sh:1323`, `workflow-lib.sh:5978`, `pr-review-loop.sh:14063` | Select the summary by its heading and read only the history block, whose format is unchanged |
+| same | `reviewer-loop-history.py:8` | Joins history blocks; the new block has no JSON fence |
+| same | `review-evidence-context.py:20` | Excludes the comment by its heading, so findings text is never evidence |
+| same | `workflow-next-action.sh:473`, `:565` | Only asks whether a summary exists |
 | Occupancy reader (P5.1) | The four calls in V13 | Same variables and the same two escalation codes |
 | `bookkeeping()` (P10) | Every fingerprint user in V15 | Same fingerprint for any pull request without a deferral marker |
-| Delegated gate | Protocols 91, 94 and 95 callers | Same output shape; one possible extra reason |
-| Audit trail | Protocols 94 and 95 callers | Same body when there is no deferral |
+| Delegated gate (V21) | Protocols 91, 93, 94 and 95 and the run commands; no other script runs it | Same output shape; one possible extra reason |
+| Audit trail (V21) | Protocols 94 and 95 and the run commands; itself, through a merge session | Same body when there is no deferral |
 
 **Rule 6: scoped obligations.**
 
@@ -577,12 +613,13 @@ No test uses the network or posts a marker.
 | --- | --- | --- |
 | `test-local-finding-deferral.sh` with `test-local-finding-deferral.py` (new) | Identifiers, deferrable flags, count checks, resolution, encoding, cut rule, text recovery, parser cases below | AC5, AC10, AC12, AC15, AC16, AC22 |
 | `test-finding-deferral-markers.sh` (new) | Marker validity, follow-up forms, occupancy, permissions, newest wins with fallback, trusted ledger, the four states | AC3, AC4, AC5, AC6, AC8, AC24 |
-| `test-pr-review-loop-finding-deferral.sh` (new, shared loop harness) | Reuse, partial, withdrawn, fresh request, caps, override, small findings, other blockers; each in a draft-phase and a ready-phase configuration where the paths differ | AC1, AC2, AC4, AC7, AC9, AC11, AC12, AC13, AC18, AC23, AC25, AC27, AC28 |
+| `test-pr-review-loop-finding-deferral.sh` (new, shared loop harness) | Reuse, partial, withdrawn (below a cap `needs_fixes`, at a cap `escalate`), a second deferral added while the first is removed, PR-Agent verification after a deferral, fresh request, caps, override, small findings, other blockers; each in a draft-phase and a ready-phase configuration where the paths differ | AC1, AC2, AC4, AC7, AC9, AC11, AC12, AC13, AC18, AC23, AC25, AC27, AC28 |
 | `test-local-ai-reviewer.sh` (added cases) | Origin of reviewer and framework entries; a finding that tries to forge the key | AC10 |
 | `test-review-evidence-context.py` (added cases) | Post, edit and delete keep the fingerprint; marker after a blank line changes it | AC11 |
-| `test-apply-readiness-labels.sh` (added block) | Covered passes; removed, permission lost, unreadable and edited description refuse | AC14, AC21, AC28 |
-| `test-item-completion-self-check.sh` (added cases) | The four states; every follow-up form open, closed, closed by this pull request and unreadable | AC14, AC17, AC21 |
+| `test-apply-readiness-labels.sh` (added block) | Covered and clean passes; two findings with one deferred, removed, permission lost, unreadable and edited description refuse | AC14, AC21, AC28 |
+| `test-item-completion-self-check.sh` (added cases) | The four states; two findings with one deferred is not verified; every follow-up form open, closed, closed by this pull request and unreadable | AC14, AC17, AC21 |
 | `test-run-epic-delegated-gate.sh` (added cases) | The four states with a caller that reports clean; pending checkpoint, risk and authority unchanged | AC14, AC21, AC26 |
+| `test-private-source-authority.sh`, `test-private-source-consumers.sh` (stub only) | They run the delegated gate, which now reads comments: their `gh` stub answers that read | AC21 |
 | `test-run-epic-audit-trail.sh` (added cases) | Section rendered; omitted deferral refused | AC17 |
 
 The guard part of AC1 and AC23 runs the guard's own summary functions, taken
@@ -630,6 +667,7 @@ earlier summaries. No suppression directive is added.
 | E18 | Path with a colon, a space or no value; line missing | Location round trip is exact | helper |
 | E19 | Finding text that contains `BLOCKING_1_ORIGIN=reviewer` after a line break | Stays inside the text | reviewer |
 | E20 | Earlier summary with altered text, altered location, or cut text | Text not reused; cut stated | helper |
+| E21 | `reason` with a secret-shaped value | Redacted in the ledger, the summary and the disposition | markers, loop |
 
 ### Concurrent-event-source addendum
 
@@ -654,7 +692,9 @@ None. Suites build their own synthetic comments, permissions and timelines.
   override (#2116), the waiver (#2276) and the readiness-check exceptions
   proposed in #2264: separate decisions, none replaces another. Also update the
   second-pass reasons, "Per-head reviewer staging" and "Published evidence and
-  verification". (AC19)
+  verification". In the `--retry-local-review-head` paragraph, say that naming
+  the reviewer on a fully deferred head uses the same reservation and spends a
+  cycle. (AC19)
 - [ ] `docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md`:
   the self-check adds follow-up rows by itself; an agent that meets a deferrable
   finding reports it and never posts the marker.
@@ -675,7 +715,7 @@ None. Suites build their own synthetic comments, permissions and timelines.
 | Summary exceeds the comment limit | Med | Med | No text in the ledger (P4); measured budget (P9) |
 | Moving the occupancy reader changes #2276 | Low | High | Code moved unchanged; waiver and readiness suites unedited (S1) |
 | Delegated gate refuses where the loop runs under a login without write access | Low | Med | Same trust rule readiness already applies; stated in Protocol 95 |
-| GitHub renders the encoded text differently than expected | Low | Med | Not verified at plan time. The runbook checks one real summary before the pull request is marked ready |
+| GitHub renders the encoded text differently than the cited specification | Low | Med | Not observed at plan time. The runbook checks one real summary before the pull request is marked ready |
 
 ---
 

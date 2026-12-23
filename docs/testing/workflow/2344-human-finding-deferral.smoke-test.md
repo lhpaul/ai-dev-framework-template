@@ -140,8 +140,9 @@ bash scripts/development-workflow/tests/test-reviewer-waiver.sh
 ```
 
 **Expected result**: labels are applied while the deferrals are valid. They are
-refused when a deferral is deleted, its author loses write access, deferrals
-cannot be read or the description changed. The waiver suite passes unedited.
+refused when only one of two findings is deferred, a deferral is deleted, its
+author loses write access, deferrals cannot be read or the description changed.
+The waiver suite passes unedited.
 
 ### Step 9: Self-check and disposition
 
