@@ -41,7 +41,7 @@ Each decision is stated once here and cited by label elsewhere.
 | File | Change |
 | --- | --- |
 | `scripts/development-workflow/local-finding-deferral.py` (new) | Pure helper, no network: identifiers, form checks, resolution, rendering, text recovery (P3, P6, P9) |
-| `scripts/development-workflow/workflow-lib.sh` | Four functions (P5); evidence collector (P10) |
+| `scripts/development-workflow/workflow-lib.sh` | Functions of P5; evidence collector (P10) |
 | `scripts/development-workflow/local-ai-reviewer.sh` | Origin of each blocking entry (P2) |
 | `scripts/development-workflow/pr-review-loop.sh` | Record, resolve, reuse, publish (P2, P4, P7, P8, P9) |
 | `scripts/development-workflow/review-evidence-context.py` | Uses the classification of deferral comments (P10) |
@@ -128,6 +128,14 @@ all items in the first case and those in `finding_deferrals` in the second. A
 never independent.
 
 ### P5: Shared functions in `workflow-lib.sh`
+
+One extraction and four new functions.
+
+**Extraction:** `workflow_human_marker_parse <marker> <mode> [head]` reads comments from
+standard input and prints the candidates. It is the parsing part of
+`workflow_human_marker_candidates`, moved unchanged; without a head it accepts
+any full SHA. `workflow_human_marker_candidates` keeps the comment read and
+calls it with its head, so the override and the waiver behave as today.
 
 1. `workflow_pr_head_occupancy_json <repo> <pr> <head>` prints
    `{"b": bool, "c": [comment ids], "r": [review ids]}`: the ids GitHub
@@ -370,17 +378,28 @@ classified when the evidence is collected:
 
 - **Well-formed** means the form checks of P5.2, steps 1 and 2, with any full
   head SHA. A deferral for an earlier head is still a deferral, so deleting an
-  old one does not cause a review.
-- **One implementation of the form checks.** They live in
-  `local-finding-deferral.py forms`. The marker reader of P5 and the evidence
-  collector both use it, so they cannot disagree.
+  old one does not cause a review. "Nothing after the marker line" means only
+  white space.
+- **One implementation of the form checks.** The marker reader and the evidence
+  collector both call `workflow_human_marker_parse` (P5) and then
+  `local-finding-deferral.py forms`, so they cannot disagree.
 - **Where.** `workflow_collect_review_evidence` adds the result to each such
   comment before it calls `snapshot`. It reads a permission only for the last
-  two rows, once per author. If that read fails, the evidence is unavailable,
-  which the loop and readiness already treat as changed (BR8, BR25).
-- **Last row.** The fingerprint uses the text and a fixed revision value instead
-  of `updated_at`, so an edit of the marker line alone changes nothing. This
-  comment is never accepted as a proof source.
+  two rows, once per author, in mode `fail-closed-except-404`. A 404 means "no
+  write permission", so an outsider cannot block the evidence. Any other failure
+  makes the evidence unavailable, which the loop and readiness already treat as
+  changed (BR8, BR25).
+- **Last row.** The stored record holds only the text after the marker line and
+  the fixed revision value `deferral-text` in place of `updated_at`. An edit of
+  the marker line alone therefore changes nothing, and a second `snapshot()` of
+  the stored context, which `verify` and `differences` run, gives the same hash.
+  `verify` rejects a request or a source whose revision is that value, so this
+  comment is never proof. GitHub's own revisions are timestamps and cannot equal
+  it.
+- **Lost permission.** When the author of a deferral with text after it loses
+  write access, the text becomes an ordinary comment. The evidence has changed,
+  so the next run reviews the head again. This is the safe direction, and BR12
+  covers only posting, editing and deleting.
 - **A mistyped deferral** is an ordinary comment until it is corrected. If it is
   corrected or deleted before the next run, the fingerprint is again the one of
   the recorded verdict and no review is needed.
@@ -538,6 +557,7 @@ read at `c97816fc`; `git diff --stat c97816fc 9fc8d6b5` lists only
 | V19 | Suite selection | `select-test-suites.sh --changed-files -` with `workflow-lib.sh` | Triggers the full run |
 | V20 | Readers of the loop summary | `git grep -n -E 'Reviewer Loop Summary\|No blocking PR feedback' -- S .github ':!S/tests'` | Readers: `pr-policy.yml:106`, `apply-readiness-labels.sh:1323`, `item-completion-self-check.sh:481` and `:919`, `pr-review-loop.sh:14063`, `review-evidence-context.py:20`, `reviewer-loop-history.py:8`, `workflow-lib.sh:5978`, `workflow-next-action.sh:473` and `:565`; the other matches are writers, comments and help text |
 | V21 | Callers of the delegated gate and the audit trail | `git grep -n -E 'run-epic-delegated-gate\.sh\|run-epic-audit-trail\.sh' -- S .github ':!S/tests'`; the same names with `git grep -ln` in `docs/workflow .claude .agents .cursor .codex` | In scripts: only help text, comments, the risk path list and `run-epic-audit-trail.sh:811`, which runs itself. In documents: protocols 91, 93, 94 and 95, `guardrails-enforcement.md` and the run-epic, run-items and orchestrator commands |
+| V22 | Callers of the marker reader | `git grep -n 'workflow_human_marker_candidates' -- S ':!S/tests'` | Defined at `workflow-lib.sh:6044`; called at `:6162` (override) and `:6200` (waiver) |
 
 ---
 
@@ -565,6 +585,8 @@ read at `c97816fc`; `git diff --stat c97816fc 9fc8d6b5` lists only
 | same | `workflow-next-action.sh:473`, `:565` | Only asks whether a summary exists |
 | Occupancy reader (P5.1) | The four calls in V13 | Same variables and the same two escalation codes |
 | Evidence collection (P10) | Every fingerprint user in V15 | Same fingerprint for any pull request without a deferral marker |
+| Stored context (P10) | `verify` and `differences` in `review-evidence-context.py` | Both rebuild the snapshot from the stored records and get the same hash; `verify` also rejects the `deferral-text` revision |
+| `workflow_human_marker_candidates` (P5) | Override and waiver readers in `workflow-lib.sh` (V22) | Same candidates; only the parsing moved |
 | Delegated gate (V21) | Protocols 91, 93, 94 and 95 and the run commands; no other script runs it | Same output shape; one possible extra reason |
 | Audit trail (V21) | Protocols 94 and 95 and the run commands; itself, through a merge session | Same body when there is no deferral |
 
@@ -639,7 +661,7 @@ No test uses the network or posts a marker.
 | `test-finding-deferral-markers.sh` (new) | Marker validity, follow-up forms, occupancy, permissions, newest wins with fallback, trusted ledger, the four states | AC3, AC4, AC5, AC6, AC8, AC24 |
 | `test-pr-review-loop-finding-deferral.sh` (new, shared loop harness) | Reuse, partial, withdrawn (below a cap `needs_fixes`, at a cap `escalate`), a second deferral added while the first is removed, PR-Agent verification after a deferral, fresh request, caps, override, small findings, other blockers; each in a draft-phase and a ready-phase configuration where the paths differ | AC1, AC2, AC4, AC7, AC9, AC11, AC12, AC13, AC18, AC23, AC25, AC27, AC28 |
 | `test-local-ai-reviewer.sh` (added cases) | Origin of reviewer and framework entries; a finding that tries to forge the key | AC10 |
-| `test-review-evidence-context.py` (added cases) | Each row of P10: a deferral posted, edited and deleted, with and without text after it, keeps the fingerprint; feedback behind a malformed, bot or unauthorized marker changes it when posted or edited; a corrected typo restores it; unreadable permission gives no evidence | AC11, AC28 |
+| `test-review-evidence-context.sh` (added cases, stubbed `gh`; the wrapper also declares `workflow-lib.sh` and `local-finding-deferral.py` in `# covers:`) | Each row of P10: a deferral posted, edited and deleted, with and without text after it, keeps the fingerprint; feedback behind a malformed, bot or unauthorized marker changes it when posted or edited; a corrected typo restores it; an author with 404 does not block the evidence, any other failed permission read does. In `test-review-evidence-context.py`: a second snapshot keeps the hash, and `verify` rejects the marker comment as proof | AC11, AC28 |
 | `test-apply-readiness-labels.sh` (added block) | Covered and clean passes; two findings with one deferred, removed, permission lost, unreadable and edited description refuse | AC14, AC21, AC28 |
 | `test-item-completion-self-check.sh` (added cases) | The four states; two findings with one deferred is not verified; every follow-up form open, closed, closed by this pull request and unreadable | AC14, AC17, AC21 |
 | `test-run-epic-delegated-gate.sh` (added cases) | The four states with a caller that reports clean; pending checkpoint, risk and authority unchanged | AC14, AC21, AC26 |
@@ -693,7 +715,7 @@ earlier summaries. No suppression directive is added.
 | E20 | Earlier summary with altered text, altered location, or cut text | Text not reused; cut stated | helper |
 | E21 | `reason` with a secret-shaped value | Redacted in the ledger, the summary and the disposition | markers, loop |
 | E22 | Malformed marker with feedback on later lines, then the feedback is edited | Ordinary evidence both times | evidence |
-| E23 | Well-formed marker with later text, from an author with and without write access | Text excluded; text kept as evidence | evidence |
+| E23 | Well-formed marker with later text, from an author with write access, without it, and with a 404 | Text excluded; text kept as evidence in the other two | evidence |
 
 ### Concurrent-event-source addendum
 
@@ -753,13 +775,15 @@ is migrated.
 - **Ledger keys and markers** stay in old comments. The earlier code ignores
   both, so nothing has to be cleaned.
 - **Clean results that depend on a deferral** are the one risk: the earlier code
-  reads such a record as an ordinary `clean`. While the deferral comment exists
-  it refuses anyway, because the comment then counts as evidence and the
-  fingerprint differs. If the deferral was deleted, it would accept the record.
+  reads such a record as an ordinary `clean`. While the deferral comment exists,
+  the loop and readiness refuse it, because the comment then counts as evidence
+  and the fingerprint differs. The self-check compares only the head and the
+  delegated gate relies on its caller, so those two would accept it. If the
+  deferral was deleted, all of them would.
 - **Steps**, in Protocol 93: list the open pull requests whose latest ledger has
   the reason `finding_deferral` or a `finding_deferrals` entry, remove their
   readiness labels, revert, and run the loop on each with
-  `--platform local-ai-reviewer`.
+  `--platform local-ai-reviewer`. None of them is merged until that run ends.
 - **What cannot be undone**: a pull request merged with a deferral stays merged.
   Its follow-up item and the disposition comment keep the record.
 
