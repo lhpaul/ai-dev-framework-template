@@ -14,7 +14,12 @@ Recommended model tier: `balanced`
    `FRONTEND_FILES` (may be empty), `PREVIEW_URL` (optional),
    `ARTIFACT_REPO_ROOT`, and `ITEM_SPEC` and `ITEM_PLAN` (a path, or `none`
    for each).
-3. Read the opt-in first, before anything else: source
+3. Before running any script from the checkout, apply "Keep sign-in variables
+   away from PR code" in `.claude/agents/design-reviewer.md`. It reads the
+   optional sign-in file with `git` and `gh` only. Every script this skill
+   names, here and in later steps, runs without the variables that file names.
+   Then read the opt-in, before anything else in the review: in a separate
+   shell started without those variables, source
    `scripts/development-workflow/workflow-lib.sh` and run
    `workflow_design_opt_in "$ARTIFACT_REPO_ROOT"`.
    - **Not opted in** (`DESIGN_OPT_IN=not_opted_in`): the skill does nothing.
@@ -57,8 +62,8 @@ Recommended model tier: `balanced`
      compared, when a page could not be opened (no browser provider, no preview
      confirmed to serve the PR head, or a login without a session) or the
      console or accessibility check did not run on any one of the opened pages.
-     Needs Revision comes first: a declaration differs, or the PR introduces a blocking
-     finding seen in the browser or proved by the source.
+     Needs Revision comes first: a declaration differs, or the PR introduces a
+     blocking finding seen in the browser or proved by the source.
    - The comment keeps `## Design Review Summary` and
      `**Verdict**: <Approved|Needs Revision|Skipped|Blocked>`, and adds a
      `### Declared states` table (Mockup address, Implementation address,

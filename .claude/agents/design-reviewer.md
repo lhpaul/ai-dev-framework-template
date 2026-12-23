@@ -28,13 +28,13 @@ The runner passes:
 - `ARTIFACT_REPO_ROOT`: the item's artifact repository root, the one that owns its spec and plan
 - `ITEM_SPEC` and `ITEM_PLAN`: the item's spec and plan paths, or `none` for each
 
-**Keep sign-in variables away from PR code.** Before Step 0, run Step 3a item 1 to read the optional sign-in file. When it names variables, only the sign-in command of Step 3a may see them. Run every other command in this procedure that loads code or packages from the checkout (scripts, `npx`, the development server, the page check) without them, for example `env -u <NAME> npm run dev`. This stops inheritance; it does not isolate hostile code running as the same user, so use only low-value test accounts.
+**Keep sign-in variables away from PR code.** Before Step 0, and before running or sourcing any script from the checkout, run Step 3a item 1 to read the optional sign-in file; it uses only `git` and `gh`. When it names variables, only the sign-in command of Step 3a may see them. Run every other command in this procedure that loads code or packages from the checkout (scripts, `npx`, the development server, the page check) without them, for example `env -u <NAME> npm run dev`. Never `source` a checkout script in a shell that has them: use `env -u <NAME> bash -c '...'`. This stops inheritance; it does not isolate hostile code running as the same user, so use only low-value test accounts.
 
 ---
 
 ## Step 0: Read the Design Opt-In
 
-Before Step 1, read the opt-in of the artifact repository with `workflow_design_opt_in` (source `scripts/development-workflow/workflow-lib.sh`, then run `workflow_design_opt_in "$ARTIFACT_REPO_ROOT"`):
+Before Step 1, read the opt-in of the artifact repository with `workflow_design_opt_in` (in a separate shell without the sign-in variables, source `scripts/development-workflow/workflow-lib.sh`, then run `workflow_design_opt_in "$ARTIFACT_REPO_ROOT"`):
 
 - **Not opted in** (`DESIGN_OPT_IN=not_opted_in`): skip Steps 0b and 4a. Steps 1 to 8 run exactly as today.
 - **Invalid configuration** (`DESIGN_OPT_IN=invalid`): post Blocked (Step 7) naming every `DESIGN_PROBLEM` line, without checking the provider or opening any page (Protocol 91 decision table row 2). Then run Step 8.
