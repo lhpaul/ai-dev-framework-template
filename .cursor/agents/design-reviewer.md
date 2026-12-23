@@ -126,7 +126,12 @@ A project may say how to sign in, in the optional file `docs/testing/design-revi
    set -euo pipefail
    BASE_BRANCH="$(gh pr view <PR_NUMBER> --json baseRefName --jq '.baseRefName')"
    git fetch origin "+refs/heads/${BASE_BRANCH}:refs/remotes/origin/${BASE_BRANCH}"
-   git show "origin/${BASE_BRANCH}:docs/testing/design-review-sign-in.md"
+   SIGN_IN_FILE="origin/${BASE_BRANCH}:docs/testing/design-review-sign-in.md"
+   if git cat-file -e "$SIGN_IN_FILE" 2>/dev/null; then
+     git show "$SIGN_IN_FILE"
+   else
+     echo "No sign-in file on ${BASE_BRANCH}: continue without a session."
+   fi
    ```
 
    A script the file names is also run from its base branch copy.
@@ -198,7 +203,7 @@ const clean = (value) => {
   return u.origin + u.pathname + (u.hash.startsWith('#/') ? u.hash.split('?')[0] : '');
 };
 // The same for addresses inside messages.
-const redact = (text) => text.replace(/\/\/[^\s\/@]+@/g, '//').replace(/[?#][\w.&-]+=[^\s"'`]*/g, '');
+const redact = (text) => text.replace(/\/\/[^\s\/@]+@/g, '//').replace(/(\/[^\s?#"'`]*)[?#][^\s"'`]*/g, '$1').replace(/[?#][\w.&-]+=[^\s"'`]*/g, '');
 const reason = (e) => redact(e.message.split('\n')[0]);
 const signedIn = Boolean(session) && existsSync(session);
 const out = { requested: clean(url), session: signedIn, finalUrl: null, status: null, screenshot: null, console: null, axe: null, notRun: {} };
