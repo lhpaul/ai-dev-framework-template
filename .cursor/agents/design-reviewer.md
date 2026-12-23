@@ -27,6 +27,8 @@ The runner passes:
 - `ARTIFACT_REPO_ROOT`: the item's artifact repository root, the one that owns its spec and plan
 - `ITEM_SPEC` and `ITEM_PLAN`: the item's spec and plan paths, or `none` for each
 
+**Keep sign-in variables away from PR code.** Before Step 0, run Step 3a item 1 to read the optional sign-in file. When it names variables, only the sign-in command of Step 3a may see them. Run every other command in this procedure that loads code or packages from the checkout (scripts, `npx`, the development server, the page check) without them, for example `env -u <NAME> npm run dev`.
+
 ---
 
 ## Step 0: Read the Design Opt-In
@@ -109,13 +111,11 @@ Log each resolution attempt step.
 
 The preview must serve the PR head, and that must be confirmed: a local server started from a checkout of the PR head commit, or a `PREVIEW_URL` tied to the head SHA (a deployment for that commit, a version the site reports, or the runner says so). When the commit behind `PREVIEW_URL` cannot be confirmed, use a local server instead. With no confirmed preview, its pages are not reviewed; give "preview commit not confirmed" as the reason.
 
-Start a local server without the variables the sign-in file names (Step 3a, read it first), for example `env -u <NAME> npm run dev`, so the PR's server code does not inherit them.
-
 ---
 
 ## Step 3a: Get a Signed-In Session
 
-First, for every review, create the private directory `DESIGN_REVIEW_SCRATCH` as Step 7 describes, and reuse its path in every later step. The rest of this step is optional.
+First, for every review, create the private directory `DESIGN_REVIEW_SCRATCH` as Step 7 describes, unless it already exists, and reuse its path in every later step. The rest of this step is optional.
 
 A project may say how to sign in, in the optional file `docs/testing/design-review-sign-in.md`. It names the test account's environment variables (names only, never values), the sign-in address or script, and how to tell that the sign-in worked.
 
@@ -134,10 +134,10 @@ A project may say how to sign in, in the optional file `docs/testing/design-revi
    fi
    ```
 
-   A script the file names is also run from its base branch copy.
+   A script the file names is also run from its base branch copy, saved in the private directory.
 
 2. **No file, an unset variable, or a failed sign-in**: continue without a session. Pages behind a login are then not reviewed; report which of these it was.
-3. **Otherwise** sign in once, only at the preview's own address or a sign-in address the file names, and save the browser session (Playwright `storageState`) to `$DESIGN_REVIEW_SCRATCH/session.json`.
+3. **Otherwise** install the packages in the private directory first, so that no package from the PR checkout runs while the credentials are set: `npm install --prefix "$DESIGN_REVIEW_SCRATCH" --ignore-scripts playwright axe-core`. Run the sign-in from that directory, with only its packages. Sign in once, only at the preview's own address or a sign-in address the file names, and save the browser session (Playwright `storageState`) to `$DESIGN_REVIEW_SCRATCH/session.json`.
 
 Use test accounts only: signing in gives the account's password to the application the PR changed. Read credentials only from the named variables already set in the environment: never open an environment file to find them. Never print a value, or put one in a command line, a screenshot or the PR comment. When the file itself holds a secret value, do not use or repeat it, and report that a human must move it.
 
@@ -179,7 +179,7 @@ List every changed page that was not reviewed, with what stopped it.
 
 ### 5.1 Navigate, Screenshot, and Run Both Checks
 
-One script opens the page once, takes the screenshot, collects console messages and runs axe-core. It uses the project's own `playwright` and `axe-core` packages. When one is missing, install it only in the private directory, never in the project: `npm install --prefix "$DESIGN_REVIEW_SCRATCH" --ignore-scripts playwright axe-core`. When the script reports that the browser executable does not exist, run `playwright install chromium` with the same Playwright package the script found.
+One script opens the page once, takes the screenshot, collects console messages and runs axe-core. It uses the `playwright` and `axe-core` packages of the private directory when Step 3a installed them, otherwise the project's own. When one is missing, install it only in the private directory, never in the project: `npm install --prefix "$DESIGN_REVIEW_SCRATCH" --ignore-scripts playwright axe-core`. When the script reports that the browser executable does not exist, run `playwright install chromium` with the same Playwright package the script found.
 
 <!-- workflow-shell-contract: bash-zsh -->
 ```bash
@@ -190,7 +190,7 @@ import { createRequire } from 'node:module';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 const [url, shot, session] = process.argv.slice(2);
-const roots = [process.cwd(), process.env.DESIGN_REVIEW_SCRATCH].filter(Boolean);
+const roots = [process.env.DESIGN_REVIEW_SCRATCH, process.cwd()].filter(Boolean);
 const find = (names) => {
   for (const root of roots) for (const name of names) {
     try { return createRequire(join(root, 'x.js')).resolve(name); } catch {}
@@ -238,7 +238,7 @@ try {
 } catch (e) { out.notRun.page = reason(e); if (messages.length) out.partialConsole = messages; } finally { if (browser) await browser.close(); }
 console.log(JSON.stringify(out, null, 2));
 EOF
-# Run from the repository root. A session file that does not exist is ignored (`session` is false).
+# Run from the repository root, without the sign-in variables (env -u <NAME>). A session file that does not exist is ignored (`session` is false).
 DESIGN_REVIEW_SCRATCH="$DESIGN_REVIEW_SCRATCH" node "$DESIGN_REVIEW_SCRATCH/design-review-page.mjs" \
   "<PAGE_URL>" "$DESIGN_REVIEW_SCRATCH/<slug>.png" "$DESIGN_REVIEW_SCRATCH/session.json"
 ```
@@ -430,7 +430,10 @@ To enable design review: <guidance specific to the skip reason>.
 
 <!-- workflow-shell-contract: bash-zsh -->
 ```bash
-rm -rf "${DESIGN_REVIEW_SCRATCH:?}"
+# A review that stopped early may not have created the directory.
+if [ -n "${DESIGN_REVIEW_SCRATCH:-}" ]; then
+  rm -rf "${DESIGN_REVIEW_SCRATCH:?}"
+fi
 ```
 
 ---
