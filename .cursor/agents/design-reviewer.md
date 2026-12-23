@@ -198,7 +198,7 @@ const clean = (value) => {
   return u.origin + u.pathname + (u.hash.startsWith('#/') ? u.hash.split('?')[0] : '');
 };
 // The same for addresses inside messages.
-const redact = (text) => text.replace(/\/\/[^\s\/@]+@/g, '//').replace(/(https?:\/\/[^\s?#"']+)[?#][^\s"')]*/g, '$1');
+const redact = (text) => text.replace(/\/\/[^\s\/@]+@/g, '//').replace(/[?#][\w.&-]+=[^\s"'`]*/g, '');
 const reason = (e) => redact(e.message.split('\n')[0]);
 const signedIn = Boolean(session) && existsSync(session);
 const out = { requested: clean(url), session: signedIn, finalUrl: null, status: null, screenshot: null, console: null, axe: null, notRun: {} };
@@ -223,7 +223,7 @@ try {
     if (!axe) throw new Error('axe-core not found');
     await page.evaluate(readFileSync(axe, 'utf8'));
     const { violations } = await page.evaluate(() => window.axe.run());
-    out.axe = violations.map((v) => ({ id: v.id, impact: v.impact, help: v.help, targets: v.nodes.map((n) => n.target.join(' ')) }));
+    out.axe = violations.map((v) => ({ id: v.id, impact: v.impact, help: v.help, targets: v.nodes.map((n) => redact(n.target.join(' '))) }));
   } catch (e) { out.notRun.axe = reason(e); }
   out.console = messages;
 } catch (e) { out.notRun.page = reason(e); if (messages.length) out.partialConsole = messages; } finally { if (browser) await browser.close(); }
