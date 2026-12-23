@@ -203,8 +203,12 @@ const clean = (value) => {
   const u = new URL(value);
   return u.origin + u.pathname + (u.hash.startsWith('#/') ? u.hash.split('?')[0] : '');
 };
-// The same for addresses inside messages.
-const redact = (text) => text.replace(/\/\/[^\s\/@]+@/g, '//').replace(/(\/[^\s?#"'`]*)[?#][^\s"'`]*/g, '$1').replace(/[?#][\w.&-]+=[^\s"'`]*/g, '');
+// The same for addresses inside messages, word by word so long messages stay fast.
+const redact = (text) => text.slice(0, 2000).replace(/[^\s"'`]+/g, (word) => {
+  const w = word.replace(/\/\/[^/@]+@/g, '//').replace(/\?.+$/, '');
+  const hash = w.indexOf('#');
+  return hash >= 0 && (w.slice(0, hash).includes('/') || /^#[\w.-]+=/.test(w.slice(hash))) ? w.slice(0, hash) : w;
+});
 const reason = (e) => redact(e.message.split('\n')[0]);
 const signedIn = Boolean(session) && existsSync(session);
 const out = { requested: clean(url), session: signedIn, finalUrl: null, status: null, screenshot: null, console: null, axe: null, notRun: {} };
