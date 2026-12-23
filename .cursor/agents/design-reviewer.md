@@ -172,7 +172,9 @@ List every changed page that was not reviewed, with what stopped it.
 
 One script opens the page once, takes the screenshot, collects console messages and runs axe-core. It uses the project's own `playwright` and `axe-core` packages. When one is missing, install it only in the private directory, never in the project: `npm install --prefix "$DESIGN_REVIEW_SCRATCH" --ignore-scripts axe-core`.
 
+<!-- workflow-shell-contract: bash-zsh -->
 ```bash
+set -euo pipefail
 # DESIGN_REVIEW_SCRATCH is this review's private directory (Step 7).
 cat > "$DESIGN_REVIEW_SCRATCH/design-review-page.mjs" << 'EOF'
 import { createRequire } from 'node:module';
