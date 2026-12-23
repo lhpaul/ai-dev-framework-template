@@ -108,15 +108,19 @@ Resolve the preview base URL in this order:
 
 Log each resolution attempt step.
 
-The preview must serve the PR head. A local server runs from a checkout of the PR head commit. When there is evidence that `PREVIEW_URL` serves another commit, do not use it; when its commit cannot be confirmed, say so in the comment.
+The preview must serve the PR head, and that must be confirmed: a local server started from a checkout of the PR head commit, or a `PREVIEW_URL` tied to the head SHA (a deployment for that commit, a version the site reports, or the runner says so). When the commit behind `PREVIEW_URL` cannot be confirmed, use a local server instead. With no confirmed preview, its pages are not reviewed; give "preview commit not confirmed" as the reason.
+
+Start a local server without the variables the sign-in file names (Step 3a, read it first), for example `env -u <NAME> npm run dev`, so the PR's server code does not inherit them.
 
 ---
 
 ## Step 3a: Get a Signed-In Session
 
+First, for every review, create the private directory `DESIGN_REVIEW_SCRATCH` as Step 7 describes, and reuse its path in every later step. The rest of this step is optional.
+
 A project may say how to sign in, in the optional file `docs/testing/design-review-sign-in.md`. It names the test account's environment variables (names only, never values), the sign-in address or script, and how to tell that the sign-in worked.
 
-1. **Read it from the PR's base branch, never from the PR head**, so a PR cannot change what is done with the credentials:
+1. **Read it from the PR's base branch, never from the PR head**, so a PR cannot change the sign-in instructions:
 
    <!-- workflow-shell-contract: bash-zsh -->
    ```bash
@@ -129,9 +133,9 @@ A project may say how to sign in, in the optional file `docs/testing/design-revi
    A script the file names is also run from its base branch copy.
 
 2. **No file, an unset variable, or a failed sign-in**: continue without a session. Pages behind a login are then not reviewed; report which of these it was.
-3. **Otherwise** sign in once, only at the preview's own address or a sign-in address the file names, and save the browser session (Playwright `storageState`) to `$DESIGN_REVIEW_SCRATCH/session.json`. Create that private directory now as Step 7 describes, and reuse its path in every later step.
+3. **Otherwise** sign in once, only at the preview's own address or a sign-in address the file names, and save the browser session (Playwright `storageState`) to `$DESIGN_REVIEW_SCRATCH/session.json`.
 
-Use test accounts only. Read credentials only from the named variables already set in the environment: never open an environment file to find them. Never print a value, or put one in a command line, a screenshot or the PR comment. When the file itself holds a secret value, do not use or repeat it, and report that a human must move it.
+Use test accounts only: signing in gives the account's password to the application the PR changed. Read credentials only from the named variables already set in the environment: never open an environment file to find them. Never print a value, or put one in a command line, a screenshot or the PR comment. When the file itself holds a secret value, do not use or repeat it, and report that a human must move it.
 
 ---
 
@@ -152,7 +156,7 @@ With declarations (Step 0b), skip this step: Step 4a decides the pages.
 Run this step only when Step 0b found one or more declarations. It follows Protocol 91's `Declared states (opted-in repositories)` subsection, and opens each declared state by the rules of [Protocol 04 §3b](../../docs/workflow/development-workflow/protocols/04-smoke-test-protocol.md#3b-declared-state-steps-opted-in-repositories).
 
 1. **Mockup side first, for every declaration at every declared viewport.** Open the mockup folder's `index.html` under the design root with `#screen=<screen_id>&state=<state_id>&viewport=<viewport_id>&chrome=off`, leaving out `state` for a whole screen and `viewport` when the mockup declares none (one opening at full window). Wait at most 15 seconds, then read the host page's `<body>` attributes. The state is reached only when `data-mockup-ready="1"`, there is no `data-mockup-error`, and `data-mockup-screen`, `data-mockup-state`, `data-mockup-viewport` and `data-mockup-chrome` equal the requested screen, state (for a whole screen, its initial state), viewport (empty when none is declared) and `off`. A page that is ready but shows another target is not reached. Capture the reached mockup from that same open page, at that size, after the attributes match (for example `await page.screenshot({ path })` in the Playwright script that read them); never with the Step 5.1 command, which opens a fresh page at the default size. An unreachable design is Blocked, never Approved: record the declaration, the address tried and what was wrong, and continue with the others. Any unreachable declaration makes the verdict Blocked (decision table row 5), whatever the implementation side shows.
-2. **Implementation side at the same size.** When Step 3 resolved a preview, open the implementation at the viewport's width and height (with no declared viewport, at the size the mockup shows: the full window, or for a `phone` frame the device frame's size), and bring it to the declared state using the plan's Design Mapping implementation paths and the runbook step. Capture it from that same open page once it shows the declared state (for example `await page.setViewportSize({ width, height })` before navigating, then `await page.screenshot({ path })`); never with the Step 5.1 command, which opens a fresh page at the default size and loses the state. With no preview, every declaration is not compared (decision table row 6). A declaration whose page redirects to a login is not compared either; it is not Differs.
+2. **Implementation side at the same size.** When Step 3 resolved a preview, open the implementation (with the saved session when Step 3a made one, and with the console listeners of Step 5.1 attached before navigating) at the viewport's width and height (with no declared viewport, at the size the mockup shows: the full window, or for a `phone` frame the device frame's size), and bring it to the declared state using the plan's Design Mapping implementation paths and the runbook step. Capture it from that same open page once it shows the declared state (for example `await page.setViewportSize({ width, height })` before navigating, then `await page.screenshot({ path })`); never with the Step 5.1 command, which opens a fresh page at the default size and loses the state. With no preview, every declaration is not compared (decision table row 6). A declaration whose page redirects to a login is not compared either; it is not Differs.
 3. **Compare by eye.** Record, per declaration and viewport, Matches, Differs (what differs from the declaration's "What changes" note, or that the implementation could not be brought to the declared state) or Blocked (why). Small differences that do not contradict the declaration are observations, not findings. No pixel threshold, image diff or comparison script is used.
 4. **Undeclared changes.** A changed frontend file that no declaration covers is listed as an observation. It is never opened against a guessed screen and never a verdict input.
 
@@ -171,7 +175,7 @@ List every changed page that was not reviewed, with what stopped it.
 
 ### 5.1 Navigate, Screenshot, and Run Both Checks
 
-One script opens the page once, takes the screenshot, collects console messages and runs axe-core. It uses the project's own `playwright` and `axe-core` packages. When one is missing, install it only in the private directory, never in the project: `npm install --prefix "$DESIGN_REVIEW_SCRATCH" --ignore-scripts axe-core`.
+One script opens the page once, takes the screenshot, collects console messages and runs axe-core. It uses the project's own `playwright` and `axe-core` packages. When one is missing, install it only in the private directory, never in the project: `npm install --prefix "$DESIGN_REVIEW_SCRATCH" --ignore-scripts playwright axe-core`. When the script reports that the browser executable does not exist, run `playwright install chromium` with the same Playwright package the script found.
 
 <!-- workflow-shell-contract: bash-zsh -->
 ```bash
@@ -273,7 +277,7 @@ A run in which no page rendered is never Approved. `Skipped` does not block the 
 With declarations (Step 4a), apply Protocol 91's design review decision table rows 5 to 8, in order; the first match decides:
 
 - **Blocked** (row 5): any declaration is unreachable at any viewport. Blocked is never folded into Approved or Skipped.
-- **Skipped** (row 6): nothing in row 7 applies, and an implementation page could not be opened (no preview, no browser provider, or a login without a session) or no implementation page opened had both checks run; the comment names every declaration not compared and what stopped it.
+- **Skipped** (row 6): nothing in row 7 applies, and an implementation page could not be opened (no preview confirmed to serve the PR head, no browser provider, or a login without a session) or no implementation page opened had both checks run; the comment names every declaration not compared and what stopped it.
 - **Needs Revision** (row 7): any declaration Differs, or there is any blocking finding as defined above.
 - **Approved** (row 8): every declaration Matches at every declared viewport, at least one implementation page had both checks run, and there is no blocking finding.
 
@@ -347,6 +351,16 @@ Write `not run: <reason>` in place of a count or table for a check that did not 
 
 ---
 
+### Source Findings
+
+<!-- Step 5.4. Write "None" when there are none. -->
+
+| File and line | Finding | Severity |
+| ------------- | ------- | -------- |
+| `<path>:<line>` | ... | blocking / observation |
+
+---
+
 ### Summary
 
 | Category             | Result      |
@@ -391,7 +405,7 @@ When the verdict is `Skipped` and no page was opened (provider unavailable, prev
 ## Design Review Summary
 
 **Verdict**: Skipped
-**Reason**: <provider not configured | playwright_cli not installed | preview URL unreachable | no navigable pages | login required and no session>
+**Reason**: <provider not configured | playwright_cli not installed | preview URL unreachable | preview commit not confirmed | no navigable pages | login required and no session>
 **Provider configured**: <value from .ai-dev-workflow.yaml or "none">
 
 Design review was skipped. The PR is not blocked by this skip.
