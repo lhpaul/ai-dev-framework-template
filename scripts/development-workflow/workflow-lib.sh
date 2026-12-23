@@ -5287,8 +5287,17 @@ workflow_is_plan_document_path() {
 # supervisor still reaches it. Its stdout goes to <output-file> (a regular
 # file, never a pipe), its stderr is discarded and its stdin is /dev/null or
 # the --stdin-file. Returns the command's status, except: 124 only when the
-# deadline expired (the command is SIGKILLed and reaped), 1 for a command's
-# own 124 or death by signal, 127 when it cannot start.
+# deadline expired (the command and its descendants are SIGKILLed first), 1 for
+# a command's own 124 or death by signal, 127 when it cannot start.
+#
+# Timeout cleanup (#2359) signals single pids, never the process group, which
+# also holds the prelude. It freezes the command, then its children, and so on
+# until a process listing shows nothing new: a frozen parent can neither fork
+# nor reap, so a listed child's pid cannot be reused before it is killed. A
+# descendant whose own parent already exited is found as an orphan (parent 1)
+# of this process group that is no older than the command. Out of reach: an
+# orphan that also left the process group. Without a usable `ps`, only the
+# command itself is killed. The cleanup is bounded to about 3 seconds.
 workflow_expected_risk_call() {
   local stdin_file="" deadline out src status
   if [ "${1:-}" = "--stdin-file" ]; then
@@ -5300,9 +5309,70 @@ workflow_expected_risk_call() {
   shift 2
   [ "$#" -gt 0 ] || return 2
   IFS= read -r -d '' src <<'PY_EXPECTED_RISK_CALL' || true
+import math
+import os
+import signal
 import subprocess
 import sys
 import time
+
+
+def send(pid, sig):
+    try:
+        os.kill(pid, sig)
+        return True
+    except OSError:
+        return False
+
+
+def processes(timeout):
+    # {pid: (ppid, pgid, age in seconds)}; empty when ps is unusable.
+    try:
+        listing = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,pgid=,etime="],
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                 stderr=subprocess.DEVNULL, timeout=timeout).stdout
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    rows = {}
+    for line in listing.decode("ascii", "replace").splitlines():
+        try:
+            pid, ppid, pgid, etime = line.split()
+            days, _, clock = etime.rpartition("-")
+            age = 0
+            for part in clock.split(":"):
+                age = age * 60 + int(part)
+            rows[int(pid)] = (int(ppid), int(pgid), age + int(days or 0) * 86400)
+        except ValueError:
+            continue
+    return rows
+
+
+def stop_tree(root, started):
+    tree = [root]
+    send(root, signal.SIGSTOP)
+    limit = time.monotonic() + 2
+    while time.monotonic() < limit:
+        rows = processes(max(0.1, limit - time.monotonic()))
+        max_age = math.ceil(time.monotonic() - started)
+        # This process and its ancestors (the prelude) are never signalled.
+        protected, pid = {os.getpgrp()}, os.getpid()
+        while pid in rows and pid not in protected:
+            protected.add(pid)
+            pid = rows[pid][0]
+        found = [pid for pid, (ppid, pgid, age) in rows.items()
+                 if pid not in tree and pid not in protected
+                 and (ppid in tree
+                      or (ppid == 1 and pgid == os.getpgrp() and age <= max_age))]
+        if not found:
+            break
+        for pid in found:
+            send(pid, signal.SIGSTOP)
+        tree += found
+    # Children before parents, so each parent still holds its child's pid.
+    for pid in reversed(tree):
+        send(pid, signal.SIGKILL)
+    return tree[1:]
+
 
 deadline, out, stdin_file, argv = float(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4:]
 if deadline - time.time() <= 0:
@@ -5312,6 +5382,7 @@ try:
 except OSError:
     sys.exit(127)
 with open(out, "wb") as output:
+    started = time.monotonic()
     try:
         proc = subprocess.Popen(argv, stdin=stdin, stdout=output,
                                 stderr=subprocess.DEVNULL, start_new_session=False)
@@ -5320,8 +5391,12 @@ with open(out, "wb") as output:
     try:
         status = proc.wait(timeout=max(0, deadline - time.time()))
     except subprocess.TimeoutExpired:
-        proc.kill()  # SIGKILL by pid to our own unreaped child.
+        descendants = stop_tree(proc.pid, started)  # Our own unreaped child.
         proc.wait()
+        # Descendants are reaped by init, not here: wait until they are gone.
+        limit = time.monotonic() + 1
+        while time.monotonic() < limit and any(send(pid, 0) for pid in descendants):
+            time.sleep(0.02)
         sys.exit(124)
 sys.exit(1 if status < 0 or status == 124 else status)
 PY_EXPECTED_RISK_CALL
