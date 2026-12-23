@@ -21,8 +21,11 @@ The cost is in the surfaces that must agree: both places where the loop
 dispatches the reviewer, the reuse of earlier results, the summary, and three
 gates outside the loop, all failing closed.
 
-**Dependencies**: None. #2116 and #2276 are closed. #2264 is open and is not
-needed (V14).
+**Dependencies**: The marker helpers of #2276 and the override of #2116. Both
+issues are closed and their code is on `develop` (V14, V22). If step 1 of the
+Implementation Order finds that a helper is missing or has another signature,
+the work stops there and the item is reported as blocked; the helpers are not
+written again here. #2264 is open and is not needed.
 
 **Template-Fit Check**: Pass. The change touches only shell, Python and
 documentation that the template ships to every consumer (V2).
@@ -370,7 +373,7 @@ character itself, shown as text and never read as markup
 ([GFM, entity and numeric character references](https://github.github.com/gfm/#entity-and-numeric-character-references)).
 Text goes inside `<pre>`. Every other published value, including the author,
 reason and follow-up, goes inside `<code>`, where GitHub does not turn a name
-into a mention. Reasons:
+into a mention. Links are the one exception, see below. Reasons:
 
 - No marker, closing tag, code fence or mention exists in the raw comment.
 - The completion guard searches the **whole** comment for `Result: clean`. A
@@ -379,6 +382,16 @@ into a mention. Reasons:
 - The self-check also searches for the phrase "No blocking PR feedback", which
   has only letters and spaces. The encoder writes its first letter as an entity
   whenever the phrase appears, in any case.
+
+**Links** (AC2). The link to a deferral's comment, and the link to the summary
+that first published a cut text, are clickable. They are never copied from a
+comment. The loop builds `[comment](https://github.com/<repo>/pull/<pr>#issuecomment-<id>)`
+from three values it checks first: its own repository
+(`workflow_is_valid_github_repo_slug`), its own pull request number, and the
+comment id from GitHub's response, which must be a positive integer. The visible
+word is fixed. If a check fails, no link is written and the deferral is not
+applied, because AC2 could not be met. The follow-up stays inert text: it is a
+value the human wrote, and a live reference would add a mention to another item.
 
 A deferral's `reason` is also stored in the ledger as JSON, where entities
 would not be decoded. There the colon or equals sign after the word "result" is
@@ -501,6 +514,8 @@ sessions compare the exact body.
 - New input key `finding_deferrals`, rendered as "Deferred Reviewer Findings"
   with finding, author, reason and follow-up. It is added to
   `PR_DISPOSITION_KNOWN_KEYS`. The section is absent when the array is empty.
+- The section uses the encoder and the links of P9, so a reason cannot mention
+  anyone or break the table there either (BR27).
 - New read-only command `finding-deferrals --pr <n>` prints the array from the
   trusted ledger, for the caller to include.
 - `apply-pr-disposition` reads the same array and stops with an error when the
@@ -563,6 +578,8 @@ script is restored before the next plant.
 | Drop the findings section under an override | Override with a recorded verdict |
 | Apply the caps to a replay | Deferral removed at the cycle limit |
 | Count the replay's history entry | Deferral removed, counts before and after |
+| Write the comment link as inert text | Deferral section has a working link |
+| Take the link from the marker or the comment body | Hostile URL in the reason and the follow-up |
 | Skip redaction of the deferral's fields | Secret in the reason |
 | Remove the promotion of a fresh request (P8) | `--platform` on a deferred head in a ready-phase repository |
 
@@ -729,7 +746,7 @@ No test uses the network or posts a marker.
 | `test-item-completion-self-check.sh` (added cases) | The four states; two findings with one deferred is not verified; a small-findings stop with one other finding deferred is verified, and is a discrepancy once that deferral is removed; every follow-up form open, closed, closed by this pull request and unreadable | AC14, AC17, AC21 |
 | `test-run-epic-delegated-gate.sh` (added cases) | The four states with a caller that reports clean; an override without deferrals; a failed attempt after a deferred clean result; pending checkpoint, risk and authority unchanged | AC14, AC21, AC26 |
 | `test-private-source-authority.sh`, `test-private-source-consumers.sh`, `test-run-epic-risk-classifier.sh` (stub only) | They run the delegated gate, which now reads comments: their `gh` stub answers that read | AC21 |
-| `test-run-epic-audit-trail.sh` (added cases) | Section rendered; omitted deferral refused | AC17 |
+| `test-run-epic-audit-trail.sh` (added cases) | Section rendered, with a hostile reason kept inert; omitted deferral refused | AC17 |
 
 The guard part of AC1 and AC23 runs the guard's own summary functions, taken
 from `pr-policy.yml`, on the comment the loop suite produced. AC19 is a
@@ -779,6 +796,7 @@ earlier summaries. No suppression directive is added.
 | E21 | `reason` with a secret-shaped value | Redacted in the ledger, the summary and the disposition | markers, loop |
 | E22 | Malformed marker with feedback on later lines, then the feedback is edited | Ordinary evidence both times | evidence |
 | E23 | Well-formed marker with later text, from an author with write access, without it, and with a 404 | Text excluded; text kept as evidence in the other two | evidence |
+| E24 | Valid deferral; `reason` or `follow_up` with another URL, `](`, or `javascript:`; comment id that is not a positive integer | One link, to the deferral's own comment; the rest inert; bad id gives no deferral | helper, loop |
 
 ### Concurrent-event-source addendum
 
@@ -857,8 +875,11 @@ is migrated.
 
 ## Implementation Order
 
-1. Check the operational assumptions again and run the suites of the files in
-   P1 to get a green baseline.
+1. Check the operational assumptions again. Confirm that
+   `workflow_human_marker_candidates`, `workflow_human_marker_author_permission`
+   and `workflow_reviewer_human_override_json` exist in `workflow-lib.sh` with
+   the arguments P5 uses; if not, stop (Dependencies). Then run the suites of
+   the files in P1 to get a green baseline.
 2. Write `local-finding-deferral.py` with its suite, and register it in
    `validate-workflow-hub-skeletons.py`.
 3. Move the occupancy reader to `workflow-lib.sh` and make the readiness

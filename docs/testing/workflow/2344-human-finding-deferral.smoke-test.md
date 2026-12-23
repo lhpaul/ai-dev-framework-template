@@ -82,7 +82,7 @@ bash scripts/development-workflow/tests/test-pr-review-loop-finding-deferral.sh
 reviewer is not run, no cycle is spent, and the guard code reads the summary as
 clean. This holds in the draft-phase and the ready-phase configuration and at
 the cycle limit. The summary has the "Deferred by human decision" section with
-every field.
+every field and a working link to the deferral's comment.
 
 ### Step 4: Keep blocking when something is not deferred
 
