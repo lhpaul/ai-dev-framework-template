@@ -938,6 +938,28 @@ class ExpectedRiskCallTimeout(unittest.TestCase):
         self.assertEqual([self.alive(pid) for pid in self.recorded(other)], [True, True])
         self.assertEqual([self.alive(pid) for pid in self.recorded()], [False])
 
+    def test_reused_orphan_pid_is_not_killed(self):
+        # The first listing shows a sibling's pid with the id, as if an orphan
+        # had exited after the listing and the sibling had got its pid. The id
+        # is read from this call's own command, the child of the stub's parent.
+        stub, other = self.base / 'bin', self.base / 'pids-other'
+        stub.mkdir()
+        (stub / 'ps').write_text(
+            '#!/bin/sh\nout="$("%s" "$@")" || exit 1\nprintf "%%s\\n" "$out"\n[ -e "%s/listed" ] && exit 0\n'
+            ': > "%s/listed"\nid="$(printf "%%s\\n" "$out" | sed -n "s/^ *[0-9]*  *$PPID .*WORKFLOW_RISK_CALL_ID=\\([0-9a-f-]\\{36\\}\\).*/\\1/p" '
+            '| head -n 1)"\n[ -n "$id" ] && : > "%s/faked"\necho "$(cat "%s") 1 fake $id"\n'
+            % (shutil.which('ps'), self.base, self.base, self.base, other))
+        (stub / 'ps').chmod(0o755)
+        env = dict(os.environ, PATH=str(stub) + os.pathsep + os.environ['PATH'])
+        proc = self.run_call(4, *self.tree('alone'), env=env,
+                             before='(sleep 60 >/dev/null & echo $! > "%s")\n' % other)
+        self.assertEqual((proc.returncode, proc.stdout), (0, 'status=124\n'))
+        self.assertTrue((self.base / 'faked').exists())
+        [pid] = self.recorded(other)
+        stat = subprocess.run(['ps', '-o', 'stat=', '-p', str(pid)], capture_output=True, text=True).stdout.strip()
+        self.assertTrue(stat and stat[0] not in 'ZT', stat)
+        self.assertEqual([self.alive(pid) for pid in self.recorded()], [False])
+
     def test_other_exit_codes_are_unchanged(self):
         for argv, seconds, expected in ((['sh', '-c', 'exit 0'], 20, 0), (['sh', '-c', 'exit 7'], 20, 7),
                                         (['sh', '-c', 'exit 124'], 20, 1), (['sh', '-c', 'kill -9 $$'], 20, 1),

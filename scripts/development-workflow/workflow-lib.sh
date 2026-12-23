@@ -5296,11 +5296,14 @@ workflow_is_plan_document_path() {
 # shows nothing new: a frozen parent can neither fork nor reap, so a listed
 # child's pid cannot be reused before it is killed. A descendant whose own
 # parent already exited is recognized by a random id that the command gets in
-# its environment and every descendant inherits. Such an orphan is missed when
-# it cleared its environment or when ps hides it (macOS system binaries).
+# its environment and every descendant inherits. No frozen parent holds such an
+# orphan's pid, so it is killed only after a later listing shows the id on the
+# frozen process, which can no longer exit; otherwise it is resumed and left
+# alone. An orphan is missed when it cleared its environment or when ps hides it
+# (macOS system binaries).
 # Without a usable `ps`, only the command itself is killed. The cleanup is
 # bounded to about 3 seconds. SIGTERM or SIGINT during it still kills everything
-# already found, if the supervisor's grace period leaves time.
+# already identified, if the supervisor's grace period leaves time.
 workflow_expected_risk_call() {
   local stdin_file="" deadline out src status
   if [ "${1:-}" = "--stdin-file" ]; then
@@ -5347,26 +5350,36 @@ def processes(mark, timeout):
     return rows
 
 
-def freeze_tree(tree, mark):
+def freeze_tree(tree, orphans, mark):
+    # tree: pids that are safe to kill. orphans: pids seen with the mark whose
+    # identity still has to be confirmed while they are frozen.
     limit = time.monotonic() + 2
     while time.monotonic() < limit:
         # Every pass repeats the freeze, in case something sent a SIGCONT.
-        for pid in tree:
+        for pid in tree + orphans:
             send(pid, signal.SIGSTOP)
         rows = processes(mark, max(0.1, limit - time.monotonic()))
-        found = [pid for pid, (ppid, marked) in rows.items()
-                 if pid not in tree and (ppid in tree or marked)]
-        if not found:
+        if not rows:
             break
-        tree += found
+        for pid in list(orphans):
+            if rows.get(pid, (0, False))[1]:
+                tree.append(pid)
+            else:  # It exited, and its pid may already belong to someone else.
+                send(pid, signal.SIGCONT)
+            orphans.remove(pid)
+        children = [pid for pid, (ppid, _) in rows.items() if ppid in tree and pid not in tree]
+        tree += children
+        orphans += [pid for pid, (_, marked) in rows.items() if marked and pid not in tree]
+        if not children and not orphans:
+            break
 
 
 def stop_tree(root, mark):
-    tree = [root]
+    tree, orphans = [root], []
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda signum, _frame: sys.exit(128 + signum))
     try:
-        freeze_tree(tree, mark)
+        freeze_tree(tree, orphans, mark)
     finally:
         try:
             for sig in (signal.SIGTERM, signal.SIGINT):
@@ -5375,6 +5388,8 @@ def stop_tree(root, mark):
             # Children before parents: each parent still holds its child's pid.
             for pid in reversed(tree):
                 send(pid, signal.SIGKILL)
+            for pid in orphans:  # Never confirmed: do not leave it frozen.
+                send(pid, signal.SIGCONT)
     return tree[1:]
 
 
