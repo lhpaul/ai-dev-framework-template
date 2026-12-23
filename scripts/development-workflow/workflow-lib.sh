@@ -5294,10 +5294,13 @@ workflow_is_plan_document_path() {
 # also holds the prelude. It freezes the command, then its children, and so on
 # until a process listing shows nothing new: a frozen parent can neither fork
 # nor reap, so a listed child's pid cannot be reused before it is killed. A
-# descendant whose own parent already exited is found as an orphan (parent 1)
-# of this process group that is no older than the command. Out of reach: an
-# orphan that also left the process group. Without a usable `ps`, only the
-# command itself is killed. The cleanup is bounded to about 3 seconds.
+# descendant whose own parent already exited is found as an orphan of this
+# process group that is no older than the command. An orphan's parent is 1, or
+# in a session of our own (the prelude's layout) any process outside the group,
+# which covers a Linux subreaper. Out of reach: an orphan that also left the
+# process group. Without a usable `ps`, only the command itself is killed. The
+# cleanup is bounded to about 3 seconds, and SIGTERM or SIGINT during it still
+# kills everything already frozen.
 workflow_expected_risk_call() {
   local stdin_file="" deadline out src status
   if [ "${1:-}" = "--stdin-file" ]; then
@@ -5347,30 +5350,43 @@ def processes(timeout):
     return rows
 
 
-def stop_tree(root, started):
-    tree = [root]
-    send(root, signal.SIGSTOP)
+def freeze_tree(tree, started):
+    group = os.getpgrp()
+    own_session = os.getsid(0) == group
+    send(tree[0], signal.SIGSTOP)
     limit = time.monotonic() + 2
     while time.monotonic() < limit:
         rows = processes(max(0.1, limit - time.monotonic()))
         max_age = math.ceil(time.monotonic() - started)
         # This process and its ancestors (the prelude) are never signalled.
-        protected, pid = {os.getpgrp()}, os.getpid()
+        protected, pid = {group}, os.getpid()
         while pid in rows and pid not in protected:
             protected.add(pid)
             pid = rows[pid][0]
         found = [pid for pid, (ppid, pgid, age) in rows.items()
                  if pid not in tree and pid not in protected
                  and (ppid in tree
-                      or (ppid == 1 and pgid == os.getpgrp() and age <= max_age))]
+                      or (pgid == group and age <= max_age
+                          and (ppid == 1 or own_session and rows.get(ppid, (0, 0))[1] != group)))]
         if not found:
             break
+        tree += found
         for pid in found:
             send(pid, signal.SIGSTOP)
-        tree += found
-    # Children before parents, so each parent still holds its child's pid.
-    for pid in reversed(tree):
-        send(pid, signal.SIGKILL)
+
+
+def stop_tree(root, started):
+    tree = [root]
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, lambda signum, _frame: sys.exit(128 + signum))
+    try:
+        freeze_tree(tree, started)
+    finally:
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            signal.signal(sig, signal.SIG_IGN)
+        # Children before parents, so each parent still holds its child's pid.
+        for pid in reversed(tree):
+            send(pid, signal.SIGKILL)
     return tree[1:]
 
 

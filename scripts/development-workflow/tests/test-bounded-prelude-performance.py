@@ -14,6 +14,7 @@ import shlex
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -868,6 +869,50 @@ class ExpectedRiskCallTimeout(unittest.TestCase):
                 self.assertEqual((proc.returncode, proc.stdout), (0, 'status=124\n'))
                 self.assertEqual(len(pids), count)
                 self.assertEqual(survivors, [])
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'child subreapers are Linux only')
+    def test_orphan_adopted_by_a_subreaper_is_stopped(self):
+        # As under `systemd --user`: orphans get a parent other than pid 1.
+        script = self.call + 'status=0\nworkflow_expected_risk_call "$@" || status=$?\necho "status=$status"\n'
+        reaper = ('import ctypes, subprocess, sys; assert ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) == 0; '
+                  'sys.exit(subprocess.run(sys.argv[1:], start_new_session=True).returncode)')
+        proc = subprocess.run([sys.executable, '-c', reaper, 'bash', '-c', script, '--', str(time.time() + 4),
+                               str(self.base / 'out'), *self.tree('orphan')],
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=30)
+        self.assertEqual((proc.returncode, proc.stdout), (0, 'status=124\n'))
+        self.assertEqual(len(self.recorded()), 2)
+        self.assertEqual([pid for pid in self.recorded() if self.alive(pid)], [])
+
+    def test_cancel_during_cleanup_leaves_nothing_frozen(self):
+        # The second listing stalls, after the new-session child was frozen.
+        stub, stalled = self.base / 'bin', self.base / 'stalled'
+        stub.mkdir()
+        (stub / 'ps').write_text('#!/bin/sh\nif [ -e "%s.first" ]; then : > "%s"; exec sleep 20; fi\n'
+                                 ': > "%s.first"\nexec "%s" "$@"\n' % (stalled, stalled, stalled, shutil.which('ps')))
+        (stub / 'ps').chmod(0o755)
+        env = dict(os.environ, PATH=str(stub) + os.pathsep + os.environ['PATH'])
+        script = self.call + 'workflow_expected_risk_call "$@"\n'
+        proc = subprocess.Popen(['bash', '-c', script, '--', str(time.time() + 3), str(self.base / 'out'),
+                                 *self.tree('new_session')], env=env, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, start_new_session=True)
+        try:
+            deadline = time.monotonic() + 10
+            while not stalled.exists() and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertTrue(stalled.exists())
+            self.assertEqual(len(self.recorded()), 2)
+        finally:
+            # Same order and grace as the supervisor's stop_tree().
+            os.killpg(proc.pid, signal.SIGTERM)
+            time.sleep(0.1)
+            proc.poll()
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+            proc.wait()
+        time.sleep(0.2)
+        self.assertEqual([pid for pid in self.recorded() if self.alive(pid)], [])
 
     def test_unusable_ps_still_kills_the_command(self):
         stub = self.base / 'bin'
