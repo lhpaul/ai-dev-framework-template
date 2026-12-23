@@ -183,7 +183,7 @@ set -euo pipefail
 # DESIGN_REVIEW_SCRATCH is this review's private directory (Step 7).
 cat > "$DESIGN_REVIEW_SCRATCH/design-review-page.mjs" << 'EOF'
 import { createRequire } from 'node:module';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 const [url, shot, session] = process.argv.slice(2);
 const roots = [process.cwd(), process.env.DESIGN_REVIEW_SCRATCH].filter(Boolean);
@@ -198,17 +198,21 @@ const clean = (value) => {
   const u = new URL(value);
   return u.origin + u.pathname + (u.hash.startsWith('#/') ? u.hash.split('?')[0] : '');
 };
-const out = { requested: clean(url), finalUrl: null, status: null, screenshot: null, console: null, axe: null, notRun: {} };
+// The same for addresses inside messages.
+const redact = (text) => text.replace(/\/\/[^\s\/@]+@/g, '//').replace(/(https?:\/\/[^\s?#"']+)[?#][^\s"')]*/g, '$1');
+const reason = (e) => redact(e.message.split('\n')[0]);
+const signedIn = Boolean(session) && existsSync(session);
+const out = { requested: clean(url), session: signedIn, finalUrl: null, status: null, screenshot: null, console: null, axe: null, notRun: {} };
+const messages = [];
 let browser;
 try {
   const playwright = find(['playwright', '@playwright/test', 'playwright-core']);
   if (!playwright) throw new Error('Playwright Node API not found');
   browser = await createRequire(playwright)(playwright).chromium.launch();
-  const context = await browser.newContext(session ? { storageState: session } : {});
+  const context = await browser.newContext(signedIn ? { storageState: session } : {});
   const page = await context.newPage();
-  const messages = [];
-  page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) messages.push({ type: m.type(), text: m.text(), url: clean(page.url()) }); });
-  page.on('pageerror', (e) => messages.push({ type: 'pageerror', text: e.message, url: clean(page.url()) }));
+  page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) messages.push({ type: m.type(), text: redact(m.text()), url: clean(page.url()) }); });
+  page.on('pageerror', (e) => messages.push({ type: 'pageerror', text: redact(e.message), url: clean(page.url()) }));
   const response = await page.goto(url, { waitUntil: 'load', timeout: 30000 });
   await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
   out.status = response ? response.status() : null;
@@ -221,12 +225,12 @@ try {
     await page.evaluate(readFileSync(axe, 'utf8'));
     const { violations } = await page.evaluate(() => window.axe.run());
     out.axe = violations.map((v) => ({ id: v.id, impact: v.impact, help: v.help, targets: v.nodes.map((n) => n.target.join(' ')) }));
-  } catch (e) { out.notRun.axe = e.message.split('\n')[0]; }
+  } catch (e) { out.notRun.axe = reason(e); }
   out.console = messages;
-} catch (e) { out.notRun.page = e.message.split('\n')[0]; } finally { if (browser) await browser.close(); }
+} catch (e) { out.notRun.page = reason(e); if (messages.length) out.partialConsole = messages; } finally { if (browser) await browser.close(); }
 console.log(JSON.stringify(out, null, 2));
 EOF
-# Run from the repository root. Leave out the last argument without a session (Step 3a).
+# Run from the repository root. A session file that does not exist is ignored (`session` is false).
 DESIGN_REVIEW_SCRATCH="$DESIGN_REVIEW_SCRATCH" node "$DESIGN_REVIEW_SCRATCH/design-review-page.mjs" \
   "<PAGE_URL>" "$DESIGN_REVIEW_SCRATCH/<slug>.png" "$DESIGN_REVIEW_SCRATCH/session.json"
 ```
@@ -241,7 +245,7 @@ If navigation fails (`notRun.page`):
 
 ### 5.2 Console Errors
 
-The check ran only when `console` is a list; an empty list means no messages. `null` means it did not run: record the reason.
+The check ran only when `console` is a list; an empty list means no messages. `null` means it did not run: record the reason. When the page failed after it began loading, `partialConsole` holds the messages seen until then: they count as findings, but the check did not run.
 
 ### 5.3 Accessibility Check
 

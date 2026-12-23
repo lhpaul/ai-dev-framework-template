@@ -2651,8 +2651,8 @@ Invoke the `design-reviewer` agent; it will detect provider unavailability, read
 
 The design-reviewer agent resolves the preview base URL in this order (BR-11):
 
-1. `PREVIEW_URL` environment variable, treated as the base URL (file-relative paths are appended).
-2. Local development server started by the agent (the server address becomes the base URL).
+1. `PREVIEW_URL` environment variable, treated as the base URL (file-relative paths are appended), when it is confirmed to serve the PR head. The runner states the commit the preview serves when it knows it.
+2. Local development server started by the agent from the PR head (the server address becomes the base URL).
 3. If neither is available, the agent skips preview navigation and falls back to a report noting that no live preview was accessible.
 
 For pages behind a login, a project may add `docs/testing/design-review-sign-in.md`, which names the test account's environment variables and how to sign in. The agent reads it from the PR's base branch. Without it, those pages are reported as not reviewed.

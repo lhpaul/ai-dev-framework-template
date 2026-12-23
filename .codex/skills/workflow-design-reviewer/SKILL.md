@@ -53,11 +53,12 @@ Recommended model tier: `balanced`
      command, which starts a fresh page at the default size.
    - Console-error and accessibility checks run on every implementation page
      opened.
-   - With no browser provider, no preview confirmed to serve the PR head, a
-     login without a session, or a console or accessibility check that did not
-     run, the verdict is Skipped, never Approved, naming every declaration not
-     compared, unless another declaration differs or the source proves a
-     blocking finding (Needs Revision).
+   - The verdict is Skipped, never Approved, naming every declaration not
+     compared, when a page could not be opened (no browser provider, no preview
+     confirmed to serve the PR head, or a login without a session) or no opened
+     page had both the console and accessibility checks run. Needs Revision
+     comes first: a declaration differs, or the PR introduces a blocking
+     finding seen in the browser or proved by the source.
    - The comment keeps `## Design Review Summary` and
      `**Verdict**: <Approved|Needs Revision|Skipped|Blocked>`, and adds a
      `### Declared states` table (Mockup address, Implementation address,
