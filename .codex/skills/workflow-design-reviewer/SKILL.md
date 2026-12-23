@@ -55,9 +55,9 @@ Recommended model tier: `balanced`
      opened.
    - The verdict is Skipped, never Approved, naming every declaration not
      compared, when a page could not be opened (no browser provider, no preview
-     confirmed to serve the PR head, or a login without a session) or no opened
-     page had both the console and accessibility checks run. Needs Revision
-     comes first: a declaration differs, or the PR introduces a blocking
+     confirmed to serve the PR head, or a login without a session) or the
+     console or accessibility check did not run on any one of the opened pages.
+     Needs Revision comes first: a declaration differs, or the PR introduces a blocking
      finding seen in the browser or proved by the source.
    - The comment keeps `## Design Review Summary` and
      `**Verdict**: <Approved|Needs Revision|Skipped|Blocked>`, and adds a

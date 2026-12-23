@@ -209,7 +209,11 @@ const clean = (value) => {
   return u.origin + u.pathname + (u.hash.startsWith('#/') ? u.hash.split('?')[0] : '');
 };
 // The same for addresses inside messages, word by word so long messages stay fast.
-const redact = (text) => text.slice(0, 2000).replace(/[^\s"'`]+/g, (word) => {
+// Also drop named secrets, bearer values and long random-looking words.
+const redact = (text) => text.slice(0, 2000)
+  .replace(/\b(bearer\s+|[\w-]*(?:token|secret|password|api[_-]?key)["']?\s*[=:]\s*["']?)[^\s"'`,;&]+/gi, '$1[removed]')
+  .replace(/[\w.+=-]{32,}/g, (word) => (/\d/.test(word) && /[a-z]/i.test(word) ? '[removed]' : word))
+  .replace(/[^\s"'`]+/g, (word) => {
   const w = word.replace(/\/\/[^/@]+@/g, '//').replace(/\?.+$/, '');
   const hash = w.indexOf('#');
   return hash >= 0 && (w.slice(0, hash).includes('/') || /^#[\w.-]+=/.test(w.slice(hash))) ? w.slice(0, hash) : w;
@@ -249,6 +253,8 @@ DESIGN_REVIEW_SCRATCH="$DESIGN_REVIEW_SCRATCH" node "$DESIGN_REVIEW_SCRATCH/desi
   "<PAGE_URL>" "$DESIGN_REVIEW_SCRATCH/<slug>.png" "$DESIGN_REVIEW_SCRATCH/session.json"
 ```
 
+The script's redaction is best effort: read every message before it goes in the PR comment, and remove anything that could be a credential.
+
 Compare `finalUrl` and `status` with the page requested, and look at the screenshot, before counting the page as reviewed.
 
 If navigation fails (`notRun.page`):
@@ -259,7 +265,7 @@ If navigation fails (`notRun.page`):
 
 ### 5.2 Console Errors
 
-The check ran only when `console` is a list; an empty list means no messages. `null` means it did not run: record the reason. When the page failed after it began loading, `partialConsole` holds the messages seen until then: they count as findings, but the check did not run.
+The check ran only when `console` is a list; an empty list means no messages. `null` means it did not run: record the reason. When the page failed after it began loading, `partialConsole` holds the messages seen until then: they count as findings, so a `pageerror` or `error` there can be a blocking finding (Step 6, rule 1) even though the page was not reviewed, but the check did not run.
 
 ### 5.3 Accessibility Check
 
@@ -287,17 +293,17 @@ A console error or a Critical or Serious violation blocks only when the PR intro
 After reviewing all pages, apply these in order; the first match decides. A **blocking finding** is one the PR introduces (Step 5.5), seen in the browser or proved by the source (Step 5.4): a console error (type `error` or `pageerror`), or a Critical or Serious accessibility violation.
 
 1. **Needs Revision**: there is any blocking finding, even when no page was reviewed.
-2. **Skipped**: no page was reviewed (Step 5), or no reviewed page had both the console check and the accessibility check run. State what stopped it: no provider, no preview, a login, or the check that did not run and why.
-3. **Approved**: at least one changed page was reviewed with both checks run, and nothing above applies. List the changed pages that were not reviewed.
+2. **Skipped**: no page was reviewed (Step 5), or the console check or the accessibility check did not run on any one of the reviewed pages. Name each such page and state what stopped it: no provider, no preview, a login, or the check that did not run and why.
+3. **Approved**: at least one changed page was reviewed, both checks ran on every reviewed page, and nothing above applies. List the changed pages that were not reviewed.
 
 A run in which no page rendered is never Approved. `Skipped` does not block the PR.
 
 With declarations (Step 4a), apply Protocol 91's design review decision table rows 5 to 8, in order; the first match decides:
 
 - **Blocked** (row 5): any declaration is unreachable at any viewport. Blocked is never folded into Approved or Skipped.
-- **Skipped** (row 6): nothing in row 7 applies, and an implementation page could not be opened (no preview confirmed to serve the PR head, no browser provider, or a login without a session) or no implementation page opened had both checks run; the comment names every declaration not compared and what stopped it.
+- **Skipped** (row 6): nothing in row 7 applies, and an implementation page could not be opened (no preview confirmed to serve the PR head, no browser provider, or a login without a session) or either check did not run on any one of the implementation pages opened; the comment names every declaration not compared and what stopped it.
 - **Needs Revision** (row 7): any declaration Differs, or there is any blocking finding as defined above.
-- **Approved** (row 8): every declaration Matches at every declared viewport, at least one implementation page had both checks run, and there is no blocking finding.
+- **Approved** (row 8): every declaration Matches at every declared viewport, both checks ran on every implementation page opened, and there is no blocking finding.
 
 Without declarations, the three ordered rules above apply. Steps 0 and 0b post Blocked for an invalid design block (row 2) or declarations that cannot be read (row 3).
 
