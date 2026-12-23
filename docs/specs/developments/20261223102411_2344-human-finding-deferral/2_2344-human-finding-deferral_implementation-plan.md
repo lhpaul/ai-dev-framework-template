@@ -241,12 +241,15 @@ printed.
 cap** (AC11, AC23). The caps bound reviews and fixes, and a replay runs neither.
 
 - When the replay is the only reason the run needs fixes, the loop keeps
-  `RESULT=needs_fixes` at either cap, as it already skips the caps for
-  `head_moved_during_run`. When another reviewer also blocks, the caps apply as
-  today.
+  `RESULT=needs_fixes` at either cap. When another reviewer also blocks, the
+  caps apply as today. An unreadable count still escalates with
+  `cycle_count_unavailable`, also for a replay.
 - The history entry of such a run carries `deferral_replay: true`, and
-  `reviewer_loop_history_entries_count` leaves it out of both counts. The
-  original review stays counted.
+  `reviewer_loop_history_entries_count` leaves it out of both counts. The key is
+  written only when `local-ai-reviewer` did not run in the same invocation, so a
+  real review is always counted.
+- With `partial` at site 1 the reviewer runs, so that run is a real review and
+  ends in `escalate` at a cap, as today. Only the replay of site 2 is exempt.
 - This opens no endless loop: a fix is a new head, whose review is real, is
   counted and escalates at a cap.
 
@@ -257,7 +260,14 @@ fixes".
 **Rewritten output.** After deferrals are applied, `BLOCKING_COUNT` and the
 `BLOCKING_<n>_*` keys describe only the remaining findings, renumbered. Totals,
 the fixer input, contributing platforms and the small-findings rule all read
-those keys, so they need no change (BR18, AC25).
+those keys, so a fresh verdict needs no other change (BR18, AC25).
+
+**A replay is not a small-findings round.** That rule ends a run clean after
+repeated review rounds, and a replay reviews nothing. A run whose
+`local-ai-reviewer` result is a replay cannot trigger the stop, and its entry is
+skipped by `reviewer_loop_small_findings_prior_consecutive_count`, neither
+counted nor breaking the series. So a finding that is not deferred still blocks
+(AC7, BR14).
 
 **Transport.** Both dispatch sites run in a subshell. Findings and applied
 deferrals return to the parent through one private temporary file, because
@@ -295,14 +305,17 @@ Rules for a fresh request:
 
 - It is served once per run. After `local-ai-reviewer` has run, later steps of
   the same run resolve the new verdict and do not run it again.
-- When the recorded verdict is `full`, `reviewer_loop_prepare_local_retry`
-  treats every "Yes" row as `--retry-local-review-head` for the current head.
-  The review then uses the existing reservation, which counts against both
-  cycle limits and refuses when either is reached (AC27, row 2). Without this,
-  the second local pass could refuse the request as `failed_for_head`, against
-  BR13.
-- The reservation is accepted because the original `needs_fixes` entry stays in
-  the history, and `reviewer_loop_local_retry_allowed` requires such an entry.
+- When the recorded verdict is `full` or `withdrawn`,
+  `reviewer_loop_prepare_local_retry` treats every "Yes" row as
+  `--retry-local-review-head` for the current head. The review then uses the
+  existing reservation, which counts against both cycle limits and refuses when
+  either is reached (AC27, row 2). Without this, the second local pass could
+  refuse the request as `failed_for_head`, against BR13.
+- `reviewer_loop_local_retry_allowed` needs a failed review of the head today. A
+  head can lack one: a deferral posted before the first verdict makes that
+  verdict `clean` at once. The function therefore also accepts a head whose
+  recorded verdict depends on deferrals (P4), and entries with such a record do
+  not count as a reason to refuse. Both cycle limits still apply.
 - The reservation exists only for a reviewer in the repository's configuration.
   When `--platform` names a `local-ai-reviewer` that is not configured, the
   review runs without a reservation, as today, and the cycle limits apply to its
@@ -322,7 +335,10 @@ head, whether or not a deferral exists (BR26):
 - **Deferred by human decision**: the same fields plus author, reason,
   follow-up and comment link. Present only when a deferral is applied.
 
-With a valid human override the block is absent, as today (AC18).
+With a valid human override, the first section is still published when the head
+has a recorded verdict, because BR26 has no exception. Only "Deferred by human
+decision" is absent, since deferrals are not consulted. The result is the same
+as today (AC18).
 
 **Redaction first** (BR27). Finding text arrives already redacted. The
 deferral's `reason` and `follow_up` do not, so they go through
@@ -517,6 +533,9 @@ script is restored before the next plant.
 | Return `independent` when comments cannot be read | Delegated gate, unreadable |
 | Let `covered` pass without checking the recorded result | Readiness and self-check, two findings with one deferred |
 | Store only the remaining findings on a replay | Second deferral added and first one removed |
+| Let a replay trigger the small-findings stop | Two small findings, one deferred, ready phase |
+| Require a failed review for a fresh request | Deferral posted before the first verdict |
+| Drop the findings section under an override | Override with a recorded verdict |
 | Apply the caps to a replay | Deferral removed at the cycle limit |
 | Count the replay's history entry | Deferral removed, counts before and after |
 | Skip redaction of the deferral's fields | Secret in the reason |
@@ -531,7 +550,9 @@ These follow the spec but are choices of this plan:
    without write access is an ordinary comment: P10.
 3. A clean result reached through the small-findings stop also depends on the
    deferrals it applied: P4.
-4. PR-Agent's own verification step keeps its result (BR19). It refuses a head
+4. AC7 and AC23 at a cycle limit: a replay reports "needs fixes". A run that
+   reviews the head again follows the existing limits, as BR14 says: P7.
+5. PR-Agent's own verification step keeps its result (BR19). It refuses a head
    whose local review failed, and only the existing explicit retry changes that.
    It treats a `clean` record that depends on deferrals the same way, through
    the new field of `reviewer_loop_local_latest_verdict`. Otherwise a second run
@@ -570,6 +591,7 @@ read at `c97816fc`; `git diff --stat c97816fc 9fc8d6b5` lists only
 | V20 | Readers of the loop summary | `git grep -n -E 'Reviewer Loop Summary\|No blocking PR feedback' -- S .github ':!S/tests'` | Readers: `pr-policy.yml:106`, `apply-readiness-labels.sh:1323`, `item-completion-self-check.sh:481` and `:919`, `pr-review-loop.sh:14063`, `review-evidence-context.py:20`, `reviewer-loop-history.py:8`, `workflow-lib.sh:5978`, `workflow-next-action.sh:473` and `:565`; the other matches are writers, comments and help text |
 | V21 | Callers of the delegated gate and the audit trail | `git grep -n -E 'run-epic-delegated-gate\.sh\|run-epic-audit-trail\.sh' -- S .github ':!S/tests'`; the same names with `git grep -ln` in `docs/workflow .claude .agents .cursor .codex` | In scripts: only help text, comments, the risk path list and `run-epic-audit-trail.sh:811`, which runs itself. In documents: protocols 91, 93, 94 and 95, `guardrails-enforcement.md` and the run-epic, run-items and orchestrator commands |
 | V22 | Callers of the marker reader | `git grep -n 'workflow_human_marker_candidates' -- S ':!S/tests'` | Defined at `workflow-lib.sh:6044`; called at `:6162` (override) and `:6200` (waiver) |
+| V23 | Callers of the count, small-findings and retry functions; documents that describe the cap | `git grep -n 'reviewer_loop_history_entries_count\|reviewer_loop_cap_exceeded\|reviewer_loop_local_retry_allowed\|reviewer_loop_small_findings_prior_consecutive_count' -- S ':!S/tests'`; `git grep -n -i 'max_cycles\|maximum cycle count' -- docs/workflow .claude .agents .cursor .codex` | Calls in `pr-review-loop.sh` only: 13465, 15289, 15297, 15376, 16210, 17778 and 17782. The rule is stated in Protocol 91 (Step 7) and Protocol 93 (item 3, "Maximum cycle count"); the other matches refer to it |
 
 ---
 
@@ -589,6 +611,10 @@ read at `c97816fc`; `git diff --stat c97816fc 9fc8d6b5` lists only
 | `run_platform_review` output | Expensive reviewer gate | Peer evidence `clean` with reason `finding_deferral` passes the unchanged clean check |
 | same | Final evidence guard | Compares the original fingerprint with the current one; equal, because deferrals are not in it (P10) |
 | Ledger keys (P4) | `reviewer-effectiveness-report.sh`, `workflow_review_evidence_ledger_proof` | Read other platforms' records; unchanged |
+| `reviewer_loop_history_entries_count` (P7, V23) | Retry reservation (`:15289`), `reviewer_loop_resolve_cycle_counts` (`:15376`), release summary (`:16210`) | The first two see counts without replays; the third reads only whether the history is available. Entries without the new key count as today |
+| Cap branch (`:17769-17786`) | The run's result, the compare metrics row and the summary, all after it | Order and conditions stay; one earlier condition is added for a replay, so the cycles suite's source check passes unedited |
+| `reviewer_loop_small_findings_prior_consecutive_count` (V23) | Small-findings evaluator (`:13465`) | Skips replay entries only |
+| `reviewer_loop_local_retry_allowed` (V23) | Retry reservation (`:15297`) | Also accepts a dependent record; every other answer unchanged |
 | Loop summary (V20) | Completion guard in `pr-policy.yml` | Reads the result line and the last entry's head; unchanged, and P9 keeps findings out of its search |
 | same | `item-completion-self-check.sh:481`, `:919` | Same as the guard, for its three phrases |
 | same | `apply-readiness-labels.sh:1323`, `workflow-lib.sh:5978`, `pr-review-loop.sh:14063` | Select the summary by its heading and read only the history block, whose format is unchanged |
@@ -671,7 +697,7 @@ No test uses the network or posts a marker.
 | --- | --- | --- |
 | `test-local-finding-deferral.sh` with `test-local-finding-deferral.py` (new) | Identifiers, deferrable flags, count checks, resolution, encoding, cut rule, text recovery, parser cases below | AC5, AC10, AC12, AC15, AC16, AC22 |
 | `test-finding-deferral-markers.sh` (new) | Marker validity, follow-up forms, occupancy, permissions, newest wins with fallback, trusted ledger, the four states | AC3, AC4, AC5, AC6, AC8, AC24 |
-| `test-pr-review-loop-finding-deferral.sh` (new, shared loop harness) | Reuse, partial, withdrawn and partial replays (`needs_fixes` below and at each cap, counts unchanged; `escalate` when another reviewer also blocks at a cap), a second deferral added while the first is removed, PR-Agent verification after a deferral, fresh request, caps, override, small findings, other blockers; each in a draft-phase and a ready-phase configuration where the paths differ | AC1, AC2, AC4, AC7, AC9, AC11, AC12, AC13, AC18, AC23, AC25, AC27, AC28 |
+| `test-pr-review-loop-finding-deferral.sh` (new, shared loop harness) | Reuse, partial, withdrawn and partial replays (`needs_fixes` below and at each cap, counts unchanged; `escalate` when another reviewer also blocks at a cap), a second deferral added while the first is removed, two small findings with one deferred in the ready phase, a deferral posted before the first verdict and then a fresh request, findings published under an override, PR-Agent verification after a deferral, fresh request, caps, override, small findings, other blockers; each in a draft-phase and a ready-phase configuration where the paths differ | AC1, AC2, AC4, AC7, AC9, AC11, AC12, AC13, AC18, AC23, AC25, AC27, AC28 |
 | `test-local-ai-reviewer.sh` (added cases) | Origin of reviewer and framework entries; a finding that tries to forge the key | AC10 |
 | `test-review-evidence-context.sh` (added cases, stubbed `gh`; the wrapper also declares `workflow-lib.sh` and `local-finding-deferral.py` in `# covers:`) | Each row of P10: a deferral posted, edited and deleted, with and without text after it, keeps the fingerprint; feedback behind a malformed, bot or unauthorized marker changes it when posted or edited; a corrected typo restores it; an author with 404 does not block the evidence, any other failed permission read does. In `test-review-evidence-context.py`: a second snapshot keeps the hash, and `verify` rejects the marker comment as proof | AC11, AC28 |
 | `test-apply-readiness-labels.sh` (added block) | Covered and clean passes; two findings with one deferred, removed, permission lost, unreadable and edited description refuse | AC14, AC21, AC28 |
@@ -755,6 +781,9 @@ None. Suites build their own synthetic comments, permissions and timelines.
   verification". In the `--retry-local-review-head` paragraph, say that naming
   the reviewer on a fully deferred head uses the same reservation and spends a
   cycle. (AC19)
+- [ ] Protocol 93 item 3, "Maximum cycle count", and the cap paragraph of
+  Protocol 91 Step 7: a replay of a recorded verdict spends no cycle and keeps
+  "needs fixes" at a cap.
 - [ ] `docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md`:
   the self-check adds follow-up rows by itself; an agent that meets a deferrable
   finding reports it and never posts the marker.

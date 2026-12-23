@@ -93,7 +93,7 @@ Use the output of step 3.
 **Expected result**: one deferral for two findings gives "needs fixes", with one
 finding in each list. A head without a verdict, another reviewer's finding, a
 failing check and an open review thread still block. A deferred finding does not
-count for the small-findings stop.
+count for the small-findings stop, and a replayed verdict cannot trigger it.
 
 ### Step 5: Remove a deferral, push, edit the description
 
@@ -103,8 +103,8 @@ Use the output of step 3.
 
 **Expected result**: after a removal the next run reports "needs fixes" and the
 guard code reads it as not clean, also at the cycle limit, and no cycle is
-spent. A new head needs a new decision. A description
-edit makes the next run review the head again.
+spent. A new head needs a new decision. A description edit makes the next run
+review the head again.
 
 ### Step 6: Ask for a fresh review and use an override
 
@@ -115,8 +115,9 @@ Use the output of step 3.
 **Expected result**: `--platform local-ai-reviewer` and
 `--retry-local-review-head` run the reviewer once on a fully deferred head, and
 refuse at the cycle limit. An ordinary run, and `--platform` with other
-reviewers only, do not run it. With a valid override the result is the same with
-and without deferrals.
+reviewers only, do not run it. This also holds when the deferral was posted
+before the first verdict. With a valid override the result is the same with and
+without deferrals, and the findings are still published.
 
 ### Step 7: Evidence and origin
 
