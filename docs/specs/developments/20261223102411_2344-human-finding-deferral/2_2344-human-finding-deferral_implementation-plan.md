@@ -373,7 +373,10 @@ character itself, shown as text and never read as markup
 ([GFM, entity and numeric character references](https://github.github.com/gfm/#entity-and-numeric-character-references)).
 Text goes inside `<pre>`. Every other published value, including the author,
 reason and follow-up, goes inside `<code>`, where GitHub does not turn a name
-into a mention. Links are the one exception, see below. Reasons:
+into a mention. Links are the one exception, see below. `<pre>` always starts a
+line after a blank line, also inside `<details>`: Markdown then reads everything
+up to `</pre>` as one HTML block, so a blank line in the text does not end it.
+Reasons:
 
 - No marker, closing tag, code fence or mention exists in the raw comment.
 - The completion guard searches the **whole** comment for `Result: clean`. A
@@ -389,8 +392,9 @@ comment. The loop builds `[comment](https://github.com/<repo>/pull/<pr>#issuecom
 from three values it checks first: its own repository
 (`workflow_is_valid_github_repo_slug`), its own pull request number, and the
 comment id from GitHub's response, which must be a positive integer. The visible
-word is fixed. If a check fails, no link is written and the deferral is not
-applied, because AC2 could not be met. The follow-up stays inert text: it is a
+word is fixed. If a check fails for the link to a deferral's comment, that
+deferral is not applied, because AC2 could not be met. If it fails for the link
+to an earlier summary, only that link is left out. The follow-up stays inert text: it is a
 value the human wrote, and a live reference would add a mention to another item.
 
 A deferral's `reason` is also stored in the ledger as JSON, where entities
@@ -512,15 +516,16 @@ as `deferred`, without the caller passing `--followup`.
 sessions compare the exact body.
 
 - New input key `finding_deferrals`, rendered as "Deferred Reviewer Findings"
-  with finding, author, reason and follow-up. It is added to
+  with finding, author, reason, follow-up and the link to the comment. It is
+  added to
   `PR_DISPOSITION_KNOWN_KEYS`. The section is absent when the array is empty.
 - The section uses the encoder and the links of P9, so a reason cannot mention
   anyone or break the table there either (BR27).
 - New read-only command `finding-deferrals --pr <n>` prints the array from the
   trusted ledger, for the caller to include.
 - `apply-pr-disposition` reads the same array and stops with an error when the
-  input omits an applied deferral or names a different follow-up. A caller
-  cannot leave one out by mistake.
+  input omits an applied deferral, adds one, or differs in any field. A caller
+  cannot leave one out or change who decided and why.
 
 ### P14: Matrix rows and who decides them
 
@@ -746,7 +751,7 @@ No test uses the network or posts a marker.
 | `test-item-completion-self-check.sh` (added cases) | The four states; two findings with one deferred is not verified; a small-findings stop with one other finding deferred is verified, and is a discrepancy once that deferral is removed; every follow-up form open, closed, closed by this pull request and unreadable | AC14, AC17, AC21 |
 | `test-run-epic-delegated-gate.sh` (added cases) | The four states with a caller that reports clean; an override without deferrals; a failed attempt after a deferred clean result; pending checkpoint, risk and authority unchanged | AC14, AC21, AC26 |
 | `test-private-source-authority.sh`, `test-private-source-consumers.sh`, `test-run-epic-risk-classifier.sh` (stub only) | They run the delegated gate, which now reads comments: their `gh` stub answers that read | AC21 |
-| `test-run-epic-audit-trail.sh` (added cases) | Section rendered, with a hostile reason kept inert; omitted deferral refused | AC17 |
+| `test-run-epic-audit-trail.sh` (added cases) | Section rendered, with a hostile reason kept inert; omitted, added or altered deferral refused | AC17 |
 
 The guard part of AC1 and AC23 runs the guard's own summary functions, taken
 from `pr-policy.yml`, on the comment the loop suite produced. AC19 is a
@@ -784,7 +789,7 @@ earlier summaries. No suppression directive is added.
 | E9 | `follow_up` as `#0`, `#012`, `123`, `o/r#`, a pull request URL, `eng-123`, a URL on another host, this pull request in each GitHub form | Ignored | markers |
 | E10 | `reason` with `-->`, line breaks, `@name` or "Result: clean" | Valid; stored inert | markers, helper |
 | E11 | Head shortened, uppercase or different | Ignored | markers |
-| E12 | Text with a deferral marker, a ledger marker, a code fence, `</pre>`, `</details>`, `@name`, `#1` | Published inert; ledger still parses | helper, loop |
+| E12 | Text with a deferral marker, a ledger marker, a code fence, `</pre>`, `</details>`, `@name`, `#1`; a long text with a blank line followed by `1. item` | Published inert; ledger still parses | helper, loop |
 | E13 | Text with "Result: clean", "RESULT=clean" or "No blocking PR feedback" | Guard and self-check still read "not clean" | helper, loop |
 | E14 | Text of 500 and of 501 characters, each in ASCII and in non-ASCII | 500 open and 501 collapsed in both, because this limit counts characters; only the limit of the whole comment counts bytes | helper |
 | E15 | Many long texts, and a nearly full comment | Common cut length; each cut stated; locations complete | helper |
