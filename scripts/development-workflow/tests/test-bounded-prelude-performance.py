@@ -798,8 +798,8 @@ elif shape == 'nested':
     record(subprocess.Popen([sys.executable, '-c', code, pids, *nap]).pid)
 elif shape == 'new_session':
     record(subprocess.Popen(nap, start_new_session=True).pid)
-elif shape == 'orphan':
-    code = ('import subprocess, sys; p = subprocess.Popen(sys.argv[2:]); '
+elif shape in ('orphan', 'daemon'):
+    code = ('import subprocess, sys; p = subprocess.Popen(sys.argv[2:], start_new_session=%s); ' % (shape == 'daemon') +
             'open(sys.argv[1], "a").write("%s\\n" % p.pid)')
     subprocess.run([sys.executable, '-c', code, pids, *nap], check=True)
 elif shape == 'stopped':
@@ -852,7 +852,8 @@ class ExpectedRiskCallTimeout(unittest.TestCase):
         return [shutil.which('python3'), '-c', TREE_COMMAND, shape, str(path or self.pids)]
 
     def test_no_descendant_survives_the_timeout(self):
-        shapes = {'alone': 1, 'child': 2, 'nested': 3, 'new_session': 2, 'orphan': 2, 'stopped': 2}
+        shapes = {'alone': 1, 'child': 2, 'nested': 3, 'new_session': 2, 'orphan': 2, 'daemon': 2,
+                  'stopped': 2}
 
         def run(shape):
             path = self.base / ('pids-' + shape)
@@ -884,12 +885,12 @@ class ExpectedRiskCallTimeout(unittest.TestCase):
         self.assertEqual([pid for pid in self.recorded() if self.alive(pid)], [])
 
     def test_cancel_during_cleanup_leaves_nothing_frozen(self):
-        # Listing 1 is taken before the command starts and listing 2 finds the
-        # new-session child. Listing 3 stalls, after that child was frozen.
+        # Listing 1 finds the new-session child. Listing 2 stalls, after that
+        # child was frozen.
         stub, stalled = self.base / 'bin', self.base / 'stalled'
         stub.mkdir()
         (stub / 'ps').write_text('#!/bin/sh\ncount="%s.count"\necho >> "$count"\n'
-                                 'if [ "$(wc -l < "$count")" -ge 3 ]; then : > "%s"; exec sleep 20; fi\n'
+                                 'if [ "$(wc -l < "$count")" -ge 2 ]; then : > "%s"; exec sleep 20; fi\n'
                                  'exec "%s" "$@"\n' % (stalled, stalled, shutil.which('ps')))
         (stub / 'ps').chmod(0o755)
         env = dict(os.environ, PATH=str(stub) + os.pathsep + os.environ['PATH'])
@@ -927,14 +928,15 @@ class ExpectedRiskCallTimeout(unittest.TestCase):
         self.assertEqual((proc.returncode, proc.stdout), (0, 'status=124\n'))
         self.assertEqual([pid for pid in self.recorded() if self.alive(pid)], [])
 
-    def test_existing_orphan_in_the_group_is_not_signalled(self):
-        # Started right before the command, so its age says nothing.
-        before = '(sleep 60 >/dev/null & echo $! >> "%s")\n' % self.pids
+    def test_unrelated_orphans_in_the_group_are_not_signalled(self):
+        # One starts right before the command and one while it runs.
+        other = self.base / 'pids-other'
+        before = ('(sleep 60 >/dev/null & echo $! >> "%s")\n'
+                  '( (sleep 1; sleep 60 >/dev/null & echo $! >> "%s") & )\n' % (other, other))
         proc = self.run_call(5, *self.tree('alone'), before=before)
         self.assertEqual((proc.returncode, proc.stdout), (0, 'status=124\n'))
-        orphan, command = self.recorded()
-        self.assertTrue(self.alive(orphan))
-        self.assertFalse(self.alive(command))
+        self.assertEqual([self.alive(pid) for pid in self.recorded(other)], [True, True])
+        self.assertEqual([self.alive(pid) for pid in self.recorded()], [False])
 
     def test_other_exit_codes_are_unchanged(self):
         for argv, seconds, expected in ((['sh', '-c', 'exit 0'], 20, 0), (['sh', '-c', 'exit 7'], 20, 7),
