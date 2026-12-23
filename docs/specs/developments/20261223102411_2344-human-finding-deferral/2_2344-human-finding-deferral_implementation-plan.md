@@ -382,7 +382,8 @@ with a link to the summary that first published it.
 
 **Layout and size.**
 
-- A text longer than 500 characters goes inside `<details>`.
+- A text longer than 500 characters, counted before encoding, goes inside
+  `<details>`.
 - The block is inserted into the finished comment body, before the footer
   line, so its budget is what remains after the ledger is rendered. The limit
   is 65,000 bytes, the value the PR-Agent runtime already uses for comments
@@ -749,7 +750,7 @@ earlier summaries. No suppression directive is added.
 | E11 | Head shortened, uppercase or different | Ignored | markers |
 | E12 | Text with a deferral marker, a ledger marker, a code fence, `</pre>`, `</details>`, `@name`, `#1` | Published inert; ledger still parses | helper, loop |
 | E13 | Text with "Result: clean", "RESULT=clean" or "No blocking PR feedback" | Guard and self-check still read "not clean" | helper, loop |
-| E14 | Text of 500 and of 501 characters; non-ASCII text | Open; collapsed; size counted in bytes | helper |
+| E14 | Text of 500 and of 501 characters, each in ASCII and in non-ASCII | 500 open and 501 collapsed in both, because this limit counts characters; only the limit of the whole comment counts bytes | helper |
 | E15 | Many long texts, and a nearly full comment | Common cut length; each cut stated; locations complete | helper |
 | E16 | Two entries with the same location and text | Same identifier, both not deferrable | helper |
 | E17 | Same text on another line; same location with one character changed | Different identifiers | helper |
