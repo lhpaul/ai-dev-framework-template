@@ -5295,13 +5295,13 @@ workflow_is_plan_document_path() {
 # until a process listing shows nothing new: a frozen parent can neither fork
 # nor reap, so a listed child's pid cannot be reused before it is killed. A
 # descendant whose own parent already exited is found as an orphan of this
-# process group that is no older than the command (to within about 2 seconds,
-# because ps reports whole seconds). An orphan's parent is 1, or
-# in a session of our own (the prelude's layout) any process outside the group,
-# which covers a Linux subreaper. Out of reach: an orphan that also left the
-# process group. Without a usable `ps`, only the command itself is killed. The
-# cleanup is bounded to about 3 seconds, and SIGTERM or SIGINT during it still
-# kills everything already frozen, within the supervisor's grace period.
+# process group that was not in the listing taken just before the command
+# started, so nothing that already existed is signalled. An orphan's parent is
+# 1, or in a session of our own (the prelude's layout) any process outside the
+# group, which covers a Linux subreaper. Out of reach: an orphan that also left
+# the process group. Without a usable `ps`, only the command itself is killed. The
+# cleanup is bounded to about 3 seconds. SIGTERM or SIGINT during it still kills
+# everything already frozen, if the supervisor's grace period leaves time.
 workflow_expected_risk_call() {
   local stdin_file="" deadline out src status
   if [ "${1:-}" = "--stdin-file" ]; then
@@ -5313,7 +5313,6 @@ workflow_expected_risk_call() {
   shift 2
   [ "$#" -gt 0 ] || return 2
   IFS= read -r -d '' src <<'PY_EXPECTED_RISK_CALL' || true
-import math
 import os
 import signal
 import subprocess
@@ -5330,9 +5329,9 @@ def send(pid, sig):
 
 
 def processes(timeout):
-    # {pid: (ppid, pgid, age in seconds)}; empty when ps is unusable.
+    # {pid: (ppid, pgid)}; empty when ps is unusable.
     try:
-        listing = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,pgid=,etime="],
+        listing = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,pgid="],
                                  stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                  stderr=subprocess.DEVNULL, timeout=timeout).stdout
     except (OSError, subprocess.SubprocessError):
@@ -5340,18 +5339,14 @@ def processes(timeout):
     rows = {}
     for line in listing.decode("ascii", "replace").splitlines():
         try:
-            pid, ppid, pgid, etime = line.split()
-            days, _, clock = etime.rpartition("-")
-            age = 0
-            for part in clock.split(":"):
-                age = age * 60 + int(part)
-            rows[int(pid)] = (int(ppid), int(pgid), age + int(days or 0) * 86400)
+            pid, ppid, pgid = map(int, line.split())
+            rows[pid] = (ppid, pgid)
         except ValueError:
             continue
     return rows
 
 
-def freeze_tree(tree, started):
+def freeze_tree(tree, before):
     group = os.getpgrp()
     own_session = os.getsid(0) == group
     limit = time.monotonic() + 2
@@ -5360,28 +5355,27 @@ def freeze_tree(tree, started):
         for pid in tree:
             send(pid, signal.SIGSTOP)
         rows = processes(max(0.1, limit - time.monotonic()))
-        max_age = math.ceil(time.monotonic() - started)
         # This process and its ancestors (the prelude) are never signalled.
         protected, pid = {group}, os.getpid()
         while pid in rows and pid not in protected:
             protected.add(pid)
             pid = rows[pid][0]
-        found = [pid for pid, (ppid, pgid, age) in rows.items()
+        found = [pid for pid, (ppid, pgid) in rows.items()
                  if pid not in tree and pid not in protected
                  and (ppid in tree
-                      or (pgid == group and age <= max_age
+                      or (before and pid not in before and pgid == group
                           and (ppid == 1 or own_session and rows.get(ppid, (0, 0))[1] != group)))]
         if not found:
             break
         tree += found
 
 
-def stop_tree(root, started):
+def stop_tree(root, before):
     tree = [root]
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda signum, _frame: sys.exit(128 + signum))
     try:
-        freeze_tree(tree, started)
+        freeze_tree(tree, before)
     finally:
         try:
             for sig in (signal.SIGTERM, signal.SIGINT):
@@ -5394,6 +5388,7 @@ def stop_tree(root, started):
 
 
 deadline, out, stdin_file, argv = float(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4:]
+before = processes(min(2, max(0.1, deadline - time.time())))
 if deadline - time.time() <= 0:
     sys.exit(124)
 try:
@@ -5401,7 +5396,6 @@ try:
 except OSError:
     sys.exit(127)
 with open(out, "wb") as output:
-    started = time.monotonic()
     try:
         proc = subprocess.Popen(argv, stdin=stdin, stdout=output,
                                 stderr=subprocess.DEVNULL, start_new_session=False)
@@ -5410,7 +5404,7 @@ with open(out, "wb") as output:
     try:
         status = proc.wait(timeout=max(0, deadline - time.time()))
     except subprocess.TimeoutExpired:
-        descendants = stop_tree(proc.pid, started)  # Our own unreaped child.
+        descendants = stop_tree(proc.pid, before)  # Our own unreaped child.
         proc.wait()
         # Descendants are reaped by init, not here: wait until they are gone.
         limit = time.monotonic() + 1

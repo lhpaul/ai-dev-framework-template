@@ -884,19 +884,21 @@ class ExpectedRiskCallTimeout(unittest.TestCase):
         self.assertEqual([pid for pid in self.recorded() if self.alive(pid)], [])
 
     def test_cancel_during_cleanup_leaves_nothing_frozen(self):
-        # The second listing stalls, after the new-session child was frozen.
+        # Listing 1 is taken before the command starts and listing 2 finds the
+        # new-session child. Listing 3 stalls, after that child was frozen.
         stub, stalled = self.base / 'bin', self.base / 'stalled'
         stub.mkdir()
-        (stub / 'ps').write_text('#!/bin/sh\nif [ -e "%s.first" ]; then : > "%s"; exec sleep 20; fi\n'
-                                 ': > "%s.first"\nexec "%s" "$@"\n' % (stalled, stalled, stalled, shutil.which('ps')))
+        (stub / 'ps').write_text('#!/bin/sh\ncount="%s.count"\necho >> "$count"\n'
+                                 'if [ "$(wc -l < "$count")" -ge 3 ]; then : > "%s"; exec sleep 20; fi\n'
+                                 'exec "%s" "$@"\n' % (stalled, stalled, shutil.which('ps')))
         (stub / 'ps').chmod(0o755)
         env = dict(os.environ, PATH=str(stub) + os.pathsep + os.environ['PATH'])
         script = self.call + 'workflow_expected_risk_call "$@"\n'
-        proc = subprocess.Popen(['bash', '-c', script, '--', str(time.time() + 3), str(self.base / 'out'),
+        proc = subprocess.Popen(['bash', '-c', script, '--', str(time.time() + 6), str(self.base / 'out'),
                                  *self.tree('new_session')], env=env, stdout=subprocess.DEVNULL,
                                 stderr=subprocess.DEVNULL, start_new_session=True)
         try:
-            deadline = time.monotonic() + 10
+            deadline = time.monotonic() + 15
             while not stalled.exists() and time.monotonic() < deadline:
                 time.sleep(0.01)
             self.assertTrue(stalled.exists())
@@ -925,9 +927,10 @@ class ExpectedRiskCallTimeout(unittest.TestCase):
         self.assertEqual((proc.returncode, proc.stdout), (0, 'status=124\n'))
         self.assertEqual([pid for pid in self.recorded() if self.alive(pid)], [])
 
-    def test_older_orphan_in_the_group_is_not_signalled(self):
-        before = '(sleep 60 >/dev/null & echo $! >> "%s")\nsleep 3\n' % self.pids
-        proc = self.run_call(8, *self.tree('alone'), before=before)
+    def test_existing_orphan_in_the_group_is_not_signalled(self):
+        # Started right before the command, so its age says nothing.
+        before = '(sleep 60 >/dev/null & echo $! >> "%s")\n' % self.pids
+        proc = self.run_call(5, *self.tree('alone'), before=before)
         self.assertEqual((proc.returncode, proc.stdout), (0, 'status=124\n'))
         orphan, command = self.recorded()
         self.assertTrue(self.alive(orphan))
