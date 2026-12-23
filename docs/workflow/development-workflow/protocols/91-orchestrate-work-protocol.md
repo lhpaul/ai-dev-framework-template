@@ -2570,16 +2570,16 @@ read per BR2.
 | 3 | Opted in | The item has a spec or a plan, and its section is missing, contradictory, any declaration broken, any other result than No screens affected or All references resolve, or the reference check cannot run (BR3) | — | — | Blocked | Fix the declarations, mapping or manifest through the authoring path; rerun |
 | 4 | Opted in | No screens affected, or the item has neither a spec nor a plan (Fast Track) | — | — | As today (row 1) | As today |
 | 5 | Opted in | One or more declarations | A browser provider is available, and any declaration is unreachable at any viewport | Any | Blocked | Make each named declaration reachable; rerun |
-| 6 | Opted in | One or more declarations | All reached, or not opened because no browser provider is available | Not reachable (no preview), or no browser provider is available | Skipped, naming the declarations not compared | As today for Skipped; does not clear an earlier Blocked or Needs Revision (BR12) |
-| 7 | Opted in | One or more declarations | All reached | Any declaration differs from what it says changes or cannot be brought to the declared state, or a console error, or a critical or serious accessibility finding | Needs Revision | Fix the implementation; rerun |
-| 8 | Opted in | One or more declarations | All reached | Every declaration matches and no blocking finding | Approved | Continue to the reviewer dispatch |
+| 6 | Opted in | One or more declarations | All reached, or not opened because no browser provider is available | Nothing in row 7 applies, and either a page is not reachable (no preview, no browser provider, or a login without a session), or no page opened had both the console and accessibility checks run | Skipped, naming the declarations not compared and what stopped it | As today for Skipped; does not clear an earlier Blocked or Needs Revision (BR12) |
+| 7 | Opted in | One or more declarations | All reached, or not opened because no browser provider is available | Any declaration differs from what it says changes or cannot be brought to the declared state, or the PR introduces a console error or a critical or serious accessibility finding, seen in the browser or proved by the source | Needs Revision | Fix the implementation; rerun |
+| 8 | Opted in | One or more declarations | All reached | Every declaration matches, at least one page had both checks run, and no blocking finding | Approved | Continue to the reviewer dispatch |
 
 Row 3 applies only to an item with a spec or a plan, so a Fast Track item
 never matches it and reaches row 4 (BR3, BR11). Row 5 comes before rows 6
 to 8, so a run where one design is unreachable is Blocked even when the application is also unreachable or another declaration
 differs; the comment still lists every result. Without a browser provider the
 review can open no mockup, so row 5 cannot match and row 6 reports Skipped
-(D12). Every row ends in a verdict with a next action; Blocked and Needs
+(D12), unless the source proves a blocking finding (row 7). Every row ends in a verdict with a next action; Blocked and Needs
 Revision keep the pull request from readiness (BR12), Skipped continues as it
 does today.
 
@@ -2621,7 +2621,7 @@ After the agent posts its PR comment, parse the verdict from the comment header 
 | ---------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | `Approved`       | Proceed normally to "Reviewer dispatch map"                                                                          |
 | `Needs Revision` | Treat as a review finding. Do not advance to `ready-for-human-review` until the issues are resolved or explicitly accepted (BR-5) |
-| `Skipped`        | Development server was unreachable; log the skip and continue without blocking (BR-4)                                             |
+| `Skipped`        | No page was reviewed, or the console or accessibility check did not run; log the reason and continue without blocking (BR-3, BR-4) |
 | `Blocked` | Treat as a review finding. Do not advance to `ready-for-human-review` until a later design review is `Approved` or a human explicitly accepts it (BR-5). The runner never changes a Blocked verdict and never accepts one itself. |
 
 In an opted-in repository ([Declared states](#declared-states-opted-in-repositories)):
@@ -2645,7 +2645,7 @@ In an opted-in repository ([Declared states](#declared-states-opted-in-repositor
 
 **Path C — Frontend changes detected, provider unavailable (Use Case 3):**
 
-Invoke the `design-reviewer` agent; it will detect provider unavailability, post a skip notice, and exit with verdict `Skipped`. Parse the `Skipped` verdict and continue without blocking the PR (BR-3).
+Invoke the `design-reviewer` agent; it will detect provider unavailability, read the changed source, and post a skip notice with verdict `Skipped` unless the source proves a blocking finding (`Needs Revision`). Parse the verdict with the Path B table; `Skipped` continues without blocking the PR (BR-3).
 
 #### Preview URL resolution
 
@@ -2654,6 +2654,8 @@ The design-reviewer agent resolves the preview base URL in this order (BR-11):
 1. `PREVIEW_URL` environment variable, treated as the base URL (file-relative paths are appended).
 2. Local development server started by the agent (the server address becomes the base URL).
 3. If neither is available, the agent skips preview navigation and falls back to a report noting that no live preview was accessible.
+
+For pages behind a login, a project may add `docs/testing/design-review-sign-in.md`, which names the test account's environment variables and how to sign in. The agent reads it from the PR's base branch. Without it, those pages are reported as not reviewed.
 
 #### Browser automation provider
 

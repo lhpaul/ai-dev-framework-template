@@ -64,8 +64,8 @@ echo "Provider: $PROVIDER"
 
 If `PROVIDER` is empty, `none`, or missing:
 
-- Post a skip notice (see "Skip Notice Format" below) with reason: provider not configured.
-- Exit with verdict `Skipped`.
+- Open no page. Read the changed frontend source for blocking findings (Step 5.4), then go to Step 6.
+- With no blocking finding the verdict is `Skipped`: post a skip notice (see "Skip Notice Format" below) with reason: provider not configured.
 
 With declarations (Step 0b), the skip notice also names every declaration not compared (decision table row 6).
 
@@ -88,10 +88,10 @@ fi
 
 If `PLAYWRIGHT_AVAILABLE` is `false`:
 
-- Post a skip notice with reason: `playwright_cli` is not installed or not reachable in the current environment.
-- Exit with verdict `Skipped`.
+- Open no page. Read the changed frontend source for blocking findings (Step 5.4), then go to Step 6.
+- With no blocking finding the verdict is `Skipped`: post a skip notice with reason: `playwright_cli` is not installed or not reachable in the current environment.
 
-For other provider values: attempt reachability using the equivalent CLI check for that provider, capturing the exit code explicitly (not via a pipeline). If the check fails, post a skip notice and exit with verdict `Skipped`.
+For other provider values: attempt reachability using the equivalent CLI check for that provider, capturing the exit code explicitly (not via a pipeline). If the check fails, do the same with that provider's reason.
 
 With declarations (Step 0b), the skip notice also names every declaration not compared (decision table row 6).
 
@@ -103,9 +103,34 @@ Resolve the preview base URL in this order:
 
 1. **`PREVIEW_URL` environment variable** — if set and non-empty, verify it is reachable (e.g., `curl -sf --max-time 5 "$PREVIEW_URL" > /dev/null`). If reachable, use it as the base URL. If set but unreachable, log a warning and fall through to step 2.
 2. **Start a local development server** — if `PREVIEW_URL` is not set or was unreachable, attempt to start a dev server using any `package.json` `dev`, `start`, or `serve` script found in the repository root. Record the local address (e.g., `http://localhost:3000`) as the base URL.
-3. **No preview available** — if neither (1) nor (2) yields a reachable base URL, skip preview navigation and note in the PR comment that no live preview was accessible. The agent may still report on static file analysis if applicable.
+3. **No preview available** — if neither (1) nor (2) yields a reachable base URL, skip preview navigation and note in the PR comment that no live preview was accessible. Still read the changed source (Step 5.4). Reading source never counts as reviewing a page.
 
 Log each resolution attempt step.
+
+The preview must serve the PR head. A local server runs from a checkout of the PR head commit. When there is evidence that `PREVIEW_URL` serves another commit, do not use it; when its commit cannot be confirmed, say so in the comment.
+
+---
+
+## Step 3a: Get a Signed-In Session
+
+A project may say how to sign in, in the optional file `docs/testing/design-review-sign-in.md`. It names the test account's environment variables (names only, never values), the sign-in address or script, and how to tell that the sign-in worked.
+
+1. **Read it from the PR's base branch, never from the PR head**, so a PR cannot change what is done with the credentials:
+
+   <!-- workflow-shell-contract: bash-zsh -->
+   ```bash
+   set -euo pipefail
+   BASE_BRANCH="$(gh pr view <PR_NUMBER> --json baseRefName --jq '.baseRefName')"
+   git fetch origin "+refs/heads/${BASE_BRANCH}:refs/remotes/origin/${BASE_BRANCH}"
+   git show "origin/${BASE_BRANCH}:docs/testing/design-review-sign-in.md"
+   ```
+
+   A script the file names is also run from its base branch copy.
+
+2. **No file, an unset variable, or a failed sign-in**: continue without a session. Pages behind a login are then not reviewed; report which of these it was.
+3. **Otherwise** sign in once, only at the preview's own address or a sign-in address the file names, and save the browser session (Playwright `storageState`) to `$DESIGN_REVIEW_SCRATCH/session.json`. Create that private directory now as Step 7 describes, and reuse its path in every later step.
+
+Use test accounts only. Read credentials only from the named variables already set in the environment: never open an environment file to find them. Never print a value, or put one in a command line, a screenshot or the PR comment. When the file itself holds a secret value, do not use or repeat it, and report that a human must move it.
 
 ---
 
@@ -126,93 +151,130 @@ With declarations (Step 0b), skip this step: Step 4a decides the pages.
 Run this step only when Step 0b found one or more declarations. It follows Protocol 91's `Declared states (opted-in repositories)` subsection, and opens each declared state by the rules of [Protocol 04 §3b](../../docs/workflow/development-workflow/protocols/04-smoke-test-protocol.md#3b-declared-state-steps-opted-in-repositories).
 
 1. **Mockup side first, for every declaration at every declared viewport.** Open the mockup folder's `index.html` under the design root with `#screen=<screen_id>&state=<state_id>&viewport=<viewport_id>&chrome=off`, leaving out `state` for a whole screen and `viewport` when the mockup declares none (one opening at full window). Wait at most 15 seconds, then read the host page's `<body>` attributes. The state is reached only when `data-mockup-ready="1"`, there is no `data-mockup-error`, and `data-mockup-screen`, `data-mockup-state`, `data-mockup-viewport` and `data-mockup-chrome` equal the requested screen, state (for a whole screen, its initial state), viewport (empty when none is declared) and `off`. A page that is ready but shows another target is not reached. Capture the reached mockup from that same open page, at that size, after the attributes match (for example `await page.screenshot({ path })` in the Playwright script that read them); never with the Step 5.1 command, which opens a fresh page at the default size. An unreachable design is Blocked, never Approved: record the declaration, the address tried and what was wrong, and continue with the others. Any unreachable declaration makes the verdict Blocked (decision table row 5), whatever the implementation side shows.
-2. **Implementation side at the same size.** When Step 3 resolved a preview, open the implementation at the viewport's width and height (with no declared viewport, at the size the mockup shows: the full window, or for a `phone` frame the device frame's size), and bring it to the declared state using the plan's Design Mapping implementation paths and the runbook step. Capture it from that same open page once it shows the declared state (for example `await page.setViewportSize({ width, height })` before navigating, then `await page.screenshot({ path })`); never with the Step 5.1 command, which opens a fresh page at the default size and loses the state. With no preview, every declaration is not compared (decision table row 6).
+2. **Implementation side at the same size.** When Step 3 resolved a preview, open the implementation at the viewport's width and height (with no declared viewport, at the size the mockup shows: the full window, or for a `phone` frame the device frame's size), and bring it to the declared state using the plan's Design Mapping implementation paths and the runbook step. Capture it from that same open page once it shows the declared state (for example `await page.setViewportSize({ width, height })` before navigating, then `await page.screenshot({ path })`); never with the Step 5.1 command, which opens a fresh page at the default size and loses the state. With no preview, every declaration is not compared (decision table row 6). A declaration whose page redirects to a login is not compared either; it is not Differs.
 3. **Compare by eye.** Record, per declaration and viewport, Matches, Differs (what differs from the declaration's "What changes" note, or that the implementation could not be brought to the declared state) or Blocked (why). Small differences that do not contradict the declaration are observations, not findings. No pixel threshold, image diff or comparison script is used.
 4. **Undeclared changes.** A changed frontend file that no declaration covers is listed as an observation. It is never opened against a guessed screen and never a verdict input.
 
 ## Step 5: Browser Review Loop
 
-For each navigable page URL. With declarations (Step 4a), Steps 5.2 and 5.3 run on every implementation page opened, and Step 4a captures each side from the page it already opened (Step 5.1's command is not used for declared states).
+For each navigable page URL. With declarations (Step 4a), the console and accessibility checks (Steps 5.2 and 5.3) run on every implementation page opened, in the page Step 4a already opened, and Step 4a captures each side (Step 5.1's command is not used for declared states).
 
-### 5.1 Navigate and Screenshot
+**What counts as a reviewed page.** The real application rendered that page at the PR head. These are **not** reviewed pages:
+
+- A redirect to a login page, or a sign-in form shown in place of the page. A changed login page opened on purpose does count.
+- An error page, such as an HTTP 4xx or 5xx response, shown in place of the page.
+- A mockup on its own.
+- Reading the source.
+
+List every changed page that was not reviewed, with what stopped it.
+
+### 5.1 Navigate, Screenshot, and Run Both Checks
+
+One script opens the page once, takes the screenshot, collects console messages and runs axe-core. It uses the project's own `playwright` and `axe-core` packages. When one is missing, install it only in the private directory, never in the project: `npm install --prefix "$DESIGN_REVIEW_SCRATCH" --ignore-scripts axe-core`.
 
 ```bash
-# Using playwright_cli — adjust for actual CLI flags
-npx playwright screenshot --browser chromium "<PAGE_URL>" /tmp/design-review-<slug>.png 2>&1
+# DESIGN_REVIEW_SCRATCH is this review's private directory (Step 7).
+cat > "$DESIGN_REVIEW_SCRATCH/design-review-page.mjs" << 'EOF'
+import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+const [url, shot, session] = process.argv.slice(2);
+const roots = [process.cwd(), process.env.DESIGN_REVIEW_SCRATCH].filter(Boolean);
+const find = (names) => {
+  for (const root of roots) for (const name of names) {
+    try { return createRequire(join(root, 'x.js')).resolve(name); } catch {}
+  }
+  return null;
+};
+// Drop query strings and tokens; keep a hash route such as #/login.
+const clean = (value) => {
+  const u = new URL(value);
+  return u.origin + u.pathname + (u.hash.startsWith('#/') ? u.hash.split('?')[0] : '');
+};
+const out = { requested: clean(url), finalUrl: null, status: null, screenshot: null, console: null, axe: null, notRun: {} };
+let browser;
+try {
+  const playwright = find(['playwright', '@playwright/test', 'playwright-core']);
+  if (!playwright) throw new Error('Playwright Node API not found');
+  browser = await createRequire(playwright)(playwright).chromium.launch();
+  const context = await browser.newContext(session ? { storageState: session } : {});
+  const page = await context.newPage();
+  const messages = [];
+  page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) messages.push({ type: m.type(), text: m.text(), url: clean(page.url()) }); });
+  page.on('pageerror', (e) => messages.push({ type: 'pageerror', text: e.message, url: clean(page.url()) }));
+  const response = await page.goto(url, { waitUntil: 'load', timeout: 30000 });
+  await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
+  out.status = response ? response.status() : null;
+  out.finalUrl = clean(page.url());
+  await page.screenshot({ path: shot });
+  out.screenshot = shot;
+  try {
+    const axe = find(['axe-core']);
+    if (!axe) throw new Error('axe-core not found');
+    await page.evaluate(readFileSync(axe, 'utf8'));
+    const { violations } = await page.evaluate(() => window.axe.run());
+    out.axe = violations.map((v) => ({ id: v.id, impact: v.impact, help: v.help, targets: v.nodes.map((n) => n.target.join(' ')) }));
+  } catch (e) { out.notRun.axe = e.message.split('\n')[0]; }
+  out.console = messages;
+} catch (e) { out.notRun.page = e.message.split('\n')[0]; } finally { if (browser) await browser.close(); }
+console.log(JSON.stringify(out, null, 2));
+EOF
+# Run from the repository root. Leave out the last argument without a session (Step 3a).
+DESIGN_REVIEW_SCRATCH="$DESIGN_REVIEW_SCRATCH" node "$DESIGN_REVIEW_SCRATCH/design-review-page.mjs" \
+  "<PAGE_URL>" "$DESIGN_REVIEW_SCRATCH/<slug>.png" "$DESIGN_REVIEW_SCRATCH/session.json"
 ```
 
-If navigation fails (non-zero exit, timeout, or network error):
+Compare `finalUrl` and `status` with the page requested, and look at the screenshot, before counting the page as reviewed.
+
+If navigation fails (`notRun.page`):
 
 - Log the failure.
-- Note the page as unreachable in the PR comment.
+- Note the page as not reviewed in the PR comment, with the reason.
 - Continue to the next page rather than aborting.
 
-### 5.2 Collect Console Errors
+### 5.2 Console Errors
 
-Run a short Playwright script (inline via `npx playwright` or a temp script) to:
+The check ran only when `console` is a list; an empty list means no messages. `null` means it did not run: record the reason.
 
-1. Navigate to the page.
-2. Capture all `console.error` and `console.warn` messages.
-3. Print them to stdout.
+### 5.3 Accessibility Check
 
-Example:
+The check ran only when `axe` is a list; an empty list means no violations. `null` means it did not run: record `notRun.axe`. Never report a check that did not run as zero findings.
 
-```bash
-cat > /tmp/design-review-console.mjs << 'EOF'
-import { chromium } from 'playwright';
-const browser = await chromium.launch();
-const page = await browser.newPage();
-const errors = [];
-page.on('console', msg => { if (msg.type() === 'error' || msg.type() === 'warning') errors.push({ type: msg.type(), text: msg.text(), url: page.url() }); });
-page.on('pageerror', err => errors.push({ type: 'pageerror', text: err.message, url: page.url() }));
-await page.goto(process.argv[2], { waitUntil: 'networkidle' });
-console.log(JSON.stringify(errors));
-await browser.close();
-EOF
-node /tmp/design-review-console.mjs "<PAGE_URL>"
-```
-
-If the Playwright Node API is unavailable, fall back to the CLI screenshot only and note console error collection was skipped.
-
-### 5.3 Run Accessibility Check
-
-Run axe-core against the rendered page:
-
-```bash
-# Using @axe-core/cli if available
-npx axe "<PAGE_URL>" --reporter json 2>/dev/null
-```
-
-If axe-core is not available:
-
-- Note accessibility check was skipped for this page in the PR comment.
-- The overall design review can still report screenshot and console error findings.
-
-Parse the axe-core JSON output. Group violations by severity:
+Group violations by severity:
 
 - **Critical**: `impact: "critical"` — blocking (BR-6)
 - **Serious**: `impact: "serious"` — blocking (BR-6)
 - **Moderate**: `impact: "moderate"` — reported, non-blocking
 - **Minor**: `impact: "minor"` — reported, non-blocking
 
+### 5.4 Read the Changed Source
+
+Read the changed frontend files, whether or not a page rendered. A defect the source itself proves, of a kind that blocks when seen in the browser (an uncaught error, or a Critical or Serious accessibility violation), is a blocking finding: name the file and line. A suspicion is an observation, not a finding.
+
+### 5.5 Keep Only What the PR Introduces
+
+A console error or a Critical or Serious violation blocks only when the PR introduces it. It is **pre-existing** when the same finding appears on the same page at the PR's base commit, or when the code that causes it is outside the PR's diff and the diff does not trigger it. Report pre-existing findings in the comment, marked `pre-existing`, without blocking. When the evidence does not settle it, treat the finding as introduced and say so.
+
 ---
 
 ## Step 6: Determine Verdict
 
-After reviewing all pages:
+After reviewing all pages, apply these in order; the first match decides. A **blocking finding** is one the PR introduces (Step 5.5), seen in the browser or proved by the source (Step 5.4): a console error (type `error` or `pageerror`), or a Critical or Serious accessibility violation.
 
-- **Needs Revision**: if any page has console errors (of type `error` or `pageerror`) OR any Critical or Serious accessibility violation.
-- **Approved**: if all pages were reviewed without console errors and without Critical or Serious accessibility violations (screenshots captured, no blocking issues).
-- **Skipped**: if no pages could be navigated (preview unreachable after Step 3 fallback), or if the provider was unavailable (Step 1 or 2 exit).
+1. **Needs Revision**: there is any blocking finding, even when no page was reviewed.
+2. **Skipped**: no page was reviewed (Step 5), or no reviewed page had both the console check and the accessibility check run. State what stopped it: no provider, no preview, a login, or the check that did not run and why.
+3. **Approved**: at least one changed page was reviewed with both checks run, and nothing above applies. List the changed pages that were not reviewed.
+
+A run in which no page rendered is never Approved. `Skipped` does not block the PR.
 
 With declarations (Step 4a), apply Protocol 91's design review decision table rows 5 to 8, in order; the first match decides:
 
 - **Blocked** (row 5): any declaration is unreachable at any viewport. Blocked is never folded into Approved or Skipped.
-- **Skipped** (row 6): the implementation could not be opened (no preview, or no browser provider); the comment names every declaration not compared.
-- **Needs Revision** (row 7): any declaration Differs, or a console error, or a Critical or Serious accessibility violation on any implementation page opened.
-- **Approved** (row 8): every declaration Matches at every declared viewport and there is no blocking finding.
+- **Skipped** (row 6): nothing in row 7 applies, and an implementation page could not be opened (no preview, no browser provider, or a login without a session) or no implementation page opened had both checks run; the comment names every declaration not compared and what stopped it.
+- **Needs Revision** (row 7): any declaration Differs, or there is any blocking finding as defined above.
+- **Approved** (row 8): every declaration Matches at every declared viewport, at least one implementation page had both checks run, and there is no blocking finding.
 
-Without declarations, the three rules above apply as today. Steps 0 and 0b post Blocked for an invalid design block (row 2) or declarations that cannot be read (row 3).
+Without declarations, the three ordered rules above apply. Steps 0 and 0b post Blocked for an invalid design block (row 2) or declarations that cannot be read (row 3).
 
 ---
 
@@ -252,6 +314,8 @@ Full comment structure:
 **Verdict**: <Approved|Needs Revision|Skipped|Blocked>
 **Provider**: <provider-value from .ai-dev-workflow.yaml>
 **Pages reviewed**: N
+**Changed pages not reviewed**: <none, or each page and what stopped it>
+**Checks run**: console on N pages, accessibility on N pages
 **Component-only changes (not navigated)**: M files
 
 ---
@@ -263,18 +327,20 @@ Full comment structure:
 **Screenshot**: ![screenshot](screenshot-link-or-note)
 
 **Console errors**: N errors found
-| Type | Message | URL |
-|------|---------|-----|
-| error | ... | ... |
+| Type | Message | URL | Introduced by this PR |
+|------|---------|-----|-----------------------|
+| error | ... | ... | yes / pre-existing |
 
 **Accessibility findings**:
 
-| Severity | Count | Violation      |
-| -------- | ----- | -------------- |
-| Critical | N     | Description... |
-| Serious  | N     | Description... |
-| Moderate | N     | Description... |
-| Minor    | N     | Description... |
+| Severity | Count | Violation      | Introduced by this PR |
+| -------- | ----- | -------------- | --------------------- |
+| Critical | N     | Description... | yes / pre-existing    |
+| Serious  | N     | Description... | yes / pre-existing    |
+| Moderate | N     | Description... | yes / pre-existing    |
+| Minor    | N     | Description... | yes / pre-existing    |
+
+Write `not run: <reason>` in place of a count or table for a check that did not run.
 
 ---
 
@@ -316,13 +382,13 @@ A Blocked comment adds one line per problem, after the header block:
 
 ### Skip Notice Format
 
-When the agent exits early (provider unavailable, preview unreachable, or no frontend changes — though the orchestrator handles Use Case 2 before invocation):
+When the verdict is `Skipped` and no page was opened (provider unavailable, preview unreachable, or no navigable pages). When pages were opened but none was reviewed, or the checks did not run, use the full comment structure with the `Skipped` verdict:
 
 ```markdown
 ## Design Review Summary
 
 **Verdict**: Skipped
-**Reason**: <provider not configured | playwright_cli not installed | preview URL unreachable | no navigable pages>
+**Reason**: <provider not configured | playwright_cli not installed | preview URL unreachable | no navigable pages | login required and no session>
 **Provider configured**: <value from .ai-dev-workflow.yaml or "none">
 
 Design review was skipped. The PR is not blocked by this skip.
@@ -335,7 +401,6 @@ To enable design review: <guidance specific to the skip reason>.
 
 <!-- workflow-shell-contract: bash-zsh -->
 ```bash
-rm -f /tmp/design-review-*.png /tmp/design-review-console.mjs
 rm -rf "${DESIGN_REVIEW_SCRATCH:?}"
 ```
 
