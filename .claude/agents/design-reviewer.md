@@ -28,7 +28,7 @@ The runner passes:
 - `ARTIFACT_REPO_ROOT`: the item's artifact repository root, the one that owns its spec and plan
 - `ITEM_SPEC` and `ITEM_PLAN`: the item's spec and plan paths, or `none` for each
 
-**Keep sign-in variables away from PR code.** Before Step 0, and before running or sourcing any script from the checkout, run Step 3a item 1 to read the optional sign-in file; it uses only `git` and `gh`. When it names variables, only the sign-in command of Step 3a may see them. Run every other command in this procedure that loads code or packages from the checkout (scripts, `npx`, the development server, the page check) without them, for example `env -u <NAME> npm run dev`. Never `source` a checkout script in a shell that has them: use `env -u <NAME> bash -c '...'`. This stops inheritance; it does not isolate hostile code running as the same user, so use only low-value test accounts.
+**Keep sign-in variables away from PR code.** Before Step 0, and before running or sourcing any script from the checkout, run Step 3a item 1 to read the optional sign-in file; it uses only `git` and `gh`. If that item fails, the names are unknown: run no checkout script, stop, and report the failed call to the runner. A missing file is not a failure. When it names variables, only the sign-in command of Step 3a may see them. Run every other command in this procedure that loads code or packages from the checkout (scripts, `npx`, the development server, the page check) without them, for example `env -u <NAME> npm run dev`. Never `source` a checkout script in a shell that has them: use `env -u <NAME> bash -c '...'`. This stops inheritance; it does not isolate hostile code running as the same user, so use only low-value test accounts.
 
 ---
 
@@ -76,27 +76,23 @@ With declarations (Step 0b), the skip notice also names every declaration not co
 
 ## Step 2: Check Provider Availability
 
-For `playwright_cli`:
+For every configured provider, create the private directory `DESIGN_REVIEW_SCRATCH` as Step 7 describes, unless it already exists. Note its path, and set the variable to that path in every later shell call, because shell calls do not keep variables. Then install the browser packages there, so that the PR checkout's own copies never decide whether a browser is available or produce the check results:
 
+<!-- workflow-shell-contract: bash-zsh -->
 ```bash
-# Capture exit code explicitly to avoid pipeline exit-code masking
-if which playwright > /dev/null 2>&1; then
-  PLAYWRIGHT_AVAILABLE=true
-elif npx playwright --version > /dev/null 2>&1; then
-  PLAYWRIGHT_AVAILABLE=true
-else
-  PLAYWRIGHT_AVAILABLE=false
-fi
+set -euo pipefail
+npm install --prefix "${DESIGN_REVIEW_SCRATCH:?}" --ignore-scripts playwright axe-core
+node "$DESIGN_REVIEW_SCRATCH/node_modules/playwright/cli.js" install chromium
 ```
 
-If `PLAYWRIGHT_AVAILABLE` is `false`:
+If the install fails, there is no browser provider:
 
 - Open no page. Read the changed frontend source for blocking findings (Step 5.4), then go to Step 6.
-- With no blocking finding the verdict is `Skipped`: post a skip notice with reason: `playwright_cli` is not installed or not reachable in the current environment.
+- With no blocking finding the verdict is `Skipped`: post a skip notice with the failed install as the reason.
 
-For other provider values: attempt reachability using the equivalent CLI check for that provider, capturing the exit code explicitly (not via a pipeline). If the check fails, do the same with that provider's reason.
+For provider values other than `playwright_cli`: also attempt reachability using the equivalent CLI check for that provider, capturing the exit code explicitly (not via a pipeline). If the check fails, do the same with that provider's reason.
 
-With declarations (Step 0b), the skip notice also names every declaration not compared (decision table row 6).
+With declarations (Step 0b), the skip notice also names every declaration not compared: a failed install or check is decision table row 6, not an unreachable design.
 
 ---
 
@@ -116,18 +112,7 @@ The preview must serve the PR head, and that must be confirmed: a local server s
 
 ## Step 3a: Get a Signed-In Session
 
-First, for every review, create the private directory `DESIGN_REVIEW_SCRATCH` as Step 7 describes, unless it already exists, note its path, and set the variable to that path in every later shell call, because shell calls do not keep variables. Install the browser packages there, so that the PR checkout's own copies never produce the check results:
-
-<!-- workflow-shell-contract: bash-zsh -->
-```bash
-set -euo pipefail
-npm install --prefix "${DESIGN_REVIEW_SCRATCH:?}" --ignore-scripts playwright axe-core
-node "$DESIGN_REVIEW_SCRATCH/node_modules/playwright/cli.js" install chromium
-```
-
-If the install fails, the checks cannot run: no page is reviewed, and the reason is the failed install. With declarations, this counts as no browser provider (decision table row 6), not as an unreachable design. The rest of this step is optional.
-
-A project may say how to sign in, in the optional file `docs/testing/design-review-sign-in.md`. It names the test account's environment variables (names only, never values), the sign-in address or script, and how to tell that the sign-in worked.
+This step is optional. A project may say how to sign in, in the optional file `docs/testing/design-review-sign-in.md`. It names the test account's environment variables (names only, never values), the sign-in address or script, and how to tell that the sign-in worked.
 
 1. **Read it from the PR's base branch, never from the PR head**, so a PR cannot change the sign-in instructions:
 
@@ -135,7 +120,8 @@ A project may say how to sign in, in the optional file `docs/testing/design-revi
    ```bash
    set -euo pipefail
    BASE_BRANCH="$(gh pr view <PR_NUMBER> --json baseRefName --jq '.baseRefName')"
-   git fetch origin "+refs/heads/${BASE_BRANCH}:refs/remotes/origin/${BASE_BRANCH}"
+   # No hooks: a tracked hooks folder would run PR code here.
+   git -c core.hooksPath=/dev/null fetch origin "+refs/heads/${BASE_BRANCH}:refs/remotes/origin/${BASE_BRANCH}"
    SIGN_IN_FILE="origin/${BASE_BRANCH}:docs/testing/design-review-sign-in.md"
    if git cat-file -e "$SIGN_IN_FILE" 2>/dev/null; then
      git show "$SIGN_IN_FILE"
@@ -167,7 +153,7 @@ With declarations (Step 0b), skip this step: Step 4a decides the pages.
 
 ## Step 4a: Declared States (Opted-In Repositories)
 
-Run this step only when Step 0b found one or more declarations. Write its scripts in the private directory and load `playwright` and `axe-core` only from there (Step 3a). It follows Protocol 91's `Declared states (opted-in repositories)` subsection, and opens each declared state by the rules of [Protocol 04 §3b](../../docs/workflow/development-workflow/protocols/04-smoke-test-protocol.md#3b-declared-state-steps-opted-in-repositories).
+Run this step only when Step 0b found one or more declarations. Write its scripts in the private directory and load `playwright` and `axe-core` only from there (Step 2). It follows Protocol 91's `Declared states (opted-in repositories)` subsection, and opens each declared state by the rules of [Protocol 04 §3b](../../docs/workflow/development-workflow/protocols/04-smoke-test-protocol.md#3b-declared-state-steps-opted-in-repositories).
 
 1. **Mockup side first, for every declaration at every declared viewport.** Open the mockup folder's `index.html` under the design root with `#screen=<screen_id>&state=<state_id>&viewport=<viewport_id>&chrome=off`, leaving out `state` for a whole screen and `viewport` when the mockup declares none (one opening at full window). Wait at most 15 seconds, then read the host page's `<body>` attributes. The state is reached only when `data-mockup-ready="1"`, there is no `data-mockup-error`, and `data-mockup-screen`, `data-mockup-state`, `data-mockup-viewport` and `data-mockup-chrome` equal the requested screen, state (for a whole screen, its initial state), viewport (empty when none is declared) and `off`. A page that is ready but shows another target is not reached. Capture the reached mockup from that same open page, at that size, after the attributes match (for example `await page.screenshot({ path })` in the Playwright script that read them); never with the Step 5.1 command, which opens a fresh page at the default size. An unreachable design is Blocked, never Approved: record the declaration, the address tried and what was wrong, and continue with the others. Any unreachable declaration makes the verdict Blocked (decision table row 5), whatever the implementation side shows.
 2. **Implementation side at the same size.** When Step 3 resolved a preview, open the implementation (with the saved session when Step 3a made one, and with the console listeners of Step 5.1 attached before navigating) at the viewport's width and height (with no declared viewport, at the size the mockup shows: the full window, or for a `phone` frame the device frame's size), and bring it to the declared state using the plan's Design Mapping implementation paths and the runbook step. Capture it from that same open page once it shows the declared state (for example `await page.setViewportSize({ width, height })` before navigating, then `await page.screenshot({ path })`); never with the Step 5.1 command, which opens a fresh page at the default size and loses the state. With no preview, every declaration is not compared (decision table row 6). A declaration whose page redirects to a login is not compared either; it is not Differs.
@@ -189,7 +175,7 @@ List every changed page that was not reviewed, with what stopped it.
 
 ### 5.1 Navigate, Screenshot, and Run Both Checks
 
-One script opens the page once, takes the screenshot, collects console messages and runs axe-core. It uses only the `playwright` and `axe-core` packages installed in the private directory (Step 3a), never the checkout's.
+One script opens the page once, takes the screenshot, collects console messages and runs axe-core. It uses only the `playwright` and `axe-core` packages installed in the private directory (Step 2), never the checkout's.
 
 <!-- workflow-shell-contract: bash-zsh -->
 ```bash

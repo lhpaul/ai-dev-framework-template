@@ -16,8 +16,9 @@ Recommended model tier: `balanced`
    for each).
 3. Before running any script from the checkout, apply "Keep sign-in variables
    away from PR code" in `.claude/agents/design-reviewer.md`. It reads the
-   optional sign-in file with `git` and `gh` only. Every script this skill
-   names, here and in later steps, runs without the variables that file names.
+   optional sign-in file with `git` and `gh` only. If that read fails, stop and
+   report it. Every script this skill names, here and in later steps, runs
+   without the variables that file names.
    Then read the opt-in, before anything else in the review: in a separate
    shell started without those variables, source
    `scripts/development-workflow/workflow-lib.sh` and run
