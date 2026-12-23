@@ -5295,12 +5295,13 @@ workflow_is_plan_document_path() {
 # until a process listing shows nothing new: a frozen parent can neither fork
 # nor reap, so a listed child's pid cannot be reused before it is killed. A
 # descendant whose own parent already exited is found as an orphan of this
-# process group that is no older than the command. An orphan's parent is 1, or
+# process group that is no older than the command (to within about 2 seconds,
+# because ps reports whole seconds). An orphan's parent is 1, or
 # in a session of our own (the prelude's layout) any process outside the group,
 # which covers a Linux subreaper. Out of reach: an orphan that also left the
 # process group. Without a usable `ps`, only the command itself is killed. The
 # cleanup is bounded to about 3 seconds, and SIGTERM or SIGINT during it still
-# kills everything already frozen.
+# kills everything already frozen, within the supervisor's grace period.
 workflow_expected_risk_call() {
   local stdin_file="" deadline out src status
   if [ "${1:-}" = "--stdin-file" ]; then
@@ -5353,9 +5354,11 @@ def processes(timeout):
 def freeze_tree(tree, started):
     group = os.getpgrp()
     own_session = os.getsid(0) == group
-    send(tree[0], signal.SIGSTOP)
     limit = time.monotonic() + 2
     while time.monotonic() < limit:
+        # Every pass repeats the freeze, in case something sent a SIGCONT.
+        for pid in tree:
+            send(pid, signal.SIGSTOP)
         rows = processes(max(0.1, limit - time.monotonic()))
         max_age = math.ceil(time.monotonic() - started)
         # This process and its ancestors (the prelude) are never signalled.
@@ -5371,8 +5374,6 @@ def freeze_tree(tree, started):
         if not found:
             break
         tree += found
-        for pid in found:
-            send(pid, signal.SIGSTOP)
 
 
 def stop_tree(root, started):
@@ -5382,11 +5383,13 @@ def stop_tree(root, started):
     try:
         freeze_tree(tree, started)
     finally:
-        for sig in (signal.SIGTERM, signal.SIGINT):
-            signal.signal(sig, signal.SIG_IGN)
-        # Children before parents, so each parent still holds its child's pid.
-        for pid in reversed(tree):
-            send(pid, signal.SIGKILL)
+        try:
+            for sig in (signal.SIGTERM, signal.SIGINT):
+                signal.signal(sig, signal.SIG_IGN)
+        finally:  # Also when a signal arrives before it is ignored.
+            # Children before parents: each parent still holds its child's pid.
+            for pid in reversed(tree):
+                send(pid, signal.SIGKILL)
     return tree[1:]
 
 

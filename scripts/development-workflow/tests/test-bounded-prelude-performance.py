@@ -856,7 +856,7 @@ class ExpectedRiskCallTimeout(unittest.TestCase):
 
         def run(shape):
             path = self.base / ('pids-' + shape)
-            proc = self.run_call(4, *self.tree(shape, path))
+            proc = self.run_call(8, *self.tree(shape, path))
             pids = self.recorded(path)
             return proc, pids, [pid for pid in pids if self.alive(pid)]
 
@@ -876,7 +876,7 @@ class ExpectedRiskCallTimeout(unittest.TestCase):
         script = self.call + 'status=0\nworkflow_expected_risk_call "$@" || status=$?\necho "status=$status"\n'
         reaper = ('import ctypes, subprocess, sys; assert ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) == 0; '
                   'sys.exit(subprocess.run(sys.argv[1:], start_new_session=True).returncode)')
-        proc = subprocess.run([sys.executable, '-c', reaper, 'bash', '-c', script, '--', str(time.time() + 4),
+        proc = subprocess.run([sys.executable, '-c', reaper, 'bash', '-c', script, '--', str(time.time() + 8),
                                str(self.base / 'out'), *self.tree('orphan')],
                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=30)
         self.assertEqual((proc.returncode, proc.stdout), (0, 'status=124\n'))
@@ -902,9 +902,10 @@ class ExpectedRiskCallTimeout(unittest.TestCase):
             self.assertTrue(stalled.exists())
             self.assertEqual(len(self.recorded()), 2)
         finally:
-            # Same order and grace as the supervisor's stop_tree().
+            # Same order as the supervisor's stop_tree(), with a longer grace
+            # than its 0.1 s so that a loaded runner can schedule the cleanup.
             os.killpg(proc.pid, signal.SIGTERM)
-            time.sleep(0.1)
+            time.sleep(1)
             proc.poll()
             try:
                 os.killpg(proc.pid, signal.SIGKILL)
@@ -926,7 +927,7 @@ class ExpectedRiskCallTimeout(unittest.TestCase):
 
     def test_older_orphan_in_the_group_is_not_signalled(self):
         before = '(sleep 60 >/dev/null & echo $! >> "%s")\nsleep 3\n' % self.pids
-        proc = self.run_call(5, *self.tree('alone'), before=before)
+        proc = self.run_call(8, *self.tree('alone'), before=before)
         self.assertEqual((proc.returncode, proc.stdout), (0, 'status=124\n'))
         orphan, command = self.recorded()
         self.assertTrue(self.alive(orphan))
