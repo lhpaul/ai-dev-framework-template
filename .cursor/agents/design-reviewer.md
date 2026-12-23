@@ -27,7 +27,7 @@ The runner passes:
 - `ARTIFACT_REPO_ROOT`: the item's artifact repository root, the one that owns its spec and plan
 - `ITEM_SPEC` and `ITEM_PLAN`: the item's spec and plan paths, or `none` for each
 
-**Keep sign-in variables away from PR code.** Before Step 0, run Step 3a item 1 to read the optional sign-in file. When it names variables, only the sign-in command of Step 3a may see them. Run every other command in this procedure that loads code or packages from the checkout (scripts, `npx`, the development server, the page check) without them, for example `env -u <NAME> npm run dev`.
+**Keep sign-in variables away from PR code.** Before Step 0, run Step 3a item 1 to read the optional sign-in file. When it names variables, only the sign-in command of Step 3a may see them. Run every other command in this procedure that loads code or packages from the checkout (scripts, `npx`, the development server, the page check) without them, for example `env -u <NAME> npm run dev`. This stops inheritance; it does not isolate hostile code running as the same user, so use only low-value test accounts.
 
 ---
 
@@ -115,7 +115,16 @@ The preview must serve the PR head, and that must be confirmed: a local server s
 
 ## Step 3a: Get a Signed-In Session
 
-First, for every review, create the private directory `DESIGN_REVIEW_SCRATCH` as Step 7 describes, unless it already exists, and reuse its path in every later step. The rest of this step is optional.
+First, for every review, create the private directory `DESIGN_REVIEW_SCRATCH` as Step 7 describes, unless it already exists, note its path, and set the variable to that path in every later shell call, because shell calls do not keep variables. Install the browser packages there, so that the PR checkout's own copies never produce the check results:
+
+<!-- workflow-shell-contract: bash-zsh -->
+```bash
+set -euo pipefail
+npm install --prefix "${DESIGN_REVIEW_SCRATCH:?}" --ignore-scripts playwright axe-core
+node "$DESIGN_REVIEW_SCRATCH/node_modules/playwright/cli.js" install chromium
+```
+
+If the install fails, the checks cannot run: no page is reviewed, and the reason is the failed install. The rest of this step is optional.
 
 A project may say how to sign in, in the optional file `docs/testing/design-review-sign-in.md`. It names the test account's environment variables (names only, never values), the sign-in address or script, and how to tell that the sign-in worked.
 
@@ -137,7 +146,7 @@ A project may say how to sign in, in the optional file `docs/testing/design-revi
    A script the file names is also run from its base branch copy, saved in the private directory.
 
 2. **No file, an unset variable, or a failed sign-in**: continue without a session. Pages behind a login are then not reviewed; report which of these it was.
-3. **Otherwise** install the packages in the private directory first, so that no package from the PR checkout runs while the credentials are set: `npm install --prefix "$DESIGN_REVIEW_SCRATCH" --ignore-scripts playwright axe-core`. Run the sign-in from that directory, with only its packages. Sign in once, only at the preview's own address or a sign-in address the file names, and save the browser session (Playwright `storageState`) to `$DESIGN_REVIEW_SCRATCH/session.json`.
+3. **Otherwise** run the sign-in from the private directory, with only its packages. Sign in once, only at the preview's own address or a sign-in address the file names, and save the browser session (Playwright `storageState`) to `$DESIGN_REVIEW_SCRATCH/session.json`.
 
 Use test accounts only: signing in gives the account's password to the application the PR changed. Read credentials only from the named variables already set in the environment: never open an environment file to find them. Never print a value, or put one in a command line, a screenshot or the PR comment. When the file itself holds a secret value, do not use or repeat it, and report that a human must move it.
 
@@ -179,7 +188,7 @@ List every changed page that was not reviewed, with what stopped it.
 
 ### 5.1 Navigate, Screenshot, and Run Both Checks
 
-One script opens the page once, takes the screenshot, collects console messages and runs axe-core. It uses the `playwright` and `axe-core` packages of the private directory when Step 3a installed them, otherwise the project's own. When one is missing, install it only in the private directory, never in the project: `npm install --prefix "$DESIGN_REVIEW_SCRATCH" --ignore-scripts playwright axe-core`. When the script reports that the browser executable does not exist, run `playwright install chromium` with the same Playwright package the script found.
+One script opens the page once, takes the screenshot, collects console messages and runs axe-core. It uses only the `playwright` and `axe-core` packages installed in the private directory (Step 3a), never the checkout's.
 
 <!-- workflow-shell-contract: bash-zsh -->
 ```bash
@@ -190,12 +199,9 @@ import { createRequire } from 'node:module';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 const [url, shot, session] = process.argv.slice(2);
-const roots = [process.env.DESIGN_REVIEW_SCRATCH, process.cwd()].filter(Boolean);
-const find = (names) => {
-  for (const root of roots) for (const name of names) {
-    try { return createRequire(join(root, 'x.js')).resolve(name); } catch {}
-  }
-  return null;
+const root = process.env.DESIGN_REVIEW_SCRATCH;
+const find = (name) => {
+  try { return createRequire(join(root, 'x.js')).resolve(name, { paths: [root] }); } catch { return null; }
 };
 // Drop query strings and tokens; keep a hash route such as #/login.
 const clean = (value) => {
@@ -214,7 +220,7 @@ const out = { requested: clean(url), session: signedIn, finalUrl: null, status: 
 const messages = [];
 let browser;
 try {
-  const playwright = find(['playwright', '@playwright/test', 'playwright-core']);
+  const playwright = find('playwright');
   if (!playwright) throw new Error('Playwright Node API not found');
   browser = await createRequire(playwright)(playwright).chromium.launch();
   const context = await browser.newContext(signedIn ? { storageState: session } : {});
@@ -228,7 +234,7 @@ try {
   await page.screenshot({ path: shot });
   out.screenshot = shot;
   try {
-    const axe = find(['axe-core']);
+    const axe = find('axe-core');
     if (!axe) throw new Error('axe-core not found');
     await page.evaluate(readFileSync(axe, 'utf8'));
     const { violations } = await page.evaluate(() => window.axe.run());
@@ -430,9 +436,11 @@ To enable design review: <guidance specific to the skip reason>.
 
 <!-- workflow-shell-contract: bash-zsh -->
 ```bash
-# A review that stopped early may not have created the directory.
+# Set DESIGN_REVIEW_SCRATCH to the path noted when it was created.
 if [ -n "${DESIGN_REVIEW_SCRATCH:-}" ]; then
   rm -rf "${DESIGN_REVIEW_SCRATCH:?}"
+else
+  echo "DESIGN_REVIEW_SCRATCH is not set. If this review created the directory, set it to that path and run this block again: it may hold a signed-in session."
 fi
 ```
 
