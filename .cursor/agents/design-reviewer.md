@@ -121,9 +121,10 @@ This step is optional. A project may say how to sign in, in the optional file `d
    BASE_BRANCH="$(gh pr view <PR_NUMBER> --json baseRefName --jq '.baseRefName')"
    # No hooks: a tracked hooks folder would run PR code here.
    git -c core.hooksPath=/dev/null fetch origin "+refs/heads/${BASE_BRANCH}:refs/remotes/origin/${BASE_BRANCH}"
-   SIGN_IN_FILE="origin/${BASE_BRANCH}:docs/testing/design-review-sign-in.md"
-   if git cat-file -e "$SIGN_IN_FILE" 2>/dev/null; then
-     git show "$SIGN_IN_FILE"
+   # Empty output means the file does not exist. A git error stops the block.
+   SIGN_IN_ENTRY="$(git ls-tree --full-tree "origin/${BASE_BRANCH}" -- docs/testing/design-review-sign-in.md)"
+   if [ -n "$SIGN_IN_ENTRY" ]; then
+     git show "origin/${BASE_BRANCH}:docs/testing/design-review-sign-in.md"
    else
      echo "No sign-in file on ${BASE_BRANCH}: continue without a session."
    fi
@@ -415,7 +416,7 @@ When the verdict is `Skipped` and no page was opened (provider unavailable, prev
 ## Design Review Summary
 
 **Verdict**: Skipped
-**Reason**: <provider not configured | playwright_cli not installed | preview URL unreachable | preview commit not confirmed | no navigable pages | login required and no session>
+**Reason**: <provider not configured | browser package install failed | preview URL unreachable | preview commit not confirmed | no navigable pages | login required and no session>
 **Provider configured**: <value from .ai-dev-workflow.yaml or "none">
 
 Design review was skipped. The PR is not blocked by this skip.
