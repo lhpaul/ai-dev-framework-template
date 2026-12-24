@@ -1232,6 +1232,68 @@ class FittingTests(unittest.TestCase):
                 runner.assert_not_called()
 
 
+def pr_agent_configured(root):
+    """Whether pr-agent is a configured GitHub reviewer of the repository at root."""
+    if IMAGE_SMOKE:
+        return True  # An image smoke run is an explicit PR-Agent run.
+    script = ('source "$1"; if workflow_config_review_github_reviewer_configured pr-agent "$2"; '
+              'then echo yes; else rc=$?; [ "$rc" -eq 1 ] && echo no; fi')
+    result = subprocess.run(
+        ['bash', '-c', script, '_', str(ROOT / 'scripts/development-workflow/workflow-lib.sh'),
+         str(root / '.ai-dev-workflow.yaml')], capture_output=True, text=True, cwd=ROOT)
+    answer = result.stdout.strip()
+    if answer not in ('yes', 'no'):
+        raise AssertionError(f'cannot read the configured reviewers: {result.stderr.strip()}')
+    return answer == 'yes'
+
+
+def pr_agent_workflow_source(root=ROOT):
+    """Read pr-agent.yml, or skip where pr-agent is not a configured reviewer.
+
+    sync-manifest.yaml ships the workflow only to repositories that configure
+    pr-agent (#2365), the same rule test-pr-review-loop-pr-agent-coderabbit.sh
+    applies (#1631). Where it is configured, a missing workflow is a failure.
+    """
+    if not pr_agent_configured(root):
+        raise unittest.SkipTest('SKIP: pr-agent is not a configured GitHub reviewer in this repository')
+    return (root / '.github/workflows/pr-agent.yml').read_text()
+
+
+@unittest.skipIf(IMAGE_SMOKE, 'the reviewer configuration is read on the host')
+class WorkflowSkipTests(unittest.TestCase):
+    """Planted repositories: only an unconfigured pr-agent skips the workflow checks."""
+
+    def plant(self, directory, reviewers, workflow=None):
+        root = Path(directory) / 'planted repo'
+        (root / '.github/workflows').mkdir(parents=True)
+        (root / '.ai-dev-workflow.yaml').write_text(
+            'schema_version: 2\nreview:\n  on_draft:\n    github:\n'
+            + ''.join(f'      - {name}\n' for name in reviewers))
+        if workflow is not None:
+            (root / '.github/workflows/pr-agent.yml').write_text(workflow)
+        return root
+
+    def test_unconfigured_reviewer_skips(self):
+        for workflow in (None, 'name: local overlay\n'):
+            with self.subTest(workflow=workflow), tempfile.TemporaryDirectory() as directory:
+                root = self.plant(directory, ['coderabbit'], workflow)
+                with self.assertRaises(unittest.SkipTest):
+                    pr_agent_workflow_source(root)
+
+    def test_configured_reviewer_needs_the_workflow(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.plant(directory, ['coderabbit', 'pr-agent'])
+            with self.assertRaises(FileNotFoundError):
+                pr_agent_workflow_source(root)
+            (root / '.github/workflows/pr-agent.yml').write_text('name: PR-Agent\n')
+            self.assertEqual('name: PR-Agent\n', pr_agent_workflow_source(root))
+
+    def test_unreadable_configuration_is_not_a_skip(self):
+        with patch.object(subprocess, 'run', return_value=SimpleNamespace(stdout='', stderr='broken')):
+            with self.assertRaisesRegex(AssertionError, 'broken'):
+                pr_agent_workflow_source(ROOT)
+
+
 class ConsumerDeliveryTests(unittest.TestCase):
     def assert_trusted_workflow(self, source):
         checkouts = re.findall(r'      - name: .*\n(?:        .*\n)*?        uses: actions/checkout@[^\n]+\n'
@@ -1245,7 +1307,7 @@ class ConsumerDeliveryTests(unittest.TestCase):
         self.assertLess(source.index('uses: actions/checkout@'), source.index('      - name: PR-Agent\n'))
 
     def test_workflow_trusted_revision_contract(self):
-        source = (ROOT / '.github/workflows/pr-agent.yml').read_text()
+        source = pr_agent_workflow_source()
         self.assert_trusted_workflow(source)
         for revision in ('github.event.pull_request.head.sha', 'github.sha',
                          "github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha"):
@@ -1310,7 +1372,7 @@ class ConsumerDeliveryTests(unittest.TestCase):
             self.assertEqual(len(set(distinct)), len(distinct),
                              "manual reviews of different PRs must not cancel each other")
 
-        source = (ROOT / '.github/workflows/pr-agent.yml').read_text()
+        source = pr_agent_workflow_source()
         check(source)
         # Planted violations: each regresses one property above.
         for old, new in (("github.run_id || github.event_name", "github.event_name"),
@@ -1326,7 +1388,7 @@ class ConsumerDeliveryTests(unittest.TestCase):
 
     @unittest.skipIf(IMAGE_SMOKE, 'workflow resolver runs on the GitHub host')
     def test_workflow_resolves_actual_pr_base_for_every_trigger(self):
-        source = (ROOT / '.github/workflows/pr-agent.yml').read_text()
+        source = pr_agent_workflow_source()
         match = re.search(r'          script: \|\n((?:            [^\n]*\n)+)', source)
         self.assertIsNotNone(match)
         script = '\n'.join(line[12:] for line in match[1].splitlines())
@@ -1418,7 +1480,7 @@ const AsyncFunction = Object.getPrototypeOf(async function() {}).constructor;
             self.assertIn('scripts/development-workflow/tests/test-pr-agent-runtime.sh', result.stdout.splitlines())
 
     def test_workflow_context_and_secret_forwarding(self):
-        source = (ROOT / '.github/workflows/pr-agent.yml').read_text()
+        source = pr_agent_workflow_source()
         self.assertIn('types: [opened, reopened, ready_for_review, synchronize]', source)
         self.assertIn("github.event.comment.body == '/review'", source)
         self.assertIn('github.event.pull_request.head.repo.full_name == github.repository', source)
