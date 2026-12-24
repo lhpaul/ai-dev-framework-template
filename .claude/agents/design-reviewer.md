@@ -38,7 +38,7 @@ Before Step 1, read the opt-in of the artifact repository with `workflow_design_
 
 - **Not opted in** (`DESIGN_OPT_IN=not_opted_in`): skip Steps 0b and 4a. Steps 1 to 8 run exactly as today.
 - **Invalid configuration** (`DESIGN_OPT_IN=invalid`): post Blocked (Step 7) naming every `DESIGN_PROBLEM` line, without checking the provider or opening any page (Protocol 91 decision table row 2). Then run Step 8.
-- **Exit 2 with no output**: stop and report the failed call to the runner; never read it as Not opted in.
+- **Any non-zero exit, or no `DESIGN_OPT_IN` line**: stop and report the failed call to the runner; never read it as Not opted in.
 - **Opted in** (`DESIGN_OPT_IN=opted_in`): go to Step 0b. The design root is `DESIGN_ROOT`.
 
 ---
@@ -59,13 +59,19 @@ Read `browser_automation.provider` from `.ai-dev-workflow.yaml`. Use a `sed` ran
 extract the entire `browser_automation:` block and then grep for `provider:` within it,
 so that comments or blank lines before `provider:` are tolerated:
 
+<!-- workflow-shell-contract: bash-zsh -->
 ```bash
-PROVIDER=$(sed -n '/^browser_automation:/,/^[a-z]/p' .ai-dev-workflow.yaml \
-  | grep '^[[:space:]]*provider:' | head -1 | sed 's/.*provider:[[:space:]]*//')
+set -eu
+CONFIG="$(git rev-parse --show-toplevel)/.ai-dev-workflow.yaml"
+CONFIG_TEXT=""
+# A file that exists but cannot be read stops the block.
+if [ -e "$CONFIG" ]; then CONFIG_TEXT="$(cat "$CONFIG")"; fi
+PROVIDER=$(printf '%s\n' "$CONFIG_TEXT" | sed -n '/^browser_automation:/,/^[a-z]/p' \
+  | grep '^ *provider:' | head -1 | sed 's/.*provider: *//')
 echo "Provider: $PROVIDER"
 ```
 
-If `PROVIDER` is empty, `none`, or missing:
+If the block fails, stop and report the failed call to the runner. If `PROVIDER` is empty, `none`, or missing:
 
 - Open no page. Read the changed frontend source for blocking findings (Step 5.4), then go to Step 6.
 - With no blocking finding the verdict is `Skipped`: post a skip notice (see "Skip Notice Format" below) with reason: provider not configured.
@@ -114,11 +120,14 @@ The preview must serve the PR head, and that must be confirmed: a local server s
 
 This step is optional. A project may say how to sign in, in the optional file `docs/testing/design-review-sign-in.md`. It names the test account's environment variables (names only, never values), the sign-in address or script, and how to tell that the sign-in worked.
 
-1. **Read it from the PR's base branch, never from the PR head**, so a PR cannot change the sign-in instructions:
+1. **Read it from the PR's base branch, never from the PR head**, so a PR cannot change the sign-in instructions. Run this in a checkout of the repository that holds the PR, which in `workflow_hub` mode may not be `ARTIFACT_REPO_ROOT`:
 
    <!-- workflow-shell-contract: bash-zsh -->
    ```bash
    set -euo pipefail
+   # The same number may name another PR in another repository: check the branch.
+   HEAD_BRANCH="$(gh pr view <PR_NUMBER> --json headRefName --jq '.headRefName')"
+   [ "$HEAD_BRANCH" = "<branch_name>" ] || { echo "PR <PR_NUMBER> here is for branch ${HEAD_BRANCH}." >&2; exit 1; }
    BASE_BRANCH="$(gh pr view <PR_NUMBER> --json baseRefName --jq '.baseRefName')"
    # No hooks: a tracked hooks folder would run PR code here.
    git -c core.hooksPath=/dev/null fetch origin "+refs/heads/${BASE_BRANCH}:refs/remotes/origin/${BASE_BRANCH}"
@@ -169,6 +178,7 @@ For each navigable page URL. With declarations (Step 4a), the console and access
 
 - A redirect to a login page, or a sign-in form shown in place of the page. A changed login page opened on purpose does count.
 - An error page, such as an HTTP 4xx or 5xx response, shown in place of the page.
+- A page still loading when the checks ran (`settled: false`), unless the screenshot shows its final content. Pages that poll never settle, so look before deciding. Its messages and violations still count as findings.
 - A mockup on its own.
 - Reading the source.
 
@@ -208,7 +218,7 @@ const redact = (text) => text.slice(0, 2000)
 });
 const reason = (e) => redact(e.message.split('\n')[0]);
 const signedIn = Boolean(session) && existsSync(session);
-const out = { requested: clean(url), session: signedIn, finalUrl: null, status: null, screenshot: null, console: null, axe: null, notRun: {} };
+const out = { requested: clean(url), session: signedIn, finalUrl: null, status: null, settled: null, screenshot: null, console: null, axe: null, notRun: {} };
 const messages = [];
 let browser;
 try {
@@ -220,7 +230,7 @@ try {
   page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) messages.push({ type: m.type(), text: redact(m.text()), url: clean(page.url()) }); });
   page.on('pageerror', (e) => messages.push({ type: 'pageerror', text: redact(e.message), url: clean(page.url()) }));
   const response = await page.goto(url, { waitUntil: 'load', timeout: 30000 });
-  await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
+  out.settled = await page.waitForLoadState('networkidle', { timeout: 10000 }).then(() => true, () => false);
   out.status = response ? response.status() : null;
   out.finalUrl = clean(page.url());
   await page.screenshot({ path: shot });
@@ -243,7 +253,7 @@ DESIGN_REVIEW_SCRATCH="$DESIGN_REVIEW_SCRATCH" node "$DESIGN_REVIEW_SCRATCH/desi
 
 The script's redaction is best effort: read every message before it goes in the PR comment, and remove anything that could be a credential.
 
-Compare `finalUrl` and `status` with the page requested, and look at the screenshot, before counting the page as reviewed.
+Compare `finalUrl` and `status` with the page requested, read `settled`, and look at the screenshot, before counting the page as reviewed.
 
 If navigation fails (`notRun.page`):
 

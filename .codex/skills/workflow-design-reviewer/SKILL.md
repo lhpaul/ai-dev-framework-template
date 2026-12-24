@@ -26,8 +26,8 @@ Recommended model tier: `balanced`
    - **Not opted in** (`DESIGN_OPT_IN=not_opted_in`): the skill does nothing.
      Post no comment and return `No review: no design block`. The runner
      continues as it does today.
-   - **Exit 2 with no output**: stop and report the failed call; never read
-     it as Not opted in.
+   - **Any non-zero exit, or no `DESIGN_OPT_IN` line**: stop and report the
+     failed call; never read it as Not opted in.
    - **Invalid configuration** (`DESIGN_OPT_IN=invalid`): post Blocked naming
      every `DESIGN_PROBLEM` line, without checking the browser provider.
    - **Opted in** (`DESIGN_OPT_IN=opted_in`): carry out the whole design

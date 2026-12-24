@@ -2506,7 +2506,7 @@ Protocol 03 reads. Rows are evaluated in order; the first match decides:
 | G4 | Opted in | Neither a spec nor a plan (Fast Track) | None | Path A, unchanged (BR11) |
 | G5 | Opted in | Neither a spec nor a plan (Fast Track) | One or more | Paths B and C, unchanged (BR11) |
 | G6 | Opted in | A spec, a plan, or both | Any | Invoke the design review surface with the spec and plan paths, even when no frontend file changed (D8). The surface applies decision table rows 3 to 8 |
-| G7 | The opt-in read fails (exit 2, no output) | Any | Any | Stop the gate. Fix the call and run the gate again, or escalate to a human when it cannot be fixed; never read the failure as Not opted in. No reviewer is dispatched meanwhile |
+| G7 | The opt-in read fails (any non-zero exit, or no `DESIGN_OPT_IN` line) | Any | Any | Stop the gate. Fix the call and run the gate again, or escalate to a human when it cannot be fixed; never read the failure as Not opted in. No reviewer is dispatched meanwhile |
 
 Before any row lets the PR proceed (G1 to G6, Path A, `No review`, Fast
 Track), the runner reads the latest `## Design Review Summary` comment on the
