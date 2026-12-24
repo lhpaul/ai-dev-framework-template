@@ -105,7 +105,7 @@ Each decision is stated here once; other sections refer to it by label.
 
   | Field | Content |
   | --- | --- |
-  | `implementation_commit` | The commit the application serves |
+  | `implementation_commit` | The implementation commit reviewed, given also when no application is running; every running application serves it |
   | `runbook` | The runbook's path in the artifact repository, or `null` when there is none |
   | `provider`, `provider_available` | The configured provider and whether it works in this run |
   | `applications` | One entry per application: name, and base address or `null` with the reason it is not running |
@@ -232,14 +232,16 @@ Each decision is stated here once; other sections refer to it by label.
   - A text is present when the whole visible text of one element or of one
     text node equals it, after joining spaces and ignoring case. Equality and
     not containment, so "Continue" changed to "Continue now" is found (AC6).
-  - A control's name is the one the browser computes for assistive technology.
-    It is compared like a text, because a style that shows capitals changes
-    that name (V6).
+  - A control is present when a visible control of the same type has the same
+    name (BR11): a link named "Continue" does not stand in for a marked button.
+    The name is the one the browser computes for assistive technology. It is
+    compared like a text, because a style that shows capitals changes that name
+    (V6).
   - A marked control with no name, or a marked element that shows no text, is
     an observation (BR11). A case whose mockup shows no mark reports "No key
     texts or controls marked" (BR12).
   - Marks are read in the mockup's product frame, in the state and viewport of
-    the case. Texts and controls are searched in the whole implementation
+    the case. Only marks on visible elements count (AC6). Texts and controls are searched in the whole implementation
     page, parts left out included (BR8).
 
   In the example mockup the marks go on the "Home" heading and its link, and
@@ -247,15 +249,17 @@ Each decision is stated here once; other sections refer to it by label.
   and the "Continue" button of the sign-in screen. The helper link that fills
   in example data is not marked.
 
-- **P7 — Judging values.** `report` applies BR9's table per property group:
-  text colour, background, border colour, font family, font size, padding,
-  margin, gap, radius. Row 1 uses the string tokens of the token file; a token
+- **P7 — Judging values.** `report` applies BR9's table to each property of
+  BR7: text, background and border colour, font family, font size, padding,
+  margin, gap and corner radius. The four sides of padding, margin and border
+  colour, the four corners and the two gaps are judged one by one. Row 1 uses the string tokens of the token file; a token
   that is a list of lengths counts for each of them, and a token written with
   `var()` takes the value the mockup's mirrored property computes to. A corner
   radius in percent is compared with the tokens in percent. Tokens that are
   none of a colour, a length, a percentage or a font family match nothing. Row 2
-  uses the values the mockup's own product styles set for the same group in the
-  same case. Colours are equal within half of an 8-bit step and lengths within
+  uses the values the mockup's own product styles set for that same property,
+  side, corner or gap, on any visible element in the same case: a value the
+  mockup uses only for `padding-right` does not excuse a `padding-left`. Colours are equal within half of an 8-bit step and lengths within
   0.01 px, which only absorbs rounding.
 
   A finding names the element, the property and the value. Equal findings on
@@ -270,8 +274,8 @@ Each decision is stated here once; other sections refer to it by label.
   and `IMPLEMENTATION_COMMIT`, `DESIGN_COMMIT` and one
   `APPLICATION_<n>` per application. It also prints the finished Markdown
   between `REPORT_BEGIN` and `REPORT_END`, so every runner shows the same text.
-  The design review comment carries one line for the whole run, after its header, with every
-  application's address:
+  The design review comment carries one line for the whole run, after its
+  header, with every application's address, or `not running` and the reason:
 
   ```markdown
   **Conformance**: implementation `<sha>`, design tree `<sha>`, application `<address>`
@@ -547,7 +551,9 @@ runbook.
 **Coverage intent**: one case per result row and per ordering that matters
 (evidence for two rows at once), the three readings of a sign-in page, one
 variant per BR7 property, one per BR8
-exclusion, one per BR9 row, and present, changed, moved and hidden marks. Each
+exclusion, one per BR9 row, a value the mockup uses only on another side, and
+present, changed, moved and hidden marks, with a control of another type under
+the same name. Each
 is a separate branch with its own result, and cases may be merged when one page
 exercises several. Gate B self-check: the suites protect a check whose silent
 failure would approve a wrong screen, so their size is proportionate; the
@@ -570,7 +576,7 @@ keywords, which the browser answers and the browser suite covers.
 | Base address | With and without a final `/`; with a path; with a query or a fragment (exit 2) |
 | Font family | `"Segoe UI", sans-serif`; `'segoe ui'`; `Segoe UI`; a quoted name with a comma; an empty list |
 | Token | `#ffffff`; `#FFF`; `1rem`; `clamp(1rem, 2vw, 3rem)`; `8px 16px`; `50%`; `0`; `var(--x)`; `0 1px 2px #000` (matches nothing); a `$description` key (not a token) |
-| Colour | Hex, `rgb()`, `hsl()` and `oklch()` for one colour; the same colour with another alpha; `transparent`; `currentcolor` |
+| Colour | Hex, `rgb()`, `hsl()` and `oklch()` for one colour, the last two with enough decimals to stay within P7's tolerance; the same colour with another alpha; `transparent`; `currentcolor` |
 | Logical property | `padding-inline`, `margin-block-start`, `border-inline-color` and `border-start-start-radius` with a value outside the tokens (each a finding); the same in a right-to-left element; a physical and a logical declaration of one side |
 | Keyword | `all: initial` followed by a padding outside the tokens (one finding, for the padding); `color: inherit`; `font-size: unset` |
 | Text | Repeated spaces, a line break and a no-break space; other letter case; "Continue" against "Continue now"; a text split by an inline element; two equal texts, one hidden |

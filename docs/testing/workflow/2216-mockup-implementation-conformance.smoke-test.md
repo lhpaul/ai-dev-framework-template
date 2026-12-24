@@ -80,19 +80,21 @@ controls marked" and the result is still Conforms.
    family, font size, padding, margin, gap and corner radius. Run the check
    after each.
 2. In one copy add an unstyled paragraph, the primary colour written as
-   `hsl()`, a block centred with automatic margins, a frame of another site and
-   a badly coloured block that the runbook step leaves out. Run the check.
+   `hsl()` with enough decimals to give the same 8-bit colour
+   (`hsl(223.01 68.38% 50.39%)` for `#2a5bd7`), a block centred with automatic
+   margins, a frame of another site and a badly coloured block that the runbook
+   step leaves out. Run the check.
 3. Use for a border the grey `#c9ced6` that the example uses outside its
    tokens, and run the check on the state where the example shows it.
-4. Remove the "Continue" button; then restore it and change the error message;
-   then restore it, move the button above the field and change an unmarked
-   text.
+4. Remove the "Continue" button; then replace it with a link of that name; then
+   restore it and change the error message; then restore that, move the button
+   above the field and change an unmarked text.
 
 **Expected result**: Each change of action 1 is a Finding that names the
 element, the property and the value. Action 2 gives no finding and lists the
-frame and the block as left out. Action 3 gives an observation. The first two
-changes of action 4 are Findings that name the button and the text; the last
-gives none.
+frame and the block as left out. Action 3 gives an observation. The first three
+changes of action 4 are Findings, two for the button and one for the text; the
+last gives none.
 
 ### Step 4: The comparison cannot be made
 
