@@ -113,7 +113,7 @@ gives none.
 | A reproduction mockup; "not a web application"; provider `playwright_mcp` | Not applicable, with the reason |
 | The implementation page closed before the reader runs | Stopped, with the cause |
 
-**Expected result**: As the table says. No case is Conforms.
+**Expected result**: As the table says. Only the first row can be Conforms.
 
 ### Step 5: Two repositories and two applications
 
@@ -134,7 +134,9 @@ declaration is Stopped.
 **Maps to**: AC11, AC15, AC21
 
 1. Follow the design review surface on the design repository, writing the
-   comment to a file and not posting it. Use a conforming page, then a wrong
+   comment to a file and not posting it. There is no pull request: skip the
+   `gh` calls, and take the repository's default branch as the base and a
+   second branch with the change as the head. Use a conforming page, then a wrong
    colour, then a wrong colour together with an incomplete runbook step, then
    the application stopped.
 2. Repeat the first case with the Codex skill.

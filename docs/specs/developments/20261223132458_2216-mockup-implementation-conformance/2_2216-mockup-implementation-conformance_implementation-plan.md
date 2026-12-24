@@ -59,7 +59,7 @@ Each decision is stated here once; other sections refer to it by label.
   | `docs/workflow/development-workflow/protocols/02-generate-implementation-plan-protocol.md` | "Declared-state steps" says what each step must state (P9) |
   | `docs/workflow/development-workflow/templates/smoke-test-runbook-template.md` | The declared-state step gains the lines of P9 |
   | `docs/workflow/development-workflow/protocols/04-smoke-test-protocol.md` | §3b runs the check and maps its results (P10) |
-  | `docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md` | "Declared states" runs the check and orders the verdicts (P10); the runner passes `ITEM_RUNBOOK`; the dispatch paragraph passes recorded results to a read-only reviewer (P11) |
+  | `docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md` | "Declared states" runs the check and orders the verdicts (P10); the runner passes `ITEM_RUNBOOK` and, for several applications, their named previews; the dispatch paragraph passes recorded results to a read-only reviewer (P11) |
   | `REVIEW.md` | UX/design gate: how a recorded result is read (P11) |
   | `.claude/agents/design-reviewer.md`, `.cursor/agents/design-reviewer.md`, `.codex/skills/workflow-design-reviewer/SKILL.md` | The check, the verdict order and the comment (P10) |
   | `.claude/agents/smoke-tester.md`, `.cursor/agents/smoke-tester.md`, `.cursor/commands/smoke-tester.md` | The check and its step results (P10) |
@@ -291,6 +291,12 @@ Each decision is stated here once; other sections refer to it by label.
   (V8). `ITEM_RUNBOOK` is the runbook the plan links, or `none`; with no step
   for a declaration, the request carries empty lines and row 6 decides.
 
+  When the runbook names several applications (BR5), Step 3 resolves one base
+  address for each: the preview the runner states for it by name, else a local
+  server started from that application's folder at the pull request's head. One
+  with neither has a `null` address and its reason. With one application,
+  `PREVIEW_URL` and Step 3 work as today.
+
   The review runs the helper from a base branch, as Step 3a does with a sign-in
   script, because the reader shares a process with the signed-in session. It
   exports the whole `scripts/development-workflow/` folder to its private
@@ -414,7 +420,7 @@ Stopped for the same commits becomes Findings or Blocked.
 
 - "The base-branch copy of the helper" (P10) governs design review runs only,
   and is discharged before the reader is loaded. A smoke run uses the helper of
-  the checkout under test.
+  the checkout that holds the workflow scripts, the hub in `workflow_hub` mode.
 - "The mockup side is still opened" (P4) governs cases that `prepare` left
   undecided and whose application has no address, and is discharged by the
   actor before `report`.
