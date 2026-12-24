@@ -156,7 +156,7 @@ Each decision is stated here once; other sections refer to it by label.
     query value, in either place, is variable when it starts with `:` or is
     enclosed in `[]`, `{}` or `<>`; query names are not tested. A step's route
     that fails the test is Stopped; the manifest's is not tried instead. The
-    address is the base address followed by the route.
+    address is the base address followed by the route, joined by one `/`.
   - With more than one entry in `applications`, the step names one of them.
   - A state that is not the screen's initial one has instructions, and
     instructions always come with a visible sign.
