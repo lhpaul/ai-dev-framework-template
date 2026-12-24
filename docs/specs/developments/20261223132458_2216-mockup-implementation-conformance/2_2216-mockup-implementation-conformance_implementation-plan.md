@@ -112,8 +112,8 @@ Each decision is stated here once; other sections refer to it by label.
   Each part left out has a selector, a reason and `declared_change`, the
   actor's answer to "does the declaration say this part changes?". The field
   is required, so the question cannot be skipped. `prepare` takes the design
-  commit from Git at `--repo-root` and refuses a design root or runbook with
-  uncommitted changes (BR3).
+  commit from Git at `--repo-root`; a design root or runbook with uncommitted
+  changes is exit 2 (BR3).
 
   The two repositories of BR5 meet only here: `--repo-root` is the artifact
   repository and the base addresses are the running applications. The check
@@ -162,7 +162,9 @@ Each decision is stated here once; other sections refer to it by label.
 - **P5 — The browser reader.** `readCase(casePath, { mockup, implementation })`
   takes two objects with one method, `send(method, params)`, of the browser's
   developer-tools protocol. In Playwright that is
-  `await context.newCDPSession(page)` (V7). It is part of the configured
+  `await context.newCDPSession(page)` (V7). `implementation` is `null` when no
+  implementation page could be opened; the reader then reads only the mockup,
+  which is enough for rows 7 and 8. The protocol is part of the configured
   provider's Chromium, so no browser tool is added (D7). It supports
   `playwright_cli` only; every other provider is result row 4.
 
@@ -195,9 +197,11 @@ Each decision is stated here once; other sections refer to it by label.
     other is another site's content (BR8) and is listed as left out.
   - **Captures (BR2).** The implementation's window at the case's size, and
     the mockup's product frame alone, cut from a host window large enough to
-    show it whole (V6). Both images must have the same pixel size, otherwise
-    row 11. With no declared viewport, the mockup is read first and its
-    product frame's size is the implementation's size.
+    show it whole (V6). The case file gives both window sizes and the actor
+    sets them before calling the reader. With no declared viewport it gives
+    none: the actor opens the mockup first, at full window, and opens the
+    implementation at the size of its product frame. Both images must have the
+    same pixel size, otherwise row 11.
   - **Settling.** It waits for fonts and for finite transitions to end, at
     most 5 seconds, and stops the case at 60 seconds. Either limit is row 11.
   - **Privacy.** It never reads the value typed in a field. Quoted text is cut
@@ -232,8 +236,9 @@ Each decision is stated here once; other sections refer to it by label.
   text colour, background, border colour, font family, font size, padding,
   margin, gap, radius. Row 1 uses the string tokens of the token file; a token
   that is a list of lengths counts for each of them, and a token written with
-  `var()` takes the value the mockup's mirrored property computes to. Tokens
-  that are none of a colour, a length or a font family match nothing. Row 2
+  `var()` takes the value the mockup's mirrored property computes to. A corner
+  radius in percent is compared with the tokens in percent. Tokens that are
+  none of a colour, a length, a percentage or a font family match nothing. Row 2
   uses the values the mockup's own product styles set for the same group in the
   same case. Colours are equal within half of an 8-bit step and lengths within
   0.01 px, which only absorbs rounding.
@@ -242,9 +247,11 @@ Each decision is stated here once; other sections refer to it by label.
   several elements are one line with the first five elements and a count; the
   result file keeps all of them.
 
-- **P8 — The report.** `report` prints, per case, the result with its label,
-  reason, action, findings, observations, parts left out and both captures;
-  a total per result; and `IMPLEMENTATION_COMMIT`, `DESIGN_COMMIT` and one
+- **P8 — The report.** `report` prints, per case, the declaration, viewport and
+  size, both addresses opened, the step's and the manifest's route when they
+  differ (BR4), the result with its label, reason, action, findings,
+  observations, parts left out and both captures; a total per result;
+  and `IMPLEMENTATION_COMMIT`, `DESIGN_COMMIT` and one
   `APPLICATION_<n>` per application. It also prints the finished Markdown
   between `REPORT_BEGIN` and `REPORT_END`, so every runner shows the same text. The design review
   comment carries one line for the whole run, after its header, with every

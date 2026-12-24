@@ -36,7 +36,8 @@ its own.
 | Viewports | `desktop` 1440 × 900 and `mobile` 393 × 852, from the example's manifest |
 
 "Run the check" means `prepare`, the reader on both open pages, and `report`,
-as the framework contract says.
+as the framework contract says. Commit every change to the design repository
+first: `prepare` refuses uncommitted ones.
 
 ---
 
