@@ -11,9 +11,14 @@ on:
 # never cancels a `/review` requested by the reviewer loop, and every comment
 # that is not exactly `/review` (including PR-Agent's own output) gets a group
 # of its own and cancels nothing.
+# This workflow has no workflow_dispatch trigger, but consumers may add one. The
+# payload then carries no PR number, so the group uses the `pr_number` input, or
+# the run id when that input is absent: manual reviews of different PRs never
+# share a group.
 concurrency:
   group: >-
-    pr-agent-${{ github.event.pull_request.number || github.event.issue.number }}-${{
+    pr-agent-${{ github.event.pull_request.number || github.event.issue.number ||
+      github.event.inputs.pr_number || github.run_id }}-${{
       github.event_name == 'issue_comment' && github.event.comment.body != '/review' &&
       github.run_id || github.event_name }}
   cancel-in-progress: true
