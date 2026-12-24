@@ -141,7 +141,7 @@ collect_tree() {
       scripts/development-workflow/tests/test-*.sh) continue ;;
     esac
     TREE+=("$root/$tracked")
-  done < <(git -C "$root" ls-files -z -- "${specs[@]}")
+  done < <(git -C "$root" ls-files -z -- ${specs[@]+"${specs[@]}"})
 }
 collect_tree "$REPO_ROOT"
 if [ "$TREE_SCOPE" = "consumer" ]; then

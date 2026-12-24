@@ -453,6 +453,8 @@ FAIL: $CLAUDE_SMOKE and $CURSOR_SMOKE bodies differ below the frontmatter"
   done
   expect_plant "consumer, rule dropped from both copies fails" \
     "FAIL: $CLAUDE_REVIEWER declared-state text lacks '**Approved** (row 8)'"
+else
+  echo "SKIP: planted cases - DESIGN_REVIEW_PARITY_ROOT names the tree to check"
 fi
 
 echo ""

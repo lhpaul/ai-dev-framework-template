@@ -1254,11 +1254,12 @@ def pr_agent_configured(root):
 
 
 def pr_agent_workflow_source(root=ROOT):
-    """Read pr-agent.yml, or skip where pr-agent is not a configured reviewer.
+    """Read pr-agent.yml, or skip in a consumer that does not configure pr-agent.
 
     sync-manifest.yaml ships the workflow only to repositories that configure
     pr-agent (#2365), the same rule test-pr-review-loop-pr-agent-coderabbit.sh
-    applies (#1631). Where it is configured, a missing workflow is a failure.
+    applies (#1631). In the template, and where pr-agent is configured, a
+    missing workflow is a failure.
     """
     if not pr_agent_configured(root):
         raise unittest.SkipTest('SKIP: pr-agent is not a configured GitHub reviewer in this repository')
