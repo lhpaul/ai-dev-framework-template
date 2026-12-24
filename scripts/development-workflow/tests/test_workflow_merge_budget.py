@@ -2337,11 +2337,12 @@ class ReleasePair(unittest.TestCase):
     command = Composed.command
     helper = Composed.helper
     candidate = ReleaseScope.candidate
+    changelog_refs = 'ENG-12, ENG-13'
 
     def setUp(self):
         ReleaseScope.setUp(self)
         self.command(['git','branch','-m','release/v1.2.3'])
-        (self.repo/'CHANGELOG.md').write_text('# Changes\n\n## [1.2.3] - 2026-10-10\n- Shipped #12, #13 (ENG-12, ENG-13).\n')
+        (self.repo/'CHANGELOG.md').write_text('# Changes\n\n## [1.2.3] - 2026-10-10\n- Shipped #12, #13 ('+self.changelog_refs+').\n')
         self.command(['git','add','CHANGELOG.md','.ai-dev-workflow.yaml'])
         # Linear --from-changelog (#1982) resolves IDs only via commits/<sha>/pulls
         # associations (not subject PR numbers). Populate commitPulls for eng12/eng13.
@@ -2826,6 +2827,47 @@ class ReleasePair(unittest.TestCase):
         self.helper('resume','--session',self.session)
         self.merge(12)
         self.reload();self.assertEqual(len(self.data['mergeArgv']),1)
+
+    def test_release_pair_linear_unsorted_scope_stays_admitted_and_still_refuses_drift(self):
+        # #2048: begin freezes CHANGELOG order; the recheck passes the frozen IDs
+        # as explicit --issue flags, and the Linear scope then comes back sorted.
+        self.doCleanups();self.changelog_refs='ENG-13, ENG-12';self.setUp()
+        (self.repo/'.ai-dev-workflow.yaml').write_text('issue_tracker:\n  provider: linear\n')
+        self.assertEqual(self.begin()['outcome'],'Admitted')
+        state=json.loads(Path(self.session).read_text())
+        self.assertEqual([i['id'] for i in state['releasePair']['projection']['issues']],['ENG-13','ENG-12'])
+        rechecked=subprocess.run(['bash',str(self.scripts/'prepare-release-post-merge-cleanup.sh'),'v1.2.3',
+            '--inspect-targets','--release-head',self.head,'--issue','ENG-13','--issue','ENG-12'],
+            cwd=self.repo,env=self.env,text=True,capture_output=True)
+        self.assertEqual(rechecked.returncode,0,rechecked.stdout+rechecked.stderr)
+        self.assertEqual([i['id'] for i in json.loads(rechecked.stdout)['issues']],['ENG-12','ENG-13'])
+        # A really changed scope still refuses, before any merge.
+        self.reload();self.data['commitPulls'][self.eng13][0]['title']='fix: ENG-13 ENG-14';self.save()
+        self.assertIn('release scope/provider binding changed since admission',self.merge(12,success=False).stderr)
+        self.reload();self.assertNotIn(['pr','merge'],self.data['events'])
+        self.data['commitPulls'][self.eng13][0]['title']='fix: ENG-13';self.save()
+        self.helper('resume','--session',self.session)
+        self.merge(12)
+        self.assertEqual(json.loads(Path(self.session).read_text())['outcome'],'Admitted')
+        self.reload();self.assertEqual(len(self.data['mergeArgv']),1)
+
+    def test_release_scope_check_ignores_only_issue_order(self):
+        issue=lambda number,**changes: dict({'id':'ENG-%s' % number,'provider':'linear','status':'Released'},**changes)
+        frozen={'issues':[issue(9),issue(100)],'excludedNotPlanned':['7','8'],'head':self.head,'scopeReadCost':1}
+        state={'releasePair':{'projection':frozen},'prs':[{},{}],'ownerCommonDir':'common','ownerRoot':'root'}
+        def check(**changes):
+            with patch.object(budget,'proof_root',return_value='root'), \
+                 patch.object(budget,'release_inspect',return_value=dict(frozen,**changes)):
+                budget.release_scope_check(state)
+        for accepted in ({},{'issues':[issue(100),issue(9)]},{'scopeReadCost':5}):
+            with self.subTest(accepted=accepted):
+                check(**accepted)
+        self.assertEqual([i['id'] for i in frozen['issues']],['ENG-9','ENG-100'])
+        for refused in ({'issues':[issue(100)]},{'issues':[issue(100),issue(9),issue(10)]},
+                {'issues':[issue(100),issue(10)]},{'issues':[issue(100),issue(9,status='Merged')]},
+                {'excludedNotPlanned':['8','7']},{'head':'f'*40}):
+            with self.subTest(refused=refused), self.assertRaisesRegex(budget.Stop,'binding changed since admission'):
+                check(**refused)
 
     def test_release_pair_project_binding_drift_refuses_then_restored_owner_advances(self):
         self.begin();self.reload();self.data['projectId']='different-owning-project';self.save()
