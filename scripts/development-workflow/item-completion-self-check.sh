@@ -1305,7 +1305,7 @@ if [ "${#followups[@]}" -gt 0 ] || [ -n "$followup_deferral_values" ]; then
             # Qualified owner/repo#N and URL references to the tracker repository.
             followup_closing_refs "$followup_tracker_repo" "$followup_text_title_body" "$followup_text_commits" || exit 1
             # Follow-ups of finding deferrals in any other repository (#2344).
-            for followup in "${followups[@]}"; do
+            for followup in ${followups[@]+"${followups[@]}"}; do
               case "$followup" in */*) ;; *) continue ;; esac
               q_repo="${followup%%#*}"
               q_refs="$(followup_closing_refs "$q_repo" "$followup_text_title_body" "$followup_text_commits")" || exit 1

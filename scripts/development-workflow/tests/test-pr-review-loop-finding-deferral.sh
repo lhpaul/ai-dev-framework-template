@@ -492,7 +492,7 @@ scenario_functions() {
 all_scenarios=(flow_ready_deferred flow_draft publication flow_second_pass deferral_first
   fresh_after_escalate not_applied_head not_applied_evidence small_findings override
   flow_ready not_applied_count functions)
-[ "$#" -gt 0 ] || set -- "${all_scenarios[@]}"
+[ "$#" -gt 0 ] || set -- ${all_scenarios[@]+"${all_scenarios[@]}"}
 FD_TMP="$TMP/transport"
 run_scenario() {
   scenario="$1"

@@ -197,7 +197,9 @@ labels, or repository merge protocol.
 
 Pre-stage decisions record audit comments with:
 
+<!-- workflow-shell-contract: bash-zsh -->
 ```bash
+set -euo pipefail
 ./scripts/development-workflow/run-epic-audit-trail.sh render-pr-disposition --input <file>
 ./scripts/development-workflow/run-epic-audit-trail.sh apply-pr-disposition --input <file> --pr <pr-number>
 ./scripts/development-workflow/run-epic-audit-trail.sh finding-deferrals --pr <pr-number>
