@@ -1156,7 +1156,8 @@ def cmd_tree(argv):
     if state != "opted_in" or "DESIGN_ROOT" not in fields:
         raise UsageError("the design opt-in check gave an unexpected outcome")
     design_root = unescape(fields["DESIGN_ROOT"])
-    mockups = os.path.normpath(os.path.join(ctx.repo_root, design_root, "mockups"))
+    # Same normalization as workflow_design_root_prefix: "\\" separates folders.
+    mockups = os.path.normpath(os.path.join(ctx.repo_root, design_root.replace("\\", "/"), "mockups"))
     manifests, unreadable = walk_tree(mockups)
     results = sorted((verify(path, ctx) for path in manifests), key=lambda r: r.shown)
     unreadable_shown = sorted(ctx.display(path) for path in unreadable)
