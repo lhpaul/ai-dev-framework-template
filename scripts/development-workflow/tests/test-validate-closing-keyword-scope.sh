@@ -1009,9 +1009,10 @@ check "planted-violation: and are otherwise identical" "" \
 #
 # A consumer repository may not ship closing-keyword-scope.yml (#2365): there
 # the rest of the suite is skipped, and says so. The skip needs both a consumer
-# and a missing file. The template, a consumer that ships the workflow, and a
-# repository whose mode cannot be read all run the assertions, so a missing or
-# broken workflow fails.
+# and a missing file; a repository without .ai-dev-workflow.yaml reads as a
+# consumer. The template, a consumer that ships the workflow, and a repository
+# whose mode lookup fails all run the assertions, so a missing or broken
+# workflow fails.
 # ---------------------------------------------------------------------------
 
 # workflow_checks <root> - prints "skip" or "run".

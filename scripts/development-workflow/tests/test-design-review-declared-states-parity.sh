@@ -430,6 +430,8 @@ FAIL: $CLAUDE_SMOKE and $CURSOR_SMOKE bodies differ below the frontmatter"
     's/^- \*\*Blocked\*\* (row 5): any declaration/- **Blocked** (row 5): every declaration/' \
     's/^With declarations (Step 0b), skip this step/With declarations (Step 0b), run this step/' \
     's/^A Blocked comment adds one line per problem/A Blocked comment adds one line/' \
+    's/^In a repository opted in to the HTML Mockup Framework, the item/In a repository opted in to the HTML Mockup Framework, an item/' \
+    's/the repository is opted in or has an invalid design block/the repository is not opted in or has an invalid design block/' \
     's/|Blocked>$/>/' \
     '/^- `ITEM_SPEC` and `ITEM_PLAN`: /d' \
     '/^- `ARTIFACT_REPO_ROOT`: /d' \

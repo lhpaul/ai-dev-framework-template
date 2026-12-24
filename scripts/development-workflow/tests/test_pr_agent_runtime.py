@@ -1233,10 +1233,16 @@ class FittingTests(unittest.TestCase):
 
 
 def pr_agent_configured(root):
-    """Whether pr-agent is a configured GitHub reviewer of the repository at root."""
+    """Whether the repository at root has to carry a working pr-agent.yml.
+
+    The template always does, whatever its reviewer lists or a machine-local
+    override say. A consumer does when pr-agent is a configured GitHub reviewer.
+    """
     if IMAGE_SMOKE:
         return True  # An image smoke run is an explicit PR-Agent run.
-    script = ('source "$1"; if workflow_config_review_github_reviewer_configured pr-agent "$2"; '
+    script = ('source "$1"; '
+              'if [ "$(workflow_template_is_template "$2")" = true ]; then echo yes; exit 0; fi; '
+              'if workflow_config_review_github_reviewer_configured pr-agent "$2"; '
               'then echo yes; else rc=$?; [ "$rc" -eq 1 ] && echo no; fi')
     result = subprocess.run(
         ['bash', '-c', script, '_', str(ROOT / 'scripts/development-workflow/workflow-lib.sh'),
@@ -1261,37 +1267,52 @@ def pr_agent_workflow_source(root=ROOT):
 
 @unittest.skipIf(IMAGE_SMOKE, 'the reviewer configuration is read on the host')
 class WorkflowSkipTests(unittest.TestCase):
-    """Planted repositories: only an unconfigured pr-agent skips the workflow checks."""
+    """Planted repositories: only a consumer without pr-agent skips the workflow checks."""
 
-    def plant(self, directory, reviewers, workflow=None):
+    def plant(self, directory, reviewers, workflow=None, is_template='false'):
         root = Path(directory) / 'planted repo'
         (root / '.github/workflows').mkdir(parents=True)
         (root / '.ai-dev-workflow.yaml').write_text(
-            'schema_version: 2\nreview:\n  on_draft:\n    github:\n'
+            f'schema_version: 2\ntemplate:\n  is_template: {is_template}\nreview:\n  on_draft:\n    github:\n'
             + ''.join(f'      - {name}\n' for name in reviewers))
         if workflow is not None:
             (root / '.github/workflows/pr-agent.yml').write_text(workflow)
         return root
 
+    def outcome(self, root):
+        """The result as a value: an escaping SkipTest would read as a skip, not a failure."""
+        try:
+            return pr_agent_workflow_source(root)
+        except unittest.SkipTest:
+            return 'skipped'
+        except FileNotFoundError:
+            return 'workflow missing'
+        except AssertionError as error:
+            return str(error).split(':')[0]
+
     def test_unconfigured_reviewer_skips(self):
         for workflow in (None, 'name: local overlay\n'):
             with self.subTest(workflow=workflow), tempfile.TemporaryDirectory() as directory:
-                root = self.plant(directory, ['coderabbit'], workflow)
-                with self.assertRaises(unittest.SkipTest):
-                    pr_agent_workflow_source(root)
+                self.assertEqual('skipped', self.outcome(self.plant(directory, ['coderabbit'], workflow)))
 
     def test_configured_reviewer_needs_the_workflow(self):
         with tempfile.TemporaryDirectory() as directory:
             root = self.plant(directory, ['coderabbit', 'pr-agent'])
-            with self.assertRaises(FileNotFoundError):
-                pr_agent_workflow_source(root)
+            self.assertEqual('workflow missing', self.outcome(root))
             (root / '.github/workflows/pr-agent.yml').write_text('name: PR-Agent\n')
-            self.assertEqual('name: PR-Agent\n', pr_agent_workflow_source(root))
+            self.assertEqual('name: PR-Agent\n', self.outcome(root))
+
+    def test_template_never_skips(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.plant(directory, ['coderabbit'], is_template='true')
+            self.assertEqual('workflow missing', self.outcome(root))
 
     def test_unreadable_configuration_is_not_a_skip(self):
-        with patch.object(subprocess, 'run', return_value=SimpleNamespace(stdout='', stderr='broken')):
-            with self.assertRaisesRegex(AssertionError, 'broken'):
-                pr_agent_workflow_source(ROOT)
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.plant(directory, ['coderabbit'])
+            with (root / '.ai-dev-workflow.yaml').open('a') as config:
+                config.write('broken: [unclosed\n')
+            self.assertEqual('cannot read the configured reviewers', self.outcome(root))
 
 
 class ConsumerDeliveryTests(unittest.TestCase):

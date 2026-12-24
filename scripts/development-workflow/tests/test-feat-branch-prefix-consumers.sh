@@ -240,8 +240,9 @@ prefixes="$(sed -n 's/^ *IN_SCOPE_PREFIXES: "\(.*\)"$/\1/p' "$ROOT/.github/workf
 check "pr-policy: feat/ is in scope of the reviewer-loop guard" "yes" "$(case " $prefixes " in (*" feat/ "*) echo yes ;; (*) echo no ;; esac)"
 # A consumer may not ship closing-keyword-scope.yml (#2365). closing_sibling
 # <root> prints the issue the workflow reads from a feat/ branch, or "skip" when
-# the workflow is absent and <root> is a consumer. Anything else, a mode that
-# cannot be read included, runs the check, so a missing file fails.
+# the workflow is absent and <root> is a consumer (a repository without
+# .ai-dev-workflow.yaml reads as one). Anything else, a failed mode lookup
+# included, runs the check, so a missing file fails.
 closing_sibling() {
   local workflow="$1/.github/workflows/closing-keyword-scope.yml" is_template pattern
   is_template="$(bash -c 'source "$1" && workflow_template_is_template "$2"' _ \
