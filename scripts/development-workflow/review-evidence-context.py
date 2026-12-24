@@ -35,6 +35,13 @@ RUNNER_TRIGGER = re.compile(
     r"commit: [0-9a-f]{7,40}\)")
 
 
+# A finding deferral (#2344) is not evidence. Text after the marker line from an
+# author without write access is, and is stored under this fixed revision, so an
+# edit of the marker line alone changes nothing. GitHub revisions are timestamps
+# and never equal it.
+DEFERRAL_TEXT = "deferral-text"
+
+
 def positive_int(value):
     return type(value) is int and value > 0
 
@@ -90,6 +97,12 @@ def snapshot(raw):
         seen.add(ident)
         record = {"id": ident, "body": text, "updated_at": revision}
         review_comments.append(record)
+        deferral = comment.get("finding_deferral")
+        if deferral == "excluded":
+            continue
+        if deferral == "text_only":
+            text = text.partition("\n")[2]
+            record = {"id": ident, "body": text, "updated_at": DEFERRAL_TEXT}
         if not bookkeeping(text):
             eligible.append(record)
     content = {"repository": repo.lower(), "pr_number": pr, "head_sha": head,
@@ -177,7 +190,8 @@ def verify(context, result, request_id):
         return refused("context_unavailable")
     if not positive_int(request_id):
         return refused("request_unavailable")
-    comments = {c["id"]: c["body"] for c in canonical["comments"]}
+    comments = {c["id"]: c["body"] for c in canonical["comments"]
+                if c["updated_at"] != DEFERRAL_TEXT}
     if request_id not in comments:
         return refused("request_unavailable")
     if (not isinstance(result, dict) or result.get("result") != "clean"
