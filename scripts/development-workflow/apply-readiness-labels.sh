@@ -617,6 +617,11 @@ REVIEWER_REPORT=codex-github:waived plus REVIEWER_WAIVER_PLATFORM and
 REVIEWER_WAIVER_JSON (who, head, reason, comment) — with --json:
 reviewerWaiverPlatform, reviewerWaiver. Agents never post this marker.
 
+Human deferral of a local-ai-reviewer finding (#2344): a clean verdict that
+rests on reviewer-finding-deferral:v1 comments counts only while each of them is
+still valid. They are read again here and in the pre-apply revalidation; one
+that is gone or cannot be read refuses reviewer-evidence-unreadable.
+
 Prints RESULT=<labeled|would-label|refused|escalate> and REASON=<slug>.
 Exit codes: 0 labeled, 1 refused, 2 escalate (state could not be read).
 Refusal reasons: reviewer-check-absent, reviewer-check-not-completed,
@@ -1421,6 +1426,14 @@ coderabbit_cli_local_ai_ledger_verdict() {
     return
   fi
   if [ "$platform_arg" = local-ai-reviewer ]; then
+    # #2344: a verdict that depends on human deferrals counts only while each
+    # of them is still valid. This only adds a refusal; the checks below apply
+    # to every clean record.
+    case "$(workflow_local_verdict_deferral_state "$repo" "$pr_number" "$head_sha" "$payload" |
+        jq -r '.state' 2>/dev/null)" in
+      independent|covered) ;;
+      *) _adapter_refusal_reason=reviewer-evidence-unreadable; return ;;
+    esac
     local context fingerprint
     fingerprint="$(printf '%s' "$verdict" | jq -r '.evidence_snapshot_sha256 // ""')"
     [ -n "$fingerprint" ] || { _adapter_refusal_reason=reviewer-evidence-unreadable; return; }
@@ -1454,58 +1467,27 @@ coderabbit_cli_local_ai_ledger_verdict() {
 # leaves A's first-occupancy Codex root comment (SHA-pinned to A) on the PR;
 # the marker alone matches the current head again although no review ran
 # during the second occupancy. codex_scan_comment_evidence bounds evidence by
-# an occupancy boundary; this mirrors it with the server-ordered timeline: the
-# boundary is the LAST PullRequestCommit for the head oid or
-# HeadRefForcePushedEvent whose afterCommit is the head oid, and only
-# IssueComment nodes after it qualify. A failed or empty fetch escalates
-# codex-occupancy-timeline-fetch-failed. A response with GraphQL errors, no
-# pull request, timeline nodes that are not a list, no pages, or an
-# IssueComment / PullRequestReview node after the boundary without a
-# databaseId escalates codex-occupancy-timeline-parse-failed: an unreadable
-# timeline is never read as an empty one. When no boundary is found, the
-# sets are empty and _occupancy_boundary_found is 0; the codex-github waiver
-# path then accepts no waiver and falls back to the unbounded notice scan,
-# while the greptile path treats an empty set as no current-occupancy
+# an occupancy boundary; workflow_pr_head_occupancy_json (workflow-lib.sh)
+# mirrors it with the server-ordered timeline. A failed or empty fetch
+# escalates codex-occupancy-timeline-fetch-failed and an unreadable response
+# escalates codex-occupancy-timeline-parse-failed. When no boundary is found,
+# the sets are empty and _occupancy_boundary_found is 0; the codex-github
+# waiver path then accepts no waiver and falls back to the unbounded notice
+# scan, while the greptile path treats an empty set as no current-occupancy
 # evidence.
 codex_current_occupancy_comment_ids() {
-  local _o_owner="${repo%%/*}" _o_name="${repo#*/}" _o_json
-  if ! _o_json="$(gh api graphql --paginate --slurp \
-        -f query='query($owner:String!,$repo:String!,$pr:Int!,$endCursor:String){repository(owner:$owner,name:$repo){pullRequest(number:$pr){timelineItems(first:100,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{__typename ...on PullRequestCommit{commit{oid}} ...on HeadRefForcePushedEvent{afterCommit{oid}} ...on IssueComment{databaseId} ...on PullRequestReview{databaseId}}}}}}' \
-        -f owner="$_o_owner" -f repo="$_o_name" -F pr="$pr_number" 2>/dev/null)" \
-      || [ -z "$_o_json" ]; then
-    escalate codex-occupancy-timeline-fetch-failed
-  fi
-  # A GraphQL error, a null pullRequest, or a page without an array of
-  # timeline nodes is an UNREADABLE timeline, never an empty one, so the shape
-  # guard errors before any node is read.
-  if ! _occupancy_out="$(printf '%s\n' "$_o_json" | jq -c --arg sha "$head_sha" '
-        . as $pages
-        | if ($pages | length) == 0
-             or ([ $pages[]? | select(((.errors // null) != null) or (((.data.repository.pullRequest.timelineItems.nodes) | type) != "array")) ] | length) > 0
-          then error("occupancy timeline unreadable") else . end
-        | [ .[]?.data.repository.pullRequest.timelineItems.nodes[]? ] as $n
-        | ([ $n | to_entries[]
-             | select(
-                 (.value.__typename == "PullRequestCommit" and ((.value.commit.oid // "" | ascii_downcase) == ($sha | ascii_downcase)))
-                 or (.value.__typename == "HeadRefForcePushedEvent" and ((.value.afterCommit.oid // "" | ascii_downcase) == ($sha | ascii_downcase)))
-               )
-             | .key
-           ] | last) as $b
-        | if $b == null then {b: false, c: [], r: []}
-          else {
-            b: true,
-            c: [ $n[($b + 1):][] | select(.__typename == "IssueComment") | (.databaseId // error("occupancy timeline node without databaseId")) ],
-            r: [ $n[($b + 1):][] | select(.__typename == "PullRequestReview") | (.databaseId // error("occupancy timeline node without databaseId")) ]
-          }
-          end
-      ' 2>/dev/null)"; then
-    escalate codex-occupancy-timeline-parse-failed
-  fi
+  local _o_json _o_status=0
+  _o_json="$(workflow_pr_head_occupancy_json "$repo" "$pr_number" "$head_sha")" || _o_status=$?
+  case "$_o_status" in
+    0) ;;
+    1) escalate codex-occupancy-timeline-fetch-failed ;;
+    *) escalate codex-occupancy-timeline-parse-failed ;;
+  esac
   # _occupancy_boundary_found is 1 when GitHub recorded a head transition for
   # head_sha and 0 when none was found.
-  _occupancy_boundary_found="$(printf '%s\n' "$_occupancy_out" | jq -r 'if .b then 1 else 0 end' 2>/dev/null)" || escalate codex-occupancy-timeline-parse-failed
-  _occupancy_reviews_out="$(printf '%s\n' "$_occupancy_out" | jq -c '.r' 2>/dev/null)" || escalate codex-occupancy-timeline-parse-failed
-  _occupancy_out="$(printf '%s\n' "$_occupancy_out" | jq -c '.c' 2>/dev/null)" || escalate codex-occupancy-timeline-parse-failed
+  _occupancy_boundary_found="$(printf '%s\n' "$_o_json" | jq -r 'if .b then 1 else 0 end' 2>/dev/null)" || escalate codex-occupancy-timeline-parse-failed
+  _occupancy_reviews_out="$(printf '%s\n' "$_o_json" | jq -c '.r' 2>/dev/null)" || escalate codex-occupancy-timeline-parse-failed
+  _occupancy_out="$(printf '%s\n' "$_o_json" | jq -c '.c' 2>/dev/null)" || escalate codex-occupancy-timeline-parse-failed
 }
 
 # comment_only_completion_evidence <platform> <bot_login> — round 15 (PR

@@ -2138,6 +2138,52 @@ done
 MOCK_PERMS=''
 unset -f _2116_ledger _2116_marker
 unset _2116_case _2116_reason _2116_marker_head
+# #2344: a clean verdict that rests on a human deferral labels only while that
+# deferral is still valid. MOCK_ISSUE_COMMENTS is read again on every call.
+_2344_ledger() { # <result> <findings>
+  jq -cn --arg head "$HEAD" --arg result "$1" --argjson n "$2" --arg hash "$_ledger_evidence_hash" '
+    {schema:"reviewer_loop_history.v1",entries:[{iteration:4,updated_at:"2026-01-09T00:00:00Z",
+      reviewed_heads:[{platform:"local-ai-reviewer",reviewed_head:$head,state:"current"}],
+      platform_results:[{platform:"local-ai-reviewer",result:$result,raw_reason:"finding_deferral",evidence_snapshot_sha256:$hash,
+        blocking_findings:{reported:$n,listed:$n,items:[range(1; $n + 1) | {id:("lf-" + ("\(.)" * 16)),deferrable:true,why:""}]},
+        finding_deferrals:[{finding:"lf-1111111111111111",by:"maintainer",reason:"Tracked",follow_up:"#7",comment_id:950,
+          comment_url:"https://example.test/",created_at:"2026-01-09T00:00:01Z"}]}]}]}' |
+    { printf '### Automated Reviewer Loop Summary\n\n*Posted automatically by `pr-review-loop.sh`.*\n\n<!-- reviewer-loop-history:v1 -->\n```json\n'; cat; printf '\n```\n'; }
+}
+_2344_marker="$(jq -cn --arg head "$HEAD" '[{id:950,user:{login:"maintainer",type:"User"},author_association:"MEMBER",
+  created_at:"2026-01-09T00:00:01Z",updated_at:"2026-01-09T00:00:01Z",
+  body:("<!-- reviewer-finding-deferral:v1 " + ({platform:"local-ai-reviewer",head:$head,finding:"lf-1111111111111111",
+    follow_up:"#7",reason:"Tracked"} | tojson) + " -->")}]')"
+_2344_saved_pr="$MOCK_PR_JSON"
+for _2344_case in covered removed no_write unreadable one_of_two description_edited; do
+  MOCK_PERMS='maintainer=write'
+  MOCK_OCC_TIMELINE="$(jq -cn --arg head "$HEAD" '[{__typename:"PullRequestCommit",commit:{oid:$head}},{__typename:"IssueComment",databaseId:950}]')"
+  MOCK_OCC_TIMELINE_EXIT=0
+  MOCK_PR_JSON="$_2344_saved_pr"
+  _2344_result=clean _2344_count=1 _2344_live="$_2344_marker"
+  case "$_2344_case" in
+    removed) _2344_live='[]' ;;
+    no_write) MOCK_PERMS='maintainer=read' ;;
+    unreadable) MOCK_OCC_TIMELINE_EXIT=1 ;;
+    one_of_two) _2344_result=needs_fixes _2344_count=2 ;;
+    description_edited) MOCK_PR_JSON="$(jq '.body = "Edited after the verdict"' <<< "$_2344_saved_pr")" ;;
+  esac
+  MOCK_ISSUE_COMMENTS="$(jq -cn --argjson a "$(_ledger_comment loop-runner OWNER 951 "$(_2344_ledger "$_2344_result" "$_2344_count")")" \
+    --argjson b "$_2344_live" '$b + $a')"
+  export MOCK_OCC_TIMELINE MOCK_OCC_TIMELINE_EXIT
+  result="$(run_helper_platform "$_codex_config")"
+  if [ "$_2344_case" = covered ]; then
+    run_test "2344_readiness_covered_labels" labeled "$(field "$result" RESULT)"
+  else
+    run_test "2344_readiness_${_2344_case}_refuses" reviewer-evidence-unreadable "$(field "$result" REASON)"
+    run_test "2344_readiness_${_2344_case}_no_label" 0 "$(grep -c 'add-label ready-for-human-review' "$_LABEL_LOG" || true)"
+  fi
+done
+MOCK_PR_JSON="$_2344_saved_pr"
+MOCK_PERMS=''
+unset MOCK_OCC_TIMELINE MOCK_OCC_TIMELINE_EXIT
+unset -f _2344_ledger
+unset _2344_marker _2344_saved_pr _2344_case _2344_result _2344_count _2344_live
 # #2064: ticket-only commentary needs no matched proof. Independent security
 # and outside verification still refuse actual readiness labels.
 MOCK_HEAD_CONFIG="$_pr_agent_platform_yaml"
