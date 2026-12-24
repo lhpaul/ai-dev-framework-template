@@ -5287,8 +5287,23 @@ workflow_is_plan_document_path() {
 # supervisor still reaches it. Its stdout goes to <output-file> (a regular
 # file, never a pipe), its stderr is discarded and its stdin is /dev/null or
 # the --stdin-file. Returns the command's status, except: 124 only when the
-# deadline expired (the command is SIGKILLed and reaped), 1 for a command's
-# own 124 or death by signal, 127 when it cannot start.
+# deadline expired (the command and its descendants are SIGKILLed first), 1 for
+# a command's own 124 or death by signal, 127 when it cannot start.
+#
+# Timeout cleanup (#2359) signals single pids, never the process group, which
+# also holds the prelude, and kills only pids proven to descend from the
+# command. Each process listing shows the whole tree, which is frozen at once;
+# listings repeat until one shows nothing new. A child of a process that was
+# already frozen is safe to kill: that parent can neither fork nor reap, so the
+# pid cannot be reused. Any other descendant is killed only after a later
+# listing shows it again while frozen, when it can no longer exit; otherwise it
+# is resumed and left alone. A descendant whose own parent already exited is
+# recognized by a random id that the command gets in its environment and every
+# descendant inherits. It is missed when it cleared its environment or when ps
+# hides it (macOS system binaries). The cleanup is bounded to about 4 seconds:
+# with a `ps` that is unusable or too slow for two listings in 3 seconds, only
+# what was proven by then is killed. SIGTERM or SIGINT during the cleanup still
+# kills that, if the supervisor's grace period leaves time.
 workflow_expected_risk_call() {
   local stdin_file="" deadline out src status
   if [ "${1:-}" = "--stdin-file" ]; then
@@ -5300,11 +5315,96 @@ workflow_expected_risk_call() {
   shift 2
   [ "$#" -gt 0 ] || return 2
   IFS= read -r -d '' src <<'PY_EXPECTED_RISK_CALL' || true
+import os
+import signal
 import subprocess
 import sys
 import time
+import uuid
+
+
+def send(pid, sig):
+    try:
+        os.kill(pid, sig)
+        return True
+    except OSError:
+        return False
+
+
+def processes(mark, timeout):
+    # {pid: (ppid, carries the mark)}; empty when ps is unusable. The listing
+    # holds environments: only the mark is looked up and nothing is printed.
+    try:
+        listing = subprocess.run(["ps", "axeww", "-o", "pid=,ppid=,command="],
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                 stderr=subprocess.DEVNULL, timeout=timeout, check=True).stdout
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    rows = {}
+    for line in listing.splitlines():
+        try:
+            pid, ppid = map(int, line.split(None, 2)[:2])
+        except ValueError:
+            continue
+        rows[pid] = (ppid, mark.encode() in line)
+    return rows
+
+
+def freeze_tree(tree, unproven, mark):
+    # tree: pids that are safe to kill. unproven: frozen pids that a later
+    # listing still has to show again.
+    limit = time.monotonic() + 3
+    while time.monotonic() < limit:
+        # Every pass repeats the freeze, in case something sent a SIGCONT.
+        for pid in tree + unproven:
+            send(pid, signal.SIGSTOP)
+        frozen = set(tree + unproven)
+        rows = processes(mark, max(0.1, limit - time.monotonic()))
+        if not rows:
+            break
+        found = True
+        while found:
+            found = [pid for pid, (ppid, marked) in rows.items() if pid not in tree
+                     and (ppid in tree and ppid in frozen or marked and pid in unproven)]
+            tree += found
+        for pid in unproven:
+            if pid not in tree:  # It exited: the pid may be someone else's now.
+                send(pid, signal.SIGCONT)
+        unproven.clear()
+        found = True
+        while found:
+            found = [pid for pid, (ppid, marked) in rows.items()
+                     if pid not in tree and pid not in unproven
+                     and (marked or ppid in tree or ppid in unproven)]
+            unproven += found
+        # Now, not after the next check of the limit.
+        for pid in tree + unproven:
+            send(pid, signal.SIGSTOP)
+        if not unproven and frozen.issuperset(tree):
+            break
+
+
+def stop_tree(root, mark):
+    tree, unproven = [root], []
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, lambda signum, _frame: sys.exit(128 + signum))
+    try:
+        freeze_tree(tree, unproven, mark)
+    finally:
+        try:
+            for sig in (signal.SIGTERM, signal.SIGINT):
+                signal.signal(sig, signal.SIG_IGN)
+        finally:  # Also when a signal arrives before it is ignored.
+            # Children before parents: each parent still holds its child's pid.
+            for pid in reversed(tree):
+                send(pid, signal.SIGKILL)
+            for pid in unproven:  # Never confirmed: do not leave it frozen.
+                send(pid, signal.SIGCONT)
+    return tree[1:]
+
 
 deadline, out, stdin_file, argv = float(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4:]
+mark = str(uuid.uuid4())
 if deadline - time.time() <= 0:
     sys.exit(124)
 try:
@@ -5314,14 +5414,19 @@ except OSError:
 with open(out, "wb") as output:
     try:
         proc = subprocess.Popen(argv, stdin=stdin, stdout=output,
-                                stderr=subprocess.DEVNULL, start_new_session=False)
+                                stderr=subprocess.DEVNULL, start_new_session=False,
+                                env=dict(os.environ, WORKFLOW_RISK_CALL_ID=mark))
     except OSError:
         sys.exit(127)
     try:
         status = proc.wait(timeout=max(0, deadline - time.time()))
     except subprocess.TimeoutExpired:
-        proc.kill()  # SIGKILL by pid to our own unreaped child.
+        descendants = stop_tree(proc.pid, mark)  # Our own unreaped child.
         proc.wait()
+        # Descendants are reaped by init, not here: wait until they are gone.
+        limit = time.monotonic() + 1
+        while time.monotonic() < limit and any(send(pid, 0) for pid in descendants):
+            time.sleep(0.02)
         sys.exit(124)
 sys.exit(1 if status < 0 or status == 124 else status)
 PY_EXPECTED_RISK_CALL

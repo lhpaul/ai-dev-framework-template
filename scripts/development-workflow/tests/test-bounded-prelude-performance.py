@@ -6,6 +6,7 @@ per-call deadline cases (A) to (D) and AC14, all run end to end through a
 copied prelude in a temporary tree with a gh stub and a temporary git repo.
 """
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -13,6 +14,7 @@ import shlex
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -777,6 +779,229 @@ class ExpectedRiskDeadlines(ExpectedRiskTree):
         wait_until = max(calls[0]['start'] + 15, started + 16)
         time.sleep(max(0, wait_until - time.time()))
         self.assertFalse(marker.exists(), 'the killed call kept running past its deadline')
+
+
+# Writes its own pid, then builds one shape of process tree and stalls.
+TREE_COMMAND = r"""
+import os, signal, subprocess, sys, time
+shape, pids = sys.argv[1], sys.argv[2]
+def record(pid):
+    with open(pids, 'a') as f:
+        f.write('%s\n' % pid)
+nap = [sys.executable, '-c', 'import time; time.sleep(60)']
+record(os.getpid())
+if shape == 'child':
+    record(subprocess.Popen(nap).pid)
+elif shape == 'nested':
+    code = ('import subprocess, sys, time; p = subprocess.Popen(sys.argv[2:]); '
+            'open(sys.argv[1], "a").write("%s\\n" % p.pid); time.sleep(60)')
+    record(subprocess.Popen([sys.executable, '-c', code, pids, *nap]).pid)
+elif shape == 'new_session':
+    record(subprocess.Popen(nap, start_new_session=True).pid)
+elif shape in ('orphan', 'daemon'):
+    code = ('import subprocess, sys; p = subprocess.Popen(sys.argv[2:], start_new_session=%s); ' % (shape == 'daemon') +
+            'open(sys.argv[1], "a").write("%s\\n" % p.pid)')
+    subprocess.run([sys.executable, '-c', code, pids, *nap], check=True)
+elif shape == 'stopped':
+    child = subprocess.Popen(nap)
+    record(child.pid)
+    os.kill(child.pid, signal.SIGSTOP)
+time.sleep(60)
+"""
+
+
+class ExpectedRiskCallTimeout(unittest.TestCase):
+    """#2359: a timed-out call leaves no descendant and signals nobody else."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.base = Path(self.temp.name)
+        self.pids = self.base / 'pids'
+        self.pids.write_text('')
+        self.addCleanup(self.kill_recorded)
+        self.call = function('workflow_expected_risk_call', SCRIPTS / 'workflow-lib.sh')
+
+    def kill_recorded(self):
+        for path in self.base.glob('pids*'):
+            for pid in self.recorded(path):
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except (ProcessLookupError, PermissionError):
+                    pass
+
+    def recorded(self, path=None):
+        return [int(x) for x in (path or self.pids).read_text().split()]
+
+    def alive(self, pid):
+        # A zombie still has a pid but no longer runs.
+        stat = subprocess.run(['ps', '-o', 'stat=', '-p', str(pid)], capture_output=True, text=True).stdout.strip()
+        return bool(stat) and not stat.startswith('Z')
+
+    def run_call(self, seconds, *argv, before='', env=None):
+        # Same layout as the prelude: a session of its own whose leader is the
+        # calling shell, plus a sibling the cleanup must not touch.
+        script = (self.call + 'sleep 60 >/dev/null & sibling=$!\n' + before +
+                  'status=0\nworkflow_expected_risk_call "$@" || status=$?\n'
+                  'kill -0 "$sibling" && echo "status=$status"\nkill "$sibling"\n')
+        return subprocess.run(['bash', '-c', script, '--', str(time.time() + seconds), str(self.base / 'out'), *argv],
+                              env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                              start_new_session=True, timeout=30)
+
+    def tree(self, shape, path=None):
+        return [shutil.which('python3'), '-c', TREE_COMMAND, shape, str(path or self.pids)]
+
+    def test_no_descendant_survives_the_timeout(self):
+        shapes = {'alone': 1, 'child': 2, 'nested': 3, 'new_session': 2, 'orphan': 2, 'daemon': 2,
+                  'stopped': 2}
+
+        def run(shape):
+            path = self.base / ('pids-' + shape)
+            proc = self.run_call(8, *self.tree(shape, path))
+            pids = self.recorded(path)
+            return proc, pids, [pid for pid in pids if self.alive(pid)]
+
+        # Each call has its own session, so the shapes can run side by side.
+        with ThreadPoolExecutor(len(shapes)) as pool:
+            results = dict(zip(shapes, pool.map(run, shapes)))
+        for shape, count in shapes.items():
+            with self.subTest(shape=shape):
+                proc, pids, survivors = results[shape]
+                self.assertEqual((proc.returncode, proc.stdout), (0, 'status=124\n'))
+                self.assertEqual(len(pids), count)
+                self.assertEqual(survivors, [])
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'child subreapers are Linux only')
+    def test_orphan_adopted_by_a_subreaper_is_stopped(self):
+        # As under `systemd --user`: orphans get a parent other than pid 1.
+        script = self.call + 'status=0\nworkflow_expected_risk_call "$@" || status=$?\necho "status=$status"\n'
+        reaper = ('import ctypes, subprocess, sys; assert ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) == 0; '
+                  'sys.exit(subprocess.run(sys.argv[1:], start_new_session=True).returncode)')
+        proc = subprocess.run([sys.executable, '-c', reaper, 'bash', '-c', script, '--', str(time.time() + 8),
+                               str(self.base / 'out'), *self.tree('orphan')],
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=30)
+        self.assertEqual((proc.returncode, proc.stdout), (0, 'status=124\n'))
+        self.assertEqual(len(self.recorded()), 2)
+        self.assertEqual([pid for pid in self.recorded() if self.alive(pid)], [])
+
+    def test_cancel_during_cleanup_leaves_nothing_frozen(self):
+        # Listing 1 finds the new-session child. Listing 2 stalls, after that
+        # child was frozen.
+        stub, stalled = self.base / 'bin', self.base / 'stalled'
+        stub.mkdir()
+        (stub / 'ps').write_text('#!/bin/sh\ncount="%s.count"\necho >> "$count"\n'
+                                 'if [ "$(wc -l < "$count")" -ge 2 ]; then : > "%s"; exec sleep 20; fi\n'
+                                 'exec "%s" "$@"\n' % (stalled, stalled, shutil.which('ps')))
+        (stub / 'ps').chmod(0o755)
+        env = dict(os.environ, PATH=str(stub) + os.pathsep + os.environ['PATH'])
+        script = self.call + 'workflow_expected_risk_call "$@"\n'
+        proc = subprocess.Popen(['bash', '-c', script, '--', str(time.time() + 6), str(self.base / 'out'),
+                                 *self.tree('new_session')], env=env, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, start_new_session=True)
+        try:
+            deadline = time.monotonic() + 15
+            while not stalled.exists() and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertTrue(stalled.exists())
+            self.assertEqual(len(self.recorded()), 2)
+        finally:
+            # Same order as the supervisor's stop_tree(), with a longer grace
+            # than its 0.1 s so that a loaded runner can schedule the cleanup.
+            os.killpg(proc.pid, signal.SIGTERM)
+            time.sleep(1)
+            proc.poll()
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+            proc.wait()
+        time.sleep(0.2)
+        self.assertEqual([pid for pid in self.recorded() if self.alive(pid)], [])
+
+    def test_unusable_ps_still_kills_the_command(self):
+        stub = self.base / 'bin'
+        stub.mkdir()
+        (stub / 'ps').write_text('#!/bin/sh\necho garbage\nexit 1\n')
+        (stub / 'ps').chmod(0o755)
+        env = dict(os.environ, PATH=str(stub) + os.pathsep + os.environ['PATH'])
+        proc = self.run_call(2, *self.tree('alone'), env=env)
+        self.assertEqual((proc.returncode, proc.stdout), (0, 'status=124\n'))
+        self.assertEqual([pid for pid in self.recorded() if self.alive(pid)], [])
+
+    def test_unrelated_orphans_in_the_group_are_not_signalled(self):
+        # One starts right before the command and one while it runs.
+        other = self.base / 'pids-other'
+        before = ('(sleep 60 >/dev/null & echo $! >> "%s")\n'
+                  '( (sleep 1; sleep 60 >/dev/null & echo $! >> "%s") & )\n' % (other, other))
+        proc = self.run_call(5, *self.tree('alone'), before=before)
+        self.assertEqual((proc.returncode, proc.stdout), (0, 'status=124\n'))
+        self.assertEqual([self.alive(pid) for pid in self.recorded(other)], [True, True])
+        self.assertEqual([self.alive(pid) for pid in self.recorded()], [False])
+
+    def test_slow_ps_still_stops_the_whole_tree(self):
+        # Each listing takes a second, so only a few fit in the time limit.
+        stub = self.base / 'bin'
+        stub.mkdir()
+        (stub / 'ps').write_text('#!/bin/sh\nsleep 1\nexec "%s" "$@"\n' % shutil.which('ps'))
+        (stub / 'ps').chmod(0o755)
+        env = dict(os.environ, PATH=str(stub) + os.pathsep + os.environ['PATH'])
+        proc = self.run_call(4, *self.tree('nested'), env=env)
+        self.assertEqual((proc.returncode, proc.stdout), (0, 'status=124\n'))
+        self.assertEqual([self.alive(pid) for pid in self.recorded()], [False] * 3)
+
+    def test_reused_orphan_pid_is_not_killed(self):
+        # The first listing shows a sibling's pid with the id, as if an orphan
+        # had exited after the listing and the sibling had got its pid. The id
+        # is read from this call's own command, the child of the stub's parent.
+        # The second listing works in one case and fails in the other.
+        for second in (0, 1):
+            with self.subTest(second_listing_exit=second):
+                base = self.base / str(second)
+                stub, other = base / 'bin', self.base / ('pids-other-%d' % second)
+                stub.mkdir(parents=True)
+                (stub / 'ps').write_text(
+                    '#!/bin/sh\nout="$("%s" "$@")" || exit 1\nprintf "%%s\\n" "$out"\n[ -e "%s/listed" ] && exit %d\n'
+                    ': > "%s/listed"\nid="$(printf "%%s\\n" "$out" | sed -n '
+                    '"s/^ *[0-9]*  *$PPID .*WORKFLOW_RISK_CALL_ID=\\([0-9a-f-]\\{36\\}\\).*/\\1/p" | head -n 1)"\n'
+                    '[ -n "$id" ] && : > "%s/faked"\necho "$(cat "%s") 1 fake $id"\n'
+                    % (shutil.which('ps'), base, second, base, base, other))
+                (stub / 'ps').chmod(0o755)
+                env = dict(os.environ, PATH=str(stub) + os.pathsep + os.environ['PATH'])
+                self.pids.write_text('')
+                proc = self.run_call(4, *self.tree('alone'), env=env,
+                                     before='(sleep 60 >/dev/null & echo $! > "%s")\n' % other)
+                self.assertEqual((proc.returncode, proc.stdout), (0, 'status=124\n'))
+                self.assertTrue((base / 'faked').exists())
+                [pid] = self.recorded(other)
+                stat = subprocess.run(['ps', '-o', 'stat=', '-p', str(pid)], capture_output=True, text=True).stdout.strip()
+                self.assertTrue(stat and stat[0] not in 'ZT', stat)
+                self.assertEqual([self.alive(pid) for pid in self.recorded()], [False])
+
+    def test_other_exit_codes_are_unchanged(self):
+        for argv, seconds, expected in ((['sh', '-c', 'exit 0'], 20, 0), (['sh', '-c', 'exit 7'], 20, 7),
+                                        (['sh', '-c', 'exit 124'], 20, 1), (['sh', '-c', 'kill -9 $$'], 20, 1),
+                                        ([str(self.base / 'missing')], 20, 127), (['sh', '-c', 'exit 0'], -1, 124)):
+            with self.subTest(argv=argv, seconds=seconds):
+                self.assertEqual(self.run_call(seconds, *argv).stdout, 'status=%s\n' % expected)
+
+    def test_group_kill_still_stops_the_whole_call(self):
+        # The outer supervisor cancels the prelude by signalling its group.
+        script = self.call + 'workflow_expected_risk_call "$@"\n'
+        proc = subprocess.Popen(['bash', '-c', script, '--', str(time.time() + 60), str(self.base / 'out'),
+                                 *self.tree('nested')], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                start_new_session=True)
+        try:
+            deadline = time.monotonic() + 10
+            while len(self.recorded()) < 3 and time.monotonic() < deadline:
+                time.sleep(0.05)
+            self.assertEqual(len(self.recorded()), 3)
+        finally:
+            os.killpg(proc.pid, signal.SIGKILL)
+            proc.wait()
+        deadline = time.monotonic() + 5
+        while any(self.alive(pid) for pid in self.recorded()) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertEqual([pid for pid in self.recorded() if self.alive(pid)], [])
 
 
 if __name__ == '__main__':
