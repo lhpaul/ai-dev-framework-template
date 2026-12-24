@@ -332,12 +332,13 @@ assert_same_declared_text() {
 }
 
 # The checked tree's own configuration selects the comparison; a planted copy
-# without one uses this repository's. A configuration that exists but cannot be
-# read is not a consumer: the whole bodies are compared.
+# without one uses this repository's. A configuration that cannot be read or
+# parsed is not a consumer: the whole bodies are compared. The mode reader alone
+# prints false for a parse error, so a strict reader runs first.
 MODE_CONFIG="$ROOT/.ai-dev-workflow.yaml"
-[ -e "$MODE_CONFIG" ] || MODE_CONFIG="$REPO_ROOT/.ai-dev-workflow.yaml"
-IS_TEMPLATE="$(bash -c '[ ! -e "$2" ] || { [ -f "$2" ] && [ -r "$2" ]; } || exit 3
-  source "$1" && workflow_template_is_template "$2"' _ \
+[ -e "$MODE_CONFIG" ] || [ -L "$MODE_CONFIG" ] || MODE_CONFIG="$REPO_ROOT/.ai-dev-workflow.yaml"
+IS_TEMPLATE="$(bash -c 'source "$1" && workflow_config_review_platforms "$2" >/dev/null &&
+  workflow_template_is_template "$2"' _ \
   "$REPO_ROOT/scripts/development-workflow/workflow-lib.sh" "$MODE_CONFIG")" || IS_TEMPLATE=unknown
 if [ "$IS_TEMPLATE" = "false" ]; then
   echo "SCOPED: consumer repository - only the declared-state text of the Claude Code and Cursor copies is compared"
@@ -422,9 +423,13 @@ Check the local design tokens.\
     "FAIL: $CLAUDE_REVIEWER and $CURSOR_REVIEWER bodies differ below the frontmatter
 FAIL: $CLAUDE_SMOKE and $CURSOR_SMOKE bodies differ below the frontmatter"
 
-  # An unreadable configuration (here a directory) does not narrow the check.
+  # A malformed or unreadable configuration (a directory) does not narrow the check.
   reset_plant false
   add_local_steps
+  printf 'template:\n  is_template: false\nbroken: [unclosed\n' > "$PLANT_ROOT/.ai-dev-workflow.yaml"
+  expect_plant "malformed configuration, local steps in one copy fail" \
+    "FAIL: $CLAUDE_REVIEWER and $CURSOR_REVIEWER bodies differ below the frontmatter
+FAIL: $CLAUDE_SMOKE and $CURSOR_SMOKE bodies differ below the frontmatter"
   rm -f "${PLANT_DIR:?}/repo with spaces/.ai-dev-workflow.yaml"
   mkdir "$PLANT_ROOT/.ai-dev-workflow.yaml"
   expect_plant "unreadable configuration, local steps in one copy fail" \

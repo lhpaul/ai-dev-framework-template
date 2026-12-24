@@ -245,8 +245,8 @@ check "pr-policy: feat/ is in scope of the reviewer-loop guard" "yes" "$(case " 
 # included, runs the check, so a missing file fails.
 closing_sibling() {
   local workflow="$1/.github/workflows/closing-keyword-scope.yml" is_template pattern
-  is_template="$(bash -c '[ ! -e "$2" ] || { [ -f "$2" ] && [ -r "$2" ]; } || exit 3
-    source "$1" && workflow_template_is_template "$2"' _ \
+  is_template="$(bash -c 'source "$1" && workflow_config_review_platforms "$2" >/dev/null &&
+    workflow_template_is_template "$2"' _ \
     "$S/workflow-lib.sh" "$1/.ai-dev-workflow.yaml" 2>/dev/null)" \
     || is_template=unknown
   if [ ! -f "$workflow" ] && [ "$is_template" = "false" ]; then
@@ -272,6 +272,9 @@ check "planted consumer without the workflow is skipped" "skip" "$(closing_sibli
 check "planted template without the workflow is not skipped" "no pattern" "$(closing_sibling "$TMP_ROOT/closing true")"
 mkdir -p "$TMP_ROOT/closing unreadable/.ai-dev-workflow.yaml"
 check "planted unreadable configuration is not skipped" "no pattern" "$(closing_sibling "$TMP_ROOT/closing unreadable")"
+mkdir -p "$TMP_ROOT/closing malformed"
+printf 'template:\n  is_template: false\nbroken: [unclosed\n' > "$TMP_ROOT/closing malformed/.ai-dev-workflow.yaml"
+check "planted malformed configuration is not skipped" "no pattern" "$(closing_sibling "$TMP_ROOT/closing malformed")"
 planted_workflow="$TMP_ROOT/closing false/.github/workflows/closing-keyword-scope.yml"
 printf "issue=\"\$(sed -nE 's#^(feature|fix)/([0-9]+)(-.*)?\$#\\\\2#p')\"\n" > "$planted_workflow"
 check "planted consumer workflow without feat/ is caught" "" "$(closing_sibling "$TMP_ROOT/closing false")"
