@@ -26,7 +26,9 @@ test suites with a fixture application, and rule changes on every surface in
 P1.
 
 **Dependencies**: #2206, #2207, #2209 and #2213, all released (V1). No open
-item has to land first; P12 covers the shared surfaces.
+item has to land first; P12 covers the shared surfaces. If one of the four is no
+longer on `develop` when implementation starts, stop and report the blocked
+dependency.
 
 **Template-Fit Check (Protocol 02 Step 0)**: passed, as the spec says. The
 helper reads pages in a browser, names no product stack, and does nothing
@@ -139,7 +141,8 @@ Each decision is stated here once; other sections refer to it by label.
   The actor's outcome for the implementation side is one of `reached`,
   `sign_in_page`, `missing_prerequisite`, `route_not_found`,
   `application_error` and `sign_not_shown`, with a one-line detail. The actor
-  writes it to one outcome file per case in the output directory.
+  writes it to one JSON file per case, at the path the case file gives; the
+  contract section lists its fields.
   `sign_in_page` also says whether the run had a session for the page, which
   separates rows 8 and 10. A sign-in or "not found" page that is itself the
   declared screen is `reached`. A case with no outcome is row 11, so a
@@ -257,7 +260,8 @@ Each decision is stated here once; other sections refer to it by label.
 
   A finding names the element, the property and the value. Equal findings on
   several elements are one line with the first five elements and a count; the
-  result file keeps all of them.
+  result file keeps all of them. A part left out that matches nothing on the
+  page is an observation (BR8); a selector the browser rejects is row 11.
 
 - **P8 — The report.** `report` prints, per case, the declaration, viewport and
   size, both addresses opened, the step's and the manifest's route when they
@@ -265,8 +269,8 @@ Each decision is stated here once; other sections refer to it by label.
   observations, parts left out and both captures; a total per result;
   and `IMPLEMENTATION_COMMIT`, `DESIGN_COMMIT` and one
   `APPLICATION_<n>` per application. It also prints the finished Markdown
-  between `REPORT_BEGIN` and `REPORT_END`, so every runner shows the same text. The design review
-  comment carries one line for the whole run, after its header, with every
+  between `REPORT_BEGIN` and `REPORT_END`, so every runner shows the same text.
+  The design review comment carries one line for the whole run, after its header, with every
   application's address:
 
   ```markdown
@@ -275,7 +279,8 @@ Each decision is stated here once; other sections refer to it by label.
 
 - **P9 — The runbook step.** After the address table, the template's
   declared-state step gets these lines, and Protocol 02 says when each is
-  needed:
+  needed. The template's step 2 then refers to these lines instead of its own
+  `[route]` and `[how to reach the state]` placeholders.
 
   | Line | Needed |
   | --- | --- |
@@ -292,7 +297,9 @@ Each decision is stated here once; other sections refer to it by label.
 
   *Design review.* Step 4a opens the pages as today and calls the reader
   instead of its own capture; for a Not applicable case it captures and
-  compares as #2213 says. Protocol 91's decision table keeps its eight
+  compares as #2213 says. With no provider (Steps 1 and 2) the review still runs
+  `prepare` and `report`, and the skip notice carries their Skipped result for
+  each declaration. Protocol 91's decision table keeps its eight
   rows and gains, in the same order: row 5, any Stopped is Blocked; row 6, any
   Skipped is Skipped when nothing in row 7 applies; row 7, any Finding is
   Needs Revision; row 8 needs every result to be Conforms or Not applicable.
@@ -385,16 +392,36 @@ Chrome 159 and Playwright 1.66.1, on a copy of the scaffold and a small page.
 | V1 | Dependencies and spec are on the base | `get_tracker_status_for_issue` for 2206, 2207, 2209 and 2213; `gh pr view 2361 --json state,baseRefName` | All four Released; spec PR merged to `develop` |
 | V2 | This repository is not opted in | `workflow_design_opt_in "$PWD"` | `DESIGN_OPT_IN=not_opted_in` |
 | V3 | What is synced | `grep -n -A3 'path: scripts/development-workflow/$' sync-manifest.yaml`; `grep -n 'template/design-scaffold' sync-manifest.yaml` | The scripts folder ships with glob `**/*` and `mode_scope: hub_only`; scaffold files appear only as coverage exemptions |
-| V4 | One manifest parser to reuse | `grep -nE '^def (read_manifest\|verify\|read_tokens\|token_list)' scripts/development-workflow/mockup-manifest-verify.py`; read `cmd_inventory` and `cmd_resolve` | The four functions exist; neither subcommand prints a screen's `route` or the tokens |
-| V5 | Free names, and no existing reader | `git grep -n -E 'data-mockup-key\|mockup-conformance' -- . ':!docs/specs'`; `git grep -ln -E 'getMatchedStylesForNode\|newCDPSession\|remote-debugging' -- . ':!docs/specs'` | No match for either in the tracked tree |
+| V4 | One manifest parser to reuse | Reproduction block, V4; read `cmd_inventory` and `cmd_resolve` | The four functions exist; neither subcommand prints a screen's `route` or the tokens |
+| V5 | Free names, and no existing reader | Reproduction block, V5 | No match for either in the tracked tree |
 | V6 | The browser answers what P5 and P6 need | Developer-tools commands named in P5, over a pipe to headless Chrome | Rules carry `user-agent` or `regular`; a cross-origin style sheet and a closed shadow root are read; `auto`, `10%` and `calc(1% + 8px)` stay distinct from pixels; a frame of another site has no document and a same-origin one has; the product frame is found under `file://` and HTTP and its cut is exactly 1440 × 900; a button styled in capitals is named `CONTINUE`; `padding-inline: 13px` is listed as `padding-inline`, `padding-inline-start` and `padding-inline-end`, never as `padding-left`, which computes to 13 px, and `all: initial` lists only `all`; 1,000 style reads took 0.2 s |
 | V7 | It works through Playwright, and colours compare | `context.newCDPSession(page)` on the scaffold's `sign-in` / `invalid`; `rgb(from <colour> r g b / alpha)` set on a canvas that is not in the page | Same answers; hex, `rgb()`, `oklch()` and `display-p3` give comparable numbers and `16px` is rejected. Waiting for `data-mockup-ready` must ask for an attached element: `<body>` has no height, so a wait for a visible one times out |
 | V8 | Items named by the spec | `gh issue view` for 2330, 2331, 2332 and 2345; `gh pr list --state open` | #2345 closed, its fragment is in `changelog.d/`; the other three open; no open pull request |
-| V9 | Consumers of the two decision tables | `git grep -ln -E 'Declared states \(opted-in repositories\)\|3b-declared-state-steps\|Declared-state steps \(opted-in repositories\)' -- .claude .cursor .codex .agents docs/workflow docs/best-practices docs/testing/README.md scripts REVIEW.md AGENTS.md` | Listed in "Consumers of the changed rules" |
+| V9 | Consumers of the two decision tables | Reproduction block, V9 | 16 files, listed in "Consumers of the changed rules" |
 | V10 | Readers of the example mockup | `git grep -ln 'example-app' -- scripts docs/workflow` | The viewer suite and its fixtures, the adoption helper, its suites and fixture library, the setup protocol and the contract. Of the elements P6 marks, only the error message is read: the viewer harness finds it by its class and checks its `display`, which an added attribute does not change |
 | V11 | Consumers of the UX/design gate | `git grep -ln 'UX/Design Gate (opted-in repositories)' --` with V9's places | Listed in "Consumers of the changed rules" |
 | V12 | Readers of the design review comment | `git grep -ln 'Design Review Summary' --` with V9's places | The three design review surfaces write it; only Protocol 91's runner reads it today |
 | V13 | What the exported helper needs | `git archive origin/develop scripts/development-workflow`, extracted outside the repository; then `workflow_design_opt_in` and `mockup-manifest-verify.sh resolve` from the copy, and the opt-in again with `workflow-lib.sh` alone | The whole folder answers as in the checkout; the library alone answers `DESIGN_OPT_IN=invalid` because the configuration reader is missing |
+
+Reproduction block, run from the repository root with Bash. It reads the
+recorded revision, so this plan's own text does not match:
+
+```bash
+R=08bcb34d
+
+# V4
+git grep -nE '^def (read_manifest|verify|read_tokens|token_list)' "$R" -- \
+  scripts/development-workflow/mockup-manifest-verify.py
+
+# V5: both print nothing
+git grep -nE 'data-mockup-key|mockup-conformance' "$R" -- . ':!docs/specs'
+git grep -lE 'getMatchedStylesForNode|newCDPSession|remote-debugging' "$R" -- . ':!docs/specs'
+
+# V9
+git grep -lE 'Declared states \(opted-in repositories\)|3b-declared-state-steps|Declared-state steps \(opted-in repositories\)' \
+  "$R" -- .claude .cursor .codex .agents docs/workflow docs/best-practices \
+  docs/testing/README.md scripts REVIEW.md AGENTS.md
+```
 
 ### Consumers of the changed rules
 
@@ -620,8 +647,9 @@ Illustrative report lines (P8):
 ## Implementation Order
 
 1. Create `feature/2216-mockup-implementation-conformance` from the updated
-   `develop`. Recheck P12: if an item it names has merged, read its change to
-   the shared surfaces first.
+   `develop`. Confirm that the four dependencies are on it (Summary). Recheck
+   P12: if an item it names has merged, read its change to the shared surfaces
+   first.
 2. Write the framework contract section, so the helper and the surfaces have
    one text to follow.
 3. Mark the example mockup (P6). Run `test-mockup-viewer.sh` and
