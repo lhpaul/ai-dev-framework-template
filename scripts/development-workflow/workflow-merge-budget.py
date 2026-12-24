@@ -812,7 +812,12 @@ def release_scope_check(state):
     owner = proof_root(state, state["ownerCommonDir"], state["ownerRoot"])
     current = release_inspect(pair, backport, owner, pair["projection"]["issues"])
     fields = set(pair["projection"]) - {"scopeReadCost"}
-    if {k: current.get(k) for k in fields} != {k: pair["projection"][k] for k in fields}:
+    # Issue order is not scope: Linear discovery returns the retained IDs sorted,
+    # while begin freezes them in CHANGELOG order. IDs are unique (release_inspect).
+    def binding(projection):
+        return {k: sorted(projection[k], key=lambda issue: issue["id"]) if k == "issues" else projection.get(k)
+                for k in fields}
+    if binding(current) != binding(pair["projection"]):
         raise Stop("release scope/provider binding changed since admission")
 
 
