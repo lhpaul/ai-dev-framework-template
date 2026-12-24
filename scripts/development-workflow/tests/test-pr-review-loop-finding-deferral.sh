@@ -415,26 +415,45 @@ scenario_override_not_promoted() {
   check override_wins_over_promotion "clean 1 human_override" "$(final RESULT) $(runs local) $(record .raw_reason)"
   check override_reserves_nothing "" "$(final LOCAL_REVIEW_RETRY_HEAD)"
 }
+# predicted_finding: the identifier of the finding "a.sh|3|First problem".
+predicted_finding() {
+  printf 'BLOCKING_COUNT=1\nBLOCKING_1_PATH=a.sh\nBLOCKING_1_LINE=3\nBLOCKING_1_BODY=First problem\nBLOCKING_1_ORIGIN=reviewer\n' |
+    python3 "$SOURCE_ROOT/scripts/development-workflow/local-finding-deferral.py" build | jq -r '.findings[0].id'
+}
 # A deferral posted before the first verdict, then a request for a new review.
 scenario_deferral_first() {
-  local id finding
   new_case ready; findings 'a.sh|3|First problem'
-  finding="$(printf 'BLOCKING_COUNT=1\nBLOCKING_1_PATH=a.sh\nBLOCKING_1_LINE=3\nBLOCKING_1_BODY=First problem\nBLOCKING_1_ORIGIN=reviewer\n' |
-    python3 "$SOURCE_ROOT/scripts/development-workflow/local-finding-deferral.py" build | jq -r '.findings[0].id')"
-  id="$(defer "$finding")"
+  defer "$(predicted_finding)" >/dev/null
   run_loop PR_REVIEW_LOOP_RUN_ID=one; expect first_deferral_applies clean 1 0 1
-  # No reviewed needs_fixes round exists yet, so a counted replay would show.
-  remove_comment "$id"
-  run_loop PR_REVIEW_LOOP_RUN_ID=one; expect first_withdrawn_blocks needs_fixes 1 1 0
-  run_loop PR_REVIEW_LOOP_RUN_ID=one; expect first_withdrawn_then_existing_refusal escalate 1 0 0
-  check first_replays_not_counted "0 0" "$(final CYCLE_COUNT) $(final TOTAL_CYCLE_COUNT)"
-  defer "$finding" >/dev/null
-  run_loop PR_REVIEW_LOOP_RUN_ID=one; expect first_deferred_again clean 1 0 1
   run_loop PR_REVIEW_LOOP_RUN_ID=one -- --platform local-ai-reviewer
   expect first_fresh_request_runs clean 2 0 1
   check first_fresh_request_reserved "$HEAD_A" "$(final LOCAL_REVIEW_RETRY_HEAD)"
   run_loop PR_REVIEW_LOOP_RUN_ID=one PR_REVIEW_LOOP_MAX_CYCLES=1 -- --platform local-ai-reviewer
   check first_fresh_request_refused_at_cap "escalate 2" "$(final RESULT) $(runs local)"
+}
+# With no reviewed needs_fixes round on the head, a counted replay shows. The
+# replay leaves an ordinary failed verdict, which the loop refuses as it does
+# without deferrals.
+scenario_replay_counts() {
+  local id finding
+  new_case ready; findings 'a.sh|3|First problem'
+  finding="$(predicted_finding)"
+  id="$(defer "$finding")"
+  run_loop PR_REVIEW_LOOP_RUN_ID=one; expect counts_deferral_applies clean 1 0 1
+  remove_comment "$id"
+  run_loop PR_REVIEW_LOOP_RUN_ID=one; expect counts_withdrawn_blocks needs_fixes 1 1 0
+  run_loop PR_REVIEW_LOOP_RUN_ID=one
+  check counts_then_existing_refusal "escalate failed_for_head 1" "$(final RESULT) $(final REASON) $(runs local)"
+  check replays_not_counted "0 0" "$(final CYCLE_COUNT) $(final TOTAL_CYCLE_COUNT)"
+  defer "$finding" >/dev/null
+  run_loop PR_REVIEW_LOOP_RUN_ID=one; expect counts_deferred_again clean 1 0 1
+}
+# The same refusal for a failed verdict that never had a deferral.
+scenario_ordinary_refusal() {
+  new_case ready; findings 'a.sh|3|First problem'
+  run_loop PR_REVIEW_LOOP_RUN_ID=one; expect ordinary_verdict needs_fixes 1 1 0
+  run_loop PR_REVIEW_LOOP_RUN_ID=one
+  check ordinary_refusal "escalate failed_for_head 1" "$(final RESULT) $(final REASON) $(runs local)"
 }
 # An older attempt without a verdict does not block a fresh request.
 scenario_fresh_after_escalate() {
@@ -550,6 +569,10 @@ echo "=== Area 2344: flow_second_pass ==="
 start flow_second_pass
 echo "=== Area 2344: deferral_first ==="
 start deferral_first
+echo "=== Area 2344: replay_counts ==="
+start replay_counts
+echo "=== Area 2344: ordinary_refusal ==="
+start ordinary_refusal
 echo "=== Area 2344: override_not_promoted ==="
 start override_not_promoted
 echo "=== Area 2344: fresh_after_escalate ==="
