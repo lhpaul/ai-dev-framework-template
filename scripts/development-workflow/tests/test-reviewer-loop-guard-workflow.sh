@@ -317,17 +317,18 @@ run_test "dispatch_clean_stale_head_fails" "failure" \
 run_test "dispatch_clean_current_head_succeeds" "success" \
   "$(guard_state_for 1 "$(summary_fixture clean "$LIVE_HEAD")" workflow_dispatch)"
 
-# Job exit: failure exits 1 and pending exits 0, after the status is posted.
+# Job exit, after the status is posted: pending exits 0, and failure exits 1
+# except on pull_request_target (#2237).
 run_test "pending_exits_zero_after_status" "yes" \
   "$(contains 'echo "Guard PENDING: ${DESCRIPTION} Awaiting the reviewer-loop summary dispatch."')"
 run_test "failure_still_exits_nonzero" "yes" "$(contains 'echo "Guard FAILED: ${DESCRIPTION}"')"
 run_test "comment_fetch_failure_still_fails" "yes" \
   "$(contains 'Could not fetch PR comments. Re-run the workflow to retry.')"
-# The exit decision follows the posted status: the job stays red only for a
-# real failure. Exercise the block the workflow runs after posting the status.
+# Exercise the block the workflow runs after posting the status, starting at
+# the label-policy failure so its precedence over the verdict is covered too.
 extract_guard_exit_block() {
   awk '
-    $0 == "          if [ \"$STATE\" = \"failure\" ]; then" { found=1 }
+    /^          echo "Posted commit status / { found=1 }
     found { print }
     found && /^          echo "Guard PASSED/ { exit }
   ' "$WORKFLOW" | sed 's/^          //'
@@ -336,8 +337,16 @@ GUARD_EXIT_BLOCK="$(extract_guard_exit_block)"
 guard_exit_for() {
   # shellcheck disable=SC2034 # read by the eval'd exit block
   (
+    set -euo pipefail
     STATE="$1"
+    # Optional: event name (omitted or empty leaves it unset, the strict
+    # posture) and whether an earlier label mutation failed.
+    unset EVENT_NAME
+    if [ -n "${2:-}" ]; then EVENT_NAME="$2"; fi
+    LABEL_POLICY_FAILED="${3:-false}"
     DESCRIPTION="synthetic"
+    HEAD_SHA="$LIVE_HEAD"
+    GUARD_CONTEXT="synthetic guard"
     eval "$GUARD_EXIT_BLOCK"
   ) > /dev/null 2>&1 && echo 0 || echo 1
 }
@@ -346,6 +355,17 @@ run_test "guard_exit_block_extractable" "yes" \
 run_test "guard_exit_pending_is_zero" "0" "$(guard_exit_for pending)"
 run_test "guard_exit_failure_is_one" "1" "$(guard_exit_for failure)"
 run_test "guard_exit_success_is_zero" "0" "$(guard_exit_for success)"
+# #2237: the job's check run is immutable and bound to the PR head, so on a PR
+# event the verdict must not turn it red. Dispatch runs and label-policy
+# failures keep failing.
+run_test "guard_exit_prt_failure_is_zero" "0" "$(guard_exit_for failure "$PRT")"
+run_test "guard_exit_prt_pending_is_zero" "0" "$(guard_exit_for pending "$PRT")"
+run_test "guard_exit_prt_success_is_zero" "0" "$(guard_exit_for success "$PRT")"
+run_test "guard_exit_dispatch_failure_is_one" "1" "$(guard_exit_for failure workflow_dispatch)"
+run_test "guard_exit_dispatch_success_is_zero" "0" "$(guard_exit_for success workflow_dispatch)"
+run_test "guard_exit_blank_event_failure_is_one" "1" "$(guard_exit_for failure " ")"
+run_test "guard_exit_prt_label_failure_is_one" "1" "$(guard_exit_for failure "$PRT" true)"
+run_test "guard_exit_prt_label_failure_on_success_is_one" "1" "$(guard_exit_for success "$PRT" true)"
 
 echo ""
 echo "=== Summary parsing under pipefail, synthetic bodies (#2019) ==="
