@@ -1018,7 +1018,8 @@ check "planted-violation: and are otherwise identical" "" \
 # workflow_checks <root> - prints "skip" or "run".
 workflow_checks() {
   local is_template
-  is_template="$(bash -c 'source "$1" && workflow_template_is_template "$2"' _ \
+  is_template="$(bash -c '[ ! -e "$2" ] || { [ -f "$2" ] && [ -r "$2" ]; } || exit 3
+    source "$1" && workflow_template_is_template "$2"' _ \
     "$REPO_ROOT/scripts/development-workflow/workflow-lib.sh" "$1/.ai-dev-workflow.yaml" 2>/dev/null)" \
     || is_template=unknown
   if [ ! -f "$1/.github/workflows/closing-keyword-scope.yml" ] && [ "$is_template" = "false" ]; then
@@ -1034,6 +1035,8 @@ for mode in true false; do
 done
 check "planted consumer without the workflow skips the workflow checks" "skip" "$(workflow_checks "$TMP_DIR/mode false")"
 check "planted template without the workflow still runs them" "run" "$(workflow_checks "$TMP_DIR/mode true")"
+mkdir -p "$TMP_DIR/mode unreadable/.ai-dev-workflow.yaml"
+check "planted unreadable configuration still runs them" "run" "$(workflow_checks "$TMP_DIR/mode unreadable")"
 : > "$TMP_DIR/mode false/.github/workflows/closing-keyword-scope.yml"
 check "planted consumer that ships the workflow still runs them" "run" "$(workflow_checks "$TMP_DIR/mode false")"
 

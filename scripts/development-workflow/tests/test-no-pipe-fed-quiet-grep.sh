@@ -123,14 +123,16 @@ PY
 # --- 1. The shipped tree has no pipe-fed quiet grep --------------------------
 # collect_tree <root> sets TREE to the scripts to scan and TREE_SCOPE to
 # "template" or "consumer". Only a repository that reads as a consumer is
-# narrowed.
+# narrowed: a configuration that exists but cannot be read keeps the full scan.
 collect_tree() {
   local root="$1" tracked is_template
   local -a specs
   specs=('scripts/*.sh')
   TREE_SCOPE=template
-  is_template="$(bash -c 'source "$1" && workflow_template_is_template "$2"' _ \
-    "$REPO_ROOT/scripts/development-workflow/workflow-lib.sh" "$root/.ai-dev-workflow.yaml")"
+  is_template="$(bash -c '[ ! -e "$2" ] || { [ -f "$2" ] && [ -r "$2" ]; } || exit 3
+    source "$1" && workflow_template_is_template "$2"' _ \
+    "$REPO_ROOT/scripts/development-workflow/workflow-lib.sh" "$root/.ai-dev-workflow.yaml")" \
+    || is_template=unknown
   if [ "$is_template" = "false" ]; then
     specs=('scripts/development-workflow/*.sh' 'scripts/lint/*.sh')
     TREE_SCOPE=consumer
@@ -209,6 +211,10 @@ for planted_script in lint/check.sh development-workflow/lib/helper.sh; do
 done
 run_test "scope_consumer_clean_without_synced_violations" "consumer hits=0 files=2" "$(scope_hits false)"
 run_test "scope_template_still_reports_the_other_script" "template hits=1 files=3" "$(scope_hits true)"
+rm -f "${PLANT_TMP:?}/scope repo/.ai-dev-workflow.yaml"
+mkdir "$scope_repo/.ai-dev-workflow.yaml"
+collect_tree "$scope_repo"
+run_test "scope_unreadable_configuration_keeps_the_full_scan" "template 3" "$TREE_SCOPE ${#TREE[@]}"
 
 # --- 3. Workflow docs: executable snippets (#2343) ---------------------------
 DOCS=()
