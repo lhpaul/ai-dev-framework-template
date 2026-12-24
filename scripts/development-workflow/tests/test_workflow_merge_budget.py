@@ -305,6 +305,131 @@ class Admission(unittest.TestCase):
             self.assertEqual(budget.main(),0)
         self.assertEqual(json.loads(output.getvalue())['stepId'],'audit')
 
+    # A mutation child that leaves one exited member in its group. The member's
+    # parent sits outside the group and reaps it only after the executor has
+    # probed the group once, so the group always outlives child.wait().
+    LATE_REAP = """
+import os, sys, time
+if os.fork() == 0:
+    member = os.fork()
+    if member == 0:
+        os._exit(0)
+    os.setsid()
+    open(sys.argv[1] + '.tmp', 'w').write(str(os.getpid()))
+    os.rename(sys.argv[1] + '.tmp', sys.argv[1])
+    deadline = time.monotonic() + 30
+    while not os.path.exists(sys.argv[1] + '.probed') and time.monotonic() < deadline:
+        time.sleep(0.01)
+    os.waitpid(member, 0)
+    os._exit(0)
+deadline = time.monotonic() + 30
+while not os.path.exists(sys.argv[1]):
+    if time.monotonic() > deadline:
+        sys.exit('fixture was not ready')
+    time.sleep(0.01)
+"""
+    # A mutation child that exits while a member of its group keeps running.
+    RUNNING = """
+import os, sys, time
+member = os.fork()
+if member == 0:
+    time.sleep(60)
+    os._exit(0)
+open(sys.argv[1], 'w').write(str(member))
+"""
+
+    def _descendant_case(self, source, on_probe=lambda: None):
+        """Run one real merge child through run-step; on_probe runs after the first group probe.
+
+        Return (exit code, state, group, whether the group outlived the child).
+        """
+        from contextlib import redirect_stderr, redirect_stdout
+        import io
+        import signal
+        self.begin()
+        ready = self.owner/'2366-ready'
+
+        def cleanup():
+            if ready.exists():
+                try:
+                    os.kill(int(ready.read_text()),signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+        self.addCleanup(cleanup)
+        real_popen, real_alive, groups, probes = subprocess.Popen, budget.group_alive, [], []
+
+        def launch(argv,**kwargs):
+            child = real_popen(argv,**kwargs)
+            if kwargs.get('start_new_session'):
+                groups.append(child.pid)
+                self.live.update(state='MERGED')
+            return child
+
+        def probe(group):
+            probes.append(real_alive(group))
+            answer = probes[-1]
+            if len(probes) == 1:
+                on_probe()
+                Path(str(ready)+'.probed').touch()
+            return answer
+        with patch.object(sys,'argv',['workflow-merge-budget.py','run-step','--session',self.args.session,
+                '--repo','org/repo','--pr','12','--phase','merge_api','--step','merge_api','--',
+                sys.executable,'-c',source,str(ready)]), \
+             patch.object(budget,'proof_root',return_value=str(self.owner)), \
+             patch.object(budget,'group_alive',side_effect=probe), \
+             patch.object(budget.subprocess,'Popen',side_effect=launch), \
+             redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            code = budget.main()
+        self.assertEqual(len(groups),1)
+        self.assertTrue(ready.exists(),'fixture did not leave a group member')
+        return code, budget.snapshot(self.args.session), groups[0], bool(probes and probes[0])
+
+    def test_late_reaped_descendant_does_not_interrupt_mutation(self):
+        code, state, group, outlived = self._descendant_case(self.LATE_REAP)
+        self.assertTrue(outlived,'group was already gone, so the race was not exercised')
+        self.assertEqual(code,0,state['reason'])
+        self.assertNotEqual(state['outcome'],'Interrupted')
+        self.assertEqual(state['prs'][0]['steps']['merge_api']['status'],'completed')
+        with self.assertRaises(ProcessLookupError):
+            os.killpg(group,0)
+
+    def test_cancellation_while_waiting_for_the_group_keeps_the_verified_effect(self):
+        import signal
+        # On macOS, signalling a group that holds only exited members raises PermissionError.
+        code, state, _, outlived = self._descendant_case(self.LATE_REAP,
+            lambda: os.kill(os.getpid(),signal.SIGTERM))
+        self.assertTrue(outlived)
+        self.assertEqual(code,2)
+        self.assertEqual(state['outcome'],'Interrupted')
+        self.assertEqual(state['cancellation']['signal'],signal.SIGTERM)
+        self.assertEqual(state['prs'][0]['steps']['merge_api']['status'],'completed')
+        self.assertIsNone(state['active'])
+
+    def test_running_descendant_still_interrupts_mutation(self):
+        with patch.object(budget,'GROUP_TEARDOWN_SECONDS',0.3,create=True):
+            code, state, group, outlived = self._descendant_case(self.RUNNING)
+        self.assertTrue(outlived)
+        os.killpg(group,0)
+        self.assertEqual(code,2)
+        self.assertEqual(state['outcome'],'Interrupted')
+        self.assertIn('mutating descendant still active',state['reason'])
+        self.assertEqual(state['prs'][0]['steps']['merge_api']['status'],'uncertain')
+
+    def test_group_end_needs_kernel_proof_within_the_deadline(self):
+        gone = ProcessLookupError()
+        cases = [('already gone',[gone],10,True,1),('reaped on macOS',[PermissionError(),PermissionError(),gone],10,True,3),
+                 ('reaped on Linux',[None,gone],10,True,2),('no time left',[PermissionError()],0,False,1),
+                 ('gone with no time left',[gone],0,True,1)]
+        for name,answers,seconds,expected,probes in cases:
+            with self.subTest(name), patch.object(budget,'GROUP_TEARDOWN_SECONDS',seconds), \
+                 patch.object(budget.os,'killpg',side_effect=answers) as killpg:
+                self.assertIs(budget.group_ended(7),expected)
+                self.assertEqual(killpg.call_count,probes)
+        for answer in (None,PermissionError()):
+            with self.subTest('never disappears',answer=answer), patch.object(budget,'GROUP_TEARDOWN_SECONDS',0.1), \
+                 patch.object(budget.os,'killpg',side_effect=lambda *args: (_ for _ in ()).throw(answer) if answer else None):
+                self.assertFalse(budget.group_ended(7))
+
     def _signal_main_case(self, queued=False, terminal=False):
         from contextlib import redirect_stderr, redirect_stdout
         import io
@@ -2212,11 +2337,12 @@ class ReleasePair(unittest.TestCase):
     command = Composed.command
     helper = Composed.helper
     candidate = ReleaseScope.candidate
+    changelog_refs = 'ENG-12, ENG-13'
 
     def setUp(self):
         ReleaseScope.setUp(self)
         self.command(['git','branch','-m','release/v1.2.3'])
-        (self.repo/'CHANGELOG.md').write_text('# Changes\n\n## [1.2.3] - 2026-10-10\n- Shipped #12, #13 (ENG-12, ENG-13).\n')
+        (self.repo/'CHANGELOG.md').write_text('# Changes\n\n## [1.2.3] - 2026-10-10\n- Shipped #12, #13 ('+self.changelog_refs+').\n')
         self.command(['git','add','CHANGELOG.md','.ai-dev-workflow.yaml'])
         # Linear --from-changelog (#1982) resolves IDs only via commits/<sha>/pulls
         # associations (not subject PR numbers). Populate commitPulls for eng12/eng13.
@@ -2701,6 +2827,47 @@ class ReleasePair(unittest.TestCase):
         self.helper('resume','--session',self.session)
         self.merge(12)
         self.reload();self.assertEqual(len(self.data['mergeArgv']),1)
+
+    def test_release_pair_linear_unsorted_scope_stays_admitted_and_still_refuses_drift(self):
+        # #2048: begin freezes CHANGELOG order; the recheck passes the frozen IDs
+        # as explicit --issue flags, and the Linear scope then comes back sorted.
+        self.doCleanups();self.changelog_refs='ENG-13, ENG-12';self.setUp()
+        (self.repo/'.ai-dev-workflow.yaml').write_text('issue_tracker:\n  provider: linear\n')
+        self.assertEqual(self.begin()['outcome'],'Admitted')
+        state=json.loads(Path(self.session).read_text())
+        self.assertEqual([i['id'] for i in state['releasePair']['projection']['issues']],['ENG-13','ENG-12'])
+        rechecked=subprocess.run(['bash',str(self.scripts/'prepare-release-post-merge-cleanup.sh'),'v1.2.3',
+            '--inspect-targets','--release-head',self.head,'--issue','ENG-13','--issue','ENG-12'],
+            cwd=self.repo,env=self.env,text=True,capture_output=True)
+        self.assertEqual(rechecked.returncode,0,rechecked.stdout+rechecked.stderr)
+        self.assertEqual([i['id'] for i in json.loads(rechecked.stdout)['issues']],['ENG-12','ENG-13'])
+        # A really changed scope still refuses, before any merge.
+        self.reload();self.data['commitPulls'][self.eng13][0]['title']='fix: ENG-13 ENG-14';self.save()
+        self.assertIn('release scope/provider binding changed since admission',self.merge(12,success=False).stderr)
+        self.reload();self.assertNotIn(['pr','merge'],self.data['events'])
+        self.data['commitPulls'][self.eng13][0]['title']='fix: ENG-13';self.save()
+        self.helper('resume','--session',self.session)
+        self.merge(12)
+        self.assertEqual(json.loads(Path(self.session).read_text())['outcome'],'Admitted')
+        self.reload();self.assertEqual(len(self.data['mergeArgv']),1)
+
+    def test_release_scope_check_ignores_only_issue_order(self):
+        issue=lambda number,**changes: dict({'id':'ENG-%s' % number,'provider':'linear','status':'Released'},**changes)
+        frozen={'issues':[issue(9),issue(100)],'excludedNotPlanned':['7','8'],'head':self.head,'scopeReadCost':1}
+        state={'releasePair':{'projection':frozen},'prs':[{},{}],'ownerCommonDir':'common','ownerRoot':'root'}
+        def check(**changes):
+            with patch.object(budget,'proof_root',return_value='root'), \
+                 patch.object(budget,'release_inspect',return_value=dict(frozen,**changes)):
+                budget.release_scope_check(state)
+        for accepted in ({},{'issues':[issue(100),issue(9)]},{'scopeReadCost':5}):
+            with self.subTest(accepted=accepted):
+                check(**accepted)
+        self.assertEqual([i['id'] for i in frozen['issues']],['ENG-9','ENG-100'])
+        for refused in ({'issues':[issue(100)]},{'issues':[issue(100),issue(9),issue(10)]},
+                {'issues':[issue(100),issue(10)]},{'issues':[issue(100),issue(9,status='Merged')]},
+                {'excludedNotPlanned':['8','7']},{'head':'f'*40}):
+            with self.subTest(refused=refused), self.assertRaisesRegex(budget.Stop,'binding changed since admission'):
+                check(**refused)
 
     def test_release_pair_project_binding_drift_refuses_then_restored_owner_advances(self):
         self.begin();self.reload();self.data['projectId']='different-owning-project';self.save()
