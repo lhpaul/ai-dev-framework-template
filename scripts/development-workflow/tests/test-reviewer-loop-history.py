@@ -4,6 +4,7 @@ import copy
 import importlib.util
 import json
 import os
+import shlex
 from pathlib import Path
 import subprocess
 import tempfile
@@ -129,6 +130,13 @@ reviewer_loop_history_append_to_summary "$(cat "$2/prose")" "$(cat "$2/existing"
             self.assertNotIn("history_entry_total", payload({"body": text}))
         self.assertIn("history_entry_total", payload({"body": self.append(existing, "a" * 40, limit=size - 1)}))
 
+    def test_threshold_counts_the_text_around_the_history(self):
+        existing = HISTORY.reconcile([[comment(1, self.entries(20, 20))]])["body"]
+        plain, long = (payload({"body": self.append(existing, "a" * 40, prose=prose, limit=15000)})["entries"]
+                       for prose in ("", "p" * 6000))
+        self.assertLess(len(long), len(plain))
+        self.assertLessEqual(len(self.append(existing, "a" * 40, prose="p" * 6000, limit=15000).encode()), 15000)
+
     def test_rotation_keeps_all_entries_about_the_current_head(self):
         head = "c" * 40
         old = self.entries(12, 20, head=lambda i: head if i in (4, 7) else f"{i:040x}")
@@ -238,6 +246,11 @@ else: sys.exit(99)
         self.assertGreater(len(json.dumps({"entries": large}, indent=2, ensure_ascii=False).encode()), 262144)
         cases = [(writer, mismatch, small) for writer in ("normal", "release") for mismatch in (False, True)]
         cases += [("normal", False, large), ("release", False, large)]
+        # The local reviewer's findings go in after the ledger and must still fit.
+        text = "The guard accepts an empty head."
+        item = {"id": "lf-8d2e4d15afa6f08c", "deferrable": True, "why": ""}
+        findings = {"findings": [dict(item, path="a.sh", line="12", text=text)], "finding_deferrals": [],
+                    "blocking_findings": {"reported": 1, "listed": 1, "items": [item]}}
         for writer, mismatch, prior in cases:
             with self.subTest(writer=writer, mismatch=mismatch, prior=len(prior)), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp)
@@ -278,6 +291,8 @@ pr_number=42; branch_name=feature/42-synthetic; current_run_id=run-A
 '''
                 call = ('_post_review_summary clean "" local-ai-reviewer 0 0' if writer == "normal"
                         else 'post_release_guard_summary 42 release/v0.0.0')
+                if writer == "normal" and prior is large:
+                    setup += "local_findings_json=" + shlex.quote(json.dumps(findings)) + "\n"
                 program = setup + "\n".join(definitions) + '\nstatus=0\n' + call + ' || status=$?\n'
                 program += 'printf "WRITE_STATUS=%s\\n" "$status"\n'
                 program += 'if reviewer_loop_persist_failure_should_escalate "$status" clean; then printf "STOP=escalate\\n"; fi\n'
@@ -289,6 +304,7 @@ pr_number=42; branch_name=feature/42-synthetic; current_run_id=run-A
                 self.assertEqual("STOP=escalate" in result.stdout, mismatch)
                 self.assertEqual((root / "record-1").read_text(), original)
                 new = json.loads((root / "record-2").read_text())
+                self.assertEqual(text in new["body"], writer == "normal" and prior is large)
                 merged = payload(HISTORY.reconcile([[json.loads(original), new]]))
                 self.assertEqual(merged["entries"][:-1], prior)
                 self.assertEqual(len(merged["entries"]), len(prior) + 1)

@@ -1020,6 +1020,9 @@ Outputs stable key=value lines including:
       Observational only — never changes readiness, labels, or merge decisions. Summary shows one
       ≤200-character line per record. When history is unappendable and a record was owed, the prior
       history block is preserved and the summary reports the telemetry failure.
+    history_entry_total — present only when the summary would pass 200000 bytes (#2156): this comment
+      holds the newest entries and every entry about the current head, this is the count of the whole
+      ledger, and older entries are in earlier summary comments.
   RESULT=needs_fixes REASON=head_moved_during_run (the PR head changed while the reviewers ran, so
     the clean verdict describes a commit the PR has left; nothing to fix — re-run the loop for the
     current HEAD)
@@ -12006,7 +12009,9 @@ reviewer_loop_insert_local_findings() {
   fi
   printf '%s' "$data" | jq -c --rawfile body "$body_file" --arg repo "$repo" --argjson pr "$pr" '
     (.blocking_findings) as $b
-    | {body: $body, findings, deferrals: .finding_deferrals, repository: $repo, pr_number: $pr,
+    # The body already holds up to 200000 bytes of ledger (#2156), so the
+    # budget is close to the 262144 bytes GitHub accepts.
+    | {body: $body, limit: 250000, findings, deferrals: .finding_deferrals, repository: $repo, pr_number: $pr,
        countable: ($b.reported == $b.listed and $b.listed == ($b.items | length))}' |
     python3 "$SCRIPT_DIR/local-finding-deferral.py" insert
 }
