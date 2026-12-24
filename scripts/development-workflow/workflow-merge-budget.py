@@ -27,6 +27,8 @@ from urllib.parse import quote
 
 SCRIPT = Path(__file__).resolve().parent
 SCHEMA = 1
+# Longest wait for a finished mutation's exited descendants to be reaped.
+GROUP_TEARDOWN_SECONDS = 10
 TERMINAL = {"Deferred", "Waiting", "Interrupted", "Completed"}
 PHASES = {"audit", "local_merge", "base_push", "merge_api", "merge_verify",
           "remote_delete", "local_cleanup", "issue_close", "tracker", "cleanup",
@@ -1215,42 +1217,28 @@ def alive(pid):
         return True
 
 
-def group_states(group):
-    """Return the ps state of every member of a process group, or None if unreadable."""
-    try:
-        listing = subprocess.run(["ps", "-A", "-o", "pgid=", "-o", "stat="], text=True, capture_output=True, timeout=10)
-    except (OSError, subprocess.TimeoutExpired, UnicodeDecodeError):
-        return None
-    rows = [line.split() for line in listing.stdout.splitlines()]
-    if listing.returncode != 0 or not rows or any(len(row) != 2 or not row[0].isdigit() for row in rows):
-        return None
-    return [state for pgid, state in rows if int(pgid) == group]
-
-
 def group_alive(group):
-    """Report whether any member of a process group can still run.
+    try:
+        os.killpg(group, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
 
-    An exited member keeps its group addressable until its parent reaps it:
-    killpg then raises PermissionError on macOS and succeeds on Linux. Such a
-    zombie cannot mutate anything, so only a group whose listed members are all
-    zombies counts as finished; missing or unclear evidence counts as alive.
-    The listing is a snapshot: it cannot show a member another user owns under a
-    Linux hidepid mount, or one forked while the listing is read.
+
+def group_ended(group):
+    """Wait a bounded time for a process group to disappear; False if it is still there.
+
+    An exited member keeps its group addressable until it is reaped: killpg then
+    raises PermissionError on macOS and succeeds on Linux, exactly as for a
+    running member. Only the kernel reporting no such group proves the end.
     """
-    for _ in range(3):
-        try:
-            os.killpg(group, 0)
-        except ProcessLookupError:
+    deadline = time.monotonic() + GROUP_TEARDOWN_SECONDS
+    while group_alive(group):
+        if time.monotonic() >= deadline:
             return False
-        except PermissionError:
-            pass
-        states = group_states(group)
-        if states is None:
-            return True
-        if states:
-            # Linux marks a zombie leader whose other threads still run as "Zl".
-            return any(not state.startswith("Z") or "l" in state for state in states)
-        # Nothing listed: the last member was reaped after killpg. Ask again.
+        time.sleep(0.02)
     return True
 
 
@@ -2692,7 +2680,7 @@ def main():
                 except FileNotFoundError:
                     retained = snapshot(args.session)
                     os.chdir(proof_root(retained, retained["ownerCommonDir"], retained["ownerRoot"]))
-                if group_alive(child.pid):
+                if not group_ended(child.pid):
                     with journal(args.session) as state:
                         state["outcome"], state["reason"] = "Interrupted", "mutating descendant still active; live verification must wait"
                         target_for(state, args)["steps"][step_key(args)]["status"] = "uncertain"
