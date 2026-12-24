@@ -181,9 +181,14 @@ Each decision is stated here once; other sections refer to it by label.
     browser's order decides, `!important` first. A shorthand sets all its
     longhands; written with `var()`, the browser lists them with no value, so
     the reader takes the property as set and its value from the computed style.
-    `inherit`, `unset` on an
-    inherited property and `revert` mean the product sets none there, and
-    `currentcolor` is judged where the text colour is set.
+    A logical property (`padding-inline`, `margin-block-start`,
+    `border-inline-color`, `border-start-start-radius`) counts as the physical
+    one it maps to in the element's writing mode and direction, because the
+    browser lists it only under its logical name (V6); both compete in the
+    same order. `inherit`, `initial`, `unset` and `revert` mean the product
+    sets no value there, also when `all` applies them; `revert-layer` leaves
+    the decision to the declarations of the layers below. `currentcolor` is
+    judged where the text colour is set.
   - **The value.** Read from the element's computed style map, which keeps
     `auto` and percentages apart from lengths (V6), so margins, padding and
     gaps with either are left out (BR8). Zero, `none`, `normal` and full
@@ -382,7 +387,7 @@ Chrome 159 and Playwright 1.66.1, on a copy of the scaffold and a small page.
 | V3 | What is synced | `grep -n -A3 'path: scripts/development-workflow/$' sync-manifest.yaml`; `grep -n 'template/design-scaffold' sync-manifest.yaml` | The scripts folder ships with glob `**/*` and `mode_scope: hub_only`; scaffold files appear only as coverage exemptions |
 | V4 | One manifest parser to reuse | `grep -nE '^def (read_manifest\|verify\|read_tokens\|token_list)' scripts/development-workflow/mockup-manifest-verify.py`; read `cmd_inventory` and `cmd_resolve` | The four functions exist; neither subcommand prints a screen's `route` or the tokens |
 | V5 | Free names, and no existing reader | `git grep -n -E 'data-mockup-key\|mockup-conformance' -- . ':!docs/specs'`; `git grep -ln -E 'getMatchedStylesForNode\|newCDPSession\|remote-debugging' -- . ':!docs/specs'` | No match for either in the tracked tree |
-| V6 | The browser answers what P5 and P6 need | Developer-tools commands named in P5, over a pipe to headless Chrome | Rules carry `user-agent` or `regular`; a cross-origin style sheet and a closed shadow root are read; `auto`, `10%` and `calc(1% + 8px)` stay distinct from pixels; a frame of another site has no document and a same-origin one has; the product frame is found under `file://` and HTTP and its cut is exactly 1440 × 900; a button styled in capitals is named `CONTINUE`; 1,000 style reads took 0.2 s |
+| V6 | The browser answers what P5 and P6 need | Developer-tools commands named in P5, over a pipe to headless Chrome | Rules carry `user-agent` or `regular`; a cross-origin style sheet and a closed shadow root are read; `auto`, `10%` and `calc(1% + 8px)` stay distinct from pixels; a frame of another site has no document and a same-origin one has; the product frame is found under `file://` and HTTP and its cut is exactly 1440 × 900; a button styled in capitals is named `CONTINUE`; `padding-inline: 13px` is listed as `padding-inline`, `padding-inline-start` and `padding-inline-end`, never as `padding-left`, which computes to 13 px, and `all: initial` lists only `all`; 1,000 style reads took 0.2 s |
 | V7 | It works through Playwright, and colours compare | `context.newCDPSession(page)` on the scaffold's `sign-in` / `invalid`; `rgb(from <colour> r g b / alpha)` set on a canvas that is not in the page | Same answers; hex, `rgb()`, `oklch()` and `display-p3` give comparable numbers and `16px` is rejected. Waiting for `data-mockup-ready` must ask for an attached element: `<body>` has no height, so a wait for a visible one times out |
 | V8 | Items named by the spec | `gh issue view` for 2330, 2331, 2332 and 2345; `gh pr list --state open` | #2345 closed, its fragment is in `changelog.d/`; the other three open; no open pull request |
 | V9 | Consumers of the two decision tables | `git grep -ln -E 'Declared states \(opted-in repositories\)\|3b-declared-state-steps\|Declared-state steps \(opted-in repositories\)' -- .claude .cursor .codex .agents docs/workflow docs/best-practices docs/testing/README.md scripts REVIEW.md AGENTS.md` | Listed in "Consumers of the changed rules" |
@@ -529,16 +534,18 @@ changed text, each new parity rule and each new gate row.
 ### Parser-risk addendum
 
 The helper reads small structured texts. Each input is a unit case in
-`test-mockup-conformance.sh`, except colours and lengths, which the browser
-parses and the browser suite covers.
+`test-mockup-conformance.sh`, except colours, lengths, logical properties and
+keywords, which the browser answers and the browser suite covers.
 
 | Input | Cases |
 | --- | --- |
 | Route | `/`; `/sign-in`; `/#/login` and `/a?filter[x]=1` (open as written); `/a?x=:id`; `/a?x={id}`; `/#/u/:id`; `//host/x`; `sign-in`; empty; `/u/:id`; `/u/[id]`; `/u/{id}/edit`; `/u/$id`; `/a:b` (opens); two variable segments |
-| Base address | With and without a final `/`; with a path; with a query (exit 2) |
+| Base address | With and without a final `/`; with a path; with a query or a fragment (exit 2) |
 | Font family | `"Segoe UI", sans-serif`; `'segoe ui'`; `Segoe UI`; a quoted name with a comma; an empty list |
 | Token | `#ffffff`; `#FFF`; `1rem`; `clamp(1rem, 2vw, 3rem)`; `8px 16px`; `50%`; `0`; `var(--x)`; `0 1px 2px #000` (matches nothing); a `$description` key (not a token) |
 | Colour | Hex, `rgb()`, `hsl()` and `oklch()` for one colour; the same colour with another alpha; `transparent`; `currentcolor` |
+| Logical property | `padding-inline`, `margin-block-start`, `border-inline-color` and `border-start-start-radius` with a value outside the tokens (each a finding); the same in a right-to-left element; a physical and a logical declaration of one side |
+| Keyword | `all: initial` followed by a padding outside the tokens (one finding, for the padding); `color: inherit`; `font-size: unset` |
 | Text | Repeated spaces, a line break and a no-break space; other letter case; "Continue" against "Continue now"; a text split by an inline element; two equal texts, one hidden |
 | Request | Unknown key; missing key; `null` where text is needed; a declaration listed twice; not JSON; not UTF-8 |
 | Selector left out | Valid; matching nothing (observation); invalid (row 11); matching a marked control (still required) |
