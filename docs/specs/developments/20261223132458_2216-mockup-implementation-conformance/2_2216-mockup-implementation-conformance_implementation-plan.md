@@ -150,10 +150,13 @@ Each decision is stated here once; other sections refer to it by label.
   Rules of row 6, in `prepare`:
 
   - The route is the step's, else the manifest's. It opens as written when it
-    starts with one `/`, not two, and no path segment starts with `:` or `$`
-    or contains `[`, `]`, `{`, `}`, `<`, `>` or `*`. Query and fragment are not
-    tested. A step's route that fails the test is Stopped; the manifest's is
-    not tried instead. The address is the base address followed by the route.
+    starts with one `/`, not two, and has no variable part (BR4). A segment of
+    the path, or of a fragment used as a route (`#/`), is variable when it
+    starts with `:` or `$` or contains `[`, `]`, `{`, `}`, `<`, `>` or `*`. A
+    query value, in either place, is variable when it starts with `:` or is
+    enclosed in `[]`, `{}` or `<>`; query names are not tested. A step's route
+    that fails the test is Stopped; the manifest's is not tried instead. The
+    address is the base address followed by the route.
   - With more than one entry in `applications`, the step names one of them.
   - A state that is not the screen's initial one has instructions, and
     instructions always come with a visible sign.
@@ -531,7 +534,7 @@ parses and the browser suite covers.
 
 | Input | Cases |
 | --- | --- |
-| Route | `/`; `/sign-in`; `/a?x=:id` and `/#/login` (open as written); `//host/x`; `sign-in`; empty; `/u/:id`; `/u/[id]`; `/u/{id}/edit`; `/u/$id`; `/a:b` (opens); two variable segments |
+| Route | `/`; `/sign-in`; `/#/login` and `/a?filter[x]=1` (open as written); `/a?x=:id`; `/a?x={id}`; `/#/u/:id`; `//host/x`; `sign-in`; empty; `/u/:id`; `/u/[id]`; `/u/{id}/edit`; `/u/$id`; `/a:b` (opens); two variable segments |
 | Base address | With and without a final `/`; with a path; with a query (exit 2) |
 | Font family | `"Segoe UI", sans-serif`; `'segoe ui'`; `Segoe UI`; a quoted name with a comma; an empty list |
 | Token | `#ffffff`; `#FFF`; `1rem`; `clamp(1rem, 2vw, 3rem)`; `8px 16px`; `50%`; `0`; `var(--x)`; `0 1px 2px #000` (matches nothing); a `$description` key (not a token) |
