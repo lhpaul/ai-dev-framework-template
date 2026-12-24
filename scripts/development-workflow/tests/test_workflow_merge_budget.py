@@ -307,10 +307,9 @@ class Admission(unittest.TestCase):
 
     # A mutation child that leaves one exited member in its group. The member's
     # parent sits outside the group and reaps it only after the executor has
-    # already collected the child, so the group outlives child.wait().
+    # probed the group once, so the group always outlives child.wait().
     LATE_REAP = """
 import os, sys, time
-leader = os.getpid()
 if os.fork() == 0:
     member = os.fork()
     if member == 0:
@@ -319,13 +318,8 @@ if os.fork() == 0:
     open(sys.argv[1] + '.tmp', 'w').write(str(os.getpid()))
     os.rename(sys.argv[1] + '.tmp', sys.argv[1])
     deadline = time.monotonic() + 30
-    while time.monotonic() < deadline:
-        try:
-            os.kill(leader, 0)
-        except ProcessLookupError:
-            break
+    while not os.path.exists(sys.argv[1] + '.probed') and time.monotonic() < deadline:
         time.sleep(0.01)
-    time.sleep(0.3)
     os.waitpid(member, 0)
     os._exit(0)
 deadline = time.monotonic() + 30
@@ -344,8 +338,8 @@ if member == 0:
 open(sys.argv[1], 'w').write(str(member))
 """
 
-    def _descendant_case(self, source):
-        """Run one real merge child through run-step.
+    def _descendant_case(self, source, on_probe=lambda: None):
+        """Run one real merge child through run-step; on_probe runs after the first group probe.
 
         Return (exit code, state, group, whether the group outlived the child).
         """
@@ -373,7 +367,11 @@ open(sys.argv[1], 'w').write(str(member))
 
         def probe(group):
             probes.append(real_alive(group))
-            return probes[-1]
+            answer = probes[-1]
+            if len(probes) == 1:
+                on_probe()
+                Path(str(ready)+'.probed').touch()
+            return answer
         with patch.object(sys,'argv',['workflow-merge-budget.py','run-step','--session',self.args.session,
                 '--repo','org/repo','--pr','12','--phase','merge_api','--step','merge_api','--',
                 sys.executable,'-c',source,str(ready)]), \
@@ -394,6 +392,18 @@ open(sys.argv[1], 'w').write(str(member))
         self.assertEqual(state['prs'][0]['steps']['merge_api']['status'],'completed')
         with self.assertRaises(ProcessLookupError):
             os.killpg(group,0)
+
+    def test_cancellation_while_waiting_for_the_group_keeps_the_verified_effect(self):
+        import signal
+        # On macOS, signalling a group that holds only exited members raises PermissionError.
+        code, state, _, outlived = self._descendant_case(self.LATE_REAP,
+            lambda: os.kill(os.getpid(),signal.SIGTERM))
+        self.assertTrue(outlived)
+        self.assertEqual(code,2)
+        self.assertEqual(state['outcome'],'Interrupted')
+        self.assertEqual(state['cancellation']['signal'],signal.SIGTERM)
+        self.assertEqual(state['prs'][0]['steps']['merge_api']['status'],'completed')
+        self.assertIsNone(state['active'])
 
     def test_running_descendant_still_interrupts_mutation(self):
         with patch.object(budget,'GROUP_TEARDOWN_SECONDS',0.3,create=True):

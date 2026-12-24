@@ -2611,7 +2611,8 @@ def main():
                         if child is not None:
                             try:
                                 os.killpg(child.pid, signum)
-                            except ProcessLookupError:
+                            except (ProcessLookupError, PermissionError):
+                                # Gone, or on macOS only exited members left to reap.
                                 pass
                     finally:
                         signal.pthread_sigmask(signal.SIG_SETMASK, previous_mask)
