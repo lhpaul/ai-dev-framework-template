@@ -27,6 +27,8 @@ from urllib.parse import quote
 
 SCRIPT = Path(__file__).resolve().parent
 SCHEMA = 1
+# Longest wait for a finished mutation's exited descendants to be reaped.
+GROUP_TEARDOWN_SECONDS = 10
 TERMINAL = {"Deferred", "Waiting", "Interrupted", "Completed"}
 PHASES = {"audit", "local_merge", "base_push", "merge_api", "merge_verify",
           "remote_delete", "local_cleanup", "issue_close", "tracker", "cleanup",
@@ -1223,6 +1225,21 @@ def group_alive(group):
         return False
     except PermissionError:
         return True
+
+
+def group_ended(group):
+    """Wait a bounded time for a process group to disappear; False if it is still there.
+
+    An exited member keeps its group addressable until it is reaped: killpg then
+    raises PermissionError on macOS and succeeds on Linux, exactly as for a
+    running member. Only the kernel reporting no such group proves the end.
+    """
+    deadline = time.monotonic() + GROUP_TEARDOWN_SECONDS
+    while group_alive(group):
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.02)
+    return True
 
 
 def executor_alive(active):
@@ -2594,7 +2611,8 @@ def main():
                         if child is not None:
                             try:
                                 os.killpg(child.pid, signum)
-                            except ProcessLookupError:
+                            except (ProcessLookupError, PermissionError):
+                                # Gone, or on macOS only exited members left to reap.
                                 pass
                     finally:
                         signal.pthread_sigmask(signal.SIG_SETMASK, previous_mask)
@@ -2663,7 +2681,7 @@ def main():
                 except FileNotFoundError:
                     retained = snapshot(args.session)
                     os.chdir(proof_root(retained, retained["ownerCommonDir"], retained["ownerRoot"]))
-                if group_alive(child.pid):
+                if not group_ended(child.pid):
                     with journal(args.session) as state:
                         state["outcome"], state["reason"] = "Interrupted", "mutating descendant still active; live verification must wait"
                         target_for(state, args)["steps"][step_key(args)]["status"] = "uncertain"
