@@ -47,10 +47,11 @@ def reconcile(pages):
             if data.get("history_status", "available") != "available":
                 unavailable = True
             # A rotated snapshot (#2156) leaves its oldest entries in earlier
-            # comments and declares how many the whole ledger has.
+            # comments and declares how many the whole ledger has. A lower total
+            # than its own entries is a copy from an older writer, not a loss.
             if "history_entry_total" in data:
                 total = data["history_entry_total"]
-                if type(total) is not int or total < len(data["entries"]):
+                if type(total) is not int or total < 1:
                     unavailable = True
                 else:
                     declared_total = max(declared_total, total)

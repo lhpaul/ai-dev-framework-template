@@ -145,6 +145,9 @@ reviewer_loop_history_append_to_summary "$(cat "$2/prose")" "$(cat "$2/existing"
                 data = payload(HISTORY.reconcile([[comment(1, [entry], history_entry_total=total)]]))
                 self.assertEqual(data.get("history_status", "available"), status)
                 self.assertEqual(data["entries"], [entry])
+        stale = [dict(entry, iteration=n) for n in (1, 2, 3)]
+        data = payload(HISTORY.reconcile([[comment(1, stale, history_entry_total=2)]]))
+        self.assertEqual((data.get("history_status", "available"), data["entries"]), ("available", stale))
 
     def test_unavailable_or_malformed_anywhere_never_resets_counters(self):
         valid = comment(2, [{"head_sha": "a", "result": "needs_fixes"}])
