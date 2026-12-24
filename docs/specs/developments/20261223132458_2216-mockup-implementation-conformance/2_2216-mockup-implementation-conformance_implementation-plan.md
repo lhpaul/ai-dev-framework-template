@@ -175,7 +175,10 @@ Each decision is stated here once; other sections refer to it by label.
     origin and inside shadow roots (V6). A property counts as set by the
     product when a declaration that is not the browser's own applies to it:
     a rule, an inline style or a presentation attribute. The last one in the
-    browser's order decides, `!important` first. `inherit`, `unset` on an
+    browser's order decides, `!important` first. A shorthand sets all its
+    longhands; written with `var()`, the browser lists them with no value, so
+    the reader takes the property as set and its value from the computed style.
+    `inherit`, `unset` on an
     inherited property and `revert` mean the product sets none there, and
     `currentcolor` is judged where the text colour is set.
   - **The value.** Read from the element's computed style map, which keeps
@@ -222,7 +225,8 @@ Each decision is stated here once; other sections refer to it by label.
     It is compared like a text, because a style that shows capitals changes
     that name (V6).
   - A marked control with no name, or a marked element that shows no text, is
-    an observation (BR11).
+    an observation (BR11). A case whose mockup shows no mark reports "No key
+    texts or controls marked" (BR12).
   - Marks are read in the mockup's product frame, in the state and viewport of
     the case. Texts and controls are searched in the whole implementation
     page, parts left out included (BR8).
