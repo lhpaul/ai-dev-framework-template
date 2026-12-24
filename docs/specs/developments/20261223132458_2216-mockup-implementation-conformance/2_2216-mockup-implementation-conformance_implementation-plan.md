@@ -1,0 +1,602 @@
+# Mockup framework: compare the implementation with the declared mockup states — Implementation Plan
+
+**Spec**: [1_2216-mockup-implementation-conformance_specs.md](1_2216-mockup-implementation-conformance_specs.md)
+**Smoke test runbook**: [2216-mockup-implementation-conformance.smoke-test.md](../../../testing/workflow/2216-mockup-implementation-conformance.smoke-test.md)
+
+`BR`, `AC`, `D` and "result row" labels are the spec's. `P` labels are this
+plan's and `V` labels are its Verification Log.
+
+---
+
+## Summary
+
+**Approach**: Add one helper in two parts. A Python part decides: it checks
+the opt-in, resolves each route, builds one case per declaration and viewport,
+and later applies the conformance result table. A browser part only reads: on
+the two pages the actor already opened, it takes the pair of captures and
+lists the values the product sets and the marked texts and controls. The
+stages of #2213 call the helper and translate its results; the UX/design gate
+reads what the design review recorded. The rules are written once, in the
+framework contract, and the stages link to them.
+
+**Estimated complexity**: L
+
+**Rationale**: a new helper with a decision table and a browser reader, two
+test suites with a fixture application, and rule changes on every surface in
+P1.
+
+**Dependencies**: #2206, #2207, #2209 and #2213, all released (V1). No open
+item has to land first; P12 covers the shared surfaces.
+
+**Template-Fit Check (Protocol 02 Step 0)**: passed, as the spec says. The
+helper reads pages in a browser, names no product stack, and does nothing
+without the design block. The placement of D12 is confirmed: V3 shows that the
+scripts folder is synced and the scaffold is not.
+
+**Repository mode**: `mode` is absent, so `single_repo`; this repository owns
+the plan. It is not opted in (V2), so this plan has no Design Mapping section.
+
+---
+
+## Plan decisions
+
+Each decision is stated here once; other sections refer to it by label.
+
+- **P1 — Files.**
+
+  | Path | Change |
+  | --- | --- |
+  | `scripts/development-workflow/mockup-conformance.sh` | New: Bash entry point (P2) |
+  | `scripts/development-workflow/mockup-conformance.py` | New: cases, results and report (P3, P4, P7, P8) |
+  | `scripts/development-workflow/mockup-conformance-read.mjs` | New: browser reader (P5, P6) |
+  | `scripts/development-workflow/README.md` | New entry for the helper |
+  | `scripts/development-workflow/tests/test-mockup-conformance.sh` | New suite: cases, results and report, without a browser |
+  | `scripts/development-workflow/tests/test-mockup-conformance-browser.sh` | New suite: the reader and the whole flow in headless Chrome |
+  | `scripts/development-workflow/tests/fixtures/mockup-conformance/` | New: the fixture application and the test's browser driver |
+  | `scripts/development-workflow/tests/test-design-review-declared-states-parity.sh`, `scripts/development-workflow/tests/test-design-review-gate-parity.sh` | New rules and rows (P11) |
+  | `template/design-scaffold/design/mockups/example-app/index.html` | Marks on the example's key texts and controls (P6) |
+  | `docs/workflow/development-workflow/mockup-framework.md` | New section `## Implementation conformance`: the mark, the request, the result table and the values compared; "Status and ownership", "Smoke and design review" and "UX/design gate" name it |
+  | `docs/workflow/development-workflow/protocols/02-generate-implementation-plan-protocol.md` | "Declared-state steps" says what each step must state (P9) |
+  | `docs/workflow/development-workflow/templates/smoke-test-runbook-template.md` | The declared-state step gains the lines of P9 |
+  | `docs/workflow/development-workflow/protocols/04-smoke-test-protocol.md` | §3b runs the check and maps its results (P10) |
+  | `docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md` | "Declared states" runs the check and orders the verdicts (P10); the runner passes `ITEM_RUNBOOK`; the dispatch paragraph passes recorded results to a read-only reviewer (P11) |
+  | `REVIEW.md` | UX/design gate: how a recorded result is read (P11) |
+  | `.claude/agents/design-reviewer.md`, `.cursor/agents/design-reviewer.md`, `.codex/skills/workflow-design-reviewer/SKILL.md` | The check, the verdict order and the comment (P10) |
+  | `.claude/agents/smoke-tester.md`, `.cursor/agents/smoke-tester.md`, `.cursor/commands/smoke-tester.md` | The check and its step results (P10) |
+  | `changelog.d/2216.added.mockup-implementation-conformance.md` | Release-note fragment |
+
+  `.agents/skills/workflow-design-reviewer` is a symbolic link to the Codex
+  copy and needs no edit. Not changed: the manifest contract, the viewer,
+  `mockup-manifest-verify`, `design-reference-check`, Protocol 03,
+  the developer and tech-lead surfaces (they point to Protocols 02 and 03 and
+  add no rule of their own here), `sync-manifest.yaml`, `.github/` and
+  `.ai-dev-workflow.yaml`.
+
+- **P2 — Two parts, one direction.** Three steps, in this order:
+
+  1. `mockup-conformance.sh prepare --request <file> --repo-root <dir> --out <dir>`
+     writes one case file per declaration and viewport. A case that can
+     already be decided carries its result.
+  2. For every other case, the actor opens the pages, brings the
+     implementation to the state and calls the reader, which writes one
+     reading file. The actor records what only a person or agent can see (P4).
+  3. `mockup-conformance.sh report --out <dir>` applies the result table and
+     prints the results.
+
+  Python holds every decision, because the opt-in check and the manifest
+  reader are already there and can be tested without a browser. The reader
+  decides nothing. `prepare` calls `workflow_design_opt_in` and
+  `mockup-manifest-verify.sh resolve`, then reads the manifest and the token
+  file with the functions of `mockup-manifest-verify.py` loaded by path (V4),
+  so the repository keeps one manifest parser.
+
+  Output is escaped `KEY=value` lines like the sibling helpers, plus the
+  Markdown of P8. Exit 0: the check does not run, or every result is Conforms
+  or Not applicable. Exit 1: at least one Finding, Skipped or Stopped. For
+  `prepare`, exit 1 means only that the whole run is Stopped. Exit 2: a caller
+  or environment error, with nothing on standard output; a stage reads it as
+  result row 11, never as a pass.
+
+- **P3 — The request.** A JSON file the actor writes from the declared set, the
+  runbook and the run. `prepare` validates it strictly: an unknown key, a
+  missing key or a wrong type is exit 2, so nothing is assumed.
+
+  | Field | Content |
+  | --- | --- |
+  | `implementation_commit` | The commit the application serves |
+  | `provider`, `provider_available` | The configured provider and whether it works in this run |
+  | `applications` | One entry per application: name, and base address or `null` with the reason it is not running |
+  | `declarations` | One entry per declaration: mockup, screen id, state id or `null`, and the runbook step's lines (P9): route, application, instructions, visible sign, test user named or not, parts left out, not a web application |
+
+  Each part left out has a selector, a reason and `declared_change`, the
+  actor's answer to "does the declaration say this part changes?". The field
+  is required, so the question cannot be skipped. `prepare` takes the design
+  commit from Git at `--repo-root` and refuses a design root or runbook with
+  uncommitted changes (BR3).
+
+  The two repositories of BR5 meet only here: `--repo-root` is the artifact
+  repository and the base addresses are the running applications. The check
+  never looks for application source.
+
+- **P4 — Who decides each result row.** `report` evaluates the spec's rows in
+  order over the case, the reading and the actor's outcome.
+
+  | Row | Decided from | Proof |
+  | --- | --- | --- |
+  | 1, 3 | `prepare`: not opted in, or an empty `declarations` list; it prints `CONFORMANCE_RUN=not_run` and writes no case | AC20 |
+  | 2 | `prepare`: invalid block, or a declaration that does not resolve; the whole run is Stopped. The stage's own reference check stays before it | AC10 |
+  | 4 | `prepare`: the manifest's `$kind`, the step's line, or a working provider other than `playwright_cli` | AC13 |
+  | 5 | `prepare`: `provider` is `none` or empty, or `provider_available` is false | AC11 |
+  | 6 | `prepare`: the rules below; `report`: a sign-in page when the step names no user | AC8 |
+  | 7 | The reader: the host page's attributes (Protocol 04 §3b, "Reached") | AC10 |
+  | 8 | `applications` with no address, or outcome `missing_prerequisite` or a sign-in page without a session | AC11 |
+  | 9 | Outcome `route_not_found` | AC10 |
+  | 10 | Outcome `application_error`, `sign_not_shown`, or a sign-in page with a session | AC12 |
+  | 11 | A reading that is missing, incomplete or failed, sizes that differ, or an unknown outcome | AC14 |
+  | 12, 13 | The comparison of P7 | AC2, AC3, AC6 |
+
+  The actor's outcome for the implementation side is one of `reached`,
+  `sign_in_page`, `missing_prerequisite`, `route_not_found`,
+  `application_error` and `sign_not_shown`, with a one-line detail. A case with
+  no outcome is row 11, so a forgotten case can never be Conforms. When the
+  application is not running the mockup side is still opened, because row 7
+  comes before row 8.
+
+  Rules of row 6, in `prepare`:
+
+  - The route is the step's, else the manifest's. It opens as written when it
+    starts with one `/`, not two, and no path segment starts with `:` or `$`
+    or contains `[`, `]`, `{`, `}`, `<`, `>` or `*`. Query and fragment are not
+    tested. A step's route that fails the test is Stopped; the manifest's is
+    not tried instead. The address is the base address followed by the route.
+  - With more than one entry in `applications`, the step names one of them.
+  - A state that is not the screen's initial one has instructions, and
+    instructions always come with a visible sign.
+  - No part left out has `declared_change: true`.
+
+- **P5 — The browser reader.** `readCase(casePath, { mockup, implementation })`
+  takes two objects with one method, `send(method, params)`, of the browser's
+  developer-tools protocol. In Playwright that is
+  `await context.newCDPSession(page)` (V7). It is part of the configured
+  provider's Chromium, so no browser tool is added (D7). It supports
+  `playwright_cli` only; every other provider is result row 4.
+
+  - **It changes nothing on either page.** It adds no element, style or
+    attribute (V6).
+  - **What the product sets.** `CSS.getMatchedStylesForNode` returns every
+    declaration with its origin, also for linked style sheets of another
+    origin and inside shadow roots (V6). A property counts as set by the
+    product when a declaration that is not the browser's own applies to it:
+    a rule, an inline style or a presentation attribute. The last one in the
+    browser's order decides, `!important` first. `inherit`, `unset` on an
+    inherited property and `revert` mean the product sets none there, and
+    `currentcolor` is judged where the text colour is set.
+  - **The value.** Read from the element's computed style map, which keeps
+    `auto` and percentages apart from lengths (V6), so margins, padding and
+    gaps with either are left out (BR8). Zero, `none`, `normal` and full
+    transparency are left out, and so is the colour of a border with no width.
+  - **Meaning, not notation (BR9).** Colours, from the pages and the tokens,
+    go through the browser's own colour parser to four sRGB numbers (V7).
+    Token lengths are parsed by the browser's numeric parser and resolved at
+    the implementation's viewport and root font size; `em` uses the element's
+    font size. Nothing is attached to the page for either.
+  - **Visible elements.** An element counts when the browser renders it with
+    an area, it is not hidden or fully transparent, and it is not clipped to a
+    pixel. An inherited property set on an element without a box of its own
+    counts when a visible descendant uses it. Elements include `html` and
+    `body`. Generated content (`::before`, `::after`) and placeholders are not
+    elements and are not read; the contract says so.
+  - **Frames.** A frame of the same origin is read as part of the page. Any
+    other is another site's content (BR8) and is listed as left out.
+  - **Captures (BR2).** The implementation's window at the case's size, and
+    the mockup's product frame alone, cut from a host window large enough to
+    show it whole (V6). Both images must have the same pixel size, otherwise
+    row 11. With no declared viewport, the mockup is read first and its
+    product frame's size is the implementation's size.
+  - **Settling.** It waits for fonts and for finite transitions to end, at
+    most 5 seconds, and stops the case at 60 seconds. Either limit is row 11.
+  - **Privacy.** It never reads the value typed in a field. Quoted text is cut
+    to 80 characters. Reported addresses drop user information and query.
+
+- **P6 — The mark.** The attribute is `data-mockup-key`, with no value; the
+  name is free (V5).
+
+  - On a button, link or form field it marks a **control**; on any other
+    element it marks a **text**. The type comes from the element or its
+    `role`: button (`button`, button-like `input`, `summary`), link (`a` with
+    `href`), form field (`input`, `select`, `textarea` and the matching
+    roles).
+  - A text is present when the whole visible text of one element or of one
+    text node equals it, after joining spaces and ignoring case. Equality and
+    not containment, so "Continue" changed to "Continue now" is found (AC6).
+  - A control's name is the one the browser computes for assistive technology.
+    It is compared like a text, because a style that shows capitals changes
+    that name (V6).
+  - A marked control with no name, or a marked element that shows no text, is
+    an observation (BR11).
+  - Marks are read in the mockup's product frame, in the state and viewport of
+    the case. Texts and controls are searched in the whole implementation
+    page, parts left out included (BR8).
+
+  In the example mockup the marks go on the "Home" heading and its link, and
+  on the "Sign in" heading, the email field and its label, the error message
+  and the "Continue" button of the sign-in screen. The helper link that fills
+  in example data is not marked.
+
+- **P7 — Judging values.** `report` applies BR9's table per property group:
+  text colour, background, border colour, font family, font size, padding,
+  margin, gap, radius. Row 1 uses the string tokens of the token file; a token
+  that is a list of lengths counts for each of them, and a token written with
+  `var()` takes the value the mockup's mirrored property computes to. Tokens
+  that are none of a colour, a length or a font family match nothing. Row 2
+  uses the values the mockup's own product styles set for the same group in the
+  same case. Colours are equal within half of an 8-bit step and lengths within
+  0.01 px, which only absorbs rounding.
+
+  A finding names the element, the property and the value. Equal findings on
+  several elements are one line with the first five elements and a count; the
+  result file keeps all of them.
+
+- **P8 — The report.** `report` prints, per case, the result with its label,
+  reason, action, findings, observations, parts left out and both captures;
+  a total per result; and `IMPLEMENTATION_COMMIT`, `DESIGN_COMMIT` and
+  `APPLICATION`. It also prints the finished Markdown between `REPORT_BEGIN`
+  and `REPORT_END`, so every runner shows the same text. The design review
+  comment carries one line for the whole run, after its header:
+
+  ```markdown
+  **Conformance**: implementation `<sha>`, design tree `<sha>`, application `<address>`
+  ```
+
+- **P9 — The runbook step.** After the address table, the template's
+  declared-state step gets these lines, and Protocol 02 says when each is
+  needed:
+
+  | Line | Needed |
+  | --- | --- |
+  | `Route` | When the manifest's route does not open as written |
+  | `Application` | When the item touches more than one |
+  | `How to reach it` | For any state but the one the route opens on |
+  | `Visible sign` | Whenever `How to reach it` is given |
+  | `Leave out` | Optional: a CSS selector and the reason, never a part the declaration says changes |
+  | `Not a web application` | When the implementation is not one |
+
+  A test user or a secret is named, never given.
+
+- **P10 — The two stages.**
+
+  *Design review.* Step 4a opens the pages as today and calls the reader
+  instead of its own capture. Protocol 91's decision table keeps its eight
+  rows and gains, in the same order: row 5, any Stopped is Blocked; row 6, any
+  Skipped is Skipped when nothing in row 7 applies; row 7, any Finding is
+  Needs Revision; row 8 needs every result to be Conforms or Not applicable.
+  For a case the check covers, "cannot be brought to the declared state" in
+  row 7 is read as result row 10 only. The "Declared states" table gains a
+  `Conformance` column, followed by the report's findings, observations and
+  parts left out. The session of result row 8 is the one #2345 introduced
+  (V8). `ITEM_RUNBOOK` is the runbook the plan links, or `none`; with no step
+  for a declaration, the request carries empty lines and row 6 decides.
+
+  The review runs the three helper files from the pull request's base branch,
+  exported to its private directory, as Step 3a does with a sign-in script,
+  because they share a process with the signed-in session. Documents, manifest
+  and tokens are still read at the commit of #2213 BR2. When the base branch
+  has no helper yet, the result is row 11.
+
+  *Smoke test.* §3b runs the check after the implementation is in the declared
+  state and before the by-eye comparison. Its table maps the results as the
+  spec's consumer table does. For result row 8 the step's result cell holds a
+  dash and names what is missing; the run ticks no verdict and is reported as
+  stopped at its prerequisites, unless another step is FAIL or BLOCKED. The
+  smoke tester installs the browser packages in a private directory as the
+  design reviewer's Step 2 does.
+
+  Both surfaces say today that no comparison script is used. That sentence
+  becomes: no pixel threshold or image difference is used, and the conformance
+  check never decides how the screen looks.
+
+- **P11 — The UX/design gate.** `REVIEW.md` gains one rule in "Gate rules",
+  one phrase in code review rows 5 and 7, and two severity rows (a recorded
+  Finding is blocking; a recorded Stopped is Blocked). The reviewer reads the
+  latest `## Design Review Summary` comment that has a `Conformance` line
+  naming the reviewed commit and the commit the gate reads the design tree at,
+  and whose verdict is not Skipped. No such comment, or a verdict a human
+  accepted, adds nothing: the rule states that this is an exception to "a
+  check that cannot run makes the gate Blocked". Plan review does not use it.
+  A session that dispatches a read-only reviewer passes that comment, or says
+  there is none, and any acceptance it received.
+
+- **P12 — Surfaces shared with open items.** #2345 merged after the spec was
+  written (V8), so its rules are the base here and P10 builds on them. #2330,
+  #2331 and #2332 are open with no pull request (V8). P11 adds a rule beside
+  the ones they change and takes the commit and repository from the gate's own
+  reading rules, so it follows whatever they decide. Whichever merges second
+  takes `develop` in and rechecks the gate section and its parity suite.
+
+---
+
+## Decision-gate matrix
+
+The spec's conformance result table and its two consumer tables are the
+matrix; this plan changes none of their outcomes or actions.
+
+| Element | Where |
+| --- | --- |
+| Inputs | P3 (request), P5 (reading), P4 (actor's outcome) |
+| Allowed outcomes | The spec's five results; no verdict is added |
+| Order and next actions | The spec's rows, with P4 saying who decides each |
+| Mirror surfaces | The contract holds the result table; Protocol 04, Protocol 91 and `REVIEW.md` hold their own consumer rows; the six agent, command and skill files hold short forms checked by the parity suite |
+| Examples | One finding line, in the contract and in Code Samples |
+
+**Matrix coherence**: overlapping rows, resolved by first match in one
+function; missing states, none, since row 13 takes the rest and an absent
+reading is row 11; precedence, P4 keeps the spec's order even when evidence for
+a later row arrives first; malformed input, exit 2 for the request and row 11
+for a reading; stale evidence, both commits are in the report and P11 compares
+them; terminal outcomes, every result but Conforms and Not applicable carries
+an action.
+
+---
+
+## Verification Log
+
+Commands ran on 2026-12-24 at `08bcb34d` (`origin/develop`) in the item
+worktree. V6 and V7 ran in a disposable folder outside the repository, with
+Chrome 159 and Playwright 1.66.1, on a copy of the scaffold and a small page.
+
+| # | Check | Command / query | Result |
+| --- | --- | --- | --- |
+| V1 | Dependencies and spec are on the base | `get_tracker_status_for_issue` for 2206, 2207, 2209 and 2213; `gh pr view 2361 --json state,baseRefName` | All four Released; spec PR merged to `develop` |
+| V2 | This repository is not opted in | `workflow_design_opt_in "$PWD"` | `DESIGN_OPT_IN=not_opted_in` |
+| V3 | What is synced | `grep -n -A3 'path: scripts/development-workflow/$' sync-manifest.yaml`; `grep -n 'template/design-scaffold' sync-manifest.yaml` | The scripts folder ships with glob `**/*`; scaffold files appear only as coverage exemptions |
+| V4 | One manifest parser to reuse | `grep -nE '^def (read_manifest\|verify\|read_tokens\|token_list)' scripts/development-workflow/mockup-manifest-verify.py`; read `cmd_inventory` and `cmd_resolve` | The four functions exist; neither subcommand prints a screen's `route` or the tokens |
+| V5 | Free names, and no existing reader | `git grep -n -E 'data-mockup-key\|mockup-conformance' -- . ':!docs/specs'`; `git grep -ln -E 'getMatchedStylesForNode\|newCDPSession\|remote-debugging' -- . ':!docs/specs'` | No match for either in the tracked tree |
+| V6 | The browser answers what P5 and P6 need | Developer-tools commands named in P5, over a pipe to headless Chrome | Rules carry `user-agent` or `regular`; a cross-origin style sheet and a closed shadow root are read; `auto`, `10%` and `calc(1% + 8px)` stay distinct from pixels; a frame of another site has no document and a same-origin one has; the product frame is found under `file://` and HTTP and its cut is exactly 1440 × 900; a button styled in capitals is named `CONTINUE`; 1,000 style reads took 0.2 s |
+| V7 | It works through Playwright, and colours compare | `context.newCDPSession(page)` on the scaffold's `sign-in` / `invalid`; `rgb(from <colour> r g b / alpha)` set on a canvas that is not in the page | Same answers; hex, `rgb()`, `oklch()` and `display-p3` give comparable numbers and `16px` is rejected. Waiting for `data-mockup-ready` must ask for an attached element: `<body>` has no height, so a wait for a visible one times out |
+| V8 | Items named by the spec | `gh issue view` for 2330, 2331, 2332 and 2345; `gh pr list --state open` | #2345 closed, its fragment is in `changelog.d/`; the other three open; no open pull request |
+| V9 | Consumers of the two decision tables | `git grep -ln -E 'Declared states \(opted-in repositories\)\|3b-declared-state-steps\|Declared-state steps \(opted-in repositories\)' -- .claude .cursor .codex .agents docs/workflow docs/best-practices docs/testing/README.md scripts REVIEW.md AGENTS.md` | Listed in "Consumers of the changed rules" |
+| V10 | Readers of the example mockup | `git grep -ln 'example-app' -- scripts docs/workflow` | The viewer suite and its fixtures, the adoption helper, its suites and fixture library, the setup protocol and the contract; none reads the markup of the elements P6 marks |
+
+### Consumers of the changed rules
+
+The units changed are Protocol 91's design review decision table and Protocol
+04's smoke step table. V9's enumeration, with the outcome at each:
+
+| Consumer | Path to the outcome | After the change |
+| --- | --- | --- |
+| `design-reviewer.md` (Claude Code, Cursor) | Step 0 opt-in, Step 4a, Step 6 | Not opted in: unchanged. With declarations: P10's order |
+| `workflow-design-reviewer/SKILL.md` | Opt-in, then the shared procedure | Same as above; still does nothing without the block |
+| Protocol 91, runner | Routing rows G1 to G7, then the verdict table and the readiness hold | Rows and hold unchanged; the verdict it parses has the same four values |
+| Smoke tester surfaces | Opt-in, §3b, run verdict | Not opted in: unchanged. With declarations: P10's results |
+| Protocol 02, `tech-lead.md` (both), `generate-implementation-plan.md`, `workflow-plan-writer/SKILL.md` | They write the runbook step | Protocol 02 asks for P9's lines; the others point to it and are unchanged |
+| `design-assets.md` | Links to both tables for declared states | Unchanged; the links still resolve |
+| `mockup-framework.md` | Links to both tables | Names the new section |
+| `test-design-review-declared-states-parity.sh` | Reads the surfaces | Gains the new rules |
+
+Inputs that change branch: a missing route or an incomplete step, today
+Needs Revision or FAIL through "cannot be brought to the declared state", goes
+to the Blocked and BLOCKED rows; a state not reached for lack of a session or
+data goes to the Skipped row and, in a smoke run, to its prerequisites.
+
+---
+
+## Factual claim evidence
+
+**Rule 6 — scoped obligations**:
+
+- "The base-branch copy of the helper" (P10) governs design review runs only,
+  and is discharged before the reader is loaded. A smoke run uses the helper of
+  the checkout under test.
+- "The mockup side is still opened" (P4) governs cases that `prepare` left
+  undecided and whose application has no address, and is discharged by the
+  actor before `report`.
+- "Rechecks the gate section" (P12) governs the later of two pull requests that
+  change `REVIEW.md`'s UX/design gate, and is discharged before its review
+  gate.
+
+---
+
+## Cross-Cutting Operational Assumption Check
+
+### Applicable
+
+| Assumption surface | Recorded value | Authoritative source | Verified at | Bounded cross-check scope | Result |
+| --- | --- | --- | --- | --- | --- |
+| Approved base | `develop` | The run's prelude output | 2026-12-24, `08bcb34d` | This item; no open pull request (V8) | `Verified` |
+| Provider the check supports | `playwright_cli` | `browser_automation.provider` in `.ai-dev-workflow.yaml` and Step 2 of the design reviewer | 2026-12-24, `08bcb34d` | This item | `Verified` |
+
+---
+
+## Layer-by-Layer Changes
+
+### Workflow scripts
+
+- [ ] `mockup-conformance.sh` and `mockup-conformance.py` (P2 to P4, P7, P8;
+  AC1 to AC14, AC20). Bash 3.2; Python 3.9 or later, standard library, run as
+  `python3 -I -B`.
+- [ ] `mockup-conformance-read.mjs` (P5, P6; AC1 to AC7, AC22). Node with no
+  package import.
+- [ ] `scripts/development-workflow/README.md`: subcommands, request fields,
+  keys, exit codes and suites.
+
+### Scaffold
+
+- [ ] Marks in the example mockup (P6; AC19).
+
+### Workflow documentation
+
+- [ ] `mockup-framework.md` (P1; AC19).
+- [ ] Protocol 02 and the runbook template (P9; AC18).
+- [ ] Protocol 04 and the three smoke tester surfaces (P10; AC16, AC21).
+- [ ] Protocol 91 and the three design review surfaces (P10; AC15, AC21).
+- [ ] `REVIEW.md` and Protocol 91's dispatch paragraph (P11; AC17).
+
+Shell snippets added to these documents declare the `bash` contract when they
+start Bash and `bash-zsh` otherwise, and pass
+`workflow-shell-snippet-lint.py --base-ref origin/develop`.
+
+---
+
+## Testing Strategy
+
+**Test types**: one suite without a browser, one in headless Chrome, two
+parity suites, existing suites as regression, documentation lint and the smoke
+runbook.
+
+- **`test-mockup-conformance.sh`** builds disposable repositories and feeds
+  written readings to `report`. It runs in every repository.
+- **`test-mockup-conformance-browser.sh`** serves the fixture application and
+  the scaffold's example on `127.0.0.1` and drives Chrome over its
+  developer-tools pipe with a small driver in the fixture folder, so it
+  installs nothing and still runs the real reader and both subcommands. It
+  finds Chrome and reports Not applicable, Failed or Skipped by the same rules
+  as `test-mockup-viewer.sh`; a missing Node is treated like a missing Chrome.
+  Each variant is a copy of the fixture page with one change. Cases share one
+  browser, and the suite targets one minute.
+- Both declare `# covers:` lines for the three helper files and what they read.
+  They name the scaffold by folder, because the sync coverage check reports a
+  scaffold file named by full path unless it is exempted.
+
+| Criteria | Where proved |
+| --- | --- |
+| AC1 to AC7 | Browser suite; runbook steps 2 and 3 |
+| AC8 | Suite without a browser; runbook step 4 |
+| AC9 | Browser suite: two repositories and two applications; runbook step 5 |
+| AC10, AC12 | Browser suite for a wrong mockup target, a missing route, an error page and an absent sign; the other suite for unknown ids; runbook step 4 |
+| AC11, AC13, AC14 | Suite without a browser; browser suite for a failed reading; runbook step 4 |
+| AC15, AC16, AC21 | Declared-states parity suite; runbook steps 6 and 7 |
+| AC17 | Gate parity suite; runbook step 8 |
+| AC18 | Runbook step 1; the parity suite checks the lines of P9 in both documents |
+| AC19 | Browser suite runs `mockup-manifest-verify.sh manifest` on the example; `test-mockup-viewer.sh`; runbook step 1 |
+| AC20 | Suite without a browser: no block, no Node, no browser; runbook step 9 |
+| AC22 | Implementation Order step 9; runbook step 9 |
+
+**Coverage intent**: one case per result row and per ordering that matters
+(evidence for two rows at once), one variant per BR7 property, one per BR8
+exclusion, one per BR9 row, and present, changed, moved and hidden marks. Each
+is a separate branch with its own result, and cases may be merged when one page
+exercises several. Gate B self-check: the suites protect a check whose silent
+failure would approve a wrong screen, so their size is proportionate; the
+parity rules extend existing suites and add no matcher.
+
+**Planted proofs**: for each new check the implementation pull request shows,
+with the input file and line, that it fails with the violation present and
+passes once it is removed. That covers every BR7 property, a removed control, a
+changed text, each new parity rule and each new gate row.
+
+### Parser-risk addendum
+
+The helper reads small structured texts. Each input is a unit case in
+`test-mockup-conformance.sh`, except colours and lengths, which the browser
+parses and the browser suite covers.
+
+| Input | Cases |
+| --- | --- |
+| Route | `/`; `/sign-in`; `/a?x=:id` and `/#/login` (open as written); `//host/x`; `sign-in`; empty; `/u/:id`; `/u/[id]`; `/u/{id}/edit`; `/u/$id`; `/a:b` (opens); two variable segments |
+| Base address | With and without a final `/`; with a path; with a query (exit 2) |
+| Font family | `"Segoe UI", sans-serif`; `'segoe ui'`; `Segoe UI`; a quoted name with a comma; an empty list |
+| Token | `#ffffff`; `#FFF`; `1rem`; `clamp(1rem, 2vw, 3rem)`; `8px 16px`; `50%`; `0`; `var(--x)`; `0 1px 2px #000` (matches nothing); a `$description` key (not a token) |
+| Colour | Hex, `rgb()`, `hsl()` and `oklch()` for one colour; the same colour with another alpha; `transparent`; `currentcolor` |
+| Text | Repeated spaces, a line break and a no-break space; other letter case; "Continue" against "Continue now"; a text split by an inline element; two equal texts, one hidden |
+| Request | Unknown key; missing key; `null` where text is needed; a declaration listed twice; not JSON; not UTF-8 |
+| Selector left out | Valid; matching nothing (observation); invalid (row 11); matching a marked control (still required) |
+
+No suppression directive exists; a part left out is a runbook line, not a
+directive in the page.
+
+### Concurrent-event-source addendum
+
+Not applicable: the reader sends one command at a time and awaits each answer,
+keeps no state between cases and registers no page listener.
+
+---
+
+## Seed Data
+
+| Entity | Values / Scenario | File |
+| --- | --- | --- |
+| Fixture application | A sign-in page that follows the example's tokens, reaches `invalid` when an empty form is sent, and shows the error message as its visible sign | `scripts/development-workflow/tests/fixtures/mockup-conformance/` |
+
+---
+
+## Documentation Updates
+
+- [ ] The documents in P1 are the deliverable.
+- [ ] `AGENTS.md`, `README.md`, `docs/project/` and `docs/best-practices/`:
+  none. No command, convention or project fact changes.
+
+---
+
+## Risks & Mitigations
+
+| Risk | Likelihood | Impact | Mitigation |
+| --- | --- | --- | --- |
+| Existing screens give many findings on the first run | High | Med | Accepted by the spec; the runbook leaves out parts the item does not change, and findings are grouped (P7) |
+| A wrong value is judged as not set by the product and is missed | Low | High | Origin comes from the browser, not from a guess; one browser case per exclusion of BR8 and one planted proof per property |
+| A browser release changes the developer-tools answers | Low | Med | An unknown origin, method or missing field is result row 11, never Conforms; the nightly run uses the current Chrome |
+| A pull request alters the check that judges it | Low | Med | Base-branch copy in the design review (P10) |
+| A report shows private text | Low | Med | P5's privacy rules; the reviewer reads the text before posting, as today |
+| Colours outside sRGB | Low | Low | The numbers are not clipped, so they stay distinct (V7) |
+
+**Reversal**: reverting the implementation pull request restores #2213's by-eye
+comparison. The mark left in a mockup has no effect on the viewer or the
+manifest verification.
+
+---
+
+## Code Samples
+
+Illustrative — adapt during implementation. A design review script in the
+private directory:
+
+```js
+// Illustrative
+const { readCase } = await import(`${tools}/mockup-conformance-read.mjs`);
+const mockup = await context.newCDPSession(mockupPage);
+const implementation = await context.newCDPSession(implementationPage);
+await readCase(casePath, { mockup, implementation });
+```
+
+Illustrative report lines (P8):
+
+```markdown
+**sign-in invalid, mobile (393 × 852)**: Finding
+- button "Continue", background #3366ff matches no token
+- text "Enter a valid email address." is marked in the mockup and not visible
+- Left out: `.chat-widget` (third-party component)
+```
+
+---
+
+## Implementation Order
+
+1. Create `feature/2216-mockup-implementation-conformance` from the updated
+   `develop`. Recheck P12: if an item it names has merged, read its change to
+   the shared surfaces first.
+2. Write the framework contract section, so the helper and the surfaces have
+   one text to follow.
+3. Mark the example mockup (P6). Run `test-mockup-viewer.sh` and
+   `mockup-manifest-verify.sh manifest` on it and confirm both still pass.
+4. Write `prepare` and `report` with `test-mockup-conformance.sh`.
+5. Write the fixture application, its driver and the reader, then
+   `test-mockup-conformance-browser.sh`.
+6. Update Protocol 02 and the runbook template, then Protocol 04 and Protocol
+   91, then the six agent, command and skill files. Keep the Claude Code and
+   Cursor bodies identical below the frontmatter.
+7. Update `REVIEW.md` and Protocol 91's dispatch paragraph.
+8. Extend both parity suites and record the planted proofs.
+9. Run both new suites, the suites `select-test-suites.sh` selects for the
+   changed files, both adoption suites and
+   `test-check-sync-manifest-coverage.sh`. Confirm that they pass, that a
+   change to `mockup-conformance-read.mjs` alone selects both new suites, and
+   that nothing P1 lists as not changed is in the diff.
+10. Add the scripts README entry and
+    `changelog.d/2216.added.mockup-implementation-conformance.md`:
+
+    ```markdown
+    - **Compare the implementation with the declared mockup states** (#2216): in a repository opted in to the HTML Mockup Framework, the design review and the smoke test now run a conformance check on each declared screen, state and viewport of a web application. It captures the mockup and the implementation as a pair, checks colours, fonts, spacing and corner radii against the design tokens, and checks that the texts and controls marked in the mockup are present. Results feed the existing verdicts and the UX/design gate; there is no pixel comparison and no new gate. Repositories without the `design` block see no change.
+    ```
+
+11. Run markdownlint, the heuristic lint, the shell-snippet lint and ShellCheck
+    on the changed files; confirm no finding.
+12. Run the smoke runbook and record each result in the pull request.
