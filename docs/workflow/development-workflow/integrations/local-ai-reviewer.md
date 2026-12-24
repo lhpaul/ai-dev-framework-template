@@ -680,10 +680,21 @@ The companion script emits:
   `PLATFORM_<n>_REVIEW_*` via `emit_prefixed_platform_output`)
 - `COMMENT_COUNT`
 - `BLOCKING_COUNT`
+- `BLOCKING_<n>_PATH`, `BLOCKING_<n>_LINE`, `BLOCKING_<n>_BODY` and
+  `BLOCKING_<n>_ORIGIN` for each blocking finding. The origin is `reviewer`, or
+  `framework` for the entry the script adds when verification evidence is missing
 - `SUGGESTION_COUNT`
 - `REASON` when the result is not plain clean
 - `QUOTA_RESET_AT` when `REASON=quota_exhausted` and the provider stderr includes
   a `try again at …` reset hint (`pr-review-loop.sh` forwards it on escalate)
+
+The Automated Reviewer Loop Summary publishes every blocking finding of the
+recorded verdict for the current head: identifier, location, text, and whether a
+human can defer it. The text is redacted and written so that it cannot act as
+markup, a mention or a marker. When all texts do not fit in one comment they are
+cut, and each cut says how much is missing. Identifiers and locations are never
+cut. See
+[Human deferral of a local-ai-reviewer finding](../protocols/93-automated-reviewer-loop-protocol.md#human-deferral-of-a-local-ai-reviewer-finding-2344).
 
 Use `scripts/development-workflow/local-ai-reviewer-findings.py` to normalize
 and compare local findings against ready-phase reviewer findings when measuring

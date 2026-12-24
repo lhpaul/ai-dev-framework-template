@@ -326,7 +326,11 @@ the PR title, body or commit messages close it (same closing-keyword reading
 `post-merge-cleanup.sh` uses, via `closing-keyword-lib.sh`), and
 `unavailable_required` when its state or the PR text cannot be read. The helper
 cannot know which follow-ups were filed, so enumerating all of them is the
-runner's obligation.
+runner's obligation. The one exception is a human deferral of a
+`local-ai-reviewer` finding (#2344): with `--require-review-summary true` the
+helper reads the applied deferrals from the reviewer-loop ledger and adds a
+`deferred` row for each follow-up by itself, also for `owner/repo#N` and issue
+URLs. Declaring one of them `fixed` is a `discrepancy`.
 The helper's `followup.#<N>` / `followup.<TEAM>-<N>` rows (each issue with its
 disposition, and deferred GitHub issues confirmed still open) are part of the pasted
 `## Ground-Truth Completion Verification` section and therefore part of the PR
@@ -2894,7 +2898,9 @@ The helper script evaluates configured platforms sequentially. For each platform
 
 > **CodeRabbit silence patterns**: CodeRabbit occasionally does not respond after a push — either because reviews are auto-paused after many commits ("Reviews paused" comment) or because it silently fails to auto-trigger. `pr-review-loop.sh` handles both cases automatically by posting `@coderabbitai review`. If the loop appears stalled with no CodeRabbit activity, see the [CodeRabbit silence patterns section in Protocol 93](93-automated-reviewer-loop-protocol.md#coderabbit-silence-patterns) for diagnostic steps and escalation criteria before intervening manually.
 
-Initialize `cycle = 0` once per orchestration run for the PR. Increment `cycle` each time a fixer agent is dispatched. Do not reset `cycle` after a fixer push; escalate when the run reaches `max_cycles`.
+Initialize `cycle = 0` once per orchestration run for the PR. Increment `cycle` each time a fixer agent is dispatched. Do not reset `cycle` after a fixer push; escalate when the run reaches `max_cycles`. A run that only replays a recorded `local-ai-reviewer` verdict (`DEFERRAL_REUSE=1`) spends no cycle and keeps `needs_fixes` at a cap.
+
+**Deferrable findings (#2344).** The loop summary says which blocking `local-ai-reviewer` findings a human can defer. Fix them, or report the identifier and wait for the human's decision. An agent never posts, edits or deletes a `reviewer-finding-deferral:v1` comment. See [Protocol 93](93-automated-reviewer-loop-protocol.md#human-deferral-of-a-local-ai-reviewer-finding-2344).
 
 **`pr-review-loop.sh` now enforces this per-run cap itself (issue #1502), independent of whether the orchestrator's own `cycle` variable is tracked correctly — but only when the script can tell which invocations belong to the same run.** Before the first `pr-review-loop.sh` invocation for this PR in this orchestration run, generate a stable run identifier (any sufficiently unique string, e.g. `"run-$(date +%s)-$$"`) and `export PR_REVIEW_LOOP_RUN_ID=<that value>` for the remainder of this run. Reuse the exact same value across every re-invocation of `pr-review-loop.sh` for this PR within this run — including inline-fix retries (Step 7's fast lane) and subagent-dispatched fixer retries. Generate a **new** value only when a genuinely new orchestration run begins (a fresh session resuming this PR after a prior escalation, after human intervention, or after any gap in continuous execution). If `PR_REVIEW_LOOP_RUN_ID` is left unset, every invocation is treated by the script as its own isolated run and the per-run cap (`CYCLE_COUNT`/`MAX_CYCLES`) will not accumulate across cycles — the separate lifetime ceiling (`TOTAL_CYCLE_COUNT`/`MAX_TOTAL_CYCLES`, see `93-automated-reviewer-loop-protocol.md`) still enforces in that case, but the per-run cap's intended fast, specific signal is lost.
 
