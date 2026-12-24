@@ -30,7 +30,7 @@ def reconcile(pages):
         return {"id": "", "body": ""}
     latest = summaries[-1]
     entries, multiplicities, sources = [], collections.Counter(), []
-    unavailable, bindings = False, {}
+    unavailable, bindings, declared_total = False, {}, 0
     payload = None
     for comment in summaries:
         body = comment["body"]
@@ -46,6 +46,14 @@ def reconcile(pages):
                 raise ValueError("invalid history")
             if data.get("history_status", "available") != "available":
                 unavailable = True
+            # A rotated snapshot (#2156) leaves its oldest entries in earlier
+            # comments and declares how many the whole ledger has.
+            if "history_entry_total" in data:
+                total = data["history_entry_total"]
+                if type(total) is not int or total < len(data["entries"]):
+                    unavailable = True
+                else:
+                    declared_total = max(declared_total, total)
             # Exact objects are immutable. Keep the maximum multiplicity from
             # any snapshot, so copied prefixes do not multiply entries and
             # repeated identical objects within an original block survive.
@@ -77,7 +85,10 @@ def reconcile(pages):
             unavailable = True
     if payload is None and not sources:
         return {"id": latest.get("id", ""), "body": latest["body"]}
+    if len(entries) < declared_total:
+        unavailable = True  # An earlier comment that held entries is gone.
     payload = dict(payload or {"schema": SCHEMA})
+    payload.pop("history_entry_total", None)
     payload.update(entries=entries, reconciled_comment_ids=sources)
     if unavailable:
         payload.update(history_status="unavailable",

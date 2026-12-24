@@ -14430,26 +14430,77 @@ reviewer_loop_history_payload_from_existing() {
   fi
 }
 
+# reviewer_loop_history_render_section <payload> [<prose_bytes>]
+#
+# GitHub rejects a comment body over 262144 bytes, so the cumulative ledger
+# rotates before that (#2156): when prose plus history would pass
+# REVIEWER_LOOP_HISTORY_ROTATE_BYTES, the oldest entries stay only in the
+# earlier summary comments, which reviewer-loop-history.py reconciles. Entries
+# about the newest entry's head are never left out, because some readers look
+# only at the newest comment for the current head's verdict.
+# history_entry_total records the full count, so reconciliation can tell when
+# an earlier comment is missing. If the split fails, the whole history is
+# rendered and the publisher decides.
 reviewer_loop_history_render_section() {
   local payload="$1"
+  local prose_bytes="${2:-0}"
   local status
   local reason
   local count
+  local total
+  local rotated
+  local shown=""
 
   status="$(printf '%s\n' "$payload" | jq -r '.history_status // "available"')"
   reason="$(printf '%s\n' "$payload" | jq -r '.history_unavailable_reason // ""')"
+  total="$(printf '%s\n' "$payload" | jq '(.entries // []) | length')"
+
+  if [ "$status" = "available" ]; then
+    # 400 bytes cover the markup printed around the JSON below.
+    if rotated="$(printf '%s\n' "$payload" | jq -ce \
+        --argjson limit "${REVIEWER_LOOP_HISTORY_ROTATE_BYTES:-200000}" \
+        --argjson prose "$prose_bytes" '
+      def bytes: tojson | utf8bytelength;
+      del(.history_entry_total)
+      | (.entries // []) as $entries
+      | ($entries | length) as $n
+      | if $n < 2 or bytes + $prose + 400 <= $limit then .
+        else
+          ([$entries[-1] | .head_sha, .classification_head
+            | select(type == "string" and . != "")]) as $heads
+          | ([range(0; $n) | select($entries[.]
+                | [.head_sha?, .classification_head?, (.reviewed_heads? // [] | .[]?.reviewed_head?)]
+                | any(.[]; . as $head | $heads | index($head) != null))]
+              | first // ($n - 1)) as $current
+          | ((.entries = [] | .history_entry_total = $n | bytes) + $prose + 400) as $base
+          | (reduce range($n - 1; -1; -1) as $i ({start: $n, size: $base, full: false};
+              ($entries[$i] | bytes + 1) as $size
+              | if (.full | not) and ($i >= $current or .size + $size <= $limit)
+                then .start = $i | .size += $size
+                else .full = true end)).start as $start
+          | if $start == 0 then .
+            else .entries = $entries[$start:] | .history_entry_total = $n end
+        end')"; then
+      payload="$rotated"
+    fi
+  fi
   count="$(printf '%s\n' "$payload" | jq '(.entries // []) | length')"
+  if [ "$count" != "$total" ]; then
+    shown="; newest ${count} here, earlier ones in previous summary comments"
+  fi
 
   printf '\n\n<details>\n'
   if [ "$status" = "available" ]; then
-    printf '<summary>Reviewer-loop history (%s iteration%s)</summary>\n\n' \
-      "$count" "$([ "$count" -eq 1 ] && printf '' || printf 's')"
+    printf '<summary>Reviewer-loop history (%s iteration%s%s)</summary>\n\n' \
+      "$total" "$([ "$total" -eq 1 ] && printf '' || printf 's')" "$shown"
   else
     printf '<summary>Reviewer-loop history unavailable (%s)</summary>\n\n' "${reason:-unknown}"
   fi
   printf '%s\n' "$REVIEWER_LOOP_HISTORY_MARKER"
   printf '```json\n'
-  printf '%s\n' "$payload" | jq '.'
+  # Compact on purpose: only scripts read it, and indentation costs about a
+  # third of the comment size limit (#2156).
+  printf '%s\n' "$payload" | jq -c '.'
   printf '```\n'
   printf '</details>'
 }
@@ -14596,7 +14647,8 @@ reviewer_loop_history_append_to_summary() {
     fi
   fi
 
-  section="$(reviewer_loop_history_render_section "$payload")"
+  section="$(reviewer_loop_history_render_section "$payload" \
+    "$(printf '%s' "$comment_body" | wc -c | tr -d '[:space:]')")"
   printf '%s%s\n' "$comment_body" "$section"
 }
 
