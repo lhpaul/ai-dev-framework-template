@@ -14,10 +14,11 @@ plan's and `V` labels are its Verification Log.
 the opt-in, resolves each route, builds one case per declaration and viewport,
 and later applies the conformance result table. A browser part only reads: on
 the two pages the actor already opened, it takes the pair of captures and
-lists the values the product sets and the marked texts and controls. The
-stages of #2213 call the helper and translate its results; the UX/design gate
-reads what the design review recorded. The rules are written once, in the
-framework contract, and the stages link to them.
+lists the values the implementation sets, those the mockup uses, and the
+marked texts and controls. The stages of #2213 call the helper and translate
+its results; the UX/design gate reads what the design review recorded. The
+rules are written once, in the framework contract, and the stages link to
+them.
 
 **Estimated complexity**: L
 
@@ -61,7 +62,7 @@ Each decision is stated here once; other sections refer to it by label.
   | `docs/workflow/development-workflow/protocols/02-generate-implementation-plan-protocol.md` | "Declared-state steps" says what each step must state (P9) |
   | `docs/workflow/development-workflow/templates/smoke-test-runbook-template.md` | The declared-state step gains the lines of P9 |
   | `docs/workflow/development-workflow/protocols/04-smoke-test-protocol.md` | §3b runs the check and maps its results (P10) |
-  | `docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md` | "Declared states" runs the check and orders the verdicts (P10); the runner passes `ITEM_RUNBOOK` and, for several applications, their named previews; the dispatch paragraph passes recorded results to a read-only reviewer (P11) |
+  | `docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md` | "Declared states" runs the check and orders the verdicts (P10); the runner passes `ITEM_RUNBOOK` and, for several applications, their named previews; the reviewer dispatch rules tell every reviewer of any accepted verdict, and pass recorded results to a read-only reviewer (P11) |
   | `REVIEW.md` | UX/design gate: how a recorded result is read (P11) |
   | `.claude/agents/design-reviewer.md`, `.cursor/agents/design-reviewer.md`, `.codex/skills/workflow-design-reviewer/SKILL.md` | The check, the verdict order and the comment (P10) |
   | `.claude/agents/smoke-tester.md`, `.cursor/agents/smoke-tester.md`, `.cursor/commands/smoke-tester.md` | The check and its step results (P10) |
@@ -102,7 +103,8 @@ Each decision is stated here once; other sections refer to it by label.
 - **P3 — The request.** A JSON file the actor writes from the declared set, the
   runbook and the run. `prepare` validates it strictly: an unknown key, a
   missing key, a wrong type or a declaration listed twice (same mockup, screen
-  and state) is exit 2, so nothing is assumed.
+  and state) is exit 2, so nothing is assumed. The actor lists a state the
+  documents declare more than once as one entry.
 
   | Field | Content |
   | --- | --- |
@@ -177,15 +179,15 @@ Each decision is stated here once; other sections refer to it by label.
 
   - **It changes nothing on either page.** It adds no element, style or
     attribute (V6).
-  - **What the product sets.** `CSS.getMatchedStylesForNode` returns every
-    declaration with its origin, also for linked style sheets of another
-    origin and inside shadow roots (V6). A property counts as set by the
-    product when a declaration that is not the browser's own applies to it:
-    a rule, an inline style or a presentation attribute. The last one in the
-    browser's order decides, `!important` first. A shorthand sets all its
+  - **What the implementation sets (BR8).** `CSS.getMatchedStylesForNode`
+    returns every declaration with its origin, also for linked style sheets of
+    another origin and inside shadow roots (V6). A property counts as set by
+    the product when a declaration that is not the browser's own applies to
+    it: a rule, an inline style or a presentation attribute. The last one in
+    the browser's order decides, `!important` first. A shorthand sets all its
     longhands; written with `var()`, the browser lists them with no value, so
-    the reader takes the property as set and its value from the computed style.
-    A logical property (`padding-inline`, `margin-block-start`,
+    the reader takes the property as set and its value from the computed
+    style. A logical property (`padding-inline`, `margin-block-start`,
     `border-inline-color`, `border-start-start-radius`) counts as the physical
     one it maps to in the element's writing mode and direction, because the
     browser lists it only under its logical name (V6); both compete in the
@@ -197,6 +199,9 @@ Each decision is stated here once; other sections refer to it by label.
     `auto` and percentages apart from lengths (V6), so margins, padding and
     gaps with either are left out (BR8). Zero, `none`, `normal` and full
     transparency are left out, and so is the colour of a border with no width.
+  - **What the mockup uses.** For row 2 (P7) the reader lists the computed value
+    of each BR7 property on every visible element of the product frame, whoever
+    sets it, with the same values left out as above.
   - **Meaning, not notation (BR9).** Colours, from the pages and the tokens,
     go through the browser's own colour parser to four sRGB numbers (V7).
     Token lengths are parsed by the browser's numeric parser and resolved at
@@ -210,6 +215,8 @@ Each decision is stated here once; other sections refer to it by label.
     elements and are not read; the contract says so.
   - **Frames.** A frame of the same origin is read as part of the page. Any
     other is another site's content (BR8) and is listed as left out.
+  - **Parts left out.** Leaving out a part covers the elements its selector
+    matches and everything inside them.
   - **Captures (BR2).** The implementation's window at the case's size, and
     the mockup's product frame alone, cut from a host window large enough to
     show it whole (V6). The case file gives both window sizes and the actor
@@ -261,13 +268,16 @@ Each decision is stated here once; other sections refer to it by label.
   is compared with the tokens in percent. Tokens that are none of a colour, a
   length, a percentage or a font family match nothing.
 
-  Row 2 uses the values the mockup's own product styles set for that same
-  property of BR7, on any side, corner or gap of any visible element in the
-  same case: a value the mockup uses only for `padding-right` also makes a
-  `padding-left` an observation, but a value it uses only for padding does not
-  excuse a margin. BR7 names padding, margin, gap and corner radius as one
-  property each, and D10 says a value the mockup itself uses is never a finding.
-  A right value in the wrong place is left to the by-eye comparison.
+  Row 2 uses the values the mockup shows for that same property of BR7, on any
+  side, corner or gap of any visible element of the product frame in the same
+  case, whether the mockup's styles set them, the element inherits them or the
+  browser gives them (D10: "uses"). BR8's limit to values the product sets
+  applies to the implementation only. A value the mockup uses only for
+  `padding-right` also makes a `padding-left` an observation, but a value it
+  uses only for padding does not excuse a margin. BR7 names padding, margin,
+  gap and corner radius as one property each, and D10 says a value the mockup
+  itself uses is never a finding. A right value in the wrong place is left to
+  the by-eye comparison.
 
   Colours are equal within half of an 8-bit step and lengths within 0.01 px,
   which only absorbs rounding.
@@ -318,7 +328,9 @@ Each decision is stated here once; other sections refer to it by label.
   Skipped is Skipped when nothing in row 7 applies; row 7, any Finding is
   Needs Revision; row 8 needs every result to be Conforms or Not applicable.
   For a case the check covers, "cannot be brought to the declared state" in
-  row 7 is read as result row 10 only. The "Declared states" table gains a
+  row 7 is read as result row 10 only, and that row's parenthesis about login
+  redirects and pages that could not be opened gives way to P4's rows. The
+  "Declared states" table gains a
   `Conformance` column, followed by the report's findings, observations and
   parts left out. The session of result row 8 is the one #2345 introduced
   (V8). `ITEM_RUNBOOK` is the runbook the plan links, or `none`; with no step
@@ -338,7 +350,7 @@ Each decision is stated here once; other sections refer to it by label.
   the hub's artifact base branch for a product pull request in `workflow_hub`
   mode, where the product repository has no copy (V3). Documents, manifest and
   tokens are still read at the commit of #2213 BR2. When that branch has no
-  helper yet, the result is row 11.
+  helper yet, the result is row 11, unless result row 5 already applies.
 
   *Smoke test.* §3b runs the check after the implementation is in the declared
   state and before the by-eye comparison. Its table maps the results as the
@@ -351,7 +363,8 @@ Each decision is stated here once; other sections refer to it by label.
 
   Both surfaces say today that no comparison script is used. That sentence
   becomes: no pixel threshold or image difference is used, and the conformance
-  check never decides how the screen looks.
+  check never decides how the screen looks. The Codex skill's "No pixel or
+  comparison tooling" is replaced by the same sentence.
 
   Protocol 04 §3b item 5 and Step 4a of the design review agents, whose rules
   the Codex skill follows, say today that with no declared viewport the
@@ -369,8 +382,10 @@ Each decision is stated here once; other sections refer to it by label.
   and whose verdict is not Skipped. No such comment, or a verdict a human
   accepted, adds nothing: the rule states that this is an exception to "a
   check that cannot run makes the gate Blocked". Plan review does not use it.
-  A session that dispatches a read-only reviewer passes that comment, or says
-  there is none, and any acceptance it received.
+  A session that received an acceptance tells every reviewer it dispatches,
+  native or read-only, which verdict was accepted, because no comment or marker
+  records it. A session that dispatches a read-only reviewer also passes that
+  comment, or says there is none.
 
 - **P12 — Surfaces shared with open items.** #2345 merged after the spec was
   written (V8), so its rules are the base here and P10 builds on them. #2330,
@@ -463,7 +478,7 @@ gate. The enumeration of V9, V11 and V12, with the outcome at each:
 | `mockup-framework.md` | Links to both tables | Names the new section |
 | `test-design-review-declared-states-parity.sh` | Reads the surfaces | Gains the new rules; in a consumer repository its comparison of the two copies also covers the new text |
 | `code-reviewer.md` (Claude Code, Cursor), `review-code.md`, `workflow-code-reviewer/SKILL.md`, `03-review-implementation-protocol.md` | They apply the gate by pointing to `REVIEW.md`: opt-in, then the code review table | Files unchanged. Not opted in: unchanged. Opted in: rows 5 and 7 also read the recorded result (P11) |
-| Protocol 91, reviewer dispatch | A read-only reviewer gets its evidence from the parent; with a hosted reviewer the session applies the gate itself | The parent also passes the comment (P11); the hosted paragraph is unchanged, and that session reads the comment itself |
+| Protocol 91, reviewer dispatch | A read-only reviewer gets its evidence from the parent; with a hosted reviewer the session applies the gate itself | The parent also passes the comment to a read-only reviewer, and tells every reviewer of an acceptance (P11); the hosted paragraph is unchanged, and that session reads the comment itself |
 | `implementation-plan-reviewer.md` (both), `review-implementation-plan.md`, `workflow-plan-reviewer/SKILL.md`, `02-review-implementation-plan-protocol.md` | The plan review table | Unchanged: plan review does not use the results |
 | `test-design-review-gate-parity.sh` | Asserts the gate's table rows word for word | Rows 5 and 7 are updated and the new rule and severity rows added |
 
@@ -525,7 +540,7 @@ Stopped for the same commits becomes Findings or Blocked.
 - [ ] Protocol 02 and the runbook template (P9; AC18).
 - [ ] Protocol 04 and the three smoke tester surfaces (P10; AC16, AC21).
 - [ ] Protocol 91 and the three design review surfaces (P10; AC15, AC21).
-- [ ] `REVIEW.md` and Protocol 91's dispatch paragraph (P11; AC17).
+- [ ] `REVIEW.md` and Protocol 91's reviewer dispatch rules (P11; AC17).
 
 Shell snippets added to these documents declare the `bash` contract when they
 start Bash and `bash-zsh` otherwise, and pass
@@ -571,8 +586,9 @@ runbook.
 (evidence for two rows at once), the three readings of a sign-in page, one
 variant per BR7 property, one per BR8 exclusion, one per BR9 row, a value the
 mockup uses only on another side of the same property (observation) and one it
-uses only for another property (finding), and present, changed, moved and hidden
-marks, with a control of another type under the same name. Each is a separate
+uses only for another property (finding), a value the mockup shows only as a
+browser default (observation), and present, changed, moved and hidden marks,
+with a control of another type under the same name. Each is a separate
 branch with its own result, and cases may be merged when one page exercises
 several. Gate B self-check: the suites protect a check whose silent
 failure would approve a wrong screen, so their size is proportionate; the
@@ -685,7 +701,7 @@ Illustrative report lines (P8):
 6. Update Protocol 02 and the runbook template, then Protocol 04 and Protocol
    91, then the six agent, command and skill files. Keep the Claude Code and
    Cursor bodies identical below the frontmatter.
-7. Update `REVIEW.md` and Protocol 91's dispatch paragraph.
+7. Update `REVIEW.md` and Protocol 91's reviewer dispatch rules (P11).
 8. Extend both parity suites and record the planted proofs.
 9. Run both new suites, the suites `select-test-suites.sh` selects for the
    changed files, both adoption suites and

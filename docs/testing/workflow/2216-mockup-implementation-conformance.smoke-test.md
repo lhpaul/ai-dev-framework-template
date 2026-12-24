@@ -140,9 +140,11 @@ declaration is Stopped.
 1. Follow the design review surface on the design repository, writing the
    comment to a file and not posting it. There is no pull request: skip the
    `gh` calls, and take the repository's default branch as the base and a
-   second branch with the change as the head. Use a conforming page, then a wrong
-   colour, then two declarations, one with a wrong colour and one with an
-   incomplete runbook step, then the application stopped.
+   second branch with the change as the head. For this step the application is
+   committed in the design repository, so the change is in that branch. Use a
+   conforming page, then a wrong colour, then two declarations, one with a
+   wrong colour and one with an incomplete runbook step, then the application
+   stopped.
 2. Repeat the first case with the Codex skill.
 
 **Expected result**: Approved, Needs Revision, Blocked and Skipped, in that
