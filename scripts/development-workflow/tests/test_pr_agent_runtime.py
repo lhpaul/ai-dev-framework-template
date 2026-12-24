@@ -1279,6 +1279,10 @@ class ConsumerDeliveryTests(unittest.TestCase):
                     "event": {"issue": {"number": number, "pull_request": {}},
                               "comment": {"body": body}}}
 
+        def dispatch(inputs, run_id):
+            return {"event_name": "workflow_dispatch", "run_id": run_id,
+                    "event": {"inputs": inputs}}
+
         def check(source):
             cancel, (a, b, other_pr, review, review_again, chatter, chatter2) = \
                 self.concurrency_groups(source, [
@@ -1293,12 +1297,27 @@ class ConsumerDeliveryTests(unittest.TestCase):
             for group in (chatter, chatter2):
                 self.assertNotIn(group, (a, review), "a non-/review comment must cancel nothing")
             self.assertNotEqual(chatter, chatter2)
+            self.assertEqual([a, review, chatter],
+                             ["pr-agent-5-pull_request", "pr-agent-5-issue_comment", "pr-agent-5-106"])
+            # Consumers may add a workflow_dispatch trigger (#2364).
+            _, (manual, manual_again, manual_other, unnamed, unnamed_other, no_inputs) = \
+                self.concurrency_groups(source, [
+                    dispatch({"pr_number": "5"}, 201), dispatch({"pr_number": "5"}, 202),
+                    dispatch({"pr_number": "6"}, 203), dispatch({"pull": "5"}, 204),
+                    dispatch({"pull": "6"}, 205), dispatch(None, 206)])
+            self.assertEqual(manual, manual_again, "a newer manual review supersedes the same PR's")
+            distinct = [a, review, manual, manual_other, unnamed, unnamed_other, no_inputs]
+            self.assertEqual(len(set(distinct)), len(distinct),
+                             "manual reviews of different PRs must not cancel each other")
 
         source = (ROOT / '.github/workflows/pr-agent.yml').read_text()
         check(source)
         # Planted violations: each regresses one property above.
         for old, new in (("github.run_id || github.event_name", "github.event_name"),
                          ("-${{\n      github.event_name", "-${{\n      'x' == 'x' || github.event_name"),
+                         (" ||\n      github.event.inputs.pr_number || github.run_id }}", " }}"),
+                         (" || github.run_id }}", " }}"),
+                         ("github.event.inputs.pr_number || ", ""),
                          ("cancel-in-progress: true", "cancel-in-progress: false")):
             with self.subTest(plant=old):
                 self.assertIn(old, source)
