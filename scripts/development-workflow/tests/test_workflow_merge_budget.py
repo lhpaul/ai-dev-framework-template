@@ -305,6 +305,102 @@ class Admission(unittest.TestCase):
             self.assertEqual(budget.main(),0)
         self.assertEqual(json.loads(output.getvalue())['stepId'],'audit')
 
+    # A mutation child whose group keeps one unreaped zombie: the zombie's parent
+    # leaves the group and never waits, so teardown stays pending on purpose.
+    UNREAPED = """
+import os, sys, time
+if os.fork() == 0:
+    member = os.fork()
+    if member == 0:
+        os._exit(0)
+    os.setsid()
+    os.waitid(os.P_PID, member, os.WEXITED | os.WNOWAIT)
+    open(sys.argv[1] + '.tmp', 'w').write(str(os.getpid()))
+    os.rename(sys.argv[1] + '.tmp', sys.argv[1])
+    time.sleep(60)
+    os._exit(0)
+while not os.path.exists(sys.argv[1]):
+    time.sleep(0.01)
+"""
+    # A mutation child that exits while a member of its group keeps running.
+    RUNNING = """
+import os, sys, time
+member = os.fork()
+if member == 0:
+    time.sleep(60)
+    os._exit(0)
+open(sys.argv[1], 'w').write(str(member))
+"""
+
+    def _descendant_case(self, source):
+        """Run one real merge child through run-step; return (exit code, state, group)."""
+        from contextlib import redirect_stderr, redirect_stdout
+        import io
+        import signal
+        self.begin()
+        ready = self.owner/'2366-ready'
+
+        def cleanup():
+            if ready.exists():
+                os.kill(int(ready.read_text()),signal.SIGKILL)
+        self.addCleanup(cleanup)
+        real_popen, groups = subprocess.Popen, []
+
+        def launch(argv,**kwargs):
+            child = real_popen(argv,**kwargs)
+            if kwargs.get('start_new_session'):
+                groups.append(child.pid)
+                self.live.update(state='MERGED')
+            return child
+        with patch.object(sys,'argv',['workflow-merge-budget.py','run-step','--session',self.args.session,
+                '--repo','org/repo','--pr','12','--phase','merge_api','--step','merge_api','--',
+                sys.executable,'-c',source,str(ready)]), \
+             patch.object(budget,'proof_root',return_value=str(self.owner)), \
+             patch.object(budget.subprocess,'Popen',side_effect=launch), \
+             redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            code = budget.main()
+        self.assertEqual(len(groups),1)
+        return code, budget.snapshot(self.args.session), groups[0]
+
+    def test_unreaped_exited_descendant_does_not_interrupt_mutation(self):
+        code, state, group = self._descendant_case(self.UNREAPED)
+        # The raw group probe still answers, so the old check would have stopped here.
+        try:
+            os.killpg(group,0)
+        except PermissionError:
+            pass
+        self.assertEqual(code,0,state['reason'])
+        self.assertNotEqual(state['outcome'],'Interrupted')
+        self.assertEqual(state['prs'][0]['steps']['merge_api']['status'],'completed')
+
+    def test_running_descendant_still_interrupts_mutation(self):
+        code, state, group = self._descendant_case(self.RUNNING)
+        os.killpg(group,0)
+        self.assertEqual(code,2)
+        self.assertEqual(state['outcome'],'Interrupted')
+        self.assertIn('mutating descendant still active',state['reason'])
+        self.assertEqual(state['prs'][0]['steps']['merge_api']['status'],'uncertain')
+
+    def test_group_liveness_counts_only_members_that_can_run(self):
+        def listing(stdout,code=0):
+            return subprocess.CompletedProcess(['ps'],code,stdout,'')
+        cases = [('only zombies','7 Z\n8 S\n7 Z+\n',0,False),('zombie and running member','7 Z\n7 S\n',0,True),
+                 ('zombie leader with running threads','7 Zl\n',0,True),('member never listed','8 S\n',0,True),
+                 ('failed listing','7 Z\n',1,True),('empty listing','',0,True),('unreadable row','7 Z\n7\n',0,True)]
+        for probe in (None,PermissionError()):
+            for name,stdout,code,expected in cases:
+                with self.subTest(name,probe=probe), patch.object(budget.os,'killpg',side_effect=probe), \
+                     patch.object(budget.subprocess,'run',return_value=listing(stdout,code)):
+                    self.assertIs(budget.group_alive(7),expected)
+        for error in (FileNotFoundError(),subprocess.TimeoutExpired('ps',10)):
+            with self.subTest(error=error), patch.object(budget.os,'killpg'), \
+                 patch.object(budget.subprocess,'run',side_effect=error):
+                self.assertTrue(budget.group_alive(7))
+        # Reaped between the probe and the listing: the second probe settles it.
+        with patch.object(budget.os,'killpg',side_effect=[PermissionError(),ProcessLookupError()]), \
+             patch.object(budget.subprocess,'run',return_value=listing('8 S\n')):
+            self.assertFalse(budget.group_alive(7))
+
     def _signal_main_case(self, queued=False, terminal=False):
         from contextlib import redirect_stderr, redirect_stdout
         import io

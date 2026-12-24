@@ -1215,14 +1215,41 @@ def alive(pid):
         return True
 
 
-def group_alive(group):
+def group_states(group):
+    """Return the ps state of every member of a process group, or None if unreadable."""
     try:
-        os.killpg(group, 0)
-        return True
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
+        listing = subprocess.run(["ps", "-axo", "pgid=,stat="], text=True, capture_output=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired, UnicodeDecodeError):
+        return None
+    rows = [line.split() for line in listing.stdout.splitlines()]
+    if listing.returncode != 0 or not rows or any(len(row) != 2 or not row[0].isdigit() for row in rows):
+        return None
+    return [state for pgid, state in rows if int(pgid) == group]
+
+
+def group_alive(group):
+    """Report whether any member of a process group can still run.
+
+    An exited member keeps its group addressable until its parent reaps it:
+    killpg then raises PermissionError on macOS and succeeds on Linux. Such a
+    zombie cannot mutate anything, so only a group whose listed members are all
+    zombies counts as finished; missing or unclear evidence counts as alive.
+    """
+    for _ in range(3):
+        try:
+            os.killpg(group, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            pass
+        states = group_states(group)
+        if states is None:
+            return True
+        if states:
+            # Linux marks a zombie leader whose other threads still run as "Zl".
+            return any(not state.startswith("Z") or "l" in state for state in states)
+        # Nothing listed: the last member was reaped after killpg. Ask again.
+    return True
 
 
 def executor_alive(active):
