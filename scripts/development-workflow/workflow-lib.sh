@@ -49,6 +49,45 @@ workflow_repo_root() {
   CDPATH='' cd -- "$(workflow_script_dir)/../.." && pwd
 }
 
+# workflow_classify_deferral_comments <repo> <pr> <pages_file>
+# A finding deferral (#2344) is a decision about a review, not evidence for
+# one. Prints {"<comment id>": class} for the well-formed deferrals of a
+# comments read (pages of comments), for any head:
+#   excluded  - nothing after the marker line, or its author has write access
+#               now, so the text after it belongs to the deferral;
+#   text_only - text after the marker line from an author without write access:
+#               that text is an ordinary comment, the marker line is not.
+# Every other comment is absent and stays whole evidence. Returns 1 when a
+# permission it needs cannot be read (an HTTP 404 means "no write access").
+workflow_classify_deferral_comments() {
+  local repo="$1" pr="$2" pages="$3" candidates wellformed with_text login permission rc
+  local writers=""
+  candidates="$(workflow_human_marker_parse reviewer-finding-deferral:v1 first-line-only <"$pages")" || return 1
+  if [ -z "$candidates" ]; then printf '{}\n'; return 0; fi
+  wellformed="$(printf '%s\n' "$candidates" |
+    python3 "$(workflow_script_dir)/local-finding-deferral.py" forms --repo "$repo" --pr "$pr")" || return 1
+  with_text="$(jq -c --argjson deferrals "$wellformed" '
+      [.[][] | . as $c | select(any($deferrals[]; .comment_id == $c.id))
+        | select(.body | sub("\\A[^\\n]*"; "") | test("\\S")) | {id, by: .user.login}]' "$pages")" || return 1
+  while IFS= read -r login; do
+    [ -n "$login" ] || continue
+    rc=0
+    permission="$(workflow_human_marker_author_permission "$repo" "$login" fail-closed-except-404)" || rc=$?
+    [ "$rc" -le 1 ] || return 1
+    case "$rc:$permission" in
+      0:admin|0:maintain|0:write) writers="${writers}${login}"$'\n' ;;
+    esac
+  done < <(printf '%s' "$with_text" | jq -r 'map(.by) | unique | .[]')
+  printf '%s' "$wellformed" | jq -c --argjson text "$with_text" --arg writers "$writers" '
+    ($writers | split("\n") | map(select(length > 0))) as $writers
+    | map(. as $d
+        | {key: ($d.comment_id | tostring),
+           value: (if any($text[]; . as $t | $t.id == $d.comment_id
+                          and ($writers | index($t.by)) == null)
+                   then "text_only" else "excluded" end)})
+    | from_entries'
+}
+
 # Complete, file-based evidence transport. An unavailable snapshot is explicit
 # and must never serve as verification; ordinary code review may still report it.
 workflow_collect_review_evidence() {
@@ -69,11 +108,19 @@ workflow_collect_review_evidence() {
       || ! jq -e 'type == "array" and all(.[]; type == "array")' "$evidence_tmp/pages.json" >/dev/null 2>&1; then
     evidence_available=false
   fi
+  if [ "$evidence_available" = true ] && ! workflow_classify_deferral_comments \
+      "$evidence_repo" "$evidence_pr" "$evidence_tmp/pages.json" >"$evidence_tmp/deferrals.json"; then
+    evidence_available=false
+  fi
   if [ "$evidence_available" = true ]; then
     if ! jq -n --arg repo "$evidence_repo" --argjson pr "$evidence_pr" --arg head "$evidence_head" \
         --slurpfile pr_data "$evidence_tmp/pr.json" --slurpfile pages "$evidence_tmp/pages.json" \
+        --slurpfile deferrals "$evidence_tmp/deferrals.json" \
         '{repository:$repo,pr_number:$pr,head_sha:$head,body:$pr_data[0].body,
-          comments:[$pages[0][][]],available:true}' >"$evidence_tmp/raw.json" \
+          comments:[$pages[0][][]
+            | ($deferrals[0][(.id | tostring)] // null) as $class
+            | if $class then . + {finding_deferral:$class} else . end],
+          available:true}' >"$evidence_tmp/raw.json" \
         || ! python3 "$evidence_helper" snapshot --input "$evidence_tmp/raw.json" >"$evidence_output"; then
       evidence_available=false
     fi
@@ -6139,26 +6186,24 @@ workflow_review_evidence_ledger_proof() {
 #     read fails the whole lookup closed).
 # Agents never post these markers; they are human decisions.
 
-# workflow_human_marker_candidates <repo> <pr> <head> <marker> <first_line_mode>
-# Prints one compact JSON object per marker comment that passes the shared
-# payload, head, reason and author-type rules, newest first:
-# {head, by, reason, comment_id, comment_url, created_at, payload}. No
-# permission is read here. Returns 1 on invalid input or a failed or
-# unparseable comment read (printing nothing); an empty read prints nothing
-# and returns 0.
-workflow_human_marker_candidates() {
-  local repo="${1:-}" pr="${2:-}" head="${3:-}" marker="${4:-}" mode="${5:-}"
+# workflow_human_marker_parse <marker> <first_line_mode> [head]
+# Reads a comments response (pages of comments) on stdin and prints one compact
+# JSON object per marker comment that passes the shared payload, head, reason
+# and author-type rules, newest first: {head, by, reason, comment_id,
+# comment_url, created_at, payload}. Without a head, any full SHA is accepted.
+# No permission is read here. Returns 1 on invalid input or an unparseable
+# response (printing nothing); an empty read prints nothing and returns 0.
+workflow_human_marker_parse() {
+  local marker="${1:-}" mode="${2:-}" head="${3:-}"
   local lead out
-  [ -n "$repo" ] && [[ "$pr" =~ ^[1-9][0-9]*$ ]] || return 1
-  [[ "$head" =~ ^[0-9a-f]{40}$ ]] || return 1
+  [ "$#" -lt 3 ] || [[ "$head" =~ ^[0-9a-f]{40}$ ]] || return 1
   [[ "$marker" =~ ^[a-z][a-z0-9-]*:v[1-9][0-9]*$ ]] || return 1
   case "$mode" in
     allow-leading-blank-lines) lead='[ \t\r\n]*' ;;
     first-line-only) lead='[ \t]*' ;;
     *) return 1 ;;
   esac
-  out="$(set -o pipefail; gh api "repos/$repo/issues/$pr/comments" --paginate --slurp 2>/dev/null |
-    jq -c --arg head "$head" --arg re "\\A${lead}<!-- ${marker} (?<json>\\{[^\\n]*\\}) -->[ \\t]*(?:\\r?\\n|\\z)" '
+  out="$(jq -c --arg head "$head" --arg re "\\A${lead}<!-- ${marker} (?<json>\\{[^\\n]*\\}) -->[ \\t]*(?:\\r?\\n|\\z)" '
       def trim: gsub("^\\s+|\\s+$"; "");
       [.[]? | if type == "array" then .[] else . end | select(type == "object")
         | . as $c
@@ -6166,15 +6211,31 @@ workflow_human_marker_candidates() {
         | select($m != null)
         | ($m.json | try fromjson catch null) as $o
         | select(($o | type) == "object")
-        | select(($o.head // "") == $head)
+        | select(if $head != "" then ($o.head // "") == $head
+                 else (($o.head | type) == "string" and ($o.head | test("\\A[0-9a-f]{40}\\z"))) end)
         | select((($o.reason // null) | type) == "string" and ($o.reason | trim | length) > 0)
         | select(($c.user.type // "") == "User" and (($c.user.login // "") | length) > 0)
         | select((($o.by // $c.user.login) | tostring) == $c.user.login)
-        | {head: $head, by: $c.user.login,
+        | {head: $o.head, by: $c.user.login,
            reason: ($o.reason | trim | gsub("[\\r\\n\\t]+"; " ") | gsub("<"; "‹") | gsub(">"; "›") | gsub("`"; "\u0027") | .[0:500]),
            comment_id: ($c.id // null), comment_url: ($c.html_url // ""),
            created_at: ($c.created_at // ""), payload: $o}]
       | sort_by(.created_at) | reverse | .[]')" || return 1
+  [ -z "$out" ] || printf '%s\n' "$out"
+  return 0
+}
+
+# workflow_human_marker_candidates <repo> <pr> <head> <marker> <first_line_mode>
+# Reads the PR comments and prints the workflow_human_marker_parse candidates
+# for this head. Returns 1 on invalid input or a failed or unparseable comment
+# read (printing nothing).
+workflow_human_marker_candidates() {
+  local repo="${1:-}" pr="${2:-}" head="${3:-}" marker="${4:-}" mode="${5:-}"
+  local out
+  [ -n "$repo" ] && [[ "$pr" =~ ^[1-9][0-9]*$ ]] || return 1
+  [[ "$head" =~ ^[0-9a-f]{40}$ ]] || return 1
+  out="$(set -o pipefail; gh api "repos/$repo/issues/$pr/comments" --paginate --slurp 2>/dev/null |
+    workflow_human_marker_parse "$marker" "$mode" "$head")" || return 1
   [ -z "$out" ] || printf '%s\n' "$out"
   return 0
 }
@@ -6308,6 +6369,194 @@ workflow_reviewer_waiver_json() {
       select((.payload.platform // "") == $platform)
       | {platform: $platform, head, by, reason, comment_id, comment_url, created_at}')" || return 1
   workflow_human_marker_newest_authorized "$repo" fail-closed-except-404 <<<"$matched"
+}
+
+# workflow_pr_head_occupancy_json <repo> <pr> <head>
+# Prints {"b": bool, "c": [issue-comment ids], "r": [review ids]}: the database
+# ids GitHub recorded AFTER <head> last became the PR head. The boundary is the
+# LAST PullRequestCommit for the head oid or HeadRefForcePushedEvent whose
+# afterCommit is the head oid; `b` is false, with empty sets, when there is
+# none. Returns 1 when the read fails or is empty and 2 when it cannot be
+# parsed: GraphQL errors, no pull request, timeline nodes that are not a list,
+# no pages, or an IssueComment / PullRequestReview node after the boundary
+# without a databaseId. An unreadable timeline is never read as an empty one.
+workflow_pr_head_occupancy_json() {
+  local repo="${1:-}" pr="${2:-}" head="${3:-}" timeline
+  if ! timeline="$(gh api graphql --paginate --slurp \
+        -f query='query($owner:String!,$repo:String!,$pr:Int!,$endCursor:String){repository(owner:$owner,name:$repo){pullRequest(number:$pr){timelineItems(first:100,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{__typename ...on PullRequestCommit{commit{oid}} ...on HeadRefForcePushedEvent{afterCommit{oid}} ...on IssueComment{databaseId} ...on PullRequestReview{databaseId}}}}}}' \
+        -f owner="${repo%%/*}" -f repo="${repo#*/}" -F pr="$pr" 2>/dev/null)" \
+      || [ -z "$timeline" ]; then
+    return 1
+  fi
+  printf '%s\n' "$timeline" | jq -c --arg sha "$head" '
+        . as $pages
+        | if ($pages | length) == 0
+             or ([ $pages[]? | select(((.errors // null) != null) or (((.data.repository.pullRequest.timelineItems.nodes) | type) != "array")) ] | length) > 0
+          then error("occupancy timeline unreadable") else . end
+        | [ .[]?.data.repository.pullRequest.timelineItems.nodes[]? ] as $n
+        | ([ $n | to_entries[]
+             | select(
+                 (.value.__typename == "PullRequestCommit" and ((.value.commit.oid // "" | ascii_downcase) == ($sha | ascii_downcase)))
+                 or (.value.__typename == "HeadRefForcePushedEvent" and ((.value.afterCommit.oid // "" | ascii_downcase) == ($sha | ascii_downcase)))
+               )
+             | .key
+           ] | last) as $b
+        | if $b == null then {b: false, c: [], r: []}
+          else {
+            b: true,
+            c: [ $n[($b + 1):][] | select(.__typename == "IssueComment") | (.databaseId // error("occupancy timeline node without databaseId")) ],
+            r: [ $n[($b + 1):][] | select(.__typename == "PullRequestReview") | (.databaseId // error("occupancy timeline node without databaseId")) ]
+          }
+          end
+      ' 2>/dev/null || return 2
+}
+
+# Human deferral of one local-ai-reviewer finding (#2344). A human records the
+# decision as a PR conversation comment whose FIRST line is exactly:
+#
+#   <!-- reviewer-finding-deferral:v1 {"platform":"local-ai-reviewer","head":"<40-hex sha>","finding":"lf-<16 hex>","follow_up":"#123","reason":"<why>"} -->
+#
+# A deferral is valid only when all of these hold at read time:
+#   - the shared marker rules above, with the two stricter waiver modes:
+#     first-line-only and fail-closed-except-404;
+#   - platform is local-ai-reviewer, finding is the identifier the loop
+#     summary shows, and follow_up is an issue (#N, owner/repo#N or its URL)
+#     or a tracker identifier (ENG-123), never the pull request itself;
+#   - the comment was posted after the head last became the PR head
+#     (workflow_pr_head_occupancy_json), so a deferral does not come back when
+#     a commit is pushed away and later restored.
+# Agents never post or edit this marker; it is a human decision.
+#
+# workflow_finding_deferrals_json <repo> <pr> <head>
+# Prints a JSON array with the newest valid deferral per finding:
+# {finding, by, reason, follow_up, comment_id, comment_url, created_at}.
+# Returns 0 with [] when there is none, and 1 when anything needed cannot be
+# read (fail closed).
+workflow_finding_deferrals_json() {
+  local repo="${1:-}" pr="${2:-}" head="${3:-}"
+  local candidates occupancy login permission rc writers=""
+  candidates="$(workflow_human_marker_candidates "$repo" "$pr" "$head" \
+    reviewer-finding-deferral:v1 first-line-only)" || return 1
+  if [ -n "$candidates" ]; then
+    candidates="$(printf '%s\n' "$candidates" |
+      python3 "$(workflow_script_dir)/local-finding-deferral.py" forms --repo "$repo" --pr "$pr")" || return 1
+  fi
+  if [ -z "$candidates" ] || [ "$candidates" = '[]' ]; then
+    printf '[]\n'
+    return 0
+  fi
+  occupancy="$(workflow_pr_head_occupancy_json "$repo" "$pr" "$head")" || return 1
+  candidates="$(printf '%s' "$candidates" | jq -c --argjson occupancy "$occupancy" '
+    map(select(.comment_id as $id | $occupancy.b == true and ($occupancy.c | index($id)) != null))')" || return 1
+  while IFS= read -r login; do
+    [ -n "$login" ] || continue
+    rc=0
+    permission="$(workflow_human_marker_author_permission "$repo" "$login" fail-closed-except-404)" || rc=$?
+    [ "$rc" -le 1 ] || return 1
+    case "$rc:$permission" in
+      0:admin|0:maintain|0:write) writers="${writers}${login}"$'\n' ;;
+    esac
+  done < <(printf '%s' "$candidates" | jq -r 'map(.by) | unique | .[]')
+  # Redaction comes first: once published, the values are encoded and a secret
+  # would no longer match the patterns.
+  candidates="$(printf '%s' "$candidates" | jq -c --arg writers "$writers" '
+      ($writers | split("\n") | map(select(length > 0))) as $writers
+      | map(select(.by as $by | ($writers | index($by)) != null))
+      | reduce .[] as $d ([]; if any(.[]; .finding == $d.finding) then . else . + [$d] end)' |
+    workflow_redact_json)" || return 1
+  printf '%s' "$candidates" | jq -ce 'select(type == "array")' || return 1
+}
+
+# workflow_trusted_loop_history_json <repo> <pr>
+# Prints the reviewer_loop_history.v1 ledger of the newest loop summary written
+# by the current login or by an author with admin, maintain or write permission.
+# Returns 3 when the PR has no loop summary, and 1 when comments or a needed
+# permission cannot be read, no summary has a trusted author, or the ledger is
+# missing, malformed or marked unavailable.
+workflow_trusted_loop_history_json() {
+  local repo="${1:-}" pr="${2:-}"
+  local summaries summary login invoker permission rc body="" payload
+  [ -n "$repo" ] && [[ "$pr" =~ ^[1-9][0-9]*$ ]] || return 1
+  summaries="$(set -o pipefail
+    gh_api_bounded --paginate --slurp "repos/$repo/issues/$pr/comments?per_page=100" 2>/dev/null | jq -ce '
+      if type == "array" and all(.[]; type == "array") then . else error("comments unreadable") end
+      | [.[][] | select((.body // "")
+          | startswith("### Automated Reviewer Loop Summary\n")
+            and contains("*Posted automatically by `pr-review-loop.sh`.*"))
+          | {login: (.user.login // ""), created_at: (.created_at // ""), body}]
+      | sort_by(.created_at) | reverse' 2>/dev/null)" || return 1
+  [ "$summaries" != '[]' ] || return 3
+  invoker="$(gh api user --jq '.login // ""' 2>/dev/null </dev/null)" || invoker=""
+  while IFS= read -r summary; do
+    login="$(printf '%s' "$summary" | jq -r .login)" || return 1
+    [ -n "$login" ] || continue
+    if [ "$login" != "$invoker" ]; then
+      rc=0
+      permission="$(workflow_human_marker_author_permission "$repo" "$login" fail-closed-except-404)" || rc=$?
+      [ "$rc" -le 1 ] || return 1
+      case "$rc:$permission" in 0:admin|0:maintain|0:write) ;; *) continue ;; esac
+    fi
+    body="$(printf '%s' "$summary" | jq -r .body)" || return 1
+    break
+  done < <(printf '%s' "$summaries" | jq -c '.[]')
+  [ -n "$body" ] || return 1
+  payload="$(printf '%s\n' "$body" | reviewer_loop_history_extract_latest_json)" || return 1
+  printf '%s' "$payload" | jq -ce '
+    select(.schema == "reviewer_loop_history.v1" and (.entries | type) == "array"
+           and (.history_status // "available") == "available")' 2>/dev/null || return 1
+}
+
+# workflow_local_verdict_deferral_state <repo> <pr> <head> <ledger_payload>
+# Whether the local-ai-reviewer verdict the ledger records for <head> depends
+# on human deferrals (#2344), and whether they are valid now. The record is the
+# newer of the latest completed verdict (clean or needs_fixes) and the latest
+# human override; a later attempt without a verdict cannot hide it. Prints
+# {"state", "deferrals"}, always with status 0:
+#   independent - no such record, an override, or a verdict without deferrals
+#   covered     - every deferral the record depends on is valid now
+#   uncovered   - at least one is not
+#   unreadable  - the record is malformed or the deferrals cannot be read
+# `covered` never replaces the caller's own check of the recorded result.
+# `deferrals` holds the deferrals the record says were applied.
+workflow_local_verdict_deferral_state() {
+  local repo="${1:-}" pr="${2:-}" head="${3:-}" payload="${4:-}"
+  local record helper resolved deferrals state
+  helper="$(workflow_script_dir)/local-finding-deferral.py"
+  if ! [[ "$head" =~ ^[0-9a-f]{40}$ ]] ||
+      ! record="$(printf '%s' "$payload" | jq -ce --arg head "$head" '
+        if (.schema // "reviewer_loop_history.v1") == "reviewer_loop_history.v1" and (.entries | type) == "array"
+        then . else error("ledger") end
+        | [.entries[] | . as $entry | (.platform_results // [])[]
+            | select(.platform == "local-ai-reviewer")
+            | select(.result == "clean" or .result == "needs_fixes"
+                     or (.result == "skipped" and .raw_reason == "human_override"))
+            | select((($entry.reviewed_heads // []) | map(select(.platform == "local-ai-reviewer"))
+                      | last | .reviewed_head // "") == $head)
+            | {iteration: ($entry.iteration // 0), record: .}]
+        | {record: (sort_by(.iteration) | last | .record // null)}' 2>/dev/null)"; then
+    printf '{"state":"unreadable","deferrals":[]}\n'
+    return 0
+  fi
+  if printf '%s' "$record" | jq -e '.record == null or .record.result == "skipped"' >/dev/null; then
+    printf '{"state":"independent","deferrals":[]}\n'
+    return 0
+  fi
+  resolved="$(printf '%s' "$record" | jq -c '. + {deferrals: null}' | python3 "$helper" resolve)" || resolved='{}'
+  case "$(printf '%s' "$resolved" | jq -r '.dependence // "unreadable"')" in
+    independent) printf '{"state":"independent","deferrals":[]}\n'; return 0 ;;
+    dependent) ;;
+    *) printf '{"state":"unreadable","deferrals":[]}\n'; return 0 ;;
+  esac
+  state=unreadable
+  if deferrals="$(workflow_finding_deferrals_json "$repo" "$pr" "$head")" &&
+      resolved="$(printf '%s' "$record" | jq -c --argjson live "$deferrals" '. + {deferrals: $live}' |
+        python3 "$helper" resolve)"; then
+    case "$(printf '%s' "$resolved" | jq -r .required_covered)" in
+      true) state=covered ;;
+      false) state=uncovered ;;
+    esac
+  fi
+  printf '%s' "$record" | jq -c --arg state "$state" '{state: $state, deferrals: .record.finding_deferrals}'
 }
 
 # Shared loop/readiness decision. The caller authenticates the request and

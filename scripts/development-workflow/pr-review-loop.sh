@@ -642,6 +642,7 @@ _on_exit() {
   local status=$?
   [ "$_OWN_LOCK" -eq 1 ] && rm -rf "$_LOCK_DIR"
   [ -n "$_PR_CONFIG_TMPFILE" ] && rm -f "$_PR_CONFIG_TMPFILE"
+  [ -z "${reviewer_loop_deferral_file:-}" ] || rm -f "$reviewer_loop_deferral_file"
   # Runs on death-by-signal too: the TERM/INT handlers below re-raise, and bash
   # still runs the EXIT trap on the way out (verified for both `timeout` and a
   # direct SIGTERM), which is what lets a killed run report itself.
@@ -950,7 +951,7 @@ Outputs stable key=value lines including:
     pass's other LOCAL_SECOND_PASS_PLATFORM_* keys) when that pass recorded a
     result. The pass is not a PLATFORM_LIST entry, so it never adds a
     PLATFORM_<n> block past PLATFORM_COUNT (#2293)
-  LOCAL_SECOND_PASS_REASON=not_required|head_changed|prior_findings|no_evidence|no_local_reviewer|failed_for_head|review_inputs_changed|infrastructure_retry|head_moved_during_pass|local_pass_unavailable|human_override
+  LOCAL_SECOND_PASS_REASON=not_required|head_changed|prior_findings|no_evidence|no_local_reviewer|failed_for_head|review_inputs_changed|infrastructure_retry|head_moved_during_pass|local_pass_unavailable|human_override|finding_deferral
     (head_moved_during_pass: live PR head != loop_head_sha on a proceed path,
     including not_required/no_local_reviewer when no pass ran, and after a
     clean pass; aggregate REASON remains head_moved_during_run;
@@ -959,7 +960,9 @@ Outputs stable key=value lines including:
     review_inputs_changed: every needs_fixes failure on this head reviewed a
     different PR body/comment evidence snapshot, so the head is re-reviewed;
     infrastructure_retry: the one bounded retry after a timeout/crash on this head;
-    human_override: a valid human override for this head stood in for the pass)
+    human_override: a valid human override for this head stood in for the pass;
+    finding_deferral: the recorded verdict for this head was reused with the
+    human deferrals that apply to it, see below)
   Human override of local-ai-reviewer (#2116): when a PR comment opens with
     <!-- reviewer-loop-human-override:v1 {"platform":"local-ai-reviewer","head":"<sha>","reason":"<why>"} -->
     and its author is a live write/maintain/admin User, local-ai-reviewer is not
@@ -968,6 +971,19 @@ Outputs stable key=value lines including:
     HUMAN_OVERRIDE_BY=<login> HUMAN_OVERRIDE_HEAD=<head> HUMAN_OVERRIDE_REASON=<reason>
     HUMAN_OVERRIDE_JSON=<object>; the ledger record carries human_override and
     the summary comment lists it. A marker for another head has no effect.
+  Human deferral of one local-ai-reviewer finding (#2344): when a PR comment's
+    FIRST line is
+    <!-- reviewer-finding-deferral:v1 {"platform":"local-ai-reviewer","head":"<sha>","finding":"lf-<16 hex>","follow_up":"#123","reason":"<why>"} -->
+    and its author is a live write/maintain/admin User, that finding does not
+    block that head. Agents never post this marker. The reviewer then reports:
+    RESULT=clean REASON=finding_deferral when every finding is deferred, else
+    RESULT=needs_fixes with only the remaining BLOCKING_<n>_* entries;
+    FINDING_DEFERRAL_COUNT=<applied deferrals>;
+    DEFERRAL_REUSE=1 when the recorded verdict was reused without a review.
+    BLOCKING_REPORTED_COUNT / BLOCKING_LISTED_COUNT are the reviewer's own count
+    and the findings it listed; when they differ nothing can be deferred.
+    BLOCKING_<n>_ORIGIN=framework marks an entry the framework added, which
+    cannot be deferred either.
   PR-Agent verification that needs local-ai-reviewer but cannot get it (not
     configured, disabled, failed on the head without an explicit retry):
     RESULT=escalate REASON=pr_agent_verification_requires_local_reviewer
@@ -5263,6 +5279,11 @@ run_local_ai_reviewer_review() {
   blocking_count="$(kv_value_default BLOCKING_COUNT "$script_output" 0)"
   suggestion_count="$(kv_value_default SUGGESTION_COUNT "$script_output" 0)"
   comment_count="$(kv_value_default COMMENT_COUNT "$script_output" 0)"
+  # #2344: the script's own counts, before an empty count is raised below. A
+  # verdict whose list does not match its count has no deferrable finding.
+  local reported_count listed_count
+  reported_count="$(kv_value_default BLOCKING_COUNT "$script_output" 0)"
+  listed_count="$(printf '%s\n' "$script_output" | grep -cE '^BLOCKING_[0-9]+_BODY=.*[^[:space:]]')" || listed_count=0
 
   case "$script_exit" in
     0)
@@ -5304,7 +5325,10 @@ run_local_ai_reviewer_review() {
         print_kv "BLOCKING_${index}_PATH" "$(kv_value_default "BLOCKING_${index}_PATH" "$script_output" "")"
         print_kv "BLOCKING_${index}_LINE" "$(kv_value_default "BLOCKING_${index}_LINE" "$script_output" "")"
         print_kv "BLOCKING_${index}_BODY" "$(kv_value_default "BLOCKING_${index}_BODY" "$script_output" "")"
+        print_kv "BLOCKING_${index}_ORIGIN" "$(kv_value_default "BLOCKING_${index}_ORIGIN" "$script_output" "")"
       done
+      print_kv BLOCKING_REPORTED_COUNT "$reported_count"
+      print_kv BLOCKING_LISTED_COUNT "$listed_count"
       print_kv REVIEWED_HEAD "$(kv_value_default REVIEWED_HEAD "$script_output" "")"
       print_kv GRAPH_CONTEXT "$(kv_value_default GRAPH_CONTEXT "$script_output" "")"
       emit_local_ai_strict_spec_keys "$script_output"
@@ -6500,7 +6524,8 @@ _EXTRACT_POSSIBLE_ISSUE_LABELS_
       previous_local="$(reviewer_loop_local_latest_verdict "$prior" local-ai-reviewer)"
       if [ "$(reviewer_loop_local_second_pass_failed_for_head "$prior" "$head_sha")" -gt 0 ] ||
           printf '%s' "$previous_local" | jq -e --arg head "$head_sha" \
-            '.head_sha == $head and (.outcome == "needs_fixes" or .outcome == "needs_rerun")' >/dev/null 2>&1; then
+            '.head_sha == $head and (.outcome == "needs_fixes" or .outcome == "needs_rerun" or
+              (.outcome == "clean" and .deferral_dependent == true))' >/dev/null 2>&1; then
         if [ "${local_review_retry_head_record:-}" != "$head_sha" ]; then
           _pr_agent_verification_dead_end failed_on_head; return
         fi
@@ -9583,7 +9608,7 @@ run_platform_review() {
       ;;
     local-ai-reviewer)
       reviewer_loop_local_ai_human_override_output "$pr_number" "$branch_name" ||
-        run_local_ai_reviewer_review "$pr_number" "$branch_name" "$poll_interval" "$max_wait"
+        reviewer_loop_local_review_with_deferrals "$pr_number" "$branch_name" "$poll_interval" "$max_wait"
       ;;
     pr-agent)
       run_pr_agent_review "$pr_number" "$branch_name" "$poll_interval" "$max_wait"
@@ -11410,6 +11435,8 @@ reviewer_loop_retain_local_evidence_for_current_run() {
 
 # reviewer_loop_local_latest_verdict <history_payload> <configured_platforms>
 # configured_platforms is newline-delimited. Membership uses grep -Fxq here-string.
+# A clean verdict that depends on human deferrals (#2344), or whose record is
+# unreadable, also carries deferral_dependent: true.
 # When the current invocation filters platforms (--platform), prior PR history can
 # still contain local-ai-reviewer verdicts; consult history before not_configured.
 reviewer_loop_local_latest_verdict() {
@@ -11427,13 +11454,14 @@ reviewer_loop_local_latest_verdict() {
     fi
   fi
 
-  printf '%s' "$payload" | jq -c '
+  local verdict dependence
+  verdict="$(printf '%s' "$payload" | jq -c '
     (.entries // []) as $entries
     | [ $entries[]
         | . as $entry
         | ((.platform_results // [])[]
            | select(.platform == "local-ai-reviewer")
-           | {outcome: (.result // "unknown"),
+           | {record: ., outcome: (.result // "unknown"),
               head_sha: (
                 ($entry.reviewed_heads // [])
                 | map(select(.platform == "local-ai-reviewer"))
@@ -11454,7 +11482,14 @@ reviewer_loop_local_latest_verdict() {
       else
         {outcome: "not_yet_run", head_sha: "", iteration: 0}
       end
-    | if .outcome == "not_configured" then .outcome = "unavailable" else . end'
+    | if .outcome == "not_configured" then .outcome = "unavailable" else . end')"
+  # #2344: a clean record that rests on human deferrals still reported
+  # findings; readers that care see deferral_dependent.
+  if [ "$(printf '%s' "$verdict" | jq -r '.outcome')" = clean ]; then
+    dependence="$(printf '%s' "$verdict" | jq -c .record | reviewer_loop_local_record_dependence)"
+    [ "$dependence" = independent ] || verdict="$(printf '%s' "$verdict" | jq -c '.deferral_dependent = true')"
+  fi
+  printf '%s' "$verdict" | jq -c 'del(.record)'
 }
 
 # reviewer_loop_repo_configured_platforms
@@ -11655,6 +11690,327 @@ reviewer_loop_record_local_failed_head() {
   local_second_pass_failed_evidence_record="$evidence"
 }
 
+# --- Human deferral of local-ai-reviewer findings (#2344) -------------------
+#
+# A maintainer can defer one finding on one head (the marker and its validity
+# rules are in workflow-lib.sh). The recorded verdict of the head is the latest
+# clean or needs_fixes result of local-ai-reviewer; the ledger keeps its
+# complete list of finding identifiers and the deferrals that were applied.
+# local-finding-deferral.py decides coverage; these functions decide when the
+# recorded verdict is reused instead of running the reviewer again.
+
+# reviewer_loop_local_record_dependence < record_json
+# independent | dependent | unreadable. An empty or null record is independent.
+reviewer_loop_local_record_dependence() {
+  local record dependence
+  record="$(cat)"
+  case "$record" in ''|null) printf 'independent\n'; return 0 ;; esac
+  dependence="$(printf '%s' "$record" | jq -c '{record: ., deferrals: null}' 2>/dev/null |
+    python3 "$SCRIPT_DIR/local-finding-deferral.py" resolve 2>/dev/null |
+    jq -r '.dependence // "unreadable"' 2>/dev/null)" || dependence=unreadable
+  printf '%s\n' "${dependence:-unreadable}"
+}
+
+# reviewer_loop_local_recorded_verdict <history_payload> <head>
+# The platform_results record of the recorded verdict, or null. A later attempt
+# without a verdict (failed, waiting, overridden) does not replace it.
+reviewer_loop_local_recorded_verdict() {
+  printf '%s' "${1:-}" | jq -c --arg head "${2:-}" '
+    [(.entries // [])[] | . as $entry | (.platform_results // [])[]
+      | select(.platform == "local-ai-reviewer" and (.result == "clean" or .result == "needs_fixes"))
+      | select($head != "" and (($entry.reviewed_heads // [])
+          | map(select(.platform == "local-ai-reviewer")) | last | .reviewed_head // "") == $head)
+      | {iteration: ($entry.iteration // 0), record: .}]
+    | sort_by(.iteration) | last | .record // null' 2>/dev/null || printf 'null\n'
+}
+
+# reviewer_loop_local_deferral_state <history_payload> <pr_number> <head>
+# Compares the recorded verdict with the deferrals that are valid now. Prints
+# {"state", "record", "applied", "remaining"}:
+#   full       every finding is covered
+#   withdrawn  a deferral the record depends on is no longer valid or readable
+#   partial    a needs_fixes verdict with some findings covered
+#   none       anything else, including evidence that changed or is unknown;
+#              the existing rules decide
+reviewer_loop_local_deferral_state() {
+  local payload="${1:-}" pr="${2:-}" head="${3:-}"
+  local none='{"state":"none"}' record resolved deferrals dependence seen readable=1
+  record="$(reviewer_loop_local_recorded_verdict "$payload" "$head")"
+  if ! printf '%s' "$record" | jq -e '(.blocking_findings.items // []) | length > 0' >/dev/null 2>&1; then
+    printf '%s\n' "$none"; return 0
+  fi
+  dependence="$(printf '%s' "$record" | reviewer_loop_local_record_dependence)"
+  if [ "$dependence" = unreadable ]; then printf '%s\n' "$none"; return 0; fi
+  deferrals="$(workflow_finding_deferrals_json "$(repo_slug)" "$pr" "$head")" || { deferrals='[]'; readable=0; }
+  if [ "$deferrals" = '[]' ] && [ "$dependence" = independent ]; then
+    printf '%s\n' "$none"; return 0
+  fi
+  seen="$(printf '%s' "$record" | jq -r '.evidence_snapshot_sha256 // ""')"
+  if [ -z "$seen" ] || [ "$seen" != "$(reviewer_loop_current_review_evidence_sha "$pr" "$head")" ]; then
+    printf '%s\n' "$none"; return 0
+  fi
+  if ! resolved="$(printf '%s' "$record" | jq -c --argjson live "$deferrals" '{record: ., deferrals: $live}' |
+      python3 "$SCRIPT_DIR/local-finding-deferral.py" resolve)"; then
+    printf '%s\n' "$none"; return 0
+  fi
+  [ "$readable" -eq 1 ] ||
+    workflow_diagnostic "WARN: finding deferrals for ${head} could not be read; the recorded findings block again" >&2
+  printf '%s' "$record" | jq -c --argjson r "$resolved" '
+    {state: (if $r.countable | not then "none"
+             elif $r.all_covered then "full"
+             elif $r.dependence == "dependent" and ($r.required_covered | not) then "withdrawn"
+             elif .result == "needs_fixes" and ($r.applied | length) > 0 then "partial"
+             else "none" end),
+     record: ., applied: $r.applied, remaining: $r.remaining}'
+}
+
+# reviewer_loop_recover_local_findings <pr_number> < record_json
+# The findings of a recorded verdict with the location and text that earlier
+# summaries published. Unreadable comments leave both unknown, never invented.
+reviewer_loop_recover_local_findings() {
+  local pr="${1:-}" record repo recovered
+  record="$(cat)"
+  repo="$(repo_slug 2>/dev/null)" || repo=""
+  recovered="$(set -o pipefail
+    gh api "repos/$repo/issues/$pr/comments" --paginate --slurp 2>/dev/null |
+      jq -c --argjson ids "$(printf '%s' "$record" | jq -c '[.blocking_findings.items[].id]')" '{pages: ., ids: $ids}' |
+      python3 "$SCRIPT_DIR/local-finding-deferral.py" recover)" ||
+    recovered="$(printf '%s' "$record" | jq -c '[.blocking_findings.items[]
+      | {id, path: null, line: null, text: null, text_sha256: "", source_comment_id: null}]')"
+  jq -cs '.[0].blocking_findings.items as $items
+    | [.[1] | to_entries[] | .value + ($items[.key] | {deferrable, why: (.why // "")})]' \
+    <(printf '%s' "$record") <(printf '%s' "$recovered")
+}
+
+# reviewer_loop_write_local_findings < json
+# Dispatch runs in a subshell, and print_kv redacts values, so findings and
+# applied deferrals return to the parent through one private file.
+reviewer_loop_write_local_findings() {
+  [ -n "${reviewer_loop_deferral_file:-}" ] || return 1
+  (cat >"$reviewer_loop_deferral_file") 2>/dev/null
+}
+
+# reviewer_loop_local_deferral_reuse_output <state_json> <pr_number> <branch>
+# The output contract for a reused verdict: nothing was dispatched. Returns 1,
+# printing nothing, when the findings cannot be handed to the parent.
+reviewer_loop_local_deferral_reuse_output() {
+  local state_json="$1" pr="$2" branch="$3" findings metadata remaining
+  findings="$(printf '%s' "$state_json" | jq -c .record | reviewer_loop_recover_local_findings "$pr")" || return 1
+  [ -n "$findings" ] || return 1
+  printf '%s' "$findings" | jq -c --argjson state "$state_json" '
+    {findings: ., blocking_findings: $state.record.blocking_findings, finding_deferrals: $state.applied}' |
+    reviewer_loop_write_local_findings || return 1
+  remaining="$(printf '%s' "$state_json" | jq '.remaining | length')"
+  if [ "$remaining" -eq 0 ]; then
+    print_kv RESULT clean
+    print_kv REASON finding_deferral
+  else
+    print_kv RESULT needs_fixes
+    print_kv REASON local_ai_review_findings
+  fi
+  print_kv DEFERRAL_REUSE 1
+  print_kv FINDING_DEFERRAL_COUNT "$(printf '%s' "$state_json" | jq '.applied | length')"
+  print_kv PLATFORM local-ai-reviewer
+  print_kv PR_NUMBER "$pr"
+  print_kv BRANCH "$branch"
+  print_kv FIX_AGENT "$(reviewer_for_branch "$branch")"
+  print_kv COMMENT_COUNT "$remaining"
+  print_kv BLOCKING_COUNT "$remaining"
+  print_kv SUGGESTION_COUNT 0
+  printf '%s' "$findings" | jq -r --argjson state "$state_json" '
+    . as $findings | $state.remaining | to_entries[] | (.key + 1) as $n | $findings[.value]
+    | def line: tostring | gsub("\r"; "") | gsub("\n"; "\\n");
+      "BLOCKING_\($n)_PATH=\(.path // "" | line)",
+      "BLOCKING_\($n)_LINE=\(.line // "" | line)",
+      "BLOCKING_\($n)_BODY=\(.text // "Finding \(.id): its text was cut in the loop summary that published it." | line)"' |
+    workflow_redact_text
+  metadata="$(printf '%s' "$state_json" | jq -c .record)"
+  print_kv EVIDENCE_SNAPSHOT_SHA256 "$(printf '%s' "$metadata" | jq -r '.evidence_snapshot_sha256 // ""')"
+  print_kv EVIDENCE_MANIFEST_JSON "$(printf '%s' "$metadata" | jq -c '.evidence_manifest // {}')"
+  print_kv EVIDENCE_VERIFICATION_JSON "$(printf '%s' "$metadata" | jq -c '.evidence_verification // {}')"
+  print_kv REVIEWED_HEAD "$loop_head_sha"
+}
+
+# reviewer_loop_apply_local_deferrals <output> <status> <pr_number>
+# Applies the valid deferrals to a fresh needs_fixes verdict. Afterwards
+# BLOCKING_COUNT and BLOCKING_<n>_* describe only the remaining findings. Every
+# other output passes through unchanged.
+reviewer_loop_apply_local_deferrals() {
+  local output="$1" status="$2" pr="$3" built deferrals resolved='' applied remaining comments seen
+  if [ "$(kv_value RESULT "$output")" != needs_fixes ] ||
+      ! built="$(printf '%s\n' "$output" | python3 "$SCRIPT_DIR/local-finding-deferral.py" build)"; then
+    printf '%s\n' "$output"
+    return "$status"
+  fi
+  seen="$(kv_value EVIDENCE_SNAPSHOT_SHA256 "$output")"
+  if [ -n "$seen" ] && [ -n "${loop_head_sha:-}" ] &&
+      [ "$(kv_value REVIEWED_HEAD "$output")" = "$loop_head_sha" ] &&
+      deferrals="$(workflow_finding_deferrals_json "$(repo_slug)" "$pr" "$loop_head_sha")" &&
+      [ "$deferrals" != '[]' ] &&
+      [ "$seen" = "$(reviewer_loop_current_review_evidence_sha "$pr" "$loop_head_sha")" ]; then
+    resolved="$(printf '%s' "$built" | jq -c --argjson live "$deferrals" '
+        {record: {result: "needs_fixes", blocking_findings}, deferrals: $live}' |
+      python3 "$SCRIPT_DIR/local-finding-deferral.py" resolve)" || resolved=''
+  fi
+  [ -n "$resolved" ] || resolved='{"applied":[],"remaining":[]}'
+  applied="$(printf '%s' "$resolved" | jq '.applied | length')"
+  if ! printf '%s' "$built" | jq -c --argjson r "$resolved" '. + {finding_deferrals: $r.applied}' |
+      reviewer_loop_write_local_findings || [ "$applied" -eq 0 ]; then
+    printf '%s\n' "$output"
+    return "$status"
+  fi
+  remaining="$(printf '%s' "$resolved" | jq '.remaining | length')"
+  comments=$(( $(kv_value_default COMMENT_COUNT "$output" 0) - applied ))
+  [ "$comments" -ge "$remaining" ] || comments="$remaining"
+  if [ "$remaining" -eq 0 ]; then
+    print_kv RESULT clean
+    print_kv REASON finding_deferral
+    status=0
+  else
+    print_kv RESULT needs_fixes
+    print_kv REASON "$(kv_value_default REASON "$output" local_ai_review_findings)"
+  fi
+  print_kv FINDING_DEFERRAL_COUNT "$applied"
+  print_kv COMMENT_COUNT "$comments"
+  print_kv BLOCKING_COUNT "$remaining"
+  printf '%s\n' "$output" | awk -v kept="$(printf '%s' "$resolved" | jq -r '.remaining | map(. + 1 | tostring) | join(" ")')" '
+    BEGIN { n = split(kept, list, " "); for (i = 1; i <= n; i++) number[list[i]] = i }
+    /^(RESULT|REASON|COMMENT_COUNT|BLOCKING_COUNT)=/ { next }
+    /^BLOCKING_[0-9]+_/ {
+      rest = substr($0, 10); index_ = rest + 0; sub(/^[0-9]+/, "", rest)
+      if (index_ in number) print "BLOCKING_" number[index_] rest
+      next
+    }
+    { print }'
+  return "$status"
+}
+
+# reviewer_loop_fresh_local_review_requested
+# Naming local-ai-reviewer for this run, --compare and
+# PR_REVIEW_LOOP_DISABLE_STAGE_SKIP=1 all mean "run it, do not reuse". The
+# request is served once: after the reviewer ran, its new verdict is resolved.
+reviewer_loop_fresh_local_review_requested() {
+  local name
+  [ "${reviewer_loop_local_ran:-0}" -eq 0 ] || return 1
+  if [ -n "${retry_local_review_head:-}" ] && [ "$retry_local_review_head" = "${loop_head_sha:-}" ]; then return 0; fi
+  [ "${platform_selection_explicit:-0}" -eq 1 ] || [ "${compare_mode:-0}" -eq 1 ] ||
+    [ "${PR_REVIEW_LOOP_DISABLE_STAGE_SKIP:-0}" = 1 ] || return 1
+  for name in ${platforms[@]+"${platforms[@]}"}; do
+    [ "$name" != local-ai-reviewer ] || return 0
+  done
+  return 1
+}
+
+# reviewer_loop_local_review_with_deferrals <pr> <branch> <poll> <max_wait>
+# Reuses the recorded verdict when human deferrals decide it; otherwise runs
+# the reviewer and applies the valid deferrals to its fresh verdict.
+reviewer_loop_local_review_with_deferrals() {
+  local pr="$1" branch="$2" payload state_json output status=0
+  # Without the private file no deferral can be applied.
+  if [ -z "${reviewer_loop_deferral_file:-}" ]; then
+    run_local_ai_reviewer_review "$pr" "$branch" "$3" "$4"
+    return
+  fi
+  if [ -n "${loop_head_sha:-}" ] && ! reviewer_loop_fresh_local_review_requested; then
+    payload="$(reviewer_loop_prior_history_payload_from_pr "$pr")"
+    payload="$(reviewer_loop_compose_current_round_payload "$payload" \
+      "$(printf '%s' "$payload" | jq '(.entries // []) | length + 1')")"
+    state_json="$(reviewer_loop_local_deferral_state "$payload" "$pr" "$loop_head_sha")"
+    case "$(printf '%s' "$state_json" | jq -r .state)" in
+      full|withdrawn)
+        if output="$(reviewer_loop_local_deferral_reuse_output "$state_json" "$pr" "$branch")"; then
+          printf '%s\n' "$output"
+          [ "$(kv_value RESULT "$output")" = clean ] || return 1
+          return 0
+        fi ;;
+    esac
+  fi
+  output="$(run_local_ai_reviewer_review "$pr" "$branch" "$3" "$4")" || status=$?
+  reviewer_loop_apply_local_deferrals "$output" "$status" "$pr"
+}
+
+# reviewer_loop_take_local_findings <output> <status>
+# Parent side of the private file. Sets local_findings_json, the counters that
+# tell a review from a replay, and platform_output / platform_status when an
+# applied deferral arrived without its record: then nothing was deferred.
+reviewer_loop_take_local_findings() {
+  local output="$1" status="$2" data="" result
+  if [ -n "${reviewer_loop_deferral_file:-}" ] && [ -s "$reviewer_loop_deferral_file" ]; then
+    data="$(jq -ce 'select((.findings | type) == "array" and (.finding_deferrals | type) == "array"
+        and (.blocking_findings | type) == "object")' "$reviewer_loop_deferral_file" 2>/dev/null)" || data=""
+    : >"$reviewer_loop_deferral_file" || data=""
+  fi
+  result="$(kv_value RESULT "$output")"
+  if [ -n "$(kv_value FINDING_DEFERRAL_COUNT "$output")" ] && [ -z "$data" ]; then
+    workflow_diagnostic "WARN: the applied finding deferrals could not be read back; no finding is deferred" >&2
+    platform_output="$(printf 'RESULT=needs_fixes\nREASON=finding_deferral_unavailable\nCOMMENT_COUNT=1\nBLOCKING_COUNT=1\n'
+      printf '%s\n' "$output" | grep -vE '^(RESULT|REASON|COMMENT_COUNT|BLOCKING_COUNT|BLOCKING_[0-9]+_[A-Z]+|FINDING_DEFERRAL_COUNT)=')"
+    platform_status=1
+    result=needs_fixes
+  else
+    platform_output="$output"
+    platform_status="$status"
+  fi
+  case "$result" in
+    clean) local_findings_json="${data:-"{\"findings\":[]}"}" ;;
+    needs_fixes)
+      if [ -z "$data" ]; then
+        data="$(printf '%s\n' "$platform_output" | python3 "$SCRIPT_DIR/local-finding-deferral.py" build |
+          jq -c '. + {finding_deferrals: []}')" || data=""
+      fi
+      local_findings_json="$data" ;;
+  esac
+  if [ "$(kv_value DEFERRAL_REUSE "$output")" = 1 ]; then
+    [ "$result" != needs_fixes ] || reviewer_loop_local_replay=1
+  elif [ "$(kv_value STAGE_SKIP "$output")" != 1 ] && [ "$(kv_value REASON "$output")" != human_override ]; then
+    reviewer_loop_local_ran=1
+    reviewer_loop_local_replay=0
+  fi
+}
+
+# reviewer_loop_deferral_replay_only <result>
+# True when a replayed needs_fixes verdict is the only reason this run needs
+# fixes. Such a run reviewed nothing, so it spends no cycle and no cap ends it.
+reviewer_loop_deferral_replay_only() {
+  local record
+  [ "${1:-}" = needs_fixes ] && [ "${reviewer_loop_local_replay:-0}" -eq 1 ] &&
+    [ "${reviewer_loop_local_ran:-0}" -eq 0 ] || return 1
+  for record in ${platform_result_records[@]+"${platform_result_records[@]}"}; do
+    printf '%s' "$record" | jq -e '.platform == "local-ai-reviewer" or .raw_result == "clean"
+      or .raw_result == "skipped"' >/dev/null 2>&1 || return 1
+  done
+}
+
+# reviewer_loop_insert_local_findings <body_file> <history_payload> <repo> <pr>
+# Adds the findings of the head's recorded verdict to a finished summary, for
+# every verdict, deferred or not. Prints the body. Returns non-zero when the
+# block cannot be rendered or does not fit.
+reviewer_loop_insert_local_findings() {
+  local body_file="$1" payload="$2" repo="$3" pr="$4" data="${local_findings_json:-}" record
+  if [ -z "$data" ]; then
+    record="$(reviewer_loop_local_recorded_verdict "$payload" "${loop_head_sha:-}")"
+    if printf '%s' "$record" | jq -e '(.blocking_findings.items // []) | length > 0' >/dev/null 2>&1; then
+      data="$(printf '%s' "$record" | reviewer_loop_recover_local_findings "$pr" |
+        jq -c --argjson record "$record" '{findings: ., blocking_findings: $record.blocking_findings,
+          finding_deferrals: ($record.finding_deferrals // [])}')" || return 1
+    fi
+  fi
+  if [ -z "$data" ] || printf '%s' "$data" | jq -e '.findings | length == 0' >/dev/null; then
+    cat "$body_file"
+    return
+  fi
+  # Under a human override the deferrals are not consulted.
+  if printf '%s\n' ${platform_result_records[@]+"${platform_result_records[@]}"} | jq -es '
+      any(.[]; .platform == "local-ai-reviewer" and .raw_reason == "human_override")' >/dev/null 2>&1; then
+    data="$(printf '%s' "$data" | jq -c '.finding_deferrals = []')"
+  fi
+  printf '%s' "$data" | jq -c --rawfile body "$body_file" --arg repo "$repo" --argjson pr "$pr" '
+    (.blocking_findings) as $b
+    | {body: $body, findings, deferrals: .finding_deferrals, repository: $repo, pr_number: $pr,
+       countable: ($b.reported == $b.listed and $b.listed == ($b.items | length))}' |
+    python3 "$SCRIPT_DIR/local-finding-deferral.py" insert
+}
+
 # A retry authorizes review, never a verdict. Unknown history stays blocked
 # unless a legacy platform record retains the exact raw needs_rerun result.
 # malformed_output is the local reviewer's infrastructure escalation (missing
@@ -11664,6 +12020,16 @@ reviewer_loop_local_retry_allowed() {
   local payload="$1" head="$2"
   [ "${retry_local_review_head:-}" = "$head" ] || return 1
   [[ "$head" =~ ^[0-9a-f]{40}$ ]] || return 1
+  # #2344: a verdict covered by human deferrals, or one that depends on them,
+  # can be reviewed again on request even when no review failed on the head.
+  if printf '%s' "$payload" | jq -e '.schema == "reviewer_loop_history.v1" and
+        (.history_status // "available") == "available"' >/dev/null 2>&1; then
+    case "${reviewer_loop_fresh_request_state:-none}" in full|withdrawn) return 0 ;; esac
+    if [ "$(reviewer_loop_local_recorded_verdict "$payload" "$head" |
+        reviewer_loop_local_record_dependence)" = dependent ]; then
+      return 0
+    fi
+  fi
   printf '%s' "$payload" | jq -e --arg head "$head" '
     .schema == "reviewer_loop_history.v1" and
     (.history_status // "available") == "available" and
@@ -11711,9 +12077,11 @@ reviewer_loop_local_pass_required() {
   esac
 
   if [ -n "$head" ] && [ "$verdict_head" = "$head" ]; then
-    if [ "$(reviewer_loop_platform_clean_for_head "$payload" local-ai-reviewer "$head")" = clean_current ]; then
-      printf 'not_required\n'
-    else printf 'evidence_changed\n'; fi
+    case "$(reviewer_loop_platform_clean_for_head "$payload" local-ai-reviewer "$head")" in
+      clean_current) printf 'not_required\n' ;;
+      deferral_dependent) printf 'deferral_recheck\n' ;;
+      *) printf 'evidence_changed\n' ;;
+    esac
   else
     printf 'head_changed\n'
   fi
@@ -11739,6 +12107,9 @@ reviewer_loop_local_pass_required() {
 #   not_clean     — newest recorded result is not "clean"
 #   no_evidence   — the ledger records no result for <platform>, the payload is
 #                   unreadable, or either argument is empty
+#   deferral_dependent — the current-head clean of local-ai-reviewer rests on
+#                   human deferrals (#2344) or its record is unreadable; the
+#                   dispatch checks the deferrals again before any reuse
 #
 # Fail-closed: every value other than clean_current means "dispatch". An
 # independent GitHub App/Actions check is never consulted here — only in-loop
@@ -11758,7 +12129,7 @@ reviewer_loop_platform_clean_for_head() {
           | . as $entry
           | ((.platform_results // [])[]
              | select(.platform == $platform)
-             | {outcome: (.result // "unknown"), evidence_snapshot_sha256: (.evidence_snapshot_sha256 // ""),
+             | {record: ., outcome: (.result // "unknown"), evidence_snapshot_sha256: (.evidence_snapshot_sha256 // ""),
                 head_sha: (
                   ($entry.reviewed_heads // [])
                   | map(select(.platform == $platform))
@@ -11788,6 +12159,10 @@ reviewer_loop_platform_clean_for_head() {
 
   if [ -z "$verdict_head" ] || [ "$verdict_head" != "$head" ]; then
     printf 'head_changed\n'; return 0
+  fi
+  if [ "$platform" = local-ai-reviewer ] &&
+      [ "$(printf '%s' "$verdict" | jq -c .record | reviewer_loop_local_record_dependence)" != independent ]; then
+    printf 'deferral_dependent\n'; return 0
   fi
   if [ "$platform" = local-ai-reviewer ] || [ "$platform" = pr-agent ]; then
     local fingerprint context repo
@@ -12124,7 +12499,8 @@ reviewer_loop_second_local_pass_before_ready_gate() {
   _sl_composed="$(reviewer_loop_compose_current_round_payload "$_sl_prior_payload" "$_sl_next_iteration")"
   _sl_required="$(reviewer_loop_local_pass_required "$_sl_composed" "$loop_head_sha" "$_sl_configured")"
   if [ "${retry_local_review_head:-}" = "$loop_head_sha" ] && [ "${local_review_retry_head_record:-}" = "$loop_head_sha" ]; then
-    if [ "$_sl_required" = "not_required" ]; then
+    if [ "$_sl_required" = "not_required" ] ||
+        { [ "$_sl_required" = deferral_recheck ] && [ "${reviewer_loop_local_ran:-0}" -eq 1 ]; }; then
       # #2153: the draft dispatch already re-ran the local reviewer for this
       # head and the round holds a clean current evaluation, so the explicit
       # retry is spent. Consume the authorization (the audit head record
@@ -12175,11 +12551,27 @@ reviewer_loop_second_local_pass_before_ready_gate() {
     return 1
   fi
 
+  # #2344: human deferrals can decide the recorded verdict without a review.
+  local _sl_deferral_json='{"state":"none"}' _sl_deferral_state=none _sl_reused=0
+  if ! reviewer_loop_fresh_local_review_requested; then
+    _sl_deferral_json="$(reviewer_loop_local_deferral_state "$_sl_composed" "$pr_number_arg" "$loop_head_sha")"
+    _sl_deferral_state="$(printf '%s' "$_sl_deferral_json" | jq -r .state)"
+  fi
+  case "$_sl_deferral_state" in
+    full|withdrawn)
+      if _sl_output="$(reviewer_loop_local_deferral_reuse_output "$_sl_deferral_json" "$pr_number_arg" "$branch_name")"; then
+        _sl_reused=1
+      fi ;;
+  esac
+
   # #1853: the refusal is keyed on the head and the review inputs. A probe value
   # that can never equal a fingerprint shows whether the evidence can change
   # the decision; only then is the current evidence collected.
   local _sl_failed_decision
-  _sl_failed_decision="$(reviewer_loop_local_failed_head_decision "$_sl_prior_payload" "$loop_head_sha" "#probe")"
+  _sl_failed_decision=none
+  if [ "$_sl_reused" -eq 0 ]; then
+    _sl_failed_decision="$(reviewer_loop_local_failed_head_decision "$_sl_prior_payload" "$loop_head_sha" "#probe")"
+  fi
   if [ "$_sl_failed_decision" = review_inputs_changed ]; then
     _sl_failed_decision="$(reviewer_loop_local_failed_head_decision "$_sl_prior_payload" "$loop_head_sha" \
       "$(reviewer_loop_current_review_evidence_sha "$pr_number_arg" "$loop_head_sha")")"
@@ -12196,6 +12588,9 @@ reviewer_loop_second_local_pass_before_ready_gate() {
     elif [ "$_sl_failed_decision" = review_inputs_changed ] || [ "$_sl_failed_decision" = infrastructure_retry ]; then
       local_second_pass_reason="$_sl_failed_decision"
       workflow_diagnostic "INFO: re-reviewing ${loop_head_sha} after a failed local review (${_sl_failed_decision}); prior history retained" >&2
+    elif [ "$_sl_deferral_state" = partial ] &&
+        _sl_output="$(reviewer_loop_local_deferral_reuse_output "$_sl_deferral_json" "$pr_number_arg" "$branch_name")"; then
+      _sl_reused=1
     else
       local_second_pass=0
       local_second_pass_reason="failed_for_head"
@@ -12209,20 +12604,26 @@ reviewer_loop_second_local_pass_before_ready_gate() {
   fi
 
   local_second_pass=1
-  # Per-platform budget and poll interval (#1789, plan D7/D14): the second
-  # pass waits with local-ai-reviewer's own budget, never another platform's.
-  local _sl_max_wait _sl_poll_interval _sl_budget_source _sl_budget_adjustment
-  read -r _sl_max_wait _sl_budget_source _sl_budget_adjustment < <(reviewer_wait_budget_for_platform "local-ai-reviewer")
-  _sl_poll_interval="$(reviewer_poll_interval_resolve "local-ai-reviewer" "$_sl_max_wait")"
-  reviewer_loop_rewait_prepare_platform "local-ai-reviewer"
-  # Wait start/end around the second pass's own dispatch (D12); its record
-  # replaces the first pass's (reviewer_loop_replace_current_round_platform_record).
-  reviewer_loop_timing_begin "$_sl_max_wait" "$_sl_budget_source" "$_sl_budget_adjustment"
-  set +e
-  _sl_output="$(run_platform_review "local-ai-reviewer" "$pr_number_arg" "$branch_name" "$_sl_poll_interval" "$_sl_max_wait")"
-  _sl_status=$?
-  set -e
-  reviewer_loop_timing_end
+  if [ "$_sl_reused" -eq 1 ]; then
+    local_second_pass_reason="finding_deferral"
+    _sl_status=0
+    [ "$(kv_value RESULT "$_sl_output")" = clean ] || _sl_status=1
+  else
+    # Per-platform budget and poll interval (#1789, plan D7/D14): the second
+    # pass waits with local-ai-reviewer's own budget, never another platform's.
+    local _sl_max_wait _sl_poll_interval _sl_budget_source _sl_budget_adjustment
+    read -r _sl_max_wait _sl_budget_source _sl_budget_adjustment < <(reviewer_wait_budget_for_platform "local-ai-reviewer")
+    _sl_poll_interval="$(reviewer_poll_interval_resolve "local-ai-reviewer" "$_sl_max_wait")"
+    reviewer_loop_rewait_prepare_platform "local-ai-reviewer"
+    # Wait start/end around the second pass's own dispatch (D12); its record
+    # replaces the first pass's (reviewer_loop_replace_current_round_platform_record).
+    reviewer_loop_timing_begin "$_sl_max_wait" "$_sl_budget_source" "$_sl_budget_adjustment"
+    set +e
+    _sl_output="$(run_platform_review "local-ai-reviewer" "$pr_number_arg" "$branch_name" "$_sl_poll_interval" "$_sl_max_wait")"
+    _sl_status=$?
+    set -e
+    reviewer_loop_timing_end
+  fi
   _sl_platform_index=LOCAL_SECOND_PASS_PLATFORM
   reviewer_loop_platform_loop_should_break=0
   reviewer_loop_process_platform_output "local-ai-reviewer" "$_sl_platform_index" "$_sl_output" "$_sl_status" 0
@@ -12306,6 +12707,9 @@ reviewer_loop_process_platform_output() {
   local _policy_rating _policy_has_reviewer _policy_note
   local _blocking_path _blocking_finding
 
+  if [ "$platform_name" = "local-ai-reviewer" ]; then
+    reviewer_loop_take_local_findings "$platform_output" "$platform_status"
+  fi
   platform_result="$(kv_value_default RESULT "$platform_output" skipped)"
   platform_comment_count="$(kv_value_default COMMENT_COUNT "$platform_output" 0)"
   platform_blocking_count="$(kv_value_default BLOCKING_COUNT "$platform_output" 0)"
@@ -12388,13 +12792,24 @@ reviewer_loop_process_platform_output() {
       human_override_records+=("$human_override_json")
     fi
   fi
-  proof_extra="$(jq -cn --argjson timing "$proof_timing" \
+  # #2344: the complete original verdict and the applied deferrals; never text.
+  local deferral_extra='{}'
+  if [ "$platform_name" = local-ai-reviewer ] && [ -n "${local_findings_json:-}" ]; then
+    case "$platform_result" in
+      clean|needs_fixes)
+        deferral_extra="$(printf '%s' "$local_findings_json" | jq -c '
+          if (.findings | length) == 0 then {} else
+            {blocking_findings} + (if (.finding_deferrals | length) > 0 then {finding_deferrals} else {} end) end')" ||
+          deferral_extra='{}' ;;
+    esac
+  fi
+  proof_extra="$(jq -cn --argjson timing "$proof_timing" --argjson deferral "$deferral_extra" \
     --arg verifier "$(kv_value_default EVIDENCE_VERIFIER "$platform_output" "")" \
     --arg hash "$(kv_value_default EVIDENCE_SNAPSHOT_SHA256 "$platform_output" "")" \
     --argjson manifest "$(kv_value_default EVIDENCE_MANIFEST_JSON "$platform_output" "{}")" \
     --argjson proof "$(kv_value_default EVIDENCE_VERIFICATION_JSON "$platform_output" "{}")" \
     --argjson override "$human_override_json" \
-    '$timing + (if $verifier != "" then {evidence_verifier:$verifier} else {} end) + (if $hash != "" then {evidence_snapshot_sha256:$hash} else {} end) +
+    '$timing + $deferral + (if $verifier != "" then {evidence_verifier:$verifier} else {} end) + (if $hash != "" then {evidence_snapshot_sha256:$hash} else {} end) +
      (if $manifest != {} then {evidence_manifest:$manifest} else {} end) +
      (if $proof != {} then {evidence_verification:$proof} else {} end) +
      (if $override != {} then {human_override:$override} else {} end)')" || proof_extra="$reviewer_loop_last_timing_json"
@@ -12531,7 +12946,9 @@ reviewer_loop_local_evidence_state() {
   local reviewed_head="${2:-}"
   local outcome head_sha ancestry
 
-  outcome="$(printf '%s' "$verdict_json" | jq -r '.outcome // "unknown"')"
+  # A clean that rests on human deferrals (#2344) did report the findings.
+  outcome="$(printf '%s' "$verdict_json" | jq -r '
+    if .deferral_dependent == true then "needs_fixes" else .outcome // "unknown" end')"
   head_sha="$(printf '%s' "$verdict_json" | jq -r '.head_sha // ""')"
 
   case "$outcome" in
@@ -13747,10 +14164,14 @@ reviewer_loop_history_build_entry() {
   if declare -p aggregate_blocking_findings >/dev/null 2>&1 \
       && [ "${#aggregate_blocking_findings[@]}" -gt 0 ]; then
     contributing_platforms_json="$(
-      printf '%s\n' "${aggregate_blocking_findings[@]}" \
+      printf '%s\n' ${aggregate_blocking_findings[@]+"${aggregate_blocking_findings[@]}"} \
         | jq -s -c '[.[].platform // empty | select(length > 0)] | unique'
     )" || contributing_platforms_json='[]'
   fi
+
+  # #2344: a run that only replayed a recorded verdict is no fixer cycle.
+  local deferral_replay=false
+  if reviewer_loop_deferral_replay_only "$result"; then deferral_replay=true; fi
 
   # run_id (#1502 dual-cap follow-up): read from the current_run_id global,
   # following the same convention already used in this function for
@@ -13812,6 +14233,7 @@ reviewer_loop_history_build_entry() {
     --arg localSecondPassFailedEvidence "${local_second_pass_failed_evidence_record:-}" \
     --arg localReviewRetryHead "${local_review_retry_head_record:-}" \
     --argjson localRetryAttempt "${local_review_retry_attempt_json:-null}" \
+    --argjson deferralReplay "$deferral_replay" \
     '{
       iteration: $iteration,
       recorded_at: $recordedAt,
@@ -13843,6 +14265,7 @@ reviewer_loop_history_build_entry() {
       small_findings_paths: ($smallFindingsPaths | split("\n") | map(select(length > 0)))
     }
     | if $localRetryAttempt != null then . + {local_review_retry_attempt: $localRetryAttempt} else . end
+    | if $deferralReplay then . + {deferral_replay: true} else . end
     | if ($egResult | length) > 0 then
         . + {expensive_gate: {platform: $egPlatform, result: $egResult, reason: $egReason, head: $egHead}}
       else
@@ -14406,6 +14829,7 @@ reviewer_loop_history_entries_count() {
           | select(has("local_review_retry_attempt") | not)
           | select((.result // "") == "needs_fixes" or (.result // "") == "needs_rerun")
           | select((.reason // "") != "head_moved_during_run")
+          | select(.deferral_replay != true)
         ] as $qualifying
         # #1853: an automatic same-head re-review (review inputs changed, or
         # the one infrastructure retry) is its own dispatch, so its key adds
@@ -14791,8 +15215,8 @@ reviewer_loop_record_platform_timing() {
   no_verdict="$(kv_value_default NO_VERDICT_YET "$output" 0)"
   class="$(reviewer_loop_platform_outcome_class "$result" "$reason" "$no_verdict")"
 
-  if [ "$(kv_value STAGE_SKIP "$output")" = "1" ]; then
-    # #1692 replay: no budget, requested-at, or seconds key (D12).
+  if [ "$(kv_value STAGE_SKIP "$output")" = "1" ] || [ "$(kv_value DEFERRAL_REUSE "$output")" = 1 ]; then
+    # #1692 or #2344 replay: no budget, requested-at, or seconds key (D12).
     reviewer_loop_timing_pending=0
     print_kv "${key_prefix}_OUTCOME_CLASS" "$class"
     print_kv "${key_prefix}_VERDICT_REUSED" 1
@@ -15261,6 +15685,23 @@ reviewer_loop_persist_failure_should_escalate() {
 reviewer_loop_prepare_local_retry() {
   local configured_local
   local_retry_preparation_failed=0
+  # #2344: on a verdict that human deferrals decide, a request to run the
+  # reviewer takes the same bounded reservation as the explicit retry. An
+  # override applies first, so nothing is promoted under one.
+  reviewer_loop_fresh_request_state=none
+  if reviewer_loop_fresh_local_review_requested &&
+      configured_local="$(reviewer_loop_repo_configured_platforms)" &&
+      grep -Fxq local-ai-reviewer <<<"$configured_local"; then
+    reviewer_loop_fresh_request_state="$(reviewer_loop_local_deferral_state \
+      "$(reviewer_loop_prior_history_payload_from_pr "$1")" "$1" "$loop_head_sha" | jq -r .state)"
+    case "$reviewer_loop_fresh_request_state" in
+      full|withdrawn)
+        if [ -z "$retry_local_review_head" ] &&
+            ! workflow_reviewer_human_override_json "$(repo_slug)" "$1" "$loop_head_sha" local-ai-reviewer >/dev/null; then
+          retry_local_review_head="$loop_head_sha"
+        fi ;;
+    esac
+  fi
   if [ -n "$retry_local_review_head" ]; then
     configured_local="$(reviewer_loop_repo_configured_platforms)" || configured_local=""
     if grep -Fxq local-ai-reviewer <<<"$configured_local" &&
@@ -16588,6 +17029,12 @@ print_kv MAX_TOTAL_CYCLES "$max_total_cycles"
 # still owns the expensive-reviewer gate.
 declare -a stage_skipped_platforms=()
 reviewer_loop_pre_dispatch_action="dispatch"
+# #2344: findings and applied deferrals travel from the dispatch subshells
+# through this private file; without it no deferral is applied.
+local_findings_json=""
+reviewer_loop_local_ran=0
+reviewer_loop_local_replay=0
+reviewer_loop_deferral_file="$(mktemp)" || reviewer_loop_deferral_file=""
 reviewer_loop_stage_skip_resolve "$pr_number"
 print_kv STAGE_SKIP_ENABLED "$stage_skip_enabled"
 [ -n "$stage_skip_disabled_reason" ] && print_kv STAGE_SKIP_DISABLED_REASON "$stage_skip_disabled_reason"
@@ -17255,7 +17702,10 @@ EOF
 
   local _comment_posted=0 _body_tmpfile
   _body_tmpfile="$(mktemp)"
-  if [ -n "$_repo" ] && printf '%s' "$comment_body" >"$_body_tmpfile" && reviewer_loop_history_publish "$_repo" "$pr_number" "$_body_tmpfile"; then
+  # #2344: the findings go in last, so their budget is what the ledger leaves.
+  if [ -n "$_repo" ] && printf '%s' "$comment_body" >"$_body_tmpfile" &&
+      comment_body="$(reviewer_loop_insert_local_findings "$_body_tmpfile" "$_prior_payload" "$_repo" "$pr_number")" &&
+      printf '%s' "$comment_body" >"$_body_tmpfile" && reviewer_loop_history_publish "$_repo" "$pr_number" "$_body_tmpfile"; then
     _comment_posted=1
   else
     workflow_diagnostic "WARN: reviewer-loop summary write/readback unavailable for PR ${pr_number}" >&2
@@ -17367,7 +17817,9 @@ for _platform in "${platforms[@]}"; do
   [ -n "$_login" ] && unresolved_bot_logins+=("$_login")
 done
 
+# A replayed verdict (#2344) reviewed nothing, so it is no small-findings round.
 if [ "$aggregate_result" = "needs_fixes" ] \
+    && [ "$reviewer_loop_local_replay" -eq 0 ] \
     && [ "$total_blocking_count" -gt 0 ] \
     && [ "${#aggregate_blocking_findings[@]}" -gt 0 ]; then
   small_findings_paths="$(printf '%s\n' "${aggregate_blocking_paths[@]}" | sort -u)"
@@ -17775,6 +18227,10 @@ elif reviewer_loop_cycle_count_unavailable_should_escalate "$lifetime_cycle_coun
   workflow_diagnostic "WARN: reviewer cycle counts could not be read (ledger unavailable after retries) with aggregate_result=$aggregate_result — escalating (cycle_count_unavailable) rather than allowing an unbounded number of unverifiable retries" >&2
   aggregate_result="escalate"
   aggregate_reason="cycle_count_unavailable"
+elif reviewer_loop_deferral_replay_only "$aggregate_result"; then
+  # #2344: neither a review nor a fix ran, so no cap applies; the ledger entry
+  # carries deferral_replay and is not counted.
+  :
 elif reviewer_loop_cap_exceeded "$cycle_count" "$max_cycles" "$aggregate_result"; then
   workflow_diagnostic "WARN: reviewer per-run cycle count ($cycle_count) reached max_cycles ($max_cycles) for run_id=$current_run_id with aggregate_result=$aggregate_result — escalating (max_cycles_exceeded)" >&2
   aggregate_result="escalate"

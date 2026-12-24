@@ -1763,6 +1763,86 @@ run_test "missing_session_human_names_pr_and_unblocking_action" yes "$(
   grep -q '^Recovery action: provide a complete admitted merge session' <<< "$missing_human" && echo yes || echo no
 )"
 
+# #2344: the gate reads the loop record itself. The caller below reports a
+# clean reviewer in every case.
+fd_head=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+fd_bin="$TMP_ROOT/fd-bin"
+mkdir -p "$fd_bin"
+cat > "$fd_bin/gh" <<'FD_GH'
+#!/usr/bin/env bash
+case "$*" in
+  *"repos/example/mobile-app/issues/42/comments"*) [ "${FD_FAIL:-}" != comments ] || exit 1; cat "$FD_COMMENTS" ;;
+  *HeadRefForcePushedEvent*) jq -n --arg head "$FD_HEAD" '[{data:{repository:{pullRequest:{timelineItems:{nodes:[
+      {__typename:"PullRequestCommit",commit:{oid:$head}},{__typename:"IssueComment",databaseId:7}]}}}}}]' ;;
+  "api user "*) printf 'loop-runner\n' ;;
+  *"/collaborators/"*"/permission"*) [ "${FD_FAIL:-}" != permission ] || { echo 'HTTP 502' >&2; exit 1; }; printf 'write\n' ;;
+  *) exec "$FD_NEXT_GH" "$@" ;;
+esac
+FD_GH
+chmod +x "$fd_bin/gh"
+export FD_HEAD="$fd_head" FD_COMMENTS="$TMP_ROOT/fd-comments.json" FD_NEXT_GH="$MOCK_BIN/gh"
+fd_verdict() { # <result> <raw_reason> <findings> <deferred> [iteration]
+  jq -cn --arg result "$1" --arg reason "$2" --argjson n "$3" --argjson d "$4" --argjson i "${5:-1}" --arg head "$fd_head" '
+    def ids: ["lf-1111111111111111","lf-2222222222222222"];
+    {iteration:$i,reviewed_heads:[{platform:"local-ai-reviewer",reviewed_head:$head}],
+     platform_results:[{platform:"local-ai-reviewer",result:$result,raw_reason:$reason}
+       + (if $n > 0 then {blocking_findings:{reported:$n,listed:$n,items:[ids[:$n][] | {id:.,deferrable:true,why:""}]}} else {} end)
+       + (if $d > 0 then {finding_deferrals:[ids[:$d][] | {finding:.,by:"maintainer",reason:"Tracked",follow_up:"#7",comment_id:7,
+            comment_url:"https://github.com/example/mobile-app/pull/42#issuecomment-7",created_at:"2026-01-01T00:00:07Z"}]} else {} end)]}'
+}
+fd_comments() { # <marker: yes|no> <verdict>...
+  local marker="$1" summary
+  shift
+  summary="$(printf '%s\n' "$@" | jq -s '{schema:"reviewer_loop_history.v1",entries:.}')"
+  summary="$(printf '### Automated Reviewer Loop Summary\n\n*Posted automatically by `pr-review-loop.sh`.*\n\n<!-- reviewer-loop-history:v1 -->\n```json\n%s\n```\n' "$summary")"
+  jq -n --arg summary "$summary" --arg marker "$marker" --arg head "$fd_head" '[[
+    {id:9,user:{login:"loop-runner",type:"User"},created_at:"2026-01-01T00:00:09Z",body:$summary}]
+    + (if $marker == "yes" then [{id:7,user:{login:"maintainer",type:"User"},created_at:"2026-01-01T00:00:07Z",
+        body:("<!-- reviewer-finding-deferral:v1 " + ({platform:"local-ai-reviewer",head:$head,finding:"lf-1111111111111111",
+          follow_up:"#7",reason:"Tracked"} | tojson) + " -->")}] else [] end)]' > "$FD_COMMENTS"
+}
+fd_fixture="$(write_fixture finding-deferral '.repository = "example/mobile-app" | .pr.headSha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"')"
+fd_reviewer_reasons() { # [fixture]: the reviewer reasons the gate gives
+  PATH="$fd_bin:$PATH" "$GATE" --input "${1:-$fd_fixture}" --json |
+    jq -r '[.reasons[]? | select(startswith("reviewer blocking"))] | join("|")'
+}
+fd_uncovered="reviewer blocking finding is no longer covered by a valid human deferral"
+fd_unreadable="reviewer blocking findings cannot be ruled out: the loop record or its human deferrals are unreadable"
+fd_comments no "$(fd_verdict clean "" 0 0)"
+run_test "2344_independent_unchanged" "" "$(fd_reviewer_reasons)"
+printf '[[]]' > "$FD_COMMENTS"
+run_test "2344_no_summary_is_independent" "" "$(fd_reviewer_reasons)"
+fd_comments yes "$(fd_verdict clean finding_deferral 1 1)"
+run_test "2344_covered_unchanged" "" "$(fd_reviewer_reasons)"
+fd_covered="$(PATH="$fd_bin:$PATH" "$GATE" --input "$fd_fixture" --json)"
+fd_comments no "$(fd_verdict clean "" 0 0)"
+run_test "2344_covered_same_decision_as_independent" "$(PATH="$fd_bin:$PATH" "$GATE" --input "$fd_fixture" --json)" "$fd_covered"
+fd_comments no "$(fd_verdict clean finding_deferral 1 1)"
+run_test "2344_uncovered_refuses" "$fd_uncovered" "$(fd_reviewer_reasons)"
+run_test "2344_uncovered_decision" fix_required "$(PATH="$fd_bin:$PATH" decision_for "$fd_fixture")"
+fd_comments no "$(fd_verdict clean finding_deferral 1 1)" "$(fd_verdict escalate malformed_output 0 0 2)"
+run_test "2344_failed_attempt_does_not_hide_withdrawal" "$fd_uncovered" "$(fd_reviewer_reasons)"
+fd_comments no "$(fd_verdict clean finding_deferral 1 1)" "$(fd_verdict skipped human_override 0 0 2)"
+run_test "2344_override_is_independent" "" "$(fd_reviewer_reasons)"
+fd_comments yes "$(fd_verdict clean finding_deferral 1 1)"
+run_test "2344_unreadable_comments_refuse" "$fd_unreadable" "$(FD_FAIL=comments fd_reviewer_reasons)"
+run_test "2344_unreadable_permission_refuses" "$fd_unreadable" "$(FD_FAIL=permission fd_reviewer_reasons)"
+# budget_gate adds a head, so this case calls the script itself.
+fd_no_head="$(write_fixture fd-no-head '.repository = "example/mobile-app" | del(.pr.headSha)')"
+run_test "2344_missing_head_refuses" "$fd_unreadable" "$(PATH="$fd_bin:$PATH" GATE="$GATE_SCRIPT" fd_reviewer_reasons "$fd_no_head")"
+# Risk, checkpoints and merge authority keep their own refusals.
+fd_all_reasons() { PATH="$fd_bin:$PATH" "$GATE" --input "$1" --json | jq -c '.reasons'; }
+for fd_case in '.policy.mayMerge = false' '.risk.mergePermitted = false | .risk.blockers = ["risk above maximum"]' \
+    '.checkpoint_policy = {effective:[{item_number:918,stage:"implementation",domain:"security",satisfaction_state:"pending",reason:"r"}]}'; do
+  fd_other="$(write_fixture fd-other ".repository = \"example/mobile-app\" | .pr.headSha = \"$fd_head\" | $fd_case")"
+  fd_comments yes "$(fd_verdict clean finding_deferral 1 1)"
+  fd_with="$(fd_all_reasons "$fd_other")"
+  printf '[[]]' > "$FD_COMMENTS"
+  run_test "2344_other_gates_unchanged: ${fd_case%%=*}" "$(fd_all_reasons "$fd_other")" "$fd_with"
+  run_test "2344_other_gates_still_refuse: ${fd_case%%=*}" true "$(jq 'length > 0' <<< "$fd_with")"
+done
+unset FD_HEAD FD_COMMENTS FD_NEXT_GH
+
 echo "=== Summary ==="
 echo "Passed: $PASS_COUNT"
 echo "Failed: $FAIL_COUNT"

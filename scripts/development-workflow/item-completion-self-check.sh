@@ -50,6 +50,14 @@ order, and differing non-terminal statuses are unavailable_required. In workflow
 read from the tracker (hub) repository and only qualified <hub>#N references
 count as closing it.
 
+With --require-review-summary true, each human deferral that the reviewer loop
+applied to a local-ai-reviewer finding of the current head (#2344) adds its own
+"deferred" follow-up row, without --followup. Its follow-up may also be
+owner/repo#N or an issue URL, read in that repository. Declaring such an issue
+"fixed" is a discrepancy. pull_request.local_reviewer_head is a discrepancy when
+a deferral the verdict rests on is no longer valid, and unavailable_required
+when that cannot be read.
+
 For tests or constrained runners, WORKFLOW_SELF_CHECK_TRACKER_STATUS can provide
 the tracker status directly. Set it to __FAIL__ to simulate an unavailable
 tracker read.
@@ -1010,8 +1018,21 @@ if [ -n "$pr_number" ]; then
                     | length == 1 and .[0].result == "needs_fixes")
               ' >/dev/null 2>&1
             }
-            if small_findings_completion_evidence "$ledger_payload" "${pr_head_oid:-}"; then
-              add_row "pull_request.local_reviewer_head" "verified" "small_findings_terminal evidence matches live headRefOid; local verdict remains needs_fixes" "reviewer_loop_history.v1 consecutive current-head small rounds and zero unresolved threads"
+            # #2344: a verdict that depends on human deferrals counts only while
+            # they are valid. Checked first, so the small-findings exception
+            # cannot hide a withdrawn one.
+            local_deferral_json="$(workflow_local_verdict_deferral_state "$pr_repo" "$pr_number" "${pr_head_oid:-}" "$ledger_payload")"
+            local_deferral_state="$(printf '%s\n' "$local_deferral_json" | jq -r '.state')"
+            local_deferral_note="$(printf '%s\n' "$local_deferral_json" | jq -r '
+              if (.deferrals | length) == 0 then "" else
+                "; deferred by a human: " + ([.deferrals[] | .finding + " to " + .follow_up] | join(", ")) end')"
+            if [ -n "${pr_head_oid:-}" ] && [ "$local_deferral_state" = uncovered ]; then
+              add_row "pull_request.local_reviewer_head" "discrepancy" "a human deferral this verdict depends on is no longer valid for ${pr_head_oid}${local_deferral_note}" "live reviewer-finding-deferral markers"
+            elif [ -n "${pr_head_oid:-}" ] && [ "$local_deferral_state" = unreadable ] &&
+                { [ -n "$ledger_local_record" ] || small_findings_completion_evidence "$ledger_payload" "$pr_head_oid"; }; then
+              add_row "pull_request.local_reviewer_head" "unavailable_required" "the finding deferrals of the local verdict are unreadable" "reviewer_loop_history.v1 finding_deferrals + live reviewer-finding-deferral markers"
+            elif small_findings_completion_evidence "$ledger_payload" "${pr_head_oid:-}"; then
+              add_row "pull_request.local_reviewer_head" "verified" "small_findings_terminal evidence matches live headRefOid; local verdict remains needs_fixes${local_deferral_note}" "reviewer_loop_history.v1 consecutive current-head small rounds and zero unresolved threads"
             elif [ -z "$ledger_local_record" ] && printf '%s\n' "$ledger_payload" | jq -e '.entries[-1].reason == "small_findings_terminal"' >/dev/null 2>&1; then
               add_row "pull_request.local_reviewer_head" "discrepancy" "small_findings_terminal evidence incomplete or stale; rerun reviewer loop on current head and inspect counted rounds, contributor heads, local verdict, and thread audit" "reviewer_loop_history.v1 terminal evidence"
             elif [ -z "$ledger_local_record" ]; then
@@ -1030,7 +1051,7 @@ if [ -n "$pr_number" ]; then
                 add_row "pull_request.local_reviewer_head" "discrepancy" "ledger records a human override but no valid live override marker exists for ${pr_head_oid}" "live reviewer-loop-human-override marker"
               fi
             elif [ "$ledger_local_head" = "$pr_head_oid" ]; then
-              add_row "pull_request.local_reviewer_head" "verified" "ledger head matches live headRefOid" "reviewer_loop_history.v1 reviewed_heads"
+              add_row "pull_request.local_reviewer_head" "verified" "ledger head matches live headRefOid${local_deferral_note}" "reviewer_loop_history.v1 reviewed_heads"
             else
               add_row "pull_request.local_reviewer_head" "discrepancy" "ledger head ${ledger_local_head} != live ${pr_head_oid}" "reviewer_loop_history.v1 reviewed_heads"
             fi
@@ -1185,7 +1206,53 @@ followup_observed_class() {
   esac
 }
 
-if [ "${#followups[@]}" -gt 0 ]; then
+# followup_add_deferrals: reads the follow-ups of the applied finding deferrals
+# (#2344) into followups. An issue of the tracker repository becomes N, any
+# other issue owner/repo#N, and a Linear identifier stays as written. A
+# follow-up the caller already listed keeps its one entry.
+followup_add_deferrals() {
+  local value id repo number existing known tracker
+  tracker="$(printf '%s' "$followup_tracker_repo" | tr '[:upper:]' '[:lower:]')"
+  while IFS= read -r value; do
+    [ -n "$value" ] || continue
+    value="${value%/}" # An issue URL may end in a slash.
+    case "$value" in
+      '#'*) id="${value#\#}" ;;
+      */*)
+        repo="$(printf '%s' "$value" | sed -E 's#^https://github\.com/##; s@(/issues/|\#)[0-9]+$@@' | tr '[:upper:]' '[:lower:]')"
+        number="${value##*[!0-9]}"
+        if [ "$repo" = "$tracker" ]; then id="$number"; else id="$repo#$number"; fi ;;
+      *) id="$value" ;;
+    esac
+    followup_deferred_ids="${followup_deferred_ids}${id}"$'\n'
+    known=false
+    for existing in ${followups[@]+"${followups[@]}"}; do
+      [ "${existing%%=*}" != "$id" ] || known=true
+    done
+    [ "$known" = true ] || followups+=("$id=deferred")
+  done <<<"$followup_deferral_values"
+}
+
+# followup_closing_refs <repo> <text>...
+# Issue numbers of <repo> that a closing keyword names in owner/repo#N or URL
+# form. Returns 1 when a scan fails: that is never read as "no closing keyword".
+followup_closing_refs() {
+  local repo="$1" q_src q_stripped q_hits q_status
+  shift
+  for q_src in "$@"; do
+    q_stripped="$(printf '%s' "$q_src" | strip_fenced_pr_body_blocks)" || return 1
+    q_status=0
+    q_hits="$(printf '%s' "$q_stripped" | grep -ioE "(^|[^[:alnum:]_])(close[sd]?|fix(es|ed)?|resolve[sd]?)[[:space:]]+(issue[[:space:]]+)?(<?https://github\.com/${repo//./\\.}/issues/|${repo//./\\.}#)[0-9]+")" || q_status=$?
+    [ "$q_status" -le 1 ] || return 1
+    if [ -n "$q_hits" ]; then
+      printf '%s\n' "$q_hits" | grep -oE '[0-9]+$' || return 1
+    fi
+  done
+}
+
+followup_deferral_values="$(printf '%s\n' "${local_deferral_json:-}" | jq -r '.deferrals[]?.follow_up' 2>/dev/null)" || followup_deferral_values=""
+followup_deferred_ids=""
+if [ "${#followups[@]}" -gt 0 ] || [ -n "$followup_deferral_values" ]; then
   # Two repositories can be involved. The PR lives in the product repository
   # (repo_slug honours WORKFLOW_TARGET_GITHUB_REPO); follow-up issue numbers
   # belong to the tracker repository, which in workflow_hub mode is the hub
@@ -1208,6 +1275,7 @@ if [ "${#followups[@]}" -gt 0 ]; then
     followup_tracker_repo="$followup_repo"
   fi
 
+  followup_add_deferrals
   if [ -n "$followup_setup_error" ]; then
     for followup in ${followups[@]+"${followups[@]}"}; do
       case "${followup%%=*}" in
@@ -1235,15 +1303,20 @@ if [ "${#followups[@]}" -gt 0 ]; then
               printf '%s' "$followup_text_title_body" | closing_keyword_live_refs || exit 1
               printf '%s' "$followup_text_commits" | closing_keyword_live_refs || exit 1
             fi
-            # Qualified owner/repo#N references to the tracker repository.
-            for q_src in "$followup_text_title_body" "$followup_text_commits"; do
-              q_stripped="$(printf '%s' "$q_src" | strip_fenced_pr_body_blocks)" || exit 1
-              q_status=0
-              q_hits="$(printf '%s' "$q_stripped" | grep -ioE "(^|[^[:alnum:]_])(close[sd]?|fix(es|ed)?|resolve[sd]?)[[:space:]]+(issue[[:space:]]+)?${followup_tracker_repo//./\\.}#[0-9]+")" || q_status=$?
-              [ "$q_status" -le 1 ] || exit 1
-              if [ -n "$q_hits" ]; then
-                printf '%s\n' "$q_hits" | grep -oE '[0-9]+$' || exit 1
+            # Qualified owner/repo#N and URL references to the tracker repository.
+            followup_closing_refs "$followup_tracker_repo" "$followup_text_title_body" "$followup_text_commits" || exit 1
+            # Follow-ups of finding deferrals in any other repository (#2344).
+            for followup in ${followups[@]+"${followups[@]}"}; do
+              case "$followup" in */*) ;; *) continue ;; esac
+              q_repo="${followup%%#*}"
+              q_refs="$(followup_closing_refs "$q_repo" "$followup_text_title_body" "$followup_text_commits")" || exit 1
+              if [ "$q_repo" = "$(printf '%s' "$followup_repo" | tr '[:upper:]' '[:lower:]')" ]; then
+                q_own="$(printf '%s' "$followup_text_title_body" | closing_keyword_live_refs)" || exit 1
+                q_refs="$q_refs"$'\n'"$q_own"
+                q_own="$(printf '%s' "$followup_text_commits" | closing_keyword_live_refs)" || exit 1
+                q_refs="$q_refs"$'\n'"$q_own"
               fi
+              printf '%s\n' "$q_refs" | sed -n "s@^[0-9][0-9]*\$@${q_repo}#&@p" || exit 1
             done
             # Linear identifiers (<TEAM>-<number>) are not tied to a repository,
             # so a closing keyword followed by one counts as written. Emitted
@@ -1277,7 +1350,13 @@ if [ "${#followups[@]}" -gt 0 ]; then
       followup_class="${followup#*=}"
       followup_surface="followup.#$followup_number"
       followup_is_linear=false
+      followup_issue="$followup_number"
+      followup_issue_repo="$followup_tracker_repo"
       case "$followup_number" in
+        */*)
+          followup_surface="followup.$followup_number"
+          followup_issue="${followup_number##*#}"
+          followup_issue_repo="${followup_number%%#*}" ;;
         *[!0-9]*) followup_is_linear=true; followup_surface="followup.$followup_number" ;;
       esac
       followup_closing="unknown"
@@ -1288,6 +1367,10 @@ if [ "${#followups[@]}" -gt 0 ]; then
           *$'\n'"$followup_number"$'\n'*) followup_closing="present" ;;
           *) followup_closing="absent" ;;
         esac
+      fi
+      if [ "$followup_class" = "fixed" ] && [[ $'\n'"$followup_deferred_ids" == *$'\n'"$followup_number"$'\n'* ]]; then
+        add_row "$followup_surface" "discrepancy" "declared fixed, but a human deferral moved a reviewer finding to it" "--followup $followup; reviewer_loop_history.v1 finding_deferrals"
+        continue
       fi
       if [ "$followup_class" = "fixed" ]; then
         add_row "$followup_surface" "verified" "fixed in this PR; eligible to close on merge; closing keyword $followup_closing" "--followup $followup"
@@ -1315,10 +1398,10 @@ if [ "${#followups[@]}" -gt 0 ]; then
         fi
         continue
       fi
-      if ! followup_state="$(stdout_or_error gh issue view "$followup_number" --repo "$followup_tracker_repo" --json state --jq '.state')"; then
-        add_row "$followup_surface" "unavailable_required" "deferred; state unreadable: $followup_state" "gh issue view $followup_number --repo $followup_tracker_repo --json state"
+      if ! followup_state="$(stdout_or_error gh issue view "$followup_issue" --repo "$followup_issue_repo" --json state --jq '.state')"; then
+        add_row "$followup_surface" "unavailable_required" "deferred; state unreadable: $followup_state" "gh issue view $followup_issue --repo $followup_issue_repo --json state"
       elif [ "$followup_state" != "OPEN" ]; then
-        add_row "$followup_surface" "discrepancy" "deferred but state=$followup_state; must remain open" "gh issue view $followup_number --repo $followup_tracker_repo --json state"
+        add_row "$followup_surface" "discrepancy" "deferred but state=$followup_state; must remain open" "gh issue view $followup_issue --repo $followup_issue_repo --json state"
       elif [ "$followup_closing" = "present" ]; then
         add_row "$followup_surface" "discrepancy" "deferred but PR title, body or commit messages close it with a closing keyword" "gh pr view $pr_number --json body,title,commits"
       elif [ "$followup_text_ok" = "false" ]; then
@@ -1326,7 +1409,7 @@ if [ "${#followups[@]}" -gt 0 ]; then
       elif [ "$followup_text_ok" = "not_requested" ]; then
         add_row "$followup_surface" "unavailable_required" "deferred; open; closing keywords not checked because --pr was omitted" "--followup $followup requires --pr to prove the PR does not close it"
       else
-        add_row "$followup_surface" "verified" "deferred to future PR; open; not closed by PR (closing keyword absent)" "gh issue view $followup_number --repo $followup_tracker_repo --json state"
+        add_row "$followup_surface" "verified" "deferred to future PR; open; not closed by PR (closing keyword absent)" "gh issue view $followup_issue --repo $followup_issue_repo --json state"
       fi
     done
   fi

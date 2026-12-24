@@ -1916,6 +1916,126 @@ out="$(small_completion_check)"
 run_test "small_findings_restored_proof_passes" "0" "$(status_code "$out")"
 unset MOCK_GH_LEDGER_FILE
 
+# #2344: human deferrals of local-ai-reviewer findings. A gh layer serves the
+# loop summary, the live markers and the follow-ups; the rest goes to the stub.
+fd_bin="$TMP_ROOT/fd-bin"
+mkdir -p "$fd_bin"
+cat > "$fd_bin/gh" <<'FD_GH'
+#!/usr/bin/env bash
+case "$*" in
+  *"/issues/17/comments"*"--slurp"*|*"--slurp"*"/issues/17/comments"*)
+    [ "${FD_FAIL:-}" != comments ] || exit 1
+    jq -s . "$FD_COMMENTS" ;;
+  *"/issues/17/comments"*)
+    filter="${*: -1}"
+    jq -c "$filter" "$FD_COMMENTS" ;;
+  *HeadRefForcePushedEvent*) jq -n --arg head "$MOCK_GH_HEAD_OID" '[{data:{repository:{pullRequest:{timelineItems:{nodes:(
+      [{__typename:"PullRequestCommit",commit:{oid:$head}}] + [range(1; 9) | {__typename:"IssueComment",databaseId:.}])}}}}}]' ;;
+  *"/collaborators/maintainer/permission"*) printf 'write\n' ;;
+  "issue view "*)
+    printf '%s\n' "$*" >> "$FD_ISSUE_LOG"
+    [ "${FD_ISSUE_STATE:-OPEN}" != FAIL ] || { echo 'issue read failed' >&2; exit 1; }
+    printf '%s\n' "${FD_ISSUE_STATE:-OPEN}" ;;
+  "pr view "*"--jq"*) printf '%s\n' "${FD_PR_TEXT:-Closes #2124}" ;;
+  *) exec "$FD_NEXT_GH" "$@" ;;
+esac
+FD_GH
+chmod +x "$fd_bin/gh"
+FD_NEXT_GH="$(command -v gh)"
+export FD_NEXT_GH FD_COMMENTS="$TMP_ROOT/fd-comments.json" FD_ISSUE_LOG="$TMP_ROOT/fd-issues.log"
+# fd_ledger <result> <findings> <follow-up>...: one deferral per follow-up.
+fd_ledger() {
+  local result="$1" count="$2"
+  shift 2
+  jq -cn --arg head "$MOCK_GH_HEAD_OID" --arg result "$result" --argjson n "$count" '
+    def id($i): "lf-" + ("\($i)" * 16);
+    {schema:"reviewer_loop_history.v1",entries:[{iteration:1,result:$result,
+      reviewed_heads:[{platform:"local-ai-reviewer",reviewed_head:$head,state:"current"}],
+      platform_results:[{platform:"local-ai-reviewer",result:$result,raw_reason:"finding_deferral",
+        blocking_findings:{reported:$n,listed:$n,items:[range(1; $n + 1) | {id:id(.),deferrable:true,why:""}]},
+        finding_deferrals:[$ARGS.positional | to_entries[] | {finding:id(.key + 1),by:"maintainer",reason:"Tracked",
+          follow_up:.value,comment_id:(.key + 1),comment_url:"https://example.test/",created_at:"2026-01-01T00:00:01Z"}]}]}]}' --args "$@"
+}
+fd_publish() { # <ledger> [ids of the deferrals whose marker is still there]
+  jq -n --argjson ledger "$1" --arg live "${2:-1 2 3 4 5 6 7 8}" --arg head "$MOCK_GH_HEAD_OID" '
+    ($live | split(" ") | map(select(length > 0) | tonumber)) as $live
+    | [{id:90,user:{login:"loop-runner",type:"User"},created_at:"2026-01-01T00:01:00Z",updated_at:"2026-01-01T00:01:00Z",
+        body:("### Automated Reviewer Loop Summary\n\n**Result:** clean\n\n<!-- reviewer-loop-history:v1 -->\n```json\n" + ($ledger | tojson)
+          + "\n```\n\n*Posted automatically by `pr-review-loop.sh`.*")}]
+      + [$ledger.entries[].platform_results[].finding_deferrals[]? | select(.comment_id as $id | $live | index($id) != null)
+         | {id:.comment_id,user:{login:.by,type:"User"},created_at,updated_at:.created_at,
+            body:("<!-- reviewer-finding-deferral:v1 " + ({platform:"local-ai-reviewer",head:$head,finding,follow_up,reason} | tojson) + " -->")}]' > "$FD_COMMENTS"
+}
+fd_check() { : > "$FD_ISSUE_LOG"; out="$(PATH="$fd_bin:$PATH" small_completion_check_with "$@")"; }
+small_completion_check_with() {
+  self_check_output --repo-root "$repo" --issue 2124 \
+    --branch feature/1202-self-check --stage implementation --worktree-path "$repo" \
+    --pr 17 --expected-base develop --require-review-summary true \
+    --require-review-threads true --require-ci-green true "$@"
+}
+fd_head_row="| pull_request.local_reviewer_head |"
+unset MOCK_GH_SUMMARY_MODE
+fd_publish "$(fd_ledger clean 1 '#7')"
+fd_check
+run_test "2344_covered_exit_zero" 0 "$(status_code "$out")"
+run_contains "2344_covered_names_finding" "$fd_head_row verified | ledger head matches live headRefOid; deferred by a human: lf-1111111111111111 to #7 |" "$(body "$out")"
+run_contains "2344_followup_reported_without_flag" "| followup.#7 | verified | deferred to future PR; open; not closed by PR" "$(body "$out")"
+fd_check --followup 7=deferred
+run_test "2344_followup_listed_twice_one_row" 1 "$(grep -c '^| followup\.' <<< "$(body "$out")")"
+fd_check --followup 7=fixed
+run_test "2344_followup_declared_fixed_exit_one" 1 "$(status_code "$out")"
+run_contains "2344_followup_declared_fixed_row" "| followup.#7 | discrepancy | declared fixed, but a human deferral moved a reviewer finding to it |" "$(body "$out")"
+FD_FAIL=comments fd_check
+run_contains "2344_unreadable_refuses" "$fd_head_row unavailable_required | the finding deferrals of the local verdict are unreadable |" "$(body "$out")"
+fd_publish "$(fd_ledger clean 1 '#7')" " "
+fd_check
+run_test "2344_withdrawn_exit_one" 1 "$(status_code "$out")"
+run_contains "2344_withdrawn_refuses" "$fd_head_row discrepancy | a human deferral this verdict depends on is no longer valid" "$(body "$out")"
+fd_publish "$(fd_ledger needs_fixes 2 '#7')"
+fd_check
+run_test "2344_one_of_two_deferred_not_verified" 0 "$(grep -cF "$fd_head_row verified" <<< "$out" || true)"
+run_contains "2344_one_of_two_deferred_row" "$fd_head_row unavailable_required | local-ai-reviewer head not recorded |" "$(body "$out")"
+fd_publish "$(fd_ledger clean 0 | jq -c 'del(.entries[].platform_results[] | .finding_deferrals, .blocking_findings, .raw_reason)')"
+fd_check
+run_contains "2344_independent_unchanged" "$fd_head_row verified | ledger head matches live headRefOid | " "$(body "$out")"
+run_test "2344_independent_no_followup_rows" 0 "$(grep -c '^| followup\.' <<< "$out" || true)"
+
+# A small-findings stop that also rests on one deferral.
+fd_small="$(jq -c --argjson verdict "$(fd_ledger needs_fixes 2 '#7' | jq '.entries[0].platform_results[0] | del(.result)')" '
+  .entries |= map(.platform_results |= map(. + $verdict))' <<< "$valid_small_ledger")"
+fd_publish "$fd_small"
+fd_check
+run_test "2344_small_findings_with_deferral_exit_zero" 0 "$(status_code "$out")"
+run_contains "2344_small_findings_with_deferral" "local verdict remains needs_fixes; deferred by a human: lf-1111111111111111 to #7" "$(body "$out")"
+fd_publish "$fd_small" " "
+fd_check
+run_contains "2344_small_findings_cannot_hide_withdrawal" "$fd_head_row discrepancy | a human deferral this verdict depends on is no longer valid" "$(body "$out")"
+
+# Every follow-up form: open, closed, unreadable, and closed by this PR. The
+# pull request and the tracker live in the repository the stub reports.
+fd_own="$(PATH="$fd_bin:$PATH" gh repo view --json nameWithOwner --jq .nameWithOwner)"
+fd_forms() { fd_publish "$(fd_ledger clean 6 '#7' "$fd_own#8" "https://github.com/$fd_own/issues/9/" 'Other/Repo#11' 'https://github.com/other/repo/issues/12/' 'ENG-123')"; }
+fd_forms
+fd_check --followup-observed-state "ENG-123=In Progress"
+run_test "2344_forms_open_exit_zero" 0 "$(status_code "$out")"
+for fd_row in '#7' '#8' '#9' 'other/repo#11' 'other/repo#12' ENG-123; do
+  run_contains "2344_form_open: $fd_row" "| followup.$fd_row | verified |" "$(body "$out")"
+done
+run_test "2344_form_reads_other_repository" 2 "$(grep -c '^issue view 1[12] --repo other/repo ' "$FD_ISSUE_LOG")"
+FD_ISSUE_STATE=CLOSED fd_check --followup-observed-state "ENG-123=Done"
+run_test "2344_forms_closed_are_discrepancies" 6 "$(grep -c '^| followup\..* | discrepancy | deferred but ' <<< "$out")"
+FD_ISSUE_STATE=FAIL fd_check
+run_test "2344_forms_unreadable_are_unavailable" 6 "$(grep -c '^| followup\..* | unavailable_required |' <<< "$out")"
+FD_PR_TEXT="Closes https://github.com/$fd_own/issues/7
+Fixes #8, closes $fd_own#9
+Resolves other/repo#11 and closes https://github.com/Other/repo/issues/12
+Fixes ENG-123" fd_check --followup-observed-state "ENG-123=In Progress"
+run_test "2344_forms_closed_by_pr_are_discrepancies" 6 "$(grep -c '^| followup\..* | discrepancy | deferred but PR title' <<< "$out")"
+# A number that only another repository closes does not match.
+FD_PR_TEXT="Closes #11, closes other/repo#7" fd_check --followup-observed-state "ENG-123=In Progress"
+run_test "2344_same_number_elsewhere_is_not_closed" 0 "$(status_code "$out")"
+unset FD_NEXT_GH FD_COMMENTS FD_ISSUE_LOG
+
 echo ""
 echo "=== Results ==="
 echo "Passed: $PASS_COUNT"

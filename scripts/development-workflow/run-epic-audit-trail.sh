@@ -19,7 +19,7 @@ PR_DISPOSITION_KNOWN_KEYS='[
   "scope_source", "item", "pr", "reviewer", "risk", "merge_authority",
   "final_decision", "advisories", "invocation_policy", "checkpoint_policy",
   "checkpointPolicy", "verification", "protocol_deviations", "why_safe_to_merge",
-  "securityAdvisories"
+  "securityAdvisories", "finding_deferrals"
 ]'
 
 usage() {
@@ -27,6 +27,7 @@ usage() {
 Usage:
   ./scripts/development-workflow/run-epic-audit-trail.sh render-pr-disposition --input <file>
   ./scripts/development-workflow/run-epic-audit-trail.sh apply-pr-disposition --input <file> --pr <number>
+  ./scripts/development-workflow/run-epic-audit-trail.sh finding-deferrals --pr <number>
   ./scripts/development-workflow/run-epic-audit-trail.sh render-epic-ledger --input <file>
   ./scripts/development-workflow/run-epic-audit-trail.sh apply-epic-ledger --input <file> --epic <number>
   ./scripts/development-workflow/run-epic-audit-trail.sh render-reviewer-access-bypass --input <file>
@@ -34,6 +35,11 @@ Usage:
 
 Renders or applies stable /run-epic audit comments. Apply mode updates an
 existing marker comment or creates one when no marker exists.
+
+finding-deferrals is read-only. It prints the human deferrals of
+local-ai-reviewer findings that the reviewer loop applied on the current head,
+as a JSON array. Copy it unchanged into the input key finding_deferrals:
+apply-pr-disposition stops when that key differs from the loop's own record.
 
 Merge-operation apply calls require --operation merge --merge-session <path>.
 Use --merge-step <id> when pre/final writes share a marker. The frozen session
@@ -121,8 +127,37 @@ checkpoint_stage_filter='
     and (stage_rank($cp.stage) <= stage_rank($prStage));
 '
 
+# applied_finding_deferrals_json <pr_number> <head_sha>
+# The deferrals (#2344) that the trusted loop record applied on this head.
+applied_finding_deferrals_json() {
+  local repo payload result rc=0
+  repo="$(repo_slug)" || return 1
+  payload="$(workflow_trusted_loop_history_json "$repo" "$1")" || rc=$?
+  case "$rc" in
+    0) ;;
+    3) printf '[]\n'; return 0 ;;
+    *) return 1 ;;
+  esac
+  result="$(workflow_local_verdict_deferral_state "$repo" "$1" "$2" "$payload")" || return 1
+  printf '%s' "$result" | jq -ce 'select(.state != "unreadable") | .deferrals'
+}
+
+# require_recorded_finding_deferrals <json> <pr_number>
+# The disposition must name exactly the deferrals the loop applied. Runs right
+# before the comment is written.
+require_recorded_finding_deferrals() {
+  local recorded
+  recorded="$(applied_finding_deferrals_json "$2" "$(printf '%s\n' "$1" | jq -r '.pr.head_sha // "" | tostring')")" ||
+    error_exit "failed to read comments of PR #$2 for the finding deferrals of the reviewer loop record, or that record is unusable"
+  printf '%s\n' "$1" | jq -e --argjson recorded "$recorded" '
+    (.finding_deferrals // []) as $given
+    | ($given | type) == "array" and ($given | sort_by(.finding?)) == ($recorded | sort_by(.finding))
+  ' >/dev/null 2>&1 ||
+    error_exit "finding_deferrals does not match the reviewer loop record of PR #$2; copy the output of finding-deferrals --pr $2 unchanged"
+}
+
 render_pr_disposition() {
-  local json="$1"
+  local json="$1" body
   local missing
   local missing_status=0
   local rendered
@@ -187,7 +222,7 @@ render_pr_disposition() {
   # Sanitize values before Markdown escaping/table layout. Filtering only the
   # rendered line can consume neighboring table cells or hide safe context.
   json="$(printf '%s' "$json" | workflow_redact_json)" || return 2
-  {
+  body="$({
     printf '%s\n' "$PR_MARKER"
     printf '## /run-epic PR Disposition\n\n'
     printf '%s\n' "$json" | jq -r '
@@ -373,7 +408,15 @@ render_pr_disposition() {
       ')" || error_exit "failed to render protocol deviations (jq error above)"
       printf '%s\n' "$rendered"
     fi
-  } | redact_text
+  } | redact_text)" || error_exit "failed to render PR disposition (see error above)"
+  if printf '%s' "$json" | jq -e '(.finding_deferrals // []) == []' >/dev/null; then
+    printf '%s\n' "$body"
+    return 0
+  fi
+  printf '%s' "$json" | jq -c --arg body "$body" --arg repo "$(repo_slug)" '
+      {body: $body, deferrals: .finding_deferrals, repository: $repo, pr_number: .pr.number}' |
+    python3 "$SCRIPT_DIR/local-finding-deferral.py" insert --into disposition ||
+    error_exit "failed to render deferred reviewer findings"
 }
 
 validate_advisories() {
@@ -771,6 +814,7 @@ apply_comment() {
   local check_args=() child_args=()
   if [ "$operation" != merge ]; then
     [ -z "$merge_session" ] || error_exit "inherited merge-session requires --operation merge"
+    [ "$command" != apply-pr-disposition ] || require_recorded_finding_deferrals "$input_json" "$target"
     apply_comment_unjournaled "$target" "$marker" "$body"
     return
   fi
@@ -798,6 +842,7 @@ apply_comment() {
     # Only the durable executor's published child, matching token and exact
     # frozen body, may dispatch this write. There is no caller bypass flag.
     rm -f "$body_file"
+    [ "$command" != apply-pr-disposition ] || require_recorded_finding_deferrals "$input_json" "$target"
     apply_comment_unjournaled "$target" "$marker" "$body"
     return
   fi
@@ -866,6 +911,15 @@ done
 [ "$operation" = stage ] || [ "$operation" = merge ] || error_exit "--operation must be stage or merge"
 
 case "$command" in
+  finding-deferrals)
+    [ -n "$pr_number" ] && is_positive_int "$pr_number" || error_exit "--pr must be a positive integer"
+    require_gh
+    live_head="$(gh pr view "$pr_number" --repo "$(repo_slug)" --json headRefOid --jq .headRefOid 2>/dev/null)" ||
+      error_exit "failed to read the head of PR #$pr_number"
+    applied_finding_deferrals_json "$pr_number" "$live_head" ||
+      error_exit "cannot read the applied finding deferrals from the reviewer loop record of PR #$pr_number"
+    exit 0
+    ;;
   render-pr-disposition|apply-pr-disposition|render-epic-ledger|apply-epic-ledger|render-reviewer-access-bypass|apply-reviewer-access-bypass)
     ;;
   *)

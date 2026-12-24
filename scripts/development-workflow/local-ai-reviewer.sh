@@ -116,6 +116,12 @@ Strict contract checks (#1650 spec, #1655 plan):
   Strict findings are emitted as STRICT_<n>_CHECK/PATH/LINE/BODY and never
   change RESULT or BLOCKING_<n>_*.
 
+Blocking findings:
+  Each one is emitted as BLOCKING_<n>_PATH/LINE/BODY/ORIGIN. ORIGIN is
+  "reviewer" for a finding of the reviewer and "framework" for the entry this
+  script adds when verification evidence is missing. A human can defer only a
+  finding of the reviewer (#2344).
+
 Suggestions (#2171):
   When SUGGESTION_COUNT > 0, each non-blocking finding is emitted (redacted) as
   SUGGESTION_<n>_PATH/LINE/BODY and recorded in the evidence file's
@@ -1675,7 +1681,8 @@ parse_result="$(
                 [
                   "BLOCKING_\(.key + 1)_PATH=\(.value | path_value | one_line)",
                   "BLOCKING_\(.key + 1)_LINE=\(.value | line_value | one_line)",
-                  "BLOCKING_\(.key + 1)_BODY=\(.value | text_value | one_line)"
+                  "BLOCKING_\(.key + 1)_BODY=\(.value | text_value | one_line)",
+                  "BLOCKING_\(.key + 1)_ORIGIN=reviewer"
                 ]
               )
             | flatten
@@ -1784,7 +1791,8 @@ if [ "$result" = clean ] && [ "$command_exit" -eq 0 ]; then
     blocking_count=$((blocking_count + 1))
     comment_count=$((comment_count + 1))
     parse_result="${parse_result}
-BLOCKING_${blocking_count}_BODY=Verification evidence has not been verified for the current request."
+BLOCKING_${blocking_count}_BODY=Verification evidence has not been verified for the current request.
+BLOCKING_${blocking_count}_ORIGIN=framework"
   fi
 fi
 
@@ -1959,7 +1967,7 @@ emit_ordinary_and_strict() {
   print_kv EVIDENCE_MANIFEST_JSON "$evidence_manifest_json"
   print_kv EVIDENCE_VERIFICATION_JSON "$evidence_verification_json"
   if [ "$final_result" = "needs_fixes" ]; then
-    printf '%s\n' "$parse_result" | awk '/^BLOCKING_[0-9]+_(PATH|LINE|BODY)=/ { print }' | workflow_redact_text
+    printf '%s\n' "$parse_result" | awk '/^BLOCKING_[0-9]+_(PATH|LINE|BODY|ORIGIN)=/ { print }' | workflow_redact_text
   fi
   # Suggestions stay non-blocking; their text is exposed so operators can
   # triage or deliberately dismiss them (#2171).

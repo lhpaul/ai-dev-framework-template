@@ -128,6 +128,9 @@ JSON
   pr\ diff\ 43\ --name-only)
     printf '%s\n' 'scripts/development-workflow/run-epic-risk-classifier.sh'
     ;;
+  api\ --paginate\ --slurp\ repos/example/project/issues/1/comments\?per_page=100)
+    printf '[[]]\n'
+    ;;
   issue\ edit*|pr\ create*|pr\ merge*|project\ item-edit*|project\ item-add*|pr\ comment*|pr\ close*|pr\ edit*)
     printf 'mutating gh command was called: gh %s\n' "$*" >&2
     exit 99

@@ -507,6 +507,25 @@ else: sys.exit(1)
         raw["comments"].append(raw["comments"][0])
         with self.assertRaises(ValueError): evidence.snapshot(raw)
 
+    def test_deferral_comment_text_is_stable_evidence_but_never_proof(self):
+        marker = "<!-- reviewer-finding-deferral:v1 {} -->"
+        raw = copy.deepcopy(self.raw)
+        raw["comments"][1].update(body=marker + "\nSynthetic feedback", finding_deferral="text_only")
+        context = evidence.snapshot(raw)
+        self.assertEqual(context["comments"][1],
+                         {"id": 20, "body": "Synthetic feedback", "updated_at": evidence.DEFERRAL_TEXT})
+        self.assertEqual(evidence.snapshot(context)["snapshot_sha256"], context["snapshot_sha256"])
+        self.result["evidence_verification"]["snapshot_sha256"] = context["snapshot_sha256"]
+        self.assertFalse(evidence.verify(context, self.result, 10)["verified"])
+        self.result["evidence_verification"].update(request_id=20, sources=["body"])
+        self.assertFalse(evidence.verify(context, self.result, 20)["verified"])
+        self.result["evidence_verification"].update(request_id=10)
+        self.assertTrue(evidence.verify(context, self.result, 10)["verified"])
+        raw["comments"][1]["finding_deferral"] = "excluded"
+        context = evidence.snapshot(raw)
+        self.assertEqual([c["id"] for c in context["comments"]], [10])
+        self.assertEqual([c["id"] for c in context["review_comments"]], [10, 20])
+
     def test_collection_reads_every_page_and_failure_never_becomes_empty_success(self):
         library = Path(__file__).resolve().parents[1] / "workflow-lib.sh"
         with tempfile.TemporaryDirectory() as directory:

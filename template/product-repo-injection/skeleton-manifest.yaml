@@ -70,6 +70,11 @@ entries:
     mode_scope: product_repo_injection
     required_for_product_repo: true
     note: reconciles append-only review snapshots without losing cycles or retry UUIDs
+  - group: human deferral of local reviewer findings
+    path: scripts/development-workflow/local-finding-deferral.py
+    mode_scope: product_repo_injection
+    required_for_product_repo: true
+    note: identifies, resolves and publishes deferrable local-ai-reviewer findings
   - group: shared workflow shell helpers
     path: scripts/development-workflow/workflow-lib.sh
     mode_scope: product_repo_injection
