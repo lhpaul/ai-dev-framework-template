@@ -104,6 +104,7 @@ Each decision is stated here once; other sections refer to it by label.
   | Field | Content |
   | --- | --- |
   | `implementation_commit` | The commit the application serves |
+  | `runbook` | The runbook's path in the artifact repository, or `null` when there is none |
   | `provider`, `provider_available` | The configured provider and whether it works in this run |
   | `applications` | One entry per application: name, and base address or `null` with the reason it is not running |
   | `declarations` | One entry per declaration: mockup, screen id, state id or `null`, and the runbook step's lines (P9): route, application, instructions, visible sign, test user named or not, parts left out, not a web application |
@@ -137,10 +138,14 @@ Each decision is stated here once; other sections refer to it by label.
 
   The actor's outcome for the implementation side is one of `reached`,
   `sign_in_page`, `missing_prerequisite`, `route_not_found`,
-  `application_error` and `sign_not_shown`, with a one-line detail. A case with
-  no outcome is row 11, so a forgotten case can never be Conforms. When the
-  application is not running the mockup side is still opened, because row 7
-  comes before row 8.
+  `application_error` and `sign_not_shown`, with a one-line detail. The actor
+  writes it to one outcome file per case in the output directory.
+  `sign_in_page` also says whether the run had a session for the page, which
+  separates rows 8 and 10. A sign-in or "not found" page that is itself the
+  declared screen is `reached`. A case with no outcome is row 11, so a
+  forgotten case can never be Conforms. A row 11 result still lists the
+  findings already made. When the application is not running the mockup side is
+  still opened, because row 7 comes before row 8.
 
   Rules of row 6, in `prepare`:
 
@@ -239,10 +244,11 @@ Each decision is stated here once; other sections refer to it by label.
 
 - **P8 — The report.** `report` prints, per case, the result with its label,
   reason, action, findings, observations, parts left out and both captures;
-  a total per result; and `IMPLEMENTATION_COMMIT`, `DESIGN_COMMIT` and
-  `APPLICATION`. It also prints the finished Markdown between `REPORT_BEGIN`
-  and `REPORT_END`, so every runner shows the same text. The design review
-  comment carries one line for the whole run, after its header:
+  a total per result; and `IMPLEMENTATION_COMMIT`, `DESIGN_COMMIT` and one
+  `APPLICATION_<n>` per application. It also prints the finished Markdown
+  between `REPORT_BEGIN` and `REPORT_END`, so every runner shows the same text. The design review
+  comment carries one line for the whole run, after its header, with every
+  application's address:
 
   ```markdown
   **Conformance**: implementation `<sha>`, design tree `<sha>`, application `<address>`
@@ -266,7 +272,8 @@ Each decision is stated here once; other sections refer to it by label.
 - **P10 — The two stages.**
 
   *Design review.* Step 4a opens the pages as today and calls the reader
-  instead of its own capture. Protocol 91's decision table keeps its eight
+  instead of its own capture; for a Not applicable case it captures and
+  compares as #2213 says. Protocol 91's decision table keeps its eight
   rows and gains, in the same order: row 5, any Stopped is Blocked; row 6, any
   Skipped is Skipped when nothing in row 7 applies; row 7, any Finding is
   Needs Revision; row 8 needs every result to be Conforms or Not applicable.
@@ -277,11 +284,15 @@ Each decision is stated here once; other sections refer to it by label.
   (V8). `ITEM_RUNBOOK` is the runbook the plan links, or `none`; with no step
   for a declaration, the request carries empty lines and row 6 decides.
 
-  The review runs the three helper files from the pull request's base branch,
-  exported to its private directory, as Step 3a does with a sign-in script,
-  because they share a process with the signed-in session. Documents, manifest
-  and tokens are still read at the commit of #2213 BR2. When the base branch
-  has no helper yet, the result is row 11.
+  The review runs the helper from a base branch, as Step 3a does with a sign-in
+  script, because the reader shares a process with the signed-in session. It
+  exports the whole `scripts/development-workflow/` folder to its private
+  directory, because the helper calls its sibling scripts (V13). The branch is
+  the pull request's base when that repository holds the workflow scripts, and
+  the hub's artifact base branch for a product pull request in `workflow_hub`
+  mode, where the product repository has no copy (V3). Documents, manifest and
+  tokens are still read at the commit of #2213 BR2. When that branch has no
+  helper yet, the result is row 11.
 
   *Smoke test.* §3b runs the check after the implementation is in the declared
   state and before the by-eye comparison. Its table maps the results as the
@@ -348,19 +359,23 @@ Chrome 159 and Playwright 1.66.1, on a copy of the scaffold and a small page.
 | --- | --- | --- | --- |
 | V1 | Dependencies and spec are on the base | `get_tracker_status_for_issue` for 2206, 2207, 2209 and 2213; `gh pr view 2361 --json state,baseRefName` | All four Released; spec PR merged to `develop` |
 | V2 | This repository is not opted in | `workflow_design_opt_in "$PWD"` | `DESIGN_OPT_IN=not_opted_in` |
-| V3 | What is synced | `grep -n -A3 'path: scripts/development-workflow/$' sync-manifest.yaml`; `grep -n 'template/design-scaffold' sync-manifest.yaml` | The scripts folder ships with glob `**/*`; scaffold files appear only as coverage exemptions |
+| V3 | What is synced | `grep -n -A3 'path: scripts/development-workflow/$' sync-manifest.yaml`; `grep -n 'template/design-scaffold' sync-manifest.yaml` | The scripts folder ships with glob `**/*` and `mode_scope: hub_only`; scaffold files appear only as coverage exemptions |
 | V4 | One manifest parser to reuse | `grep -nE '^def (read_manifest\|verify\|read_tokens\|token_list)' scripts/development-workflow/mockup-manifest-verify.py`; read `cmd_inventory` and `cmd_resolve` | The four functions exist; neither subcommand prints a screen's `route` or the tokens |
 | V5 | Free names, and no existing reader | `git grep -n -E 'data-mockup-key\|mockup-conformance' -- . ':!docs/specs'`; `git grep -ln -E 'getMatchedStylesForNode\|newCDPSession\|remote-debugging' -- . ':!docs/specs'` | No match for either in the tracked tree |
 | V6 | The browser answers what P5 and P6 need | Developer-tools commands named in P5, over a pipe to headless Chrome | Rules carry `user-agent` or `regular`; a cross-origin style sheet and a closed shadow root are read; `auto`, `10%` and `calc(1% + 8px)` stay distinct from pixels; a frame of another site has no document and a same-origin one has; the product frame is found under `file://` and HTTP and its cut is exactly 1440 × 900; a button styled in capitals is named `CONTINUE`; 1,000 style reads took 0.2 s |
 | V7 | It works through Playwright, and colours compare | `context.newCDPSession(page)` on the scaffold's `sign-in` / `invalid`; `rgb(from <colour> r g b / alpha)` set on a canvas that is not in the page | Same answers; hex, `rgb()`, `oklch()` and `display-p3` give comparable numbers and `16px` is rejected. Waiting for `data-mockup-ready` must ask for an attached element: `<body>` has no height, so a wait for a visible one times out |
 | V8 | Items named by the spec | `gh issue view` for 2330, 2331, 2332 and 2345; `gh pr list --state open` | #2345 closed, its fragment is in `changelog.d/`; the other three open; no open pull request |
 | V9 | Consumers of the two decision tables | `git grep -ln -E 'Declared states \(opted-in repositories\)\|3b-declared-state-steps\|Declared-state steps \(opted-in repositories\)' -- .claude .cursor .codex .agents docs/workflow docs/best-practices docs/testing/README.md scripts REVIEW.md AGENTS.md` | Listed in "Consumers of the changed rules" |
-| V10 | Readers of the example mockup | `git grep -ln 'example-app' -- scripts docs/workflow` | The viewer suite and its fixtures, the adoption helper, its suites and fixture library, the setup protocol and the contract; none reads the markup of the elements P6 marks |
+| V10 | Readers of the example mockup | `git grep -ln 'example-app' -- scripts docs/workflow` | The viewer suite and its fixtures, the adoption helper, its suites and fixture library, the setup protocol and the contract. Of the elements P6 marks, only the error message is read: the viewer harness finds it by its class and checks its `display`, which an added attribute does not change |
+| V11 | Consumers of the UX/design gate | `git grep -ln 'UX/Design Gate (opted-in repositories)' --` with V9's places | Listed in "Consumers of the changed rules" |
+| V12 | Readers of the design review comment | `git grep -ln 'Design Review Summary' --` with V9's places | The three design review surfaces write it; only Protocol 91's runner reads it today |
+| V13 | What the exported helper needs | `git archive origin/develop scripts/development-workflow`, extracted outside the repository; then `workflow_design_opt_in` and `mockup-manifest-verify.sh resolve` from the copy, and the opt-in again with `workflow-lib.sh` alone | The whole folder answers as in the checkout; the library alone answers `DESIGN_OPT_IN=invalid` because the configuration reader is missing |
 
 ### Consumers of the changed rules
 
-The units changed are Protocol 91's design review decision table and Protocol
-04's smoke step table. V9's enumeration, with the outcome at each:
+The units changed are Protocol 91's design review decision table, Protocol
+04's smoke step table and the code review table of `REVIEW.md`'s UX/design
+gate. The enumeration of V9, V11 and V12, with the outcome at each:
 
 | Consumer | Path to the outcome | After the change |
 | --- | --- | --- |
@@ -371,12 +386,18 @@ The units changed are Protocol 91's design review decision table and Protocol
 | Protocol 02, `tech-lead.md` (both), `generate-implementation-plan.md`, `workflow-plan-writer/SKILL.md` | They write the runbook step | Protocol 02 asks for P9's lines; the others point to it and are unchanged |
 | `design-assets.md` | Links to both tables for declared states | Unchanged; the links still resolve |
 | `mockup-framework.md` | Links to both tables | Names the new section |
-| `test-design-review-declared-states-parity.sh` | Reads the surfaces | Gains the new rules |
+| `test-design-review-declared-states-parity.sh` | Reads the surfaces | Gains the new rules; in a consumer repository its comparison of the two copies also covers the new text |
+| `code-reviewer.md` (Claude Code, Cursor), `review-code.md`, `workflow-code-reviewer/SKILL.md`, `03-review-implementation-protocol.md` | They apply the gate by pointing to `REVIEW.md`: opt-in, then the code review table | Files unchanged. Not opted in: unchanged. Opted in: rows 5 and 7 also read the recorded result (P11) |
+| Protocol 91, reviewer dispatch | A read-only reviewer gets its evidence from the parent; with a hosted reviewer the session applies the gate itself | The parent also passes the comment (P11); the hosted paragraph is unchanged, and that session reads the comment itself |
+| `implementation-plan-reviewer.md` (both), `review-implementation-plan.md`, `workflow-plan-reviewer/SKILL.md`, `02-review-implementation-plan-protocol.md` | The plan review table | Unchanged: plan review does not use the results |
+| `test-design-review-gate-parity.sh` | Asserts the gate's table rows word for word | Rows 5 and 7 are updated and the new rule and severity rows added |
 
 Inputs that change branch: a missing route or an incomplete step, today
 Needs Revision or FAIL through "cannot be brought to the declared state", goes
 to the Blocked and BLOCKED rows; a state not reached for lack of a session or
-data goes to the Skipped row and, in a smoke run, to its prerequisites.
+data goes to the Skipped row and, in a smoke run, to its prerequisites. At code
+review, a change that today passes through row 7 with a recorded Finding or
+Stopped for the same commits becomes Findings or Blocked.
 
 ---
 
@@ -472,7 +493,8 @@ runbook.
 | AC22 | Implementation Order step 9; runbook step 9 |
 
 **Coverage intent**: one case per result row and per ordering that matters
-(evidence for two rows at once), one variant per BR7 property, one per BR8
+(evidence for two rows at once), the three readings of a sign-in page, one
+variant per BR7 property, one per BR8
 exclusion, one per BR9 row, and present, changed, moved and hidden marks. Each
 is a separate branch with its own result, and cases may be merged when one page
 exercises several. Gate B self-check: the suites protect a check whose silent

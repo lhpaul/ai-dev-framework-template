@@ -107,6 +107,7 @@ gives none.
 | A route the application answers with 404 | Stopped |
 | The application stopped; a page behind a sign-in with a named user and no session | Skipped, naming what is missing |
 | No browser provider | Skipped |
+| A sign-in page when the step names no user; the same page when the run has the session | Stopped; Finding |
 | The form does not show the error; the page answers 500 | Finding |
 | A reproduction mockup; "not a web application"; provider `playwright_mcp` | Not applicable, with the reason |
 | The implementation page closed before the reader runs | Stopped, with the cause |
