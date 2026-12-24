@@ -6481,7 +6481,7 @@ workflow_trusted_loop_history_json() {
     gh_api_bounded --paginate --slurp "repos/$repo/issues/$pr/comments?per_page=100" 2>/dev/null | jq -ce '
       if type == "array" and all(.[]; type == "array") then . else error("comments unreadable") end
       | [.[][] | select((.body // "")
-          | contains("### Automated Reviewer Loop Summary")
+          | startswith("### Automated Reviewer Loop Summary\n")
             and contains("*Posted automatically by `pr-review-loop.sh`.*"))
           | {login: (.user.login // ""), created_at: (.created_at // ""), body}]
       | sort_by(.created_at) | reverse' 2>/dev/null)" || return 1

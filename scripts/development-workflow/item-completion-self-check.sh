@@ -1215,6 +1215,7 @@ followup_add_deferrals() {
   tracker="$(printf '%s' "$followup_tracker_repo" | tr '[:upper:]' '[:lower:]')"
   while IFS= read -r value; do
     [ -n "$value" ] || continue
+    value="${value%/}" # An issue URL may end in a slash.
     case "$value" in
       '#'*) id="${value#\#}" ;;
       */*)

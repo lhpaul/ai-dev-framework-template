@@ -2014,7 +2014,7 @@ run_contains "2344_small_findings_cannot_hide_withdrawal" "$fd_head_row discrepa
 # Every follow-up form: open, closed, unreadable, and closed by this PR. The
 # pull request and the tracker live in the repository the stub reports.
 fd_own="$(PATH="$fd_bin:$PATH" gh repo view --json nameWithOwner --jq .nameWithOwner)"
-fd_forms() { fd_publish "$(fd_ledger clean 6 '#7' "$fd_own#8" "https://github.com/$fd_own/issues/9" 'Other/Repo#11' 'https://github.com/other/repo/issues/12' 'ENG-123')"; }
+fd_forms() { fd_publish "$(fd_ledger clean 6 '#7' "$fd_own#8" "https://github.com/$fd_own/issues/9/" 'Other/Repo#11' 'https://github.com/other/repo/issues/12/' 'ENG-123')"; }
 fd_forms
 fd_check --followup-observed-state "ENG-123=In Progress"
 run_test "2344_forms_open_exit_zero" 0 "$(status_code "$out")"

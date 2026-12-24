@@ -174,6 +174,9 @@ one() { ledger "[{\"n\":$1}]"; }
 comments; check no_summary 3: "$(trusted)"
 comments "$(summary 10 loop-runner "$(one 1)")"; check own_summary 0:1 "$(trusted)"
 comments "$(summary 10 writer "$(one 1)")" "$(summary 11 writer "$(one 2)")"; check newest_summary 0:2 "$(trusted)"
+# shellcheck disable=SC2016
+comments "$(summary 10 writer "$(one 1)")" "$(raw_comment 11 writer User '> ### Automated Reviewer Loop Summary
+> *Posted automatically by `pr-review-loop.sh`.*')"; check quoted_summary_is_not_one 0:1 "$(trusted)"
 comments "$(summary 10 writer "$(one 1)")" "$(summary 11 outsider "$(one 2)")" "$(summary 12 reader "$(one 3)")"
 check untrusted_newer_summary_is_skipped 0:1 "$(trusted)"
 comments "$(summary 11 outsider "$(one 2)")"; check only_untrusted 1: "$(trusted)"
