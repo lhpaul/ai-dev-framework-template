@@ -11,6 +11,7 @@ Recommended model tier: `balanced`
 2. The Work Item Runner invokes this skill from Protocol 91's Design Review
    Gate (`docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md`,
    `Declared states (opted-in repositories)`). It passes `PR_NUMBER`,
+   `BRANCH_NAME` (the item's branch, never derived from the PR number),
    `FRONTEND_FILES` (may be empty), `PREVIEW_URL` (optional),
    `ARTIFACT_REPO_ROOT`, and `ITEM_SPEC` and `ITEM_PLAN` (a path, or `none`
    for each).

@@ -2612,6 +2612,7 @@ Skip the design-reviewer agent entirely. No comment is posted. Proceed to "Revie
 Invoke the `design-reviewer` agent, passing:
 
 - The PR number
+- `BRANCH_NAME`: the item's branch, from the runner's own item context, never read back from the PR number
 - The list of changed frontend files
 - The `PREVIEW_URL` environment variable (if set) or instructions to start the development server
 

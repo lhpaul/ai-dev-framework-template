@@ -23,6 +23,7 @@ The Work Item Runner invokes this agent during Step 7a of Protocol 91 when:
 The runner passes:
 
 - `PR_NUMBER`: the pull request number
+- `BRANCH_NAME`: the item's branch, `<branch_name>` in the commands below. Never derive it from the PR number: the checks that use it would then compare the PR with itself. When it is missing, stop and ask the runner for it.
 - `FRONTEND_FILES`: the list of changed frontend files (newline-separated; may be empty under G6)
 - `PREVIEW_URL` (optional): a base URL for the running development server or preview environment
 - `ARTIFACT_REPO_ROOT`: the item's artifact repository root, the one that owns its spec and plan
