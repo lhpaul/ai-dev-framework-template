@@ -283,7 +283,8 @@ assert_same_body() {
 # tester body: the declared-state sections, each up to the next heading of the
 # same or a higher level (headings inside code fences do not count), the
 # verdict rows, the smoke tester's paragraph, and every single line about
-# declarations or the opt-in in the other steps.
+# declarations or the opt-in in the other steps, including the inputs the
+# runner passes for them and the comment's Blocked verdict.
 declared_state_text() {
   body "$1" | awk '
     /^[[:space:]]*```/ { fence = !fence }
@@ -297,7 +298,9 @@ declared_state_text() {
     /^\*\*Declared screen states \(opted-in repositories\)\.\*\*/ { paragraph = 1 }
     /^[[:space:]]*$/ { paragraph = 0 }
     section || verdict || paragraph || /With declarations \(/ ||
-      /opted in to the HTML Mockup Framework/ || /opted in or has an invalid design block/ { print }
+      /opted in to the HTML Mockup Framework/ || /opted in or has an invalid design block/ ||
+      /may be empty under G6/ || /^- `ARTIFACT_REPO_ROOT`: / || /^- `ITEM_SPEC` and `ITEM_PLAN`: / ||
+      /[|]Blocked>/ { print }
     /^Without declarations, / { verdict = 0 }
   '
 }
@@ -338,7 +341,8 @@ if [ "$IS_TEMPLATE" = "false" ]; then
   echo "SCOPED: consumer repository - only the declared-state text of the Claude Code and Cursor copies is compared"
   assert_same_declared_text .claude/agents/design-reviewer.md .cursor/agents/design-reviewer.md \
     '## Step 0: ' '## Step 0b: ' '## Step 4a: ' '### Declared States Section' \
-    '**Blocked** (row 5)' '**Approved** (row 8)' 'Without declarations, '
+    '**Blocked** (row 5)' '**Approved** (row 8)' 'Without declarations, ' \
+    'may be empty under G6' '- `ARTIFACT_REPO_ROOT`: ' '- `ITEM_SPEC` and `ITEM_PLAN`: ' '|Blocked>'
   assert_same_declared_text .claude/agents/smoke-tester.md .cursor/agents/smoke-tester.md \
     '**Declared screen states (opted-in repositories).**' 'BLOCKED per declaration and viewport'
 else
@@ -425,7 +429,11 @@ FAIL: $CLAUDE_SMOKE and $CURSOR_SMOKE bodies differ below the frontmatter"
     's/^1\. \*\*Mockup side first, for every declaration/1. **Mockup side first, for some declarations/' \
     's/^- \*\*Blocked\*\* (row 5): any declaration/- **Blocked** (row 5): every declaration/' \
     's/^With declarations (Step 0b), skip this step/With declarations (Step 0b), run this step/' \
-    's/^A Blocked comment adds one line per problem/A Blocked comment adds one line/'; do
+    's/^A Blocked comment adds one line per problem/A Blocked comment adds one line/' \
+    's/|Blocked>$/>/' \
+    '/^- `ITEM_SPEC` and `ITEM_PLAN`: /d' \
+    '/^- `ARTIFACT_REPO_ROOT`: /d' \
+    's/; may be empty under G6//'; do
     reset_plant false
     add_local_steps
     edit_plant "$CURSOR_REVIEWER" "$plant"
