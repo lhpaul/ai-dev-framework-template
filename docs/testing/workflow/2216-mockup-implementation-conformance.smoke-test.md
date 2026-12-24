@@ -125,8 +125,8 @@ last gives none.
    from the design repository with its base address.
 2. In the application's repository, commit a second copy in its own folder with a
    wrong button colour. Start both copies from that commit, add a second
-   declaration for the second one, name the application in each step and give
-   both base addresses.
+   declaration for the second one (`sign-in`, `empty`), name the application in
+   each step and give both base addresses.
 3. Remove the application's name from one step.
 
 **Expected result**: Action 1 gives the results of Step 2. In action 2 only the

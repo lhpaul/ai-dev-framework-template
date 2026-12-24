@@ -101,7 +101,8 @@ Each decision is stated here once; other sections refer to it by label.
 
 - **P3 — The request.** A JSON file the actor writes from the declared set, the
   runbook and the run. `prepare` validates it strictly: an unknown key, a
-  missing key or a wrong type is exit 2, so nothing is assumed.
+  missing key, a wrong type or a declaration listed twice (same mockup, screen
+  and state) is exit 2, so nothing is assumed.
 
   | Field | Content |
   | --- | --- |
@@ -341,7 +342,8 @@ Each decision is stated here once; other sections refer to it by label.
 
   *Smoke test.* §3b runs the check after the implementation is in the declared
   state and before the by-eye comparison. Its table maps the results as the
-  spec's consumer table does. For result row 8 the step's result cell holds a
+  spec's consumer table does. The step's details carry the result, its reason,
+  the findings and both captures. For result row 8 the step's result cell holds a
   dash and names what is missing; the run ticks no verdict and is reported as
   stopped at its prerequisites, unless another step is FAIL or BLOCKED. The
   smoke tester installs the browser packages in a private directory as the
@@ -350,6 +352,14 @@ Each decision is stated here once; other sections refer to it by label.
   Both surfaces say today that no comparison script is used. That sentence
   becomes: no pixel threshold or image difference is used, and the conformance
   check never decides how the screen looks.
+
+  Protocol 04 §3b item 5 and Step 4a of the design review agents, whose rules
+  the Codex skill follows, say today that with no declared viewport the
+  implementation opens at the same full window, or at the device frame's size
+  for a `phone` frame. For a case the check covers, that becomes the size of the
+  mockup's product frame (P5), because the bar of a `browser` frame is not part
+  of it. For a Not applicable case the rule stays as it is. In the same step,
+  P4's rows replace "not compared" for a missing preview and a sign-in page.
 
 - **P11 — The UX/design gate.** `REVIEW.md` gains one rule in "Gate rules",
   one phrase in code review rows 5 and 7, and two severity rows (a recorded
@@ -545,7 +555,7 @@ runbook.
 
 | Criteria | Where proved |
 | --- | --- |
-| AC1 to AC7 | Browser suite; runbook steps 2 and 3 |
+| AC1 to AC7 | Browser suite, with one case for a `browser` frame and no declared viewport (captures of the same size, never row 11); runbook steps 2 and 3 |
 | AC8 | Suite without a browser; runbook step 4 |
 | AC9 | Browser suite: two repositories and two applications; runbook step 5 |
 | AC10, AC12 | Browser suite for a wrong mockup target, a missing route, an error page and an absent sign; the other suite for unknown ids; runbook step 4 |
