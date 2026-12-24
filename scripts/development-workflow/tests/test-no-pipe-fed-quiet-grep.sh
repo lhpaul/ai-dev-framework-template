@@ -20,6 +20,11 @@
 # name the pattern. workflow-tests.yml does not start on a docs-only PR, so
 # there the scheduled full run, where enabled, reports a new hit instead.
 #
+# In a consumer repository (template.is_template not true) scripts/ also holds
+# the product's own scripts, which this framework guard does not judge: the scan
+# covers only the synced directories, scripts/development-workflow/ and
+# scripts/lint/, and prints a SCOPED line (#2365).
+#
 # duration: 5
 # covers: scripts/*.sh
 # covers: scripts/**/*.sh
@@ -116,13 +121,35 @@ PY
 }
 
 # --- 1. The shipped tree has no pipe-fed quiet grep --------------------------
-TREE=()
-while IFS= read -r -d '' tracked; do
-  case "$tracked" in
-    scripts/development-workflow/tests/test-*.sh) continue ;;
-  esac
-  TREE+=("$REPO_ROOT/$tracked")
-done < <(git -C "$REPO_ROOT" ls-files -z -- 'scripts/*.sh')
+# collect_tree <root> sets TREE to the scripts to scan and TREE_SCOPE to
+# "template" or "consumer". Only a repository that reads as a consumer is
+# narrowed: one whose configuration cannot be read or parsed
+# keeps the full scan (the strict reader runs first to detect that).
+collect_tree() {
+  local root="$1" tracked is_template
+  local -a specs
+  specs=('scripts/*.sh')
+  TREE_SCOPE=template
+  is_template="$(bash -c 'source "$1" && workflow_config_review_platforms "$2" >/dev/null &&
+    workflow_template_is_template "$2"' _ \
+    "$REPO_ROOT/scripts/development-workflow/workflow-lib.sh" "$root/.ai-dev-workflow.yaml")" \
+    || is_template=unknown
+  if [ "$is_template" = "false" ]; then
+    specs=('scripts/development-workflow/*.sh' 'scripts/lint/*.sh')
+    TREE_SCOPE=consumer
+  fi
+  TREE=()
+  while IFS= read -r -d '' tracked; do
+    case "$tracked" in
+      scripts/development-workflow/tests/test-*.sh) continue ;;
+    esac
+    TREE+=("$root/$tracked")
+  done < <(git -C "$root" ls-files -z -- ${specs[@]+"${specs[@]}"})
+}
+collect_tree "$REPO_ROOT"
+if [ "$TREE_SCOPE" = "consumer" ]; then
+  echo "SCOPED: consumer repository - scanning scripts/development-workflow/ and scripts/lint/ only, not the product's own scripts"
+fi
 tree_report="$(scan ${TREE[@]+"${TREE[@]}"})"
 tree_summary="$(tail -n 1 <<<"$tree_report")"
 if [ "$tree_summary" != "hits=0 files=${#TREE[@]}" ]; then
@@ -160,6 +187,38 @@ suppressed_copy="$PLANT_TMP/changelog-fragments-suppressed.sh"
 cp "$clean_copy" "$suppressed_copy"
 printf 'if echo "$x" %s grep -q y; then :; fi  # workflow-shell-guard: allow SH006 - fixture\n' "$pipe" >> "$suppressed_copy"
 run_test "suppressed_plant_allowed" "hits=0 files=1" "$(tail -n 1 <<<"$(scan "$suppressed_copy")")"
+
+# Scope proof on a planted repository with one violation in a product script and
+# one in each synced directory: a consumer reports only the synced ones, the
+# template reports all three, and a consumer is clean once the synced ones go.
+scope_repo="$PLANT_TMP/scope repo"
+mkdir -p "$scope_repo/scripts/meta" "$scope_repo/scripts/lint" "$scope_repo/scripts/development-workflow/lib"
+for planted_script in meta/product.sh lint/check.sh development-workflow/lib/helper.sh; do
+  printf 'if echo "$x" %s grep -q y; then :; fi\n' "$pipe" > "$scope_repo/scripts/$planted_script"
+done
+git -C "$scope_repo" init -q
+git -C "$scope_repo" add -A
+scope_hits() {
+  local report
+  printf 'template:\n  is_template: %s\n' "$1" > "$scope_repo/.ai-dev-workflow.yaml"
+  collect_tree "$scope_repo"
+  report="$(scan ${TREE[@]+"${TREE[@]}"})"
+  printf '%s %s' "$TREE_SCOPE" "$(tail -n 1 <<<"$report")"
+}
+run_test "scope_consumer_ignores_product_scripts" "consumer hits=2 files=2" "$(scope_hits false)"
+run_test "scope_template_scans_every_script" "template hits=3 files=3" "$(scope_hits true)"
+for planted_script in lint/check.sh development-workflow/lib/helper.sh; do
+  printf 'if grep -q y <<<"$x"; then :; fi\n' > "$scope_repo/scripts/$planted_script"
+done
+run_test "scope_consumer_clean_without_synced_violations" "consumer hits=0 files=2" "$(scope_hits false)"
+run_test "scope_template_still_reports_the_other_script" "template hits=1 files=3" "$(scope_hits true)"
+printf 'template:\n  is_template: false\nbroken: [unclosed\n' > "$scope_repo/.ai-dev-workflow.yaml"
+collect_tree "$scope_repo"
+run_test "scope_malformed_configuration_keeps_the_full_scan" "template 3" "$TREE_SCOPE ${#TREE[@]}"
+rm -f "${PLANT_TMP:?}/scope repo/.ai-dev-workflow.yaml"
+mkdir "$scope_repo/.ai-dev-workflow.yaml"
+collect_tree "$scope_repo"
+run_test "scope_unreadable_configuration_keeps_the_full_scan" "template 3" "$TREE_SCOPE ${#TREE[@]}"
 
 # --- 3. Workflow docs: executable snippets (#2343) ---------------------------
 DOCS=()
