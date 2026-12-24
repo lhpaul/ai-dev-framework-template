@@ -696,8 +696,8 @@ not valid, an older valid one still counts. When comments, permissions or the
 head timeline cannot be read, no deferral applies.
 
 **Findings that cannot be deferred.** The entry the framework adds when
-verification evidence is missing, a finding with the same identifier as another
-one, and every finding of a verdict whose list does not match its own count.
+verification evidence is missing, an entry without text or with an unknown
+origin, a finding with the same identifier as another one, and every finding of a verdict whose list does not match its own count.
 
 **Decision matrix.** The first row that fits decides:
 
@@ -735,8 +735,7 @@ counts as a small-findings round.
 | `--ready-phase` or `--phase-after-clean` | No. They choose the phase of a reviewer |
 
 A valid human override still comes first: none of these rows runs the reviewer
-on an overridden head, except an explicit `--retry-local-review-head`, which
-keeps its own behavior.
+on an overridden head.
 
 **Removing a deferral.** Deleting or invalidating a deferral makes its finding
 block again on the next run, with the same recorded verdict and no new review.

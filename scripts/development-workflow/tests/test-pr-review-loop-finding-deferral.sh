@@ -3,6 +3,7 @@
 # of one local-ai-reviewer finding and publication of its findings (#2344).
 # duration: 240
 # covers: scripts/development-workflow/pr-review-loop.sh
+# covers: scripts/development-workflow/tests/lib/pr-review-loop-harness.sh
 # covers: scripts/development-workflow/workflow-lib.sh
 # covers: scripts/development-workflow/local-finding-deferral.py
 # covers: docs/workflow/development-workflow/protocols/93-automated-reviewer-loop-protocol.md
@@ -12,14 +13,25 @@
 # synthetic program that keeps comments, timeline and labels in files. Nothing
 # reaches GitHub, and no marker is ever posted there.
 #
-# Usage: bash scripts/development-workflow/tests/test-pr-review-loop-finding-deferral.sh [scenario...]
-# Exit code: 0 if all tests pass, 1 if any test fails.
+# Usage: bash scripts/development-workflow/tests/test-pr-review-loop-finding-deferral.sh [--area <scenario>]... [--list-areas]
+# Exit code: 0 if all tests pass, 1 if any test fails, 2 on a usage error.
 set -euo pipefail
 
-SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
-SOURCE_ROOT="$(CDPATH='' cd -- "$SCRIPT_DIR/../../.." && pwd)"
-TMP="$(CDPATH='' cd -- "$(mktemp -d)" && pwd -P)"
-trap 'rm -rf "${TMP:?}"' EXIT
+_prl_harness="$(dirname -- "${TEST_PR_REVIEW_LOOP_ORIGIN:-$0}")/lib/pr-review-loop-harness.sh"
+if [ ! -f "$_prl_harness" ]; then
+  echo "ERROR: shared harness not found: $_prl_harness" >&2
+  exit 2
+fi
+# shellcheck source=scripts/development-workflow/tests/lib/pr-review-loop-harness.sh
+source "$_prl_harness" "$@"
+unset _prl_harness
+
+# These cases run whole programs, so they need the real git and their own gh.
+# The harness removes MOCK_BIN, and with it TMP, on exit.
+export PATH="$TEST_PR_REVIEW_LOOP_REAL_PATH"
+SOURCE_ROOT="$REPO_ROOT"
+mkdir "$MOCK_BIN/fd"
+TMP="$(CDPATH='' cd -- "$MOCK_BIN/fd" && pwd -P)"
 
 HEAD_A=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 HEAD_B=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
@@ -130,7 +142,7 @@ if args[:1] == ["synthetic-comment"]:
     done(add_comment(sys.stdin.read(), args[1]))
 if args[:2] == ["pr", "view"]:
     head = open(path("head")).read().strip()
-    data = {"headRefOid": head, "headRefName": "fix/1-synthetic", "baseRefName": "develop", "body": "Synthetic.",
+    data = {"headRefOid": head, "headRefName": "fix/1-synthetic", "baseRefName": "develop", "body": read("body.json", "Synthetic."),
             "isDraft": read("draft", True), "labels": [{"name": name} for name in read("labels", [])],
             "headRepositoryOwner": {"login": "acme"}, "headRepository": {"name": repo},
             "isCrossRepository": False, "statusCheckRollup": [], "updatedAt": "2026-01-01T00:00:00Z",
@@ -172,7 +184,7 @@ if args[:1] == ["api"]:
         done(next(c for c in read("comments.json", []) if c["id"] == int(match.group(1))))
     match = re.fullmatch(r"repos/acme/[^/]+/collaborators/([^/]+)/permission", route)
     if match:
-        done({"permission": "write"})
+        done({"permission": "read" if os.path.exists(path("read-only-" + match.group(1))) else "write"})
     if route == "repos/acme/%s/pulls/42" % repo:
         done({"changed_files": 1})
     if re.fullmatch(r"repos/acme/[^/]+/(pulls/42/(comments|reviews|files)|issues/42/(timeline|events)|labels/.*)", route):
@@ -252,10 +264,10 @@ defer() { # <finding id> [head]: posts a synthetic maintainer marker; prints its
     '{platform:"local-ai-reviewer",head:$head,finding:$finding,follow_up:"#7",reason:"Tracked separately"}')" |
     gh_stub synthetic-comment maintainer --jq .id
 }
-override() {
+override() { # [author]
   printf '<!-- reviewer-loop-human-override:v1 %s -->\n' "$(jq -cn --arg head "$HEAD_A" \
     '{platform:"local-ai-reviewer",head:$head,reason:"Synthetic override"}')" |
-    gh_stub synthetic-comment maintainer >/dev/null
+    gh_stub synthetic-comment "${1:-maintainer}" >/dev/null
 }
 remove_comment() {
   jq -c --argjson id "$1" 'map(select(.id != $id))' "$FD_DIR/comments.json" >"$FD_DIR/comments.new"
@@ -381,20 +393,43 @@ scenario_override() {
   run_loop PR_REVIEW_LOOP_RUN_ID=one
   defer "$(finding_id 0)" >/dev/null; defer "$(finding_id 1)" >/dev/null
   override
+  run_loop PR_REVIEW_LOOP_RUN_ID=one
+  check override_applies_before_deferrals "clean 1 human_override" "$(final RESULT) $(runs local) $(record .raw_reason)"
   run_loop PR_REVIEW_LOOP_RUN_ID=one PR_REVIEW_LOOP_MAX_CYCLES=1 PR_REVIEW_LOOP_MAX_TOTAL_CYCLES=1 -- --platform local-ai-reviewer
   check override_fresh_request_at_cap "clean 1 human_override" "$(final RESULT) $(runs local) $(record .raw_reason)"
   check override_not_promoted "" "$(final LOCAL_REVIEW_RETRY_HEAD)"
   check override_publishes_findings 1 "$(section 'Blocking findings from local-ai-reviewer')"
   check override_hides_deferrals 0 "$(section 'Deferred by human decision')"
 }
+# An override that becomes valid after the verdict changes no evidence, so the
+# deferrals would decide the verdict: only the override keeps the request from
+# being promoted to a retry, which a cap would refuse.
+scenario_override_not_promoted() {
+  new_case ready; two_findings
+  : >"$FD_DIR/read-only-second"
+  override second
+  run_loop PR_REVIEW_LOOP_RUN_ID=one; expect promotion_verdict needs_fixes 1 2 0
+  defer "$(finding_id 0)" >/dev/null; defer "$(finding_id 1)" >/dev/null
+  rm "$FD_DIR/read-only-second"
+  run_loop PR_REVIEW_LOOP_RUN_ID=one PR_REVIEW_LOOP_MAX_CYCLES=1 PR_REVIEW_LOOP_MAX_TOTAL_CYCLES=1 -- --platform local-ai-reviewer
+  check override_wins_over_promotion "clean 1 human_override" "$(final RESULT) $(runs local) $(record .raw_reason)"
+  check override_reserves_nothing "" "$(final LOCAL_REVIEW_RETRY_HEAD)"
+}
 # A deferral posted before the first verdict, then a request for a new review.
 scenario_deferral_first() {
-  local id
+  local id finding
   new_case ready; findings 'a.sh|3|First problem'
-  id="$(printf 'BLOCKING_COUNT=1\nBLOCKING_1_PATH=a.sh\nBLOCKING_1_LINE=3\nBLOCKING_1_BODY=First problem\nBLOCKING_1_ORIGIN=reviewer\n' |
+  finding="$(printf 'BLOCKING_COUNT=1\nBLOCKING_1_PATH=a.sh\nBLOCKING_1_LINE=3\nBLOCKING_1_BODY=First problem\nBLOCKING_1_ORIGIN=reviewer\n' |
     python3 "$SOURCE_ROOT/scripts/development-workflow/local-finding-deferral.py" build | jq -r '.findings[0].id')"
-  defer "$id" >/dev/null
+  id="$(defer "$finding")"
   run_loop PR_REVIEW_LOOP_RUN_ID=one; expect first_deferral_applies clean 1 0 1
+  # No reviewed needs_fixes round exists yet, so a counted replay would show.
+  remove_comment "$id"
+  run_loop PR_REVIEW_LOOP_RUN_ID=one; expect first_withdrawn_blocks needs_fixes 1 1 0
+  run_loop PR_REVIEW_LOOP_RUN_ID=one; expect first_withdrawn_then_existing_refusal escalate 1 0 0
+  check first_replays_not_counted "0 0" "$(final CYCLE_COUNT) $(final TOTAL_CYCLE_COUNT)"
+  defer "$finding" >/dev/null
+  run_loop PR_REVIEW_LOOP_RUN_ID=one; expect first_deferred_again clean 1 0 1
   run_loop PR_REVIEW_LOOP_RUN_ID=one -- --platform local-ai-reviewer
   expect first_fresh_request_runs clean 2 0 1
   check first_fresh_request_reserved "$HEAD_A" "$(final LOCAL_REVIEW_RETRY_HEAD)"
@@ -443,6 +478,10 @@ scenario_not_applied_evidence() {
   run_loop; check unreadable_deferrals_block "0" "$([ "$(final RESULT)" = clean ] && echo 1 || echo 0)"
   rm "$FD_DIR/timeline-fail"
   run_loop; expect readable_again clean "$(runs local)" 0 1
+  # The fully deferred verdict reviewed another description: review it again.
+  local before; before="$(runs local)"
+  echo '"Another description."' >"$FD_DIR/body.json"
+  run_loop; expect evidence_description_edited clean "$((before + 1))" 0 1
 }
 scenario_not_applied_count() {
   new_case ready; two_findings; echo 3 >"$FD_DIR/local-count"
@@ -452,9 +491,6 @@ scenario_not_applied_count() {
 }
 # Rules that no configuration reaches through one whole run.
 scenario_functions() {
-  export HARNESS_MODE=1
-  # shellcheck source=scripts/development-workflow/pr-review-loop.sh
-  source "$SOURCE_ROOT/scripts/development-workflow/pr-review-loop.sh"
   set +e
   local payload verdict peer own
   own='{"platform":"local-ai-reviewer","result":"needs_fixes","raw_result":"needs_fixes"}'
@@ -489,11 +525,8 @@ scenario_functions() {
 }
 
 # --- Runner ------------------------------------------------------------------
-all_scenarios=(flow_ready_deferred flow_draft publication flow_second_pass deferral_first
-  fresh_after_escalate not_applied_head not_applied_evidence small_findings override
-  flow_ready not_applied_count functions)
-[ "$#" -gt 0 ] || set -- ${all_scenarios[@]+"${all_scenarios[@]}"}
 FD_TMP="$TMP/transport"
+scenarios=()
 run_scenario() {
   scenario="$1"
   if ! ("scenario_$scenario") >"$TMP/result-$scenario" 2>"$TMP/error-$scenario"; then
@@ -501,13 +534,47 @@ run_scenario() {
   fi
 }
 # Each scenario has its own checkout and lock, so four run at a time.
-for name in "$@"; do
+start() {
   while [ "$(jobs -r | wc -l)" -ge "${FD_JOBS:-4}" ]; do sleep 0.2; done
-  run_scenario "$name" &
-done
+  scenarios+=("$1")
+  run_scenario "$1" &
+}
+
+echo "=== Area 2344: flow_ready_deferred ==="
+start flow_ready_deferred
+echo "=== Area 2344: flow_draft ==="
+start flow_draft
+echo "=== Area 2344: publication ==="
+start publication
+echo "=== Area 2344: flow_second_pass ==="
+start flow_second_pass
+echo "=== Area 2344: deferral_first ==="
+start deferral_first
+echo "=== Area 2344: override_not_promoted ==="
+start override_not_promoted
+echo "=== Area 2344: fresh_after_escalate ==="
+start fresh_after_escalate
+echo "=== Area 2344: not_applied_head ==="
+start not_applied_head
+echo "=== Area 2344: not_applied_evidence ==="
+start not_applied_evidence
+echo "=== Area 2344: small_findings ==="
+start small_findings
+echo "=== Area 2344: override ==="
+start override
+echo "=== Area 2344: flow_ready ==="
+start flow_ready
+echo "=== Area 2344: not_applied_count ==="
+start not_applied_count
+echo "=== Area 2344: functions ==="
+start functions
+
+# ---------------------------------------------------------------------------
+# Summary
+# ---------------------------------------------------------------------------
 wait
-for name in "$@"; do
-  echo "=== $name ==="
+for name in ${scenarios[@]+"${scenarios[@]}"}; do
+  echo "--- $name"
   cat "$TMP/result-$name"
   if grep -q '^FAIL' "$TMP/result-$name"; then
     tail -20 "$TMP/error-$name" >&2

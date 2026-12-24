@@ -11906,6 +11906,11 @@ reviewer_loop_fresh_local_review_requested() {
 # the reviewer and applies the valid deferrals to its fresh verdict.
 reviewer_loop_local_review_with_deferrals() {
   local pr="$1" branch="$2" payload state_json output status=0
+  # Without the private file no deferral can be applied.
+  if [ -z "${reviewer_loop_deferral_file:-}" ]; then
+    run_local_ai_reviewer_review "$pr" "$branch" "$3" "$4"
+    return
+  fi
   if [ -n "${loop_head_sha:-}" ] && ! reviewer_loop_fresh_local_review_requested; then
     payload="$(reviewer_loop_prior_history_payload_from_pr "$pr")"
     payload="$(reviewer_loop_compose_current_round_payload "$payload" \
@@ -14159,7 +14164,7 @@ reviewer_loop_history_build_entry() {
   if declare -p aggregate_blocking_findings >/dev/null 2>&1 \
       && [ "${#aggregate_blocking_findings[@]}" -gt 0 ]; then
     contributing_platforms_json="$(
-      printf '%s\n' "${aggregate_blocking_findings[@]}" \
+      printf '%s\n' ${aggregate_blocking_findings[@]+"${aggregate_blocking_findings[@]}"} \
         | jq -s -c '[.[].platform // empty | select(length > 0)] | unique'
     )" || contributing_platforms_json='[]'
   fi

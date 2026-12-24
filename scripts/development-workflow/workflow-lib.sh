@@ -6524,7 +6524,8 @@ workflow_local_verdict_deferral_state() {
   helper="$(workflow_script_dir)/local-finding-deferral.py"
   if ! [[ "$head" =~ ^[0-9a-f]{40}$ ]] ||
       ! record="$(printf '%s' "$payload" | jq -ce --arg head "$head" '
-        if .schema == "reviewer_loop_history.v1" and (.entries | type) == "array" then . else error("ledger") end
+        if (.schema // "reviewer_loop_history.v1") == "reviewer_loop_history.v1" and (.entries | type) == "array"
+        then . else error("ledger") end
         | [.entries[] | . as $entry | (.platform_results // [])[]
             | select(.platform == "local-ai-reviewer")
             | select(.result == "clean" or .result == "needs_fixes"

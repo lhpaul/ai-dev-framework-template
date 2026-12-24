@@ -1827,8 +1827,9 @@ run_test "2344_override_is_independent" "" "$(fd_reviewer_reasons)"
 fd_comments yes "$(fd_verdict clean finding_deferral 1 1)"
 run_test "2344_unreadable_comments_refuse" "$fd_unreadable" "$(FD_FAIL=comments fd_reviewer_reasons)"
 run_test "2344_unreadable_permission_refuses" "$fd_unreadable" "$(FD_FAIL=permission fd_reviewer_reasons)"
+# budget_gate adds a head, so this case calls the script itself.
 fd_no_head="$(write_fixture fd-no-head '.repository = "example/mobile-app" | del(.pr.headSha)')"
-run_test "2344_missing_head_refuses" false "$(PATH="$fd_bin:$PATH" "$GATE" --input "$fd_no_head" --json | jq -r '.mergePermitted // false')"
+run_test "2344_missing_head_refuses" "$fd_unreadable" "$(PATH="$fd_bin:$PATH" GATE="$GATE_SCRIPT" fd_reviewer_reasons "$fd_no_head")"
 # Risk, checkpoints and merge authority keep their own refusals.
 fd_all_reasons() { PATH="$fd_bin:$PATH" "$GATE" --input "$1" --json | jq -c '.reasons'; }
 for fd_case in '.policy.mayMerge = false' '.risk.mergePermitted = false | .risk.blockers = ["risk above maximum"]' \
