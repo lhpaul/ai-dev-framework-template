@@ -251,16 +251,25 @@ Each decision is stated here once; other sections refer to it by label.
 
 - **P7 — Judging values.** `report` applies BR9's table to each property of
   BR7: text, background and border colour, font family, font size, padding,
-  margin, gap and corner radius. The four sides of padding, margin and border
-  colour, the four corners and the two gaps are judged one by one. Row 1 uses the string tokens of the token file; a token
-  that is a list of lengths counts for each of them, and a token written with
-  `var()` takes the value the mockup's mirrored property computes to. A corner
-  radius in percent is compared with the tokens in percent. Tokens that are
-  none of a colour, a length, a percentage or a font family match nothing. Row 2
-  uses the values the mockup's own product styles set for that same property,
-  side, corner or gap, on any visible element in the same case: a value the
-  mockup uses only for `padding-right` does not excuse a `padding-left`. Colours are equal within half of an 8-bit step and lengths within
-  0.01 px, which only absorbs rounding.
+  margin, gap and corner radius. Each side, corner or gap of the implementation
+  is judged and reported by itself.
+
+  Row 1 uses the string tokens of the token file; a token that is a list of
+  lengths counts for each of them, and a token written with `var()` takes the
+  value the mockup's mirrored property computes to. A corner radius in percent
+  is compared with the tokens in percent. Tokens that are none of a colour, a
+  length, a percentage or a font family match nothing.
+
+  Row 2 uses the values the mockup's own product styles set for that same
+  property of BR7, on any side, corner or gap of any visible element in the
+  same case: a value the mockup uses only for `padding-right` also makes a
+  `padding-left` an observation, but a value it uses only for padding does not
+  excuse a margin. BR7 names padding, margin, gap and corner radius as one
+  property each, and D10 says a value the mockup itself uses is never a finding.
+  A right value in the wrong place is left to the by-eye comparison.
+
+  Colours are equal within half of an 8-bit step and lengths within 0.01 px,
+  which only absorbs rounding.
 
   A finding names the element, the property and the value. Equal findings on
   several elements are one line with the first five elements and a count; the
@@ -550,12 +559,12 @@ runbook.
 
 **Coverage intent**: one case per result row and per ordering that matters
 (evidence for two rows at once), the three readings of a sign-in page, one
-variant per BR7 property, one per BR8
-exclusion, one per BR9 row, a value the mockup uses only on another side, and
-present, changed, moved and hidden marks, with a control of another type under
-the same name. Each
-is a separate branch with its own result, and cases may be merged when one page
-exercises several. Gate B self-check: the suites protect a check whose silent
+variant per BR7 property, one per BR8 exclusion, one per BR9 row, a value the
+mockup uses only on another side of the same property (observation) and one it
+uses only for another property (finding), and present, changed, moved and hidden
+marks, with a control of another type under the same name. Each is a separate
+branch with its own result, and cases may be merged when one page exercises
+several. Gate B self-check: the suites protect a check whose silent
 failure would approve a wrong screen, so their size is proportionate; the
 parity rules extend existing suites and add no matcher.
 
