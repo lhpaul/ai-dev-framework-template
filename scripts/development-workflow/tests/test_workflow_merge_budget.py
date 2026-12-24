@@ -308,18 +308,26 @@ class Admission(unittest.TestCase):
     # A mutation child whose group keeps one unreaped zombie: the zombie's parent
     # leaves the group and never waits, so teardown stays pending on purpose.
     UNREAPED = """
-import os, sys, time
+import os, subprocess, sys, time
+deadline = time.monotonic() + 30
 if os.fork() == 0:
     member = os.fork()
     if member == 0:
         os._exit(0)
     os.setsid()
-    os.waitid(os.P_PID, member, os.WEXITED | os.WNOWAIT)
+    # Wait for the exit without reaping; os.waitid is missing on older macOS Pythons.
+    while not subprocess.run(['ps', '-o', 'stat=', '-p', str(member)],
+                             text=True, capture_output=True).stdout.strip().startswith('Z'):
+        if time.monotonic() > deadline:
+            os._exit(1)
+        time.sleep(0.01)
     open(sys.argv[1] + '.tmp', 'w').write(str(os.getpid()))
     os.rename(sys.argv[1] + '.tmp', sys.argv[1])
     time.sleep(60)
     os._exit(0)
 while not os.path.exists(sys.argv[1]):
+    if time.monotonic() > deadline:
+        sys.exit('fixture member never became a zombie')
     time.sleep(0.01)
 """
     # A mutation child that exits while a member of its group keeps running.
@@ -364,6 +372,7 @@ open(sys.argv[1], 'w').write(str(member))
 
     def test_unreaped_exited_descendant_does_not_interrupt_mutation(self):
         code, state, group = self._descendant_case(self.UNREAPED)
+        self.assertTrue((self.owner/'2366-ready').exists(),'fixture did not leave an unreaped member')
         # The raw group probe still answers, so the old check would have stopped here.
         try:
             os.killpg(group,0)

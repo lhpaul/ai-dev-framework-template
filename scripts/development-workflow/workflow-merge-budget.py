@@ -1218,7 +1218,7 @@ def alive(pid):
 def group_states(group):
     """Return the ps state of every member of a process group, or None if unreadable."""
     try:
-        listing = subprocess.run(["ps", "-axo", "pgid=,stat="], text=True, capture_output=True, timeout=10)
+        listing = subprocess.run(["ps", "-A", "-o", "pgid=", "-o", "stat="], text=True, capture_output=True, timeout=10)
     except (OSError, subprocess.TimeoutExpired, UnicodeDecodeError):
         return None
     rows = [line.split() for line in listing.stdout.splitlines()]
@@ -1234,6 +1234,8 @@ def group_alive(group):
     killpg then raises PermissionError on macOS and succeeds on Linux. Such a
     zombie cannot mutate anything, so only a group whose listed members are all
     zombies counts as finished; missing or unclear evidence counts as alive.
+    The listing is a snapshot: it cannot show a member another user owns under a
+    Linux hidepid mount, or one forked while the listing is read.
     """
     for _ in range(3):
         try:
