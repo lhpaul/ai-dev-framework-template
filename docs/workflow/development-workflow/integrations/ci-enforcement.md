@@ -107,14 +107,27 @@ The verdict is read from the **latest** matching summary comment (#1810):
   not be read; the workflow exits with code 1 so GitHub can retry on the next
   event.
 
-A `pending` status is not a pass. The `policy` job exits 0 for it, so the job
-check does not stay red on the PR head while the status waits. The
-`workflow_dispatch` run that `pr-review-loop.sh` triggers after posting its
-summary then sets the same status context to `success` or `failure`. That
-dispatch run is attached to the default branch, not the PR head, so a red job
-check from the earlier event would never be replaced. Merge gates must read the
-guard status context, not the `policy` job conclusion. A `failure` status
-always exits 1.
+Neither `pending` nor `failure` is a pass. Merge gates must read the guard
+status context, not the `policy` job conclusion, which does not carry the
+verdict on PR events:
+
+| Guard outcome | `pull_request_target` job | `workflow_dispatch` job |
+| --- | --- | --- |
+| `success` | exits 0 | exits 0 |
+| `pending` | exits 0 | not produced |
+| `failure`: the summary is not clean, or is not accepted for this PR | exits 0 (#2237) | exits 1 |
+| `failure` (transient): metadata, head fields, or comments unreadable | exits 1 | exits 1 |
+| any, when a readiness-label change failed | exits 1 | exits 1 |
+
+The `workflow_dispatch` run that `pr-review-loop.sh` triggers after posting its
+summary sets the same status context to `success` or `failure`. That run is
+attached to the default branch, not the PR head, and a check run's conclusion
+never changes, so a red `policy` check from an earlier PR event would stay on
+the PR after the loop ran clean. The verdict therefore lives only in the status.
+
+A repository that requires the `policy` check in branch protection must not
+treat it as proof of review: require the guard status as described in
+[Wiring the Guard into Branch Protection](#wiring-the-guard-into-branch-protection).
 
 ---
 

@@ -18,6 +18,10 @@
 #       apply regression policy on clean/skipped current-head summaries, and
 #       refresh the PR-scoped guard status
 #
+# Verdict location: the PR-scoped guard commit status carries the reviewer-loop
+# verdict. On pull_request_target the `policy` job exits 0 whatever that verdict
+# is, and fails only for operational errors (#2237). Gates must read the status.
+#
 # Do not re-add issue_comment triggers: they billed ~1 minute per comment and
 # dominated Actions minutes without changing policy outcomes beyond the
 # summary-dispatch path above.
@@ -539,6 +543,17 @@ jobs:
           if [ "$LABEL_POLICY_FAILED" = "true" ]; then
             echo "PR policy label mutation failed after reviewer-loop guard status was posted."
             exit 1
+          fi
+
+          # A failed verdict on a pull_request_target event stays in the guard
+          # status only (#2237). This job's check run is bound to the PR head
+          # and its conclusion is immutable, while the workflow_dispatch run
+          # that resolves the verdict is attached to the default branch, so a
+          # red `policy` check here would outlive the later clean summary.
+          # Operational failures (metadata, comments, labels) exit 1 above.
+          if [ "$STATE" = "failure" ] && [ "${EVENT_NAME:-}" = "pull_request_target" ]; then
+            echo "Guard NOT CLEAN: ${DESCRIPTION} The verdict is the '${GUARD_CONTEXT}' commit status."
+            exit 0
           fi
 
           if [ "$STATE" = "failure" ]; then
