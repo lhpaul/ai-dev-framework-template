@@ -1835,7 +1835,7 @@ def release_finalize_read(state, entry):
 
 
 def local_merge_absent(target, git_root):
-    """Stop for a local merge missing from HEAD; retryable only when nothing shows it ran."""
+    """Stop for a local merge not verified on the checked-out base; retryable only when nothing shows it ran."""
     ref = "refs/heads/" + target["base"]
     if asks(["git", "-C", git_root, "rev-parse", "--verify", "--quiet", "MERGE_HEAD"]):
         raise Stop("local merge is still in progress; commit or abort it before resume")
@@ -1904,10 +1904,10 @@ def verify(state, target, entry, seen=None):
             if not asks(["git", "-C", git_root, "merge-base", "--is-ancestor", target["head"], recorded]):
                 raise Stop("recorded local merge commit does not contain the PR head")
             return True
-        if not asks(["git", "-C", git_root, "merge-base", "--is-ancestor", target["head"], "HEAD"]):
+        # Only the approved base proves the merge: the PR's own branch also contains its head.
+        if (call(["git", "-C", git_root, "branch", "--show-current"]) != target["base"]
+                or not asks(["git", "-C", git_root, "merge-base", "--is-ancestor", target["head"], "HEAD"])):
             local_merge_absent(target, git_root)
-        if call(["git", "-C", git_root, "branch", "--show-current"]) != target["base"]:
-            raise Stop("local merge is not on approved base")
         entry["commit"] = call(["git", "-C", git_root, "rev-parse", "HEAD"])
         return True
     if phase == "base_push":

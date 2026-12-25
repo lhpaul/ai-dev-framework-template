@@ -1740,6 +1740,12 @@ class Composed(unittest.TestCase):
             recovered = json.loads(self.helper('resume','--session',session).stdout)
             self.assertEqual(recovered['prs'][0]['steps']['local_merge']['status'],'completed')
             self.command(['git','reset','-q','--hard','HEAD^1'])  # Disposable fixture repository.
+        with self.subTest(case='checkout on the PR branch, base without the merge'):
+            session = self.interrupted_local_merge()
+            self.command(['git','checkout','-q','feature/12-item'])
+            recovered = json.loads(self.helper('resume','--session',session).stdout)
+            self.assertEqual(recovered['prs'][0]['steps']['local_merge']['status'],'pending')
+            self.command(['git','checkout','-q','develop'])
         with self.subTest(case='later merge step already attempted'):
             session = self.interrupted_local_merge()
             state = json.loads(Path(session).read_text())
