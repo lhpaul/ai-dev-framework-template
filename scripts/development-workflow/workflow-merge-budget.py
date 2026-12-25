@@ -83,9 +83,10 @@ def inner_reason(stderr):
     return None
 
 
-def call(argv, cwd=None, env=None):
+def execute(argv, cwd=None, env=None, answers=(0,)):
+    """Run a command whose exit codes in `answers` are results; any other is a failure."""
     result = subprocess.run(argv, cwd=cwd, env=env, text=True, capture_output=True)
-    if result.returncode:
+    if result.returncode not in answers:
         # Error wording is diagnostic, never an input to state classification.
         message = "external evidence unavailable (exit %s)" % result.returncode
         evidence = {"exitCode": result.returncode, "stderrPresent": bool(result.stderr), "source": Path(argv[0]).name}
@@ -94,7 +95,16 @@ def call(argv, cwd=None, env=None):
             message += ": " + reason
             evidence["reason"] = reason
         raise Stop(message, evidence)
-    return result.stdout.strip()
+    return result
+
+
+def call(argv, cwd=None, env=None):
+    return execute(argv, cwd, env).stdout.strip()
+
+
+def asks(argv):
+    """Ask git a yes/no question it answers by exit code: 0 is yes, 1 is no."""
+    return execute(argv, answers=(0, 1)).returncode == 0
 
 
 def gh(*argv, cwd=None):
@@ -1824,6 +1834,22 @@ def release_finalize_read(state, entry):
     return True
 
 
+def local_merge_absent(target, git_root):
+    """Stop for a local merge missing from HEAD; retryable only when nothing shows it ran."""
+    ref = "refs/heads/" + target["base"]
+    if asks(["git", "-C", git_root, "rev-parse", "--verify", "--quiet", "MERGE_HEAD"]):
+        raise Stop("local merge is still in progress; commit or abort it before resume")
+    if (asks(["git", "-C", git_root, "show-ref", "--verify", "--quiet", ref])
+            and asks(["git", "-C", git_root, "merge-base", "--is-ancestor", target["head"], ref])):
+        raise Stop("approved base already contains the PR head but is not checked out here; check it out before resume")
+    if target.get("verifiedState") == "merged":
+        raise Stop("PR is already merged but its local merge is absent")
+    if any(step.get("intentAt") for step in target["steps"].values()
+           if step["phase"] in {"base_push", "merge_api", "merge_verify"}):
+        raise Stop("local merge is absent although a later merge step was attempted")
+    raise Stop("local merge was not performed", {"knownOutstanding": True})
+
+
 def verify(state, target, entry, seen=None):
     phase = entry["phase"]
     if state.get("releasePair") and phase in {"release_stamp", "tracker", "release_finalize"}:
@@ -1875,9 +1901,11 @@ def verify(state, target, entry, seen=None):
     if phase == "local_merge":
         recorded = entry.get("commit")
         if recorded and entry["status"] in {"completed", "uncertain", "in_flight"}:
-            call(["git", "-C", git_root, "merge-base", "--is-ancestor", target["head"], recorded])
+            if not asks(["git", "-C", git_root, "merge-base", "--is-ancestor", target["head"], recorded]):
+                raise Stop("recorded local merge commit does not contain the PR head")
             return True
-        call(["git", "-C", git_root, "merge-base", "--is-ancestor", target["head"], "HEAD"])
+        if not asks(["git", "-C", git_root, "merge-base", "--is-ancestor", target["head"], "HEAD"]):
+            local_merge_absent(target, git_root)
         if call(["git", "-C", git_root, "branch", "--show-current"]) != target["base"]:
             raise Stop("local merge is not on approved base")
         entry["commit"] = call(["git", "-C", git_root, "rev-parse", "HEAD"])
@@ -2087,7 +2115,7 @@ def resume(args):
         try:
             verified = verify(image, target, entry)
         except Stop as exc:
-            if exc.evidence and exc.evidence.get("knownOutstanding") and entry["status"] in {"pending", "in_flight", "uncertain"} and entry["phase"] in {"local_cleanup", "cleanup", "audit", "hold", "merge_api", "base_push", "publication"}:
+            if exc.evidence and exc.evidence.get("knownOutstanding") and entry["status"] in {"pending", "in_flight", "uncertain"} and entry["phase"] in {"local_cleanup", "cleanup", "audit", "hold", "merge_api", "local_merge", "base_push", "publication"}:
                 entry.update(status="pending", retryVerifiedAt=now())
                 return
             raise
