@@ -1699,6 +1699,15 @@ class Composed(unittest.TestCase):
         return report
 
     def test_actual_unperformed_local_merge_recovers_and_merges_once(self):
+        # The reviewed head was pushed from another clone, so it is not local yet.
+        other = self.root/'2240-other-clone'
+        self.command(['git','clone','-q','--branch','feature/12-item',str(self.origin),str(other)])
+        self.command(['git','-C',str(other),'-c','user.name=Fixture','-c','user.email=fixture@example.invalid',
+                      'commit','-q','--allow-empty','-m','fixture remote head'])
+        self.head = self.command(['git','-C',str(other),'rev-parse','HEAD']).stdout.strip()
+        self.command(['git','-C',str(other),'push','-q','origin','HEAD:feature/12-item','HEAD:refs/pull/12/head'])
+        self.data['prs']['12']['headRefOid'] = self.head
+        self.fixture.write_text(json.dumps(self.data))
         self.command(['git','checkout','-q','develop'])
         self.command(['git','checkout','-qb','2240-operator-context'])
         holder = self.root/'2240-base-holder'
@@ -1708,6 +1717,11 @@ class Composed(unittest.TestCase):
         recovered = json.loads(self.helper('resume','--session',session).stdout)
         self.assertEqual(recovered['outcome'],'Admitted')
         self.assertEqual(recovered['prs'][0]['steps']['local_merge']['status'],'pending')
+        for phase in ('base_push','merge_api','merge_verify'):  # Admitted does not mean merged.
+            denied = self.helper('run-step','--session',session,'--repo','org/repo','--pr','12',
+                                 '--step',phase,'--phase',phase,'--','true',success=False)
+            self.assertNotEqual(denied.returncode,0)
+            self.assertIn('retry it before any push or merge',denied.stderr)
         self.assertNotIn(['pr','merge'],json.loads(self.fixture.read_text())['events'])
         self.command(['git','worktree','remove',str(holder)])
         self.command([*merge[:2],'--merge-session',session,*merge[2:]],self.env)

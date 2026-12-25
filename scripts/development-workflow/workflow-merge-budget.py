@@ -1480,6 +1480,10 @@ def before(args):
         preceding = image["prs"][:image["prs"].index(target)]
         if any(step["status"] not in {"completed", "skipped_by_policy"} for prior in preceding for step in prior["steps"].values()) and not release_previous_allowed(image, target):
             raise Stop("preceding selected PR follow-up remains incomplete")
+    if args.phase in {"base_push", "merge_api", "merge_verify"} and any(
+            step["phase"] == "local_merge" and step["status"] == "pending" and step.get("retryVerifiedAt")
+            for step in target["steps"].values()):
+        raise Stop("recovery found that the local merge was not performed; retry it before any push or merge")
     old = target["steps"].get(key)
     if not old or old.get("phase") != args.phase:
         raise Stop("unknown step or phase outside frozen manifest")
@@ -1899,6 +1903,9 @@ def verify(state, target, entry, seen=None):
     if entry.get("existingMerge") and phase in {"local_merge", "base_push"}:
         return pr_read(target)["state"] == "MERGED"
     if phase == "local_merge":
+        # The merge can stop before it fetches the PR head; ancestry needs that commit.
+        if not asks(["git", "-C", git_root, "cat-file", "-e", target["head"]]):
+            call(["git", "-C", git_root, "fetch", "--no-write-fetch-head", "origin", target["head"]])
         recorded = entry.get("commit")
         if recorded and entry["status"] in {"completed", "uncertain", "in_flight"}:
             if not asks(["git", "-C", git_root, "merge-base", "--is-ancestor", target["head"], recorded]):
