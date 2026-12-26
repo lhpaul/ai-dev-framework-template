@@ -156,7 +156,9 @@ Each decision is stated here once; other sections refer to it by label.
   declared screen is `reached`. A case with no outcome is row 11, so a
   forgotten case can never be Conforms. A row 11 result still lists the
   findings already made. When the application is not running the mockup side is
-  still opened, because row 7 comes before row 8.
+  still opened, because row 7 comes before row 8. When the mockup reading is
+  missing or failed, row 7 is undecided and the case is row 11, whatever outcome
+  was recorded.
 
   Rules of row 6, in `prepare`:
 
@@ -182,6 +184,9 @@ Each decision is stated here once; other sections refer to it by label.
   provider's Chromium, so no browser tool is added (D7). It supports
   `playwright_cli` only; every other provider is result row 4.
 
+  - **Product window.** This plan's name for the frame element that holds the
+    mockup's product page, without the browser bar or the device frame. The
+    contract's "product frame" includes them, so the new section uses this name.
   - **It changes nothing on either page.** It adds no element, style or
     attribute (V6).
   - **What the implementation sets (BR8).** `CSS.getMatchedStylesForNode`
@@ -205,7 +210,7 @@ Each decision is stated here once; other sections refer to it by label.
     gaps with either are left out (BR8). Zero, `none`, `normal` and full
     transparency are left out, and so is the colour of a border with no width.
   - **What the mockup uses.** For row 2 (P7) the reader lists the computed value
-    of each BR7 property on every visible element of the product frame, whoever
+    of each BR7 property on every visible element of the product window, whoever
     sets it, with the same values left out as above.
   - **Meaning, not notation (BR9).** Colours, from the pages and the tokens,
     go through the browser's own colour parser to four sRGB numbers (V7).
@@ -223,11 +228,11 @@ Each decision is stated here once; other sections refer to it by label.
   - **Parts left out.** Leaving out a part covers the elements its selector
     matches and everything inside them.
   - **Captures (BR2).** The implementation's window at the case's size, and
-    the mockup's product frame alone, cut from a host window large enough to
+    the mockup's product window alone, cut from a host window large enough to
     show it whole (V6). The case file gives both window sizes and the actor
     sets them before calling the reader. With no declared viewport it gives
     none: the actor opens the mockup first, at full window, and opens the
-    implementation at the size of its product frame. Both images must have the
+    implementation at the size of its product window. Both images must have the
     same pixel size, otherwise row 11.
   - **Settling.** It waits for fonts and for finite transitions to end, at
     most 5 seconds, and stops the case at 60 seconds. Either limit is row 11.
@@ -253,7 +258,7 @@ Each decision is stated here once; other sections refer to it by label.
   - A marked control with no name, or a marked element that shows no text, is
     an observation (BR11). A case whose mockup shows no mark reports "No key
     texts or controls marked" (BR12).
-  - Marks are read in the mockup's product frame, in the state and viewport of
+  - Marks are read in the mockup's product window, in the state and viewport of
     the case. Only marks on visible elements count (AC6). Texts and controls are searched in the whole implementation
     page, parts left out included (BR8).
 
@@ -268,13 +273,18 @@ Each decision is stated here once; other sections refer to it by label.
   is judged and reported by itself.
 
   Row 1 uses the string tokens of the token file; a token that is a list of
-  lengths counts for each of them, and a token written with `var()` takes the
-  value the mockup's mirrored property computes to. A corner radius in percent
+  lengths counts for each of them. `prepare` resolves a token written with
+  `var()` from the token file alone, never from a value the mockup page
+  computes: `var(--color-primary)` takes the value of the token whose property
+  has that name in the contract, and so on until no reference is left. When a
+  reference names no token, or one with no value, its written fallback is used.
+  With no fallback, or in a cycle, the token has no value: it matches nothing
+  and the report names it as an observation. A corner radius in percent
   is compared with the tokens in percent. Tokens that are none of a colour, a
   length, a percentage or a font family match nothing.
 
   Row 2 uses the values the mockup shows for that same property of BR7, on any
-  side, corner or gap of any visible element of the product frame in the same
+  side, corner or gap of any visible element of the product window in the same
   case, whether the mockup's styles set them, the element inherits them or the
   browser gives them (D10: "uses"). BR8's limit to values the product sets
   applies to the implementation only. A value the mockup uses only for
@@ -381,7 +391,7 @@ Each decision is stated here once; other sections refer to it by label.
   design reviewer's Step 2 does.
 
   *Size with no declared viewport.* A covered case opens the implementation at
-  the size of the mockup's product frame (P5), because the bar of a `browser`
+  the size of the mockup's product window (P5), because the bar of a `browser`
   frame is not part of it.
 
   *No comparison script.* Where a surface says so today, the sentence becomes:
@@ -447,7 +457,7 @@ Chrome 159 and Playwright 1.66.1, on a copy of the scaffold and a small page.
 | V3 | What is synced | `grep -n -A3 'path: scripts/development-workflow/$' sync-manifest.yaml`; `grep -n 'template/design-scaffold' sync-manifest.yaml` | The scripts folder ships with glob `**/*` and `mode_scope: hub_only`; scaffold files appear only as coverage exemptions |
 | V4 | One manifest parser to reuse | Reproduction block, V4; read `cmd_inventory` and `cmd_resolve` | The four functions exist; neither subcommand prints a screen's `route` or the tokens |
 | V5 | Free names, and no existing reader | Reproduction block, V5 | No match for either in the tracked tree |
-| V6 | The browser answers what P5 and P6 need | Developer-tools commands named in P5, over a pipe to headless Chrome | Rules carry `user-agent` or `regular`; a cross-origin style sheet and a closed shadow root are read; `auto`, `10%` and `calc(1% + 8px)` stay distinct from pixels; a frame of another site has no document and a same-origin one has; the product frame is found under `file://` and HTTP and its cut is exactly 1440 × 900; a button styled in capitals is named `CONTINUE`; `padding-inline: 13px` is listed as `padding-inline`, `padding-inline-start` and `padding-inline-end`, never as `padding-left`, which computes to 13 px, and `all: initial` lists only `all`; 1,000 style reads took 0.2 s |
+| V6 | The browser answers what P5 and P6 need | Developer-tools commands named in P5, over a pipe to headless Chrome | Rules carry `user-agent` or `regular`; a cross-origin style sheet and a closed shadow root are read; `auto`, `10%` and `calc(1% + 8px)` stay distinct from pixels; a frame of another site has no document and a same-origin one has; the product window is found under `file://` and HTTP and its cut is exactly 1440 × 900; a button styled in capitals is named `CONTINUE`; `padding-inline: 13px` is listed as `padding-inline`, `padding-inline-start` and `padding-inline-end`, never as `padding-left`, which computes to 13 px, and `all: initial` lists only `all`; 1,000 style reads took 0.2 s |
 | V7 | It works through Playwright, and colours compare | `context.newCDPSession(page)` on the scaffold's `sign-in` / `invalid`; `rgb(from <colour> r g b / alpha)` set on a canvas that is not in the page | Same answers; hex, `rgb()`, `oklch()` and `display-p3` give comparable numbers and `16px` is rejected. Waiting for `data-mockup-ready` must ask for an attached element: `<body>` has no height, so a wait for a visible one times out |
 | V8 | Items named by the spec | `gh issue view` for 2330, 2331, 2332 and 2345; `gh pr list --state open` | #2345 closed, its fragment is in `changelog.d/`; the other three open; no open pull request |
 | V9 | Consumers of the two decision tables | Reproduction block, V9 | 16 files, listed in "Consumers of the changed rules" |
@@ -525,7 +535,7 @@ listed already agrees with the spec.
 | # | Where | What it says today | In a covered case |
 | --- | --- | --- | --- |
 | S1 | Protocol 04 §3b, introduction | It is the single statement of how a state is compared | It adds that the contract states how the conformance result is decided |
-| S2 | Protocol 04 §3b item 5; agents, Step 4a item 2 | With no declared viewport, the same full window, or the device frame for `phone` | The size of the mockup's product frame |
+| S2 | Protocol 04 §3b item 5; agents, Step 4a item 2 | With no declared viewport, the same full window, or the device frame for `phone` | The size of the mockup's product window |
 | S3 | Protocol 04 §3b item 5; agents, Step 4a item 2 | The state is reached with the Design Mapping's implementation paths and the runbook step | Only with the runbook step, from the route of P4 |
 | S4 | Protocol 04 §3b item 6; agents, Step 4a item 3; Codex skill, "No pixel or comparison tooling" | No comparison script or tooling | P10's sentence |
 | S5 | Protocol 04 §3b item 6; agents, Step 4a item 3 | Small differences are observations | Except a value outside the tokens and the mockup, or a missing marked text or control: a Finding |
@@ -675,16 +685,18 @@ changed text, each new parity rule and each new gate row.
 ### Parser-risk addendum
 
 The helper reads small structured texts. Each input is a unit case in
-`test-mockup-conformance.sh`, except colours, lengths, logical properties and
-keywords, which the browser answers and the browser suite covers.
+`test-mockup-conformance.sh`, except colours, lengths, declaration origins,
+logical properties and keywords, which the browser answers and the browser suite covers.
 
 | Input | Cases |
 | --- | --- |
 | Route | `/`; `/sign-in`; `/#/login` and `/a?filter[x]=1` (open as written); `/a?x=:id`; `/a?x={id}`; `/#/u/:id`; `//host/x`; `sign-in`; empty; `/u/:id`; `/u/[id]`; `/u/{id}/edit`; `/u/$id`; `/a:b` (opens); two variable segments |
 | Base address | With and without a final `/`; with a path; with a query or a fragment (exit 2) |
 | Font family | `"Segoe UI", sans-serif`; `'segoe ui'`; `Segoe UI`; a quoted name with a comma; an empty list |
-| Token | `#ffffff`; `#FFF`; `1rem`; `clamp(1rem, 2vw, 3rem)`; `8px 16px`; `50%`; `0`; `var(--x)`; `0 1px 2px #000` (matches nothing); a `$description` key (not a token) |
+| Token | `#ffffff`; `#FFF`; `1rem`; `clamp(1rem, 2vw, 3rem)`; `8px 16px`; `50%`; `0`; `0 1px 2px #000` (matches nothing); a `$description` key (not a token) |
+| Token with `var()` | A reference to a blue token while the mockup page shows red for that property (blue conforms, red does not by row 1); a reference to another reference; a reference inside a list of lengths; an unknown name with and without a fallback; two tokens that name each other |
 | Colour | Hex, `rgb()`, `hsl()` and `oklch()` for one colour, the last two with enough decimals to stay within P7's tolerance; the same colour with another alpha; `transparent`; `currentcolor` |
+| Declaration origin | A shorthand written with `var()`; `!important` in an earlier rule; a presentation attribute; `revert-layer` over a lower layer, each with a value outside the tokens |
 | Logical property | `padding-inline`, `margin-block-start`, `border-inline-color` and `border-start-start-radius` with a value outside the tokens (each a finding); the same in a right-to-left element; a physical and a logical declaration of one side |
 | Keyword | `all: initial` followed by a padding outside the tokens (one finding, for the padding); `color: inherit`; `font-size: unset` |
 | Text | Repeated spaces, a line break and a no-break space; other letter case; "Continue" against "Continue now"; a text split by an inline element; two equal texts, one hidden |
@@ -752,7 +764,7 @@ Illustrative report lines (P8):
 ```markdown
 **sign-in invalid, mobile (393 × 852)**: Finding
 - button "Continue", background #3366ff matches no token
-- text "Enter a valid email address." is marked in the mockup and not visible
+- text "Sign in" is marked in the mockup and not visible
 - Left out: `.chat-widget` (third-party component)
 ```
 

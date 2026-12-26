@@ -91,7 +91,7 @@ controls marked" and the result is still Conforms.
 3. Use for a border the grey `#c9ced6` that the example uses outside its
    tokens, and run the check on the state where the example shows it.
 4. Remove the "Continue" button; then replace it with a link of that name; then
-   restore it and change the error message; then restore that, move the button
+   restore it and change the "Sign in" heading; then restore that, move the button
    above the field and change an unmarked text.
 
 **Expected result**: Each change of action 1 is a Finding that names the
@@ -229,7 +229,7 @@ None beyond the Test Data table.
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
 | Waiting for the mockup times out although it is ready | The wait asks for a visible `<body>`, which has no height | Wait for the attribute on an attached element |
-| Stopped because the captures differ in size | The host window is smaller than the mockup's product frame, or the two pages use another pixel ratio | Use the window size the case file gives, and the same pixel ratio |
+| Stopped because the captures differ in size | The host window is smaller than the mockup's product window, or the two pages use another pixel ratio | Use the window size the case file gives, and the same pixel ratio |
 
 ---
 
