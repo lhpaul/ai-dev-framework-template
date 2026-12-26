@@ -83,9 +83,10 @@ def inner_reason(stderr):
     return None
 
 
-def call(argv, cwd=None, env=None):
+def execute(argv, cwd=None, env=None, answers=(0,)):
+    """Run a command whose exit codes in `answers` are results; any other is a failure."""
     result = subprocess.run(argv, cwd=cwd, env=env, text=True, capture_output=True)
-    if result.returncode:
+    if result.returncode not in answers:
         # Error wording is diagnostic, never an input to state classification.
         message = "external evidence unavailable (exit %s)" % result.returncode
         evidence = {"exitCode": result.returncode, "stderrPresent": bool(result.stderr), "source": Path(argv[0]).name}
@@ -94,7 +95,16 @@ def call(argv, cwd=None, env=None):
             message += ": " + reason
             evidence["reason"] = reason
         raise Stop(message, evidence)
-    return result.stdout.strip()
+    return result
+
+
+def call(argv, cwd=None, env=None):
+    return execute(argv, cwd, env).stdout.strip()
+
+
+def asks(argv):
+    """Ask git a yes/no question it answers by exit code: 0 is yes, 1 is no."""
+    return execute(argv, answers=(0, 1)).returncode == 0
 
 
 def gh(*argv, cwd=None):
@@ -1470,6 +1480,10 @@ def before(args):
         preceding = image["prs"][:image["prs"].index(target)]
         if any(step["status"] not in {"completed", "skipped_by_policy"} for prior in preceding for step in prior["steps"].values()) and not release_previous_allowed(image, target):
             raise Stop("preceding selected PR follow-up remains incomplete")
+    if args.phase in {"base_push", "merge_api", "merge_verify"} and any(
+            step["phase"] == "local_merge" and step["status"] == "pending" and step.get("retryVerifiedAt")
+            for step in target["steps"].values()):
+        raise Stop("recovery found that the local merge was not performed; retry it before any push or merge")
     old = target["steps"].get(key)
     if not old or old.get("phase") != args.phase:
         raise Stop("unknown step or phase outside frozen manifest")
@@ -1824,6 +1838,22 @@ def release_finalize_read(state, entry):
     return True
 
 
+def local_merge_absent(target, git_root):
+    """Stop for a local merge not verified on the checked-out base; retryable only when nothing shows it ran."""
+    ref = "refs/heads/" + target["base"]
+    if asks(["git", "-C", git_root, "rev-parse", "--verify", "--quiet", "MERGE_HEAD"]):
+        raise Stop("local merge is still in progress; commit or abort it before resume")
+    if (asks(["git", "-C", git_root, "show-ref", "--verify", "--quiet", ref])
+            and asks(["git", "-C", git_root, "merge-base", "--is-ancestor", target["head"], ref])):
+        raise Stop("approved base already contains the PR head but is not checked out here; check it out before resume")
+    if target.get("verifiedState") == "merged":
+        raise Stop("PR is already merged but its local merge is absent")
+    if any(step.get("intentAt") for step in target["steps"].values()
+           if step["phase"] in {"base_push", "merge_api", "merge_verify"}):
+        raise Stop("local merge is absent although a later merge step was attempted")
+    raise Stop("local merge was not performed", {"knownOutstanding": True})
+
+
 def verify(state, target, entry, seen=None):
     phase = entry["phase"]
     if state.get("releasePair") and phase in {"release_stamp", "tracker", "release_finalize"}:
@@ -1873,13 +1903,18 @@ def verify(state, target, entry, seen=None):
     if entry.get("existingMerge") and phase in {"local_merge", "base_push"}:
         return pr_read(target)["state"] == "MERGED"
     if phase == "local_merge":
+        # The merge can stop before it fetches the PR head; ancestry needs that commit.
+        if not asks(["git", "-C", git_root, "cat-file", "-e", target["head"]]):
+            call(["git", "-C", git_root, "fetch", "--no-write-fetch-head", "origin", target["head"]])
         recorded = entry.get("commit")
         if recorded and entry["status"] in {"completed", "uncertain", "in_flight"}:
-            call(["git", "-C", git_root, "merge-base", "--is-ancestor", target["head"], recorded])
+            if not asks(["git", "-C", git_root, "merge-base", "--is-ancestor", target["head"], recorded]):
+                raise Stop("recorded local merge commit does not contain the PR head")
             return True
-        call(["git", "-C", git_root, "merge-base", "--is-ancestor", target["head"], "HEAD"])
-        if call(["git", "-C", git_root, "branch", "--show-current"]) != target["base"]:
-            raise Stop("local merge is not on approved base")
+        # Only the approved base proves the merge: the PR's own branch also contains its head.
+        if (call(["git", "-C", git_root, "branch", "--show-current"]) != target["base"]
+                or not asks(["git", "-C", git_root, "merge-base", "--is-ancestor", target["head"], "HEAD"])):
+            local_merge_absent(target, git_root)
         entry["commit"] = call(["git", "-C", git_root, "rev-parse", "HEAD"])
         return True
     if phase == "base_push":
@@ -2087,7 +2122,7 @@ def resume(args):
         try:
             verified = verify(image, target, entry)
         except Stop as exc:
-            if exc.evidence and exc.evidence.get("knownOutstanding") and entry["status"] in {"pending", "in_flight", "uncertain"} and entry["phase"] in {"local_cleanup", "cleanup", "audit", "hold", "merge_api", "base_push", "publication"}:
+            if exc.evidence and exc.evidence.get("knownOutstanding") and entry["status"] in {"pending", "in_flight", "uncertain"} and entry["phase"] in {"local_cleanup", "cleanup", "audit", "hold", "merge_api", "local_merge", "base_push", "publication"}:
                 entry.update(status="pending", retryVerifiedAt=now())
                 return
             raise

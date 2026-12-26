@@ -144,7 +144,8 @@ applied_finding_deferrals_json() {
 
 # require_recorded_finding_deferrals <json> <pr_number>
 # The disposition must name exactly the deferrals the loop applied. Runs right
-# before the comment is written.
+# before the comment is written and, in a merge session, also before the audit
+# step is journaled.
 require_recorded_finding_deferrals() {
   local recorded
   recorded="$(applied_finding_deferrals_json "$2" "$(printf '%s\n' "$1" | jq -r '.pr.head_sha // "" | tostring')")" ||
@@ -845,6 +846,11 @@ apply_comment() {
     [ "$command" != apply-pr-disposition ] || require_recorded_finding_deferrals "$input_json" "$target"
     apply_comment_unjournaled "$target" "$marker" "$body"
     return
+  fi
+  # Refuse bad input before run-step journals the intent, so the session stays
+  # admitted (#2376). The child repeats this check right before the write.
+  if [ "$command" = apply-pr-disposition ]; then
+    ( require_recorded_finding_deferrals "$input_json" "$target" ) || { rm -f "$body_file"; exit 1; }
   fi
   child_args=("$command" --input "$input_file" --operation merge --merge-session "$merge_session" --merge-step "$selected_step")
   [ -z "$pr_number" ] || child_args+=(--pr "$pr_number")
