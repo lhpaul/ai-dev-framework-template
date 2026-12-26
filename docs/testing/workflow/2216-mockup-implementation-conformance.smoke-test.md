@@ -48,15 +48,19 @@ first: `prepare` refuses uncommitted ones.
 **Maps to**: AC18, AC19
 
 1. Read `## Implementation conformance` in `mockup-framework.md`. Confirm it
-   defines the mark, says what to mark and what not to, and holds the result
-   table.
+   defines the mark, says what to mark and what not to, holds the result table
+   and says that Blocked covers every Stopped result.
 2. Read "Declared-state steps" in Protocol 02 and the runbook template. Confirm
    both ask for the route when the manifest's does not open as written, how to
-   reach the state and its visible sign, the application when there are several,
-   the parts left out with their reason, and "not a web application".
+   reach the state (always when it is not the initial one) and its visible
+   sign, the application when there are several, the parts left out with their reason, and "not a web application".
 3. Run `mockup-manifest-verify.sh manifest` on the scaffold's example.
+4. Run the V14 search of the plan with `R=HEAD` and read its matches next to
+   the plan's "Current sentences that change".
 
-**Expected result**: Every item is confirmed and the example conforms.
+**Expected result**: Every item is confirmed, the example conforms, and no
+sentence lets a covered state be reached other than by the runbook step or
+records every state not reached as Differs.
 
 ### Step 2: A page that follows the design
 
@@ -108,7 +112,8 @@ last gives none.
 | An unknown screen id; an unknown state id | Stopped |
 | The mockup's `viewer.js` missing | Stopped |
 | A route the application answers with 404 | Stopped |
-| The application stopped; a page behind a sign-in with a named user and no session | Skipped, naming what is missing |
+| The application stopped; a page behind a sign-in with a named user and no session; a page that opens without the test data the step names | Skipped, naming what is missing |
+| The initial state, with no instructions, on a route that does not show it | Stopped |
 | No browser provider | Skipped |
 | A sign-in page when the step names no user; the same page when the run has the session | Stopped; Finding |
 | The form does not show the error; the page answers 500 | Finding |
@@ -144,11 +149,12 @@ declaration is Stopped.
    committed in the design repository, so the change is in that branch. Use a
    conforming page, then a wrong colour, then two declarations, one with a
    wrong colour and one with an incomplete runbook step, then the application
-   stopped.
+   stopped, then a page that opens without the test data its step names.
 2. Repeat the first case with the Codex skill.
 
-**Expected result**: Approved, Needs Revision, Blocked and Skipped, in that
-order. The comment has the `Conformance` line with both commits and the
+**Expected result**: Approved, Needs Revision, Blocked, Skipped and Skipped, in
+that order. In the last case the row says `Not compared` with its cause, not
+Differs. The comment has the `Conformance` line with both commits and the
 application, and the `Conformance` column. The Codex skill gives the same
 verdict.
 

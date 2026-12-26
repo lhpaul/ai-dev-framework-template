@@ -58,7 +58,7 @@ Each decision is stated here once; other sections refer to it by label.
   | `scripts/development-workflow/tests/fixtures/mockup-conformance/` | New: the fixture application and the test's browser driver |
   | `scripts/development-workflow/tests/test-design-review-declared-states-parity.sh`, `scripts/development-workflow/tests/test-design-review-gate-parity.sh` | New rules and rows (P11) |
   | `template/design-scaffold/design/mockups/example-app/index.html` | Marks on the example's key texts and controls (P6) |
-  | `docs/workflow/development-workflow/mockup-framework.md` | New section `## Implementation conformance`: the mark, the request, the result table and the values compared; "Status and ownership", "Smoke and design review" and "UX/design gate" name it |
+  | `docs/workflow/development-workflow/mockup-framework.md` | New section `## Implementation conformance`: the mark, the request, the result table, the values compared and the precedence rule of P10; "Status and ownership", "Smoke and design review" and "UX/design gate" name it |
   | `docs/workflow/development-workflow/protocols/02-generate-implementation-plan-protocol.md` | "Declared-state steps" says what each step must state (P9) |
   | `docs/workflow/development-workflow/templates/smoke-test-runbook-template.md` | The declared-state step gains the lines of P9 |
   | `docs/workflow/development-workflow/protocols/04-smoke-test-protocol.md` | §3b runs the check and maps its results (P10) |
@@ -133,11 +133,11 @@ Each decision is stated here once; other sections refer to it by label.
   | 2 | `prepare`: invalid block, or a declaration that does not resolve; the whole run is Stopped. The stage's own reference check stays before it | AC10 |
   | 4 | `prepare`: the manifest's `$kind`, the step's line, or a working provider other than `playwright_cli` | AC13 |
   | 5 | `prepare`: `provider` is `none` or empty, or `provider_available` is false | AC11 |
-  | 6 | `prepare`: the rules below; `report`: a sign-in page when the step names no user | AC8 |
+  | 6 | `prepare`: the rules below; `report`: a sign-in page when the step names no user, or `sign_not_shown` when the step has no instructions | AC8 |
   | 7 | The reader: the host page's attributes (Protocol 04 §3b, "Reached") | AC10 |
   | 8 | `applications` with no address, or outcome `missing_prerequisite` or a sign-in page without a session | AC11 |
   | 9 | Outcome `route_not_found` | AC10 |
-  | 10 | Outcome `application_error`, `sign_not_shown`, or a sign-in page with a session | AC12 |
+  | 10 | Outcome `application_error`, `sign_not_shown` when the step has instructions, or a sign-in page with a session | AC12 |
   | 11 | A reading that is missing, incomplete or failed, sizes that differ, or an unknown outcome | AC14 |
   | 12, 13 | The comparison of P7 | AC2, AC3, AC6 |
 
@@ -147,7 +147,12 @@ Each decision is stated here once; other sections refer to it by label.
   writes it to one JSON file per case, at the path the case file gives; the
   contract section lists its fields.
   `sign_in_page` also says whether the run had a session for the page, which
-  separates rows 8 and 10. A sign-in or "not found" page that is itself the
+  separates rows 8 and 10. `sign_not_shown` means that the state is not shown
+  although everything the step names was available. When the test data, the
+  user or the simulated answer was not, the outcome is `missing_prerequisite`,
+  also when the page opened, and its detail names what was missing. A step with
+  no instructions whose route does not show the declared state needs them, so
+  it is row 6. A sign-in or "not found" page that is itself the
   declared screen is `reached`. A case with no outcome is row 11, so a
   forgotten case can never be Conforms. A row 11 result still lists the
   findings already made. When the application is not running the mockup side is
@@ -164,8 +169,8 @@ Each decision is stated here once; other sections refer to it by label.
     that fails the test is Stopped; the manifest's is not tried instead. The
     address is the base address followed by the route, joined by one `/`.
   - With more than one entry in `applications`, the step names one of them.
-  - A state that is not the screen's initial one has instructions, and
-    instructions always come with a visible sign.
+  - A state that is not the screen's initial one in the manifest has
+    instructions, and instructions always come with a visible sign.
   - No part left out has `declared_change: true`.
 
 - **P5 — The browser reader.** `readCase(casePath, { mockup, implementation })`
@@ -310,7 +315,7 @@ Each decision is stated here once; other sections refer to it by label.
   | --- | --- |
   | `Route` | When the manifest's route does not open as written |
   | `Application` | When the item touches more than one |
-  | `How to reach it` | For any state but the one the route opens on |
+  | `How to reach it` | Always for a state that is not the screen's initial one in the manifest, even when the route opens on it. For a whole screen or the initial state, only when opening the route is not enough (BR6) |
   | `Visible sign` | Whenever `How to reach it` is given |
   | `Leave out` | Optional: a CSS selector and the reason, never a part the declaration says changes |
   | `Not a web application` | When the implementation is not one |
@@ -318,6 +323,23 @@ Each decision is stated here once; other sections refer to it by label.
   A test user or a secret is named, never given.
 
 - **P10 — The two stages.**
+
+  *Which text decides.* A case is **covered** when the check runs and its
+  result is not Not applicable. In a covered case the spec's conformance result
+  table and its two consumer tables prevail over any earlier sentence, wherever
+  it is written. In every other case the earlier sentences keep their meaning.
+  The contract states this rule, and Protocol 04 §3b and Protocol 91's "Declared
+  states" repeat it in one line. The implementation also edits each sentence
+  listed in "Current sentences that change", so no surface contradicts it.
+
+  *Reaching the state (BR6).* The actor opens the route of P4 and follows the
+  runbook step, and nothing else. The Design Mapping's implementation paths say
+  which code builds the screen; they are not another way to reach it.
+
+  *A state not reached in the implementation.* The conformance result gives the
+  cause, and the by-eye result is `Not compared: <cause>`. It is Differs only
+  under result row 10. Missing test data or a missing session is therefore
+  Skipped and an incomplete step is Stopped; neither is Needs Revision.
 
   *Design review.* Step 4a opens the pages as today and calls the reader
   instead of its own capture; for a Not applicable case it captures and
@@ -327,11 +349,8 @@ Each decision is stated here once; other sections refer to it by label.
   rows and gains, in the same order: row 5, any Stopped is Blocked; row 6, any
   Skipped is Skipped when nothing in row 7 applies; row 7, any Finding is
   Needs Revision; row 8 needs every result to be Conforms or Not applicable.
-  For a case the check covers, "cannot be brought to the declared state" in
-  row 7 is read as result row 10 only, and that row's parenthesis about login
-  redirects and pages that could not be opened gives way to P4's rows. The
-  "Declared states" table gains a
-  `Conformance` column, followed by the report's findings, observations and
+  The "Declared states" table gains a `Conformance` column, followed by the
+  report's findings, observations and
   parts left out. The session of result row 8 is the one #2345 introduced
   (V8). `ITEM_RUNBOOK` is the runbook the plan links, or `none`; with no step
   for a declaration, the request carries empty lines and row 6 decides.
@@ -361,22 +380,18 @@ Each decision is stated here once; other sections refer to it by label.
   smoke tester installs the browser packages in a private directory as the
   design reviewer's Step 2 does.
 
-  Both surfaces say today that no comparison script is used. That sentence
-  becomes: no pixel threshold or image difference is used, and the conformance
-  check never decides how the screen looks. The Codex skill's "No pixel or
-  comparison tooling" is replaced by the same sentence.
+  *Size with no declared viewport.* A covered case opens the implementation at
+  the size of the mockup's product frame (P5), because the bar of a `browser`
+  frame is not part of it.
 
-  Protocol 04 §3b item 5 and Step 4a of the design review agents, whose rules
-  the Codex skill follows, say today that with no declared viewport the
-  implementation opens at the same full window, or at the device frame's size
-  for a `phone` frame. For a case the check covers, that becomes the size of the
-  mockup's product frame (P5), because the bar of a `browser` frame is not part
-  of it. For a Not applicable case the rule stays as it is. In the same step,
-  P4's rows replace "not compared" for a missing preview and a sign-in page.
+  *No comparison script.* Where a surface says so today, the sentence becomes:
+  no pixel threshold or image difference is used, and the conformance check
+  never decides how the screen looks.
 
 - **P11 — The UX/design gate.** `REVIEW.md` gains one rule in "Gate rules",
-  one phrase in code review rows 5 and 7, and two severity rows (a recorded
-  Finding is blocking; a recorded Stopped is Blocked). The reviewer reads the
+  one phrase in code review rows 5 and 7, the edits of S32 and S33, and two
+  severity rows (a recorded Finding is blocking; a recorded Stopped is
+  Blocked). The reviewer reads the
   latest `## Design Review Summary` comment that has a `Conformance` line
   naming the reviewed commit and the commit the gate reads the design tree at,
   and whose verdict is not Skipped. No such comment, or a verdict a human
@@ -405,7 +420,7 @@ matrix; this plan changes none of their outcomes or actions.
 | --- | --- |
 | Inputs | P3 (request), P5 (reading), P4 (actor's outcome) |
 | Allowed outcomes | The spec's five results; no verdict is added |
-| Order and next actions | The spec's rows, with P4 saying who decides each |
+| Order and next actions | The spec's rows, with P4 saying who decides each; they prevail over earlier sentences (P10) |
 | Mirror surfaces | The contract holds the result table; Protocol 04, Protocol 91 and `REVIEW.md` hold their own consumer rows; the six agent, command and skill files hold short forms checked by the parity suite |
 | Examples | One finding line, in the contract and in Code Samples |
 
@@ -440,6 +455,7 @@ Chrome 159 and Playwright 1.66.1, on a copy of the scaffold and a small page.
 | V11 | Consumers of the UX/design gate | `git grep -ln 'UX/Design Gate (opted-in repositories)' --` with V9's places | Listed in "Consumers of the changed rules" |
 | V12 | Readers of the design review comment | `git grep -ln 'Design Review Summary' --` with V9's places | The three design review surfaces write it; only Protocol 91's runner reads it today |
 | V13 | What the exported helper needs | `git archive origin/develop scripts/development-workflow`, extracted outside the repository; then `workflow_design_opt_in` and `mockup-manifest-verify.sh resolve` from the copy, and the opt-in again with `workflow-lib.sh` alone | The whole folder answers as in the checkout; the library alone answers `DESIGN_OPT_IN=invalid` because the configuration reader is missing |
+| V14 | Current sentences that a covered case changes (run 2026-12-26; `origin/develop` has not changed these files since `08bcb34d`) | Reproduction block, V14, then a full reading of the sections it points to: Protocol 04 §3 and §3b, Protocol 91's design review gate, the design review and smoke tester surfaces, the contract's "Smoke and design review" and "UX/design gate", and `REVIEW.md`'s gate | The 35 rows of "Current sentences that change". The search leads to the sections; a few rows come only from the reading |
 
 Reproduction block, run from the repository root with Bash. It reads the
 recorded revision, so this plan's own text does not match:
@@ -459,6 +475,17 @@ git grep -lE 'getMatchedStylesForNode|newCDPSession|remote-debugging' "$R" -- . 
 git grep -lE 'Declared states \(opted-in repositories\)|3b-declared-state-steps|Declared-state steps \(opted-in repositories\)' \
   "$R" -- .claude .cursor .codex .agents docs/workflow docs/best-practices \
   docs/testing/README.md scripts REVIEW.md AGENTS.md
+
+# V14
+git grep -niE 'implementation paths and the runbook|brought to the declared|declared +state: `|bring it to the +declared|how to reach|(design|declaration|preview) (is|was) unreachable|unreachable (design|declaration)|(could not|cannot) be opened|not compared|compared nothing|no page was reviewed|without a session|login page|redirects to a login|behind a login|preview available|confirmed preview|full window, or for|by eye|comparison (script|tooling)|what differs|(declaration|declarations) (differs|matches)|PASS or FAIL|record PASS|otherwise PASSED|cannot be started|fix the mockup or manifest|only when the PR introduces|one the PR introduces|page\.screenshot|same open page|is used only in|BR11: Blocked' \
+  "$R" -- docs/workflow/development-workflow/protocols/02-generate-*.md \
+  docs/workflow/development-workflow/protocols/04-*.md \
+  docs/workflow/development-workflow/protocols/91-*.md \
+  docs/workflow/development-workflow/mockup-framework.md \
+  docs/workflow/development-workflow/templates/smoke-test-runbook-template.md \
+  .claude/agents/design-reviewer.md .claude/agents/smoke-tester.md \
+  .cursor/agents/design-reviewer.md .cursor/agents/smoke-tester.md \
+  .cursor/commands/smoke-tester.md .codex/skills/workflow-design-reviewer REVIEW.md
 ```
 
 ### Consumers of the changed rules
@@ -488,6 +515,50 @@ to the Blocked and BLOCKED rows; a state not reached for lack of a session or
 data goes to the Skipped row and, in a smoke run, to its prerequisites. At code
 review, a change that today passes through row 7 with a recorded Finding or
 Stopped for the same commits becomes Findings or Blocked.
+
+### Current sentences that change
+
+P10's rule applied to each current sentence found in V14. "Agents" are the two
+design reviewer files, whose bodies are identical. A sentence that is not
+listed already agrees with the spec.
+
+| # | Where | What it says today | In a covered case |
+| --- | --- | --- | --- |
+| S1 | Protocol 04 §3b, introduction | It is the single statement of how a state is compared | It adds that the contract states how the conformance result is decided |
+| S2 | Protocol 04 §3b item 5; agents, Step 4a item 2 | With no declared viewport, the same full window, or the device frame for `phone` | The size of the mockup's product frame |
+| S3 | Protocol 04 §3b item 5; agents, Step 4a item 2 | The state is reached with the Design Mapping's implementation paths and the runbook step | Only with the runbook step, from the route of P4 |
+| S4 | Protocol 04 §3b item 6; agents, Step 4a item 3; Codex skill, "No pixel or comparison tooling" | No comparison script or tooling | P10's sentence |
+| S5 | Protocol 04 §3b item 6; agents, Step 4a item 3 | Small differences are observations | Except a value outside the tokens and the mockup, or a missing marked text or control: a Finding |
+| S6 | Protocol 04 §3b table, row 3 | The mockup state is not reached: BLOCKED | Also every other Stopped result: BLOCKED. With no browser provider the result is Skipped, and a person who can open both pages decides by eye |
+| S7 | Protocol 04 §3b table, row 4 | Cannot be brought to the declared state: FAIL | FAIL only under result row 10; also FAIL for result row 12 |
+| S8 | Protocol 04 §3b table, row 5 | Shows what the declaration says: PASS | PASS also needs a result of Conforms, or Skipped under result row 5 |
+| S9 | Protocol 04 §3b, run verdict | FAILED, otherwise BLOCKED, otherwise PASSED | With a step under result row 8 and none failed or blocked, no verdict: stopped at its prerequisites |
+| S10 | Protocol 04 §3b, "cannot be started" | The smoke test stops at its prerequisites | Only that step stops, for anything result row 8 names; the other steps still run. An incomplete step is BLOCKED even then |
+| S11 | Protocol 04 §3 and §3b report fields | PASS, FAIL or BLOCKED, and three possible actions | A dash too, for result row 8; the action is the result table's |
+| S12 | Protocol 91, "Opening a declared state" | Protocol 04's rules are followed unchanged and the comparison is by eye | The conformance check runs before the by-eye comparison |
+| S13 | Protocol 91 row 5 and the paragraph after the table; agents, Step 6 "Blocked" | An unreachable design is Blocked; the action is to make it reachable | Any Stopped is Blocked; the action is the result table's |
+| S14 | Protocol 91 row 6; agents, Step 6 "Skipped"; Codex skill, verdict rule | Skipped for no provider, no confirmed preview or a login without a session | Skipped for any Skipped result, missing test data included. A sign-in page follows P4. A check that did not run stays a reason |
+| S15 | Protocol 91 row 7; agents, Step 6 "Needs Revision"; Codex skill, verdict rule | Differs, or cannot be brought to the declared state, with the login exception; the action is to fix the implementation | Any Finding, or a difference seen by eye. Not reaching the state counts only under result row 10; the login exception gives way to P4. The action may also be to fix the design through its own path |
+| S16 | Protocol 91 row 8; agents, Step 6 "Approved" | Every declaration matches | Every result must also be Conforms or Not applicable |
+| S17 | Protocol 91, Path B's `Skipped` row and the rule that a later Skipped clears nothing | No page was reviewed; it compared nothing | A declaration was not compared, although others may have been. The rule itself stays |
+| S18 | Protocol 91, "Preview URL resolution"; agents, Step 3 | One base address; without a confirmed preview the pages are not reviewed | One address per application (P10); without one, its declarations follow P4's rows |
+| S19 | Protocol 91, "Preview URL resolution"; agents, Step 3a item 2 | Pages behind a login are not reviewed | Stopped when the step names no user, Skipped when it does |
+| S20 | Agents, introduction | Blocked is for a design that cannot be read or opened | Blocked is for every Stopped result |
+| S21 | Agents, Steps 1 and 2 and "Skip Notice Format" | The notice names every declaration not compared; it is used when no page was opened, for example with no preview | It carries the Skipped result of each. It is used only with no browser provider; any other Skipped review opened the mockup and uses the full comment |
+| S22 | Agents, Step 4a items 1 and 2; Codex skill, capture rule | The agent captures each side with `page.screenshot` | The reader captures both sides from the same open pages |
+| S23 | Agents, Step 4a item 2 | With no preview, or on a login redirect, not compared | P4's rows give the result |
+| S24 | Agents, Step 4a item 3 | Could not be brought to the declared state: Differs | `Not compared: <cause>`; Differs only under result row 10 |
+| S25 | Agents, Step 5, what counts as a reviewed page | A login page or an error page is not reviewed | The page still counts as not reviewed for the console and accessibility checks; its conformance result comes from P4's rows |
+| S26 | Agents, Steps 5.5 and 6 | A finding blocks only when the pull request introduces it | That limit is for console and accessibility findings; a conformance Finding counts whoever introduced it |
+| S27 | Agents, "Declared States Section" | An implementation page not brought to the state is Differs; with no preview or provider it is listed under Skipped | The screenshot stays when the page opened; the result is S24's and the `Conformance` cell gives the cause |
+| S28 | Agents, Blocked comment | Four possible actions | The result table's action |
+| S29 | Codex skill, comparison rule | Open in the declared state; a difference is Needs Revision | Reached only by the runbook step; then the check, then by eye |
+| S30 | Smoke tester surfaces, short form | Open at the same size, compare by eye, record PASS, FAIL or BLOCKED | Reach the state only by the runbook step, run the check, then compare; a dash for result row 8 |
+| S31 | Contract, "Smoke and design review" | A design that cannot be opened is reported Blocked | Blocked covers every Stopped result: also a route that does not resolve or does not exist, an incomplete runbook step and a check that could not complete |
+| S32 | Contract, "UX/design gate"; `REVIEW.md` BR11 | Blocked when a design cannot be read | Also for a recorded Stopped (P11) |
+| S33 | `REVIEW.md`, end of "Gate rules" | Comparing the running interface by eye stays with the design review | So does the check; the gate only reads its recorded result (P11) |
+| S34 | Protocol 02 item 1; runbook template, step 2 | How to reach the screen and state, in free text | P9's lines |
+| S35 | Runbook template, step 3 | Compare by eye and record PASS, FAIL or BLOCKED | Run the check first; the results are Protocol 04's |
 
 ---
 
@@ -575,7 +646,7 @@ runbook.
 | AC9 | Browser suite: two repositories and two applications; runbook step 5 |
 | AC10, AC12 | Browser suite for a wrong mockup target, a missing route, an error page and an absent sign; the other suite for unknown ids; runbook step 4 |
 | AC11, AC13, AC14 | Suite without a browser; browser suite for a failed reading; runbook step 4 |
-| AC15, AC16, AC21 | Declared-states parity suite; runbook steps 6 and 7 |
+| AC15, AC16, AC21 | Declared-states parity suite, with one rule for "reached only by the runbook step" and one for "`Not compared` unless result row 10"; runbook steps 6 and 7 |
 | AC17 | Gate parity suite; runbook step 8 |
 | AC18 | Runbook step 1; the parity suite checks the lines of P9 in both documents |
 | AC19 | Browser suite runs `mockup-manifest-verify.sh manifest` on the example; `test-mockup-viewer.sh`; runbook step 1 |
@@ -583,7 +654,9 @@ runbook.
 | AC22 | Implementation Order step 9; runbook step 9 |
 
 **Coverage intent**: one case per result row and per ordering that matters
-(evidence for two rows at once), the three readings of a sign-in page, one
+(evidence for two rows at once), the three readings of a sign-in page, a page
+that opens without the test data its step names (Skipped), a route that does
+not show an initial state whose step has no instructions (Stopped), one
 variant per BR7 property, one per BR8 exclusion, one per BR9 row, a value the
 mockup uses only on another side of the same property (observation) and one it
 uses only for another property (finding), a value the mockup shows only as a
@@ -700,7 +773,9 @@ Illustrative report lines (P8):
    `test-mockup-conformance-browser.sh`.
 6. Update Protocol 02 and the runbook template, then Protocol 04 and Protocol
    91, then the six agent, command and skill files. Keep the Claude Code and
-   Cursor bodies identical below the frontmatter.
+   Cursor bodies identical below the frontmatter. Edit every sentence of
+   "Current sentences that change", then run V14's search with `R=HEAD` and
+   confirm that no remaining match contradicts P10's rule.
 7. Update `REVIEW.md` and Protocol 91's reviewer dispatch rules (P11).
 8. Extend both parity suites and record the planted proofs.
 9. Run both new suites, the suites `select-test-suites.sh` selects for the
