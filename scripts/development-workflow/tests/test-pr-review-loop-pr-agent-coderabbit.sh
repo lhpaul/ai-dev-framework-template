@@ -2016,6 +2016,9 @@ fixture_test_1946 2239_strong_cell_clean clean $'<table>\n<tr><td>⚡&nbsp;<stro
 fixture_test_1946 2239_bare_line escalate 'No major issues detected'
 fixture_test_1946 2239_prose_line escalate $'The finding contains an unmatched delimiter.\nNo major issues detected\n'
 fixture_test_1946 2239_prose_line_indented_period escalate $'Summary of the change.\n \tNo major issues detected. \t\nMore prose.\n'
+fixture_test_1946 2239_heading_three_spaces_clean clean $'   ### No major issues detected\n'
+fixture_test_1946 2239_indented_code_heading escalate $'Example output:\n\n    ### No major issues detected\n'
+fixture_test_1946 2239_tab_indented_code_heading escalate $'Example output:\n\n\t### No major issues detected\n'
 fixture_test_1946 2239_seven_hashes escalate $'####### No major issues detected\n'
 fixture_test_1946 2239_hash_without_space escalate $'#No major issues detected\n'
 fixture_test_1946 2239_blocker_with_prose_line needs_fixes $'No major issues detected\n'"${_fixture_focus_1946/Possible Issue/Must Fix}"

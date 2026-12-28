@@ -514,8 +514,8 @@ def classify(body):
             return "needs_fixes"
         return "needs_fixes" if needs_fixes else "clean"
     # PR-Agent renders this verdict as a heading or a <strong> cell. A bare line
-    # is prose, never clean evidence (#2239).
-    no_major = re.search(r"<strong>No major issues detected</strong>|^[ \t]*#{1,6}[ \t]+(?:⚡[ \t]*)?No major issues detected[.]?[ \t]*$", body, re.M)
+    # is prose, and a heading indented four columns is a code block (#2239).
+    no_major = re.search(r"<strong>No major issues detected</strong>|^ {0,3}#{1,6}[ \t]+(?:⚡[ \t]*)?No major issues detected[.]?[ \t]*$", body, re.M)
     if needs_fixes:
         return "needs_fixes"
     if ticket or no_major:
