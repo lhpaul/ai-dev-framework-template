@@ -49,7 +49,7 @@ Open a PR or post `/review` on an existing PR and confirm that
 `github-actions[bot]` posts an issue comment with a **PR Reviewer Guide**
 section. The comment body will contain one of two stable markers:
 
-- `No major issues detected` — clean (`RESULT=clean`)
+- `No major issues detected`, as a heading or in `<strong>` — clean (`RESULT=clean`)
 - `Recommended focus areas for review` + hard-blocker label — blocking (`RESULT=needs_fixes`)
 - `Recommended focus areas for review` + advisory labels only — clean (`RESULT=clean`)
 
@@ -224,7 +224,7 @@ Do not edit an older bot comment to supply that missing binding.
 
 | Result                                                                   | Action                                                                          |
 | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
-| Bound comment with `No major issues detected`                            | Review complete — clean                                                         |
+| Bound comment with `No major issues detected` as a heading or in `<strong>` | Review complete — clean                                                         |
 | Bound comment with `Recommended focus areas for review` + hard-blocker label | Review complete — blocking                                                   |
 | Bound comment with `Recommended focus areas for review` + advisory labels only | Review complete — clean (advisory only)                                   |
 | Bound comment with neither marker                                        | Ambiguous — escalate for human review                                           |
@@ -268,7 +268,7 @@ run.
 
 PR-Agent's blocking classification is based on stable body-content markers in its `PR Reviewer Guide` comment:
 
-- `No major issues detected` → clean (`RESULT=clean`)
+- `No major issues detected` as a Markdown heading (`### ⚡ No major issues detected`) or in `<strong>` → clean (`RESULT=clean`). The same words on a plain line are prose, not a verdict: with no other marker the comment is ambiguous (`RESULT=escalate`)
 - `Recommended focus areas for review` → **may or may not be blocking** (see label check below)
 - Neither marker present → ambiguous (`RESULT=escalate`, requires human review)
 

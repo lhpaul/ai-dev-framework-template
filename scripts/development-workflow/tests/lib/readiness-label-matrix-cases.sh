@@ -35,7 +35,7 @@ readiness_fixture_1946 truncated refused "${_ticket_body_1946%</table>*}"
 readiness_fixture_1946 unknown refused $'## PR Reviewer Guide\ncommit: '"$HEAD"$'\n**Ticket compliance analysis ✅**\n'
 readiness_fixture_1946 hidden_clean refused $'## PR Reviewer Guide\ncommit: '"$HEAD"$'\n<!-- pr-agent-review-state:v1\n{"body":"No major issues detected"}\n-->\n'
 readiness_fixture_1946 hidden_blocker labeled "${_ticket_body_1946}"$'<!-- pr-agent-review-state:v1\n{"body":"Recommended focus areas for review\\n<strong>Critical</strong>"}\n-->\n'
-readiness_fixture_1946 hidden_current_head refused $'## PR Reviewer Guide\ncommit: stalehead\nNo major issues detected\n<!-- pr-agent-review-state:v1\n{"last_seen_head_sha":"'"$HEAD"$'"}\n-->\n'
+readiness_fixture_1946 hidden_current_head refused $'## PR Reviewer Guide\ncommit: stalehead\n### No major issues detected\n<!-- pr-agent-review-state:v1\n{"last_seen_head_sha":"'"$HEAD"$'"}\n-->\n'
 readiness_fixture_1946 visible_current_marker labeled "${_ticket_body_1946/commit: $HEAD/#### (Review updated until commit https:\/\/github.com\/owner\/repo\/commit\/$HEAD)}"
 readiness_fixture_1946 empty_markdown_analysis refused $'## PR Reviewer Guide\ncommit: '"$HEAD"$'\n**Ticket compliance analysis ✅**\n**[42](url) - Fully compliant**\nCompliant requirements:\n\n---\n'
 readiness_fixture_1946 malformed_second_ticket refused "${_ticket_body_1946/<\/td>/$'**[43](url) - Not compliant*\n</td>'}"
@@ -44,7 +44,7 @@ readiness_fixture_1946 tableless_unclosed_details refused $'## PR Reviewer Guide
 readiness_fixture_1946 indented_malformed_ticket refused $'## PR Reviewer Guide\ncommit: '"$HEAD"$'\n**Ticket compliance analysis ✅**\n**[42](url) - Fully compliant**\nCompliant requirements:\n- Done.\n  **[43](url) - Not compliant*\nNon-compliant requirements:\n- Missing.\n'
 readiness_fixture_1946 blank_focus_label refused $'## PR Reviewer Guide\ncommit: '"$HEAD"$'\n### Recommended focus areas for review\n<strong> </strong><br>Unknown issue.\n'
 readiness_fixture_1946 code_example_html labeled "${_ticket_body_1946}"$'\n\n```html\n<table><tr><td>Example only.\n```\n'
-readiness_fixture_1946 code_example_not_verdict refused $'## PR Reviewer Guide\ncommit: '"$HEAD"$'\n```markdown\nNo major issues detected\n```\n'
+readiness_fixture_1946 code_example_not_verdict refused $'## PR Reviewer Guide\ncommit: '"$HEAD"$'\n```markdown\n### No major issues detected\n```\n'
 readiness_fixture_1946 inline_code_html labeled "${_ticket_body_1946}"$'\nInline example: `<table><td>` is code, not layout.\n'
 # #1959: Luis authorizes simple one-line code only; ambiguity escalates.
 readiness_fixture_1946 markdown_code_inline_head labeled "${_ticket_body_1946}"$'\nRead `git show <head>:CHANGELOG.md`.\n'
@@ -101,7 +101,7 @@ readiness_fixture_1946 prose_ticket_not_section labeled $'## PR Reviewer Guide\n
 readiness_fixture_1946 quoted_attribute_blocker refused $'## PR Reviewer Guide\ncommit: '"$HEAD"$'\n### Recommended focus areas for review\n<strong title=">">Security Concern</strong>\n'
 readiness_fixture_1946 colon_focus_blocker refused "${_ticket_body_1946}"$'### Key issues to review:\n<strong>Critical</strong>\n'
 readiness_fixture_1946 duplicate_security_sections refused "${_ticket_body_1946}"$'<tr><td><strong>Security concerns</strong><br>No security concerns identified.</td></tr>\n<tr><td><strong>Security concerns</strong><br>Unsafe input execution.</td></tr>\n'
-readiness_fixture_1946 invalid_fence_closer refused $'## PR Reviewer Guide\ncommit: '"$HEAD"$'\n```markdown\n```example\nNo major issues detected\n'
+readiness_fixture_1946 invalid_fence_closer refused $'## PR Reviewer Guide\ncommit: '"$HEAD"$'\n```markdown\n```example\n### No major issues detected\n'
 readiness_fixture_1946 valid_then_unknown_focus refused $'## PR Reviewer Guide\ncommit: '"$HEAD"$'\n### Recommended focus areas for review\n<strong>Possible Issue</strong><br>Advisory text.\n### Review Key issues to review\n<strong>Critical</strong>\n'
 readiness_fixture_1946 same_line_html_blocker refused $'## PR Reviewer Guide\ncommit: '"$HEAD"$'\n<strong>Key issues to review</strong><br><strong>Critical</strong>\n<strong>Possible Issue</strong>\n'
 readiness_fixture_1946 nonbreaking_space_blocker refused $'## PR Reviewer Guide\ncommit: '"$HEAD"$'\n### Recommended focus areas for review\n<strong>Security&nbsp;Concern</strong>\n'

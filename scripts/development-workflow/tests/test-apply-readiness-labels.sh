@@ -1852,7 +1852,7 @@ _pr_agent_platform_yaml='review:
       - pr-agent'
 MOCK_HEAD_CONFIG="$_pr_agent_platform_yaml"
 MOCK_BASE_CONFIG="$_pr_agent_platform_yaml"
-MOCK_ISSUE_COMMENTS='[{"user":{"login":"github-actions[bot]"},"created_at":"2026-01-08T00:00:00Z","id":920,"body":"## PR Reviewer Guide\n\ncommit: '"$HEAD"'\nNo major issues detected"}]'
+MOCK_ISSUE_COMMENTS='[{"user":{"login":"github-actions[bot]"},"created_at":"2026-01-08T00:00:00Z","id":920,"body":"## PR Reviewer Guide\n\ncommit: '"$HEAD"'\n### No major issues detected"}]'
 result="$(run_helper_platform "$_codex_config")"
 run_test "pr_agent_clean_comment_labels_exit" "0" "${result%%|*}"
 # Round 25 (PRRT_kwDORWAxaM6m6_DC): an unrelated COMMENTED review by the
@@ -1864,9 +1864,16 @@ result="$(run_helper_platform "$_codex_config")"
 run_test "pr_agent_unrelated_shared_login_review_refuses_reason" "reviewer-check-absent" "$(field "$result" REASON)"
 # shellcheck disable=SC2034 # Assigned for functions in the sourced readiness fixture.
 MOCK_REVIEWS='[]'
-MOCK_ISSUE_COMMENTS='[{"user":{"login":"github-actions[bot]"},"created_at":"2026-01-08T00:00:00Z","id":920,"body":"## PR Reviewer Guide\n\ncommit: '"$HEAD"'\nNo major issues detected"}]'
+MOCK_ISSUE_COMMENTS='[{"user":{"login":"github-actions[bot]"},"created_at":"2026-01-08T00:00:00Z","id":920,"body":"## PR Reviewer Guide\n\ncommit: '"$HEAD"'\n### No major issues detected"}]'
 result="$(run_helper_platform "$_codex_config")"
 run_test "pr_agent_clean_comment_labels_result" "labeled" "$(field "$result" RESULT)"
+# #2239 planted violation: the same phrase as a bare prose line, in a review
+# with no findings section, is not a clean verdict and must not label.
+: > "$_LABEL_LOG"
+MOCK_ISSUE_COMMENTS='[{"user":{"login":"github-actions[bot]"},"created_at":"2026-01-08T00:00:00Z","id":920,"body":"## PR Reviewer Guide\n\ncommit: '"$HEAD"'\n\nThe finding contains an unmatched delimiter.\nNo major issues detected"}]'
+result="$(run_helper_platform "$_codex_config")"
+run_test "2239_pr_agent_prose_line_refuses_result" "refused" "$(field "$result" RESULT)"
+run_test "2239_pr_agent_prose_line_no_label" "0" "$(grep -c 'add-label ready-for-human-review' "$_LABEL_LOG" || true)"
 # Planted failing case 2: a hard-blocker focus label refuses.
 MOCK_ISSUE_COMMENTS='[{"user":{"login":"github-actions[bot]"},"created_at":"2026-01-08T00:00:00Z","id":921,"body":"## PR Reviewer Guide\n\ncommit: '"$HEAD"'\n### Recommended focus areas for review\n<tr><td><strong>Security Concern</strong></td></tr>"}]'
 result="$(run_helper_platform "$_codex_config")"

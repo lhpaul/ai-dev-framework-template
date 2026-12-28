@@ -122,7 +122,7 @@ case "$*" in
   *"issues/42/comments"*)
     # #1789 (plan D15 rule (a)): the summary is bound to the head by its
     # visible marker line, not by the SHA appearing anywhere in the body.
-    printf '[{"user":{"login":"github-actions[bot]"},"updated_at":"2020-01-01T00:00:02Z","html_url":"https://example.test/comment","body":"PR Reviewer Guide\\n#### (Review updated until commit https://github.com/owner/repo/commit/abc1702000000000000000000000000000000000)\\nNo major issues detected"}]\n'
+    printf '[{"user":{"login":"github-actions[bot]"},"updated_at":"2020-01-01T00:00:02Z","html_url":"https://example.test/comment","body":"PR Reviewer Guide\\n#### (Review updated until commit https://github.com/owner/repo/commit/abc1702000000000000000000000000000000000)\\n### No major issues detected"}]\n'
     exit 0 ;;
   *)
     printf '[]\n'; exit 0 ;;
@@ -2007,7 +2007,22 @@ fixture_test_1946() {
   run_test "1946_${name}_loop" "RESULT=$loop_expected" "$(printf '%s\n' "$output" | grep '^RESULT=')"
 }
 
-fixture_test_1946 legacy_clean clean 'No major issues detected'
+fixture_test_1946 legacy_clean clean '### No major issues detected'
+# #2239: only a heading or a <strong> cell states the clean verdict. A bare
+# line is prose, whatever its position, indentation or trailing period.
+fixture_test_1946 2239_heading_emoji_clean clean $'### ⚡ No major issues detected\n'
+fixture_test_1946 2239_heading_period_clean clean $'###### No major issues detected.\n'
+fixture_test_1946 2239_strong_cell_clean clean $'<table>\n<tr><td>⚡&nbsp;<strong>No major issues detected</strong></td></tr>\n</table>\n'
+fixture_test_1946 2239_bare_line escalate 'No major issues detected'
+fixture_test_1946 2239_prose_line escalate $'The finding contains an unmatched delimiter.\nNo major issues detected\n'
+fixture_test_1946 2239_prose_line_indented_period escalate $'Summary of the change.\n \tNo major issues detected. \t\nMore prose.\n'
+fixture_test_1946 2239_heading_three_spaces_clean clean $'   ### No major issues detected\n'
+fixture_test_1946 2239_indented_code_heading escalate $'Example output:\n\n    ### No major issues detected\n'
+fixture_test_1946 2239_tab_indented_code_heading escalate $'Example output:\n\n\t### No major issues detected\n'
+fixture_test_1946 2239_seven_hashes escalate $'####### No major issues detected\n'
+fixture_test_1946 2239_hash_without_space escalate $'#No major issues detected\n'
+fixture_test_1946 2239_blocker_with_prose_line needs_fixes $'No major issues detected\n'"${_fixture_focus_1946/Possible Issue/Must Fix}"
+fixture_test_1946 2239_advisory_with_prose_line clean $'No major issues detected\n'"$_fixture_focus_1946"
 fixture_test_1946 legacy_advisory clean "$_fixture_focus_1946"
 fixture_test_1946 legacy_blocker needs_fixes "${_fixture_focus_1946/Possible Issue/Security Concern}"
 fixture_test_1946 ticket_clean clean "$_fixture_ticket_1946"
@@ -2034,7 +2049,7 @@ fixture_test_1946 ticket_security needs_fixes "${_fixture_ticket_1946}"$'<tr><td
 fixture_test_1946 ticket_no_security clean "${_fixture_ticket_1946}"$'<tr><td><strong>Security concerns</strong><br>No security concerns identified.</td></tr>\n'
 fixture_test_1946 ticket_blocker needs_fixes "${_fixture_ticket_1946}${_fixture_focus_1946/Possible Issue/Critical}"
 fixture_test_1946 ticket_empty_focus escalate "${_fixture_ticket_1946}"$'### Key issues to review\n'
-fixture_test_1946 contradictory_legacy needs_fixes "No major issues detected"$'\n'"${_fixture_focus_1946/Possible Issue/Must Fix}"
+fixture_test_1946 contradictory_legacy needs_fixes "### No major issues detected"$'\n'"${_fixture_focus_1946/Possible Issue/Must Fix}"
 fixture_test_1946 hidden_old_clean escalate $'## PR Reviewer Guide\n<!-- pr-agent-review-state:v1\n{"body":"No major issues detected"}\n-->\n'
 fixture_test_1946 hidden_old_blocker clean "${_fixture_ticket_1946}"$'<!-- pr-agent-review-state:v1\n{"body":"Recommended focus areas for review\\n<strong>Critical</strong>"}\n-->\n'
 # Acquisition deliberately rejects a marker hidden by an unterminated comment;
@@ -2051,7 +2066,7 @@ fixture_test_1946 tableless_unclosed_details escalate $'### Recommended focus ar
 fixture_test_1946 indented_malformed_ticket escalate $'**Ticket compliance analysis ✅**\n**[42](url) - Fully compliant**\nCompliant requirements:\n- Done.\n  **[43](url) - Not compliant*\nNon-compliant requirements:\n- Missing.\n'
 fixture_test_1946 blank_focus_label escalate $'### Recommended focus areas for review\n<strong> </strong><br>Unknown issue.\n'
 fixture_test_1946 code_example_html clean "${_fixture_ticket_1946}${_fixture_focus_1946}"$'\n```html\n<table><tr><td>Example only.\n```\n'
-fixture_test_1946 code_example_not_verdict escalate $'## PR Reviewer Guide\n```markdown\nNo major issues detected\n```\n'
+fixture_test_1946 code_example_not_verdict escalate $'## PR Reviewer Guide\n```markdown\n### No major issues detected\n```\n'
 fixture_test_1946 unfinished_code_fence escalate "${_fixture_ticket_1946}"$'```html\n<table>\n'
 fixture_test_1946 inline_code_html clean "${_fixture_ticket_1946}"$'\nInline example: `<table><td>` is code, not layout.\n'
 # Runtime and classifier share the code mask; offsets must still locate real tags.
@@ -2165,20 +2180,20 @@ fixture_test_1946 encoded_empty_label escalate "${_fixture_focus_1946}"$'<strong
 fixture_test_1946 encoded_empty_analysis escalate $'**Ticket compliance analysis ✅**\n**[42](url) - Fully compliant**\nCompliant requirements:\n&nbsp;\n'
 fixture_test_1946 prose_marker_not_verdict escalate '## PR Reviewer Guide: the phrase No major issues detected is an example.'
 fixture_test_1946 prose_ticket_not_section clean "${_fixture_focus_1946}"$'The phrase Ticket compliance analysis names another format.\n'
-fixture_test_1946 malformed_ticket_heading escalate $'**Ticket compliance analysis ✅*\nNo major issues detected\n'
+fixture_test_1946 malformed_ticket_heading escalate $'**Ticket compliance analysis ✅*\n### No major issues detected\n'
 fixture_test_1946 duplicate_focus_sections escalate "${_fixture_focus_1946}"$'---\n'"${_fixture_focus_1946/Possible Issue/Critical}"
 fixture_test_1946 duplicate_ticket_sections escalate "${_fixture_ticket_1946}${_fixture_ticket_1946/Fully compliant/Not compliant}"
 fixture_test_1946 quoted_attribute_blocker needs_fixes "${_fixture_focus_1946}"$'<strong title=">">Security Concern</strong>\n'
 fixture_test_1946 colon_focus_blocker needs_fixes "${_fixture_ticket_1946}"$'### Key issues to review:\n<strong>Critical</strong>\n'
 fixture_test_1946 duplicate_security_sections escalate "${_fixture_ticket_1946}"$'<tr><td><strong>Security concerns</strong><br>No security concerns identified.</td></tr>\n<tr><td><strong>Security concerns</strong><br>Unsafe input execution.</td></tr>\n'
-fixture_test_1946 invalid_fence_closer escalate $'```markdown\n```example\nNo major issues detected\n'
+fixture_test_1946 invalid_fence_closer escalate $'```markdown\n```example\n### No major issues detected\n'
 fixture_test_1946 markdown_no_security clean "${_fixture_ticket_1946}"$'### 🔒 No security concerns identified\n'
 fixture_test_1946 unknown_focus_heading escalate "${_fixture_ticket_1946}"$'### Review Key issues to review\n<strong>Critical</strong>\n'
 fixture_test_1946 valid_then_unknown_focus escalate "${_fixture_focus_1946}"$'### Review Key issues to review\n<strong>Critical</strong>\n'
 fixture_test_1946 same_line_html_blocker needs_fixes $'<strong>Key issues to review</strong><br><strong>Critical</strong>\n<strong>Possible Issue</strong>\n'
 fixture_test_1946 nonbreaking_space_blocker needs_fixes "${_fixture_focus_1946}"$'<strong>Security&nbsp;Concern</strong>\n'
 fixture_test_1946 unparsed_verification_heading escalate "${_fixture_ticket_1946}"$'Requires further human verification\n- Authorization must be checked manually.\n'
-fixture_test_1946 nonascii_fence_suffix escalate $'```markdown\n```\u00a0\nNo major issues detected\n'
+fixture_test_1946 nonascii_fence_suffix escalate $'```markdown\n```\u00a0\n### No major issues detected\n'
 # Define the nested advisory helpers in this shell via one mocked review.
 PATH="$_fixture_dir_1946:$PATH" PR_AGENT_FIXTURE_BODY="${_fixture_header_1946}${_fixture_ticket_1946}" \
   run_pr_agent_review 42 feature/42-test 1 0 >/dev/null
