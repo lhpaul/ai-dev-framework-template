@@ -311,6 +311,9 @@ try {
   await expectCase('text-indent', swap('<h1>Sign in</h1>', '<h1 style="text-indent: -9999px">Sign in</h1>'), 12, [lost('text', 'Sign in')]);
   await expectCase('text-with-hidden-part', swap('<h1>Sign in</h1>', `<h1>Sign<br><i>in</i><span style="${hides.clipped}"> to the shop</span></h1>`), 13, []);
   const title = (html, more = {}) => ({ ...swap('<h1>Sign in</h1>', html), ...more });
+  const below = '<h1 style="position:absolute;top:3000px">Sign in</h1>';
+  // A popover stands in for the modal: a real one also makes the page inert.
+  const notice = '<div id="notice" popover="manual">Notice</div><script>document.querySelector("#notice").showPopover();</script>';
   const unseen = {
     'closed-details': title('<details><summary>More</summary>Sign in</details>'),
     'closed-details-element': title('<details><summary>More</summary><p>Sign in</p></details>'),
@@ -326,6 +329,11 @@ try {
     'before-scroller': title('<div style="overflow:auto;position:relative;height:60px"><p style="position:absolute;top:-500px">Sign in</p></div>'),
     'cut-around-scroller': title('<div style="height:0;overflow:hidden"><div style="overflow:auto;height:60px">Sign in</div></div>'),
     'no-colour': title('<h1 style="color:transparent">Sign in</h1>'),
+    'below-fixed-page': title(below, { style: 'html { overflow: hidden }' }),
+    'below-clipped-page': title(below, { style: 'html { overflow-y: clip }' }),
+    'below-fixed-body': title(below, { style: 'body { overflow: hidden }' }),
+    // Known limit: the page behind a modal that locks scrolling is judged as locked.
+    'below-locked-by-modal': title(below + notice, { style: 'body:has(:popover-open) { overflow: hidden }' }),
   };
   for (const [name, page] of Object.entries(unseen)) await expectCase(`unseen-${name}`, page, 12, [lost('text', 'Sign in')]);
   const scrolled = (style, more = '') => title(`<div id="pane" style="height:60px;overflow:auto;${style}"><h1>Sign in</h1><div style="height:900px;flex:none"></div>${more}</div>
@@ -337,6 +345,10 @@ try {
       { style: 'html, body { height: 100%; overflow: hidden }' }),
     'scrolled-body': title('<h1>Sign in</h1><div style="height:3000px"></div><script>document.body.scrollTop = 1500;</script>',
       { style: 'html { height: 100%; overflow: hidden } body { height: 100%; overflow: auto }' }),
+    'below-page': title(below),
+    'below-page-cut-sideways': title(below, { style: 'html { overflow-x: hidden }' }),
+    'behind-modal': title(below + notice),
+    'in-fixed-page': title('<h1>Sign in</h1>', { style: 'html { overflow: hidden }' }),
     'below-in-scroller': title('<div style="height:60px;overflow:auto"><div style="height:900px"></div><h1>Sign in</h1></div>'),
     'newest-first': title('<div style="height:60px;overflow:auto;display:flex;flex-direction:column-reverse"><div style="height:900px;flex:none"></div><h1>Sign in</h1></div>'),
     'right-to-left': title('<h1 style="position:absolute;left:-300px;width:200px">Sign in</h1>', { style: 'html { direction: rtl }' }),
@@ -350,6 +362,11 @@ try {
   for (const [name, page] of Object.entries(seen)) await expectCase(`seen-${name}`, page, 13, []);
   await expectCase('scrolled-button', swap('<button>Continue</button>', `<div id="pane" style="height:60px;overflow:auto"><button>Continue</button><div style="height:900px"></div></div>
     <script>document.querySelector('#pane').scrollTop = 300;</script>`), 13, []);
+  await expectCase('button-below-page', swap('<button>Continue</button>', '<div style="height:3000px"></div><button>Continue</button>'),
+    13, []);
+  await expectCase('button-below-fixed-page', {
+    style: 'html { overflow: hidden }', ...swap('<button>Continue</button>', '<div style="height:3000px"></div><button>Continue</button>'),
+  }, 12, [lost('button', 'Continue')]);
   // Fields named like a property of their form do not confuse the reader.
   await expectCase('named-fields', {
     style: '.f { padding-left: 11px }',

@@ -1088,7 +1088,11 @@ primary controls of a page:
   text node of the implementation equals it, ignoring letter case and repeated
   spaces. "Continue now" is not "Continue". Text is visible when a person can
   see it or scroll to it: not in a closed `<details>`, transparent, cut off by
-  its container or placed where no scrolling reaches.
+  its container or placed where no scrolling reaches. **Known limit**: while a
+  modal locks the scrolling of the page (`overflow: hidden` on `html` or
+  `body`), the text and controls of the page below the window count as not
+  visible, although closing the modal would bring them back. A mark on one of
+  them is then reported as missing.
 - A marked control is present when a visible control of the same type has the
   same accessible name, compared the same way. A link does not stand in for a
   button. A marked control with no accessible name, or a marked element that

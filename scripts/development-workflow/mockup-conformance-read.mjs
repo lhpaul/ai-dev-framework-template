@@ -178,7 +178,10 @@ function pageHelpers() {
       const { fromRight, fromBottom } = starts({
         writingMode: (body ?? page).writingMode, direction: (body ?? page).direction, display: '', flexDirection: '',
       });
+      // A page that does not scroll shows only the window. That includes a page
+      // locked behind a modal: a known limit, see mockup-framework.md.
       if (/^(hidden|clip)$/.test(windowStyle.overflowX)) clip('X', 0, innerWidth);
+      if (/^(hidden|clip)$/.test(windowStyle.overflowY)) clip('Y', 0, innerHeight);
       if (fromRight ? box.left + scrollX >= document.documentElement.clientWidth : box.right + scrollX <= 0) box.right = box.left;
       if (fromBottom ? box.top + scrollY >= document.documentElement.clientHeight : box.bottom + scrollY <= 0) box.bottom = box.top;
     }
