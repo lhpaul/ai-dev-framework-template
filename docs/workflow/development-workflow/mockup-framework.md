@@ -1250,6 +1250,8 @@ Only values the product sets are compared. Left out, and never a finding:
 - an inherited value, which is compared once, where it is set;
 - zero, transparent and none;
 - space the layout works out, such as automatic margins and percentages;
+- the corner radius of a radio button the browser draws itself, which is always
+  round;
 - content of another site embedded in the page;
 - the parts the runbook step leaves out, with everything inside them. A marked
   text or control inside one is still required, and a part that matches

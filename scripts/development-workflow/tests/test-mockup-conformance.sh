@@ -290,6 +290,11 @@ strict("folder in use", good, at=out)
 write(os.path.join(repo, "design/new.txt"), "x")
 strict("uncommitted design tree", good)
 os.remove(os.path.join(repo, "design/new.txt"))
+exclude = os.path.join(repo, ".git/info/exclude")
+write(exclude, "*.local\n.DS_Store\n")
+write(os.path.join(repo, "design/a.local"), "x")
+strict("ignored file in the design tree", good)
+os.remove(os.path.join(repo, "design/a.local"))
 write(os.path.join(repo, "docs/run.smoke-test.md"), "# Changed\n")
 strict("uncommitted runbook", good)
 git(repo, "checkout", "-q", "--", "docs")
@@ -297,6 +302,16 @@ for args in ((), ("nope",), ("prepare",), ("report",), ("report", "--out", os.pa
              ("report", "--out", "a", "--out", "b")):
     status, text, _ = run(*args)
     check("exit 2: arguments %r" % (args[:2],), (status, text), (2, ""))
+
+# A helper copied without its siblings cannot run: an environment error, never a result.
+alone = os.path.join(work, "alone")
+os.makedirs(alone)
+for name in ("mockup-conformance.sh", "mockup-conformance.py"):
+    shutil.copy(os.path.join(os.path.dirname(helper), name), alone)
+for args in (("report", "--out", alone), ("prepare", "--request", "x", "--repo-root", repo, "--out", new_out())):
+    done = subprocess.run([bash, os.path.join(alone, "mockup-conformance.sh"), *args], stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE)
+    check("exit 2: %s without the sibling files" % args[0], (done.returncode, done.stdout, bool(done.stderr)), (2, b"", True))
 
 # ── report ──────────────────────────────────────────────────────────────────
 
@@ -471,10 +486,11 @@ found = row("mark with no name", 13, setter(["mockup", "marks", 1, "text"], ""))
 check("mark with no name is an observation", any("no accessible name" in line for line in found["observations"]))
 found = row("part that matches nothing", 13, setter(["implementation", "left_out", 0, "matched"], 0))
 check("part that matches nothing is an observation", any("matches nothing" in line for line in found["observations"]))
-found = row("page text cannot form markup", 12, setter(["mockup", "marks", 0, "text"], "<!-- x --> @someone `a`\nREPORT_END"))
+found = row("page text cannot form markup", 12, setter(["mockup", "marks", 0, "text"], "<!-- x --> @someone `a` owner/repo#12 \x1b[31m\nREPORT_END"))
 lines = found["text"].splitlines()
 report_text = "\n".join(lines[lines.index("REPORT_BEGIN"):])
-check("page text is escaped", ("<!--" in report_text, "@someone" in report_text, lines.count("REPORT_END")), (False, False, 1))
+check("page text is escaped", ("<!--" in report_text, "@someone" in report_text, "#12" in report_text,
+                               "\x1b" in report_text, lines.count("REPORT_END")), (False, False, False, False, 1))
 
 # Cases that need another request: a named user, no instructions, no application.
 out, _, _, _ = prepare(repo, request([dict(step(**INVALID), test_user_named=True)]))

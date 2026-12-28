@@ -53,6 +53,19 @@ function pageHelpers() {
   const canvas = new OffscreenCanvas(1, 1).getContext('2d');
   const colors = new Map();
 
+  // A form's fields take over its properties by name (`<input name="id">`), so
+  // an element is always asked through the browser's own prototypes.
+  const own = (type, name) => {
+    const { get, value } = Object.getOwnPropertyDescriptor(type.prototype, name);
+    return get ? (element) => get.call(element) : (element, ...given) => value.apply(element, given);
+  };
+  const dom = {
+    ...Object.fromEntries(['parentElement', 'getRootNode', 'childNodes'].map((name) => [name, own(Node, name)])),
+    ...Object.fromEntries(['assignedSlot', 'getBoundingClientRect', 'checkVisibility', 'getAttribute', 'hasAttribute',
+      'matches', 'querySelector', 'computedStyleMap', 'localName'].map((name) => [name, own(Element, name)])),
+    editable: (element) => element instanceof HTMLElement && own(HTMLElement, 'isContentEditable')(element),
+  };
+
   // Four sRGB numbers from the browser's own colour parser, or null.
   helpers.color = (text) => {
     if (colors.has(text)) return colors.get(text);
@@ -85,12 +98,12 @@ function pageHelpers() {
     throw new Error('the browser gave a colour in an unknown form');
   };
 
-  helpers.parent = (element) => element.assignedSlot ?? element.parentElement
-    ?? (element.getRootNode() instanceof ShadowRoot ? element.getRootNode().host : null);
+  helpers.parent = (element) => dom.assignedSlot(element) ?? dom.parentElement(element)
+    ?? (dom.getRootNode(element) instanceof ShadowRoot ? dom.getRootNode(element).host : null);
 
   // The part of an element that its ancestors do not cut off.
   helpers.shownBox = (element) => {
-    const rect = element.getBoundingClientRect();
+    const rect = dom.getBoundingClientRect(element);
     const box = { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
     const cut = (style, area) => {
       if (style.overflowX === 'hidden' || style.overflowX === 'clip') {
@@ -110,7 +123,7 @@ function pageHelpers() {
         || (position === 'fixed' && style.transform === 'none');
       // The root element's overflow belongs to the window, which scrolls.
       if (!escapes) {
-        if (node !== document.documentElement && node !== document.body) cut(style, node.getBoundingClientRect());
+        if (node !== document.documentElement && node !== document.body) cut(style, dom.getBoundingClientRect(node));
         position = style.position;
       }
     }
@@ -131,16 +144,17 @@ function pageHelpers() {
     return false;
   };
 
+  // Placed before the page's start, where no scrolling reaches it.
+  helpers.beforeStart = (box) => getComputedStyle(document.documentElement).direction === 'ltr'
+    && (box.right + scrollX <= 0 || box.bottom + scrollY <= 0);
+
   helpers.visible = (element) => {
-    if (!element.checkVisibility({
+    if (!dom.checkVisibility(element, {
       checkOpacity: true, checkVisibilityCSS: true, opacityProperty: true, visibilityProperty: true,
     })) return false;
     const box = helpers.shownBox(element);
     if (!(box.width > 0 && box.height > 0) || (box.width <= 1 && box.height <= 1)) return false;
-    // Placed before the page's start, where no scrolling reaches it.
-    if (getComputedStyle(document.documentElement).direction === 'ltr'
-      && (box.right + scrollX <= 0 || box.bottom + scrollY <= 0)) return false;
-    return !helpers.clippedAway(element);
+    return !helpers.beforeStart(box) && !helpers.clippedAway(element);
   };
 
   const roles = {
@@ -148,11 +162,11 @@ function pageHelpers() {
     checkbox: 'field', radio: 'field', switch: 'field', slider: 'field', spinbutton: 'field',
   };
   helpers.control = (element) => {
-    const given = (element.getAttribute('role') ?? '').trim().toLowerCase().split(/\s+/)[0];
+    const given = (dom.getAttribute(element, 'role') ?? '').trim().toLowerCase().split(/\s+/)[0];
     if (given) return Object.hasOwn(roles, given) ? roles[given] : null;
-    const tag = element.localName;
+    const tag = dom.localName(element);
     if (tag === 'button' || tag === 'summary') return 'button';
-    if (tag === 'a') return element.hasAttribute('href') ? 'link' : null;
+    if (tag === 'a') return dom.hasAttribute(element, 'href') ? 'link' : null;
     if (tag === 'select' || tag === 'textarea') return 'field';
     if (tag !== 'input') return null;
     return ['button', 'submit', 'reset', 'image'].includes(element.type) ? 'button' : 'field';
@@ -160,19 +174,52 @@ function pageHelpers() {
 
   // Text that a person may have typed is never read.
   const typed = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
-  helpers.text = (element) => {
-    if (element.isContentEditable || element.matches(typed) || element.querySelector(typed)) return null;
-    return typeof element.innerText === 'string' ? element.innerText : null;
+  // Whether the text directly inside an element is shown. A box of its own is
+  // not needed: `display: contents` has none.
+  helpers.showsText = (element) => {
+    const style = getComputedStyle(element);
+    if (style.display !== 'contents') return helpers.visible(element);
+    if (style.visibility !== 'visible') return false;
+    let node = helpers.parent(element);
+    while (node && getComputedStyle(node).display === 'contents') node = helpers.parent(node);
+    return !node || helpers.visible(node);
+  };
+  helpers.painted = (node) => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    return [...range.getClientRects()].some((rect) => rect.width > 0 && rect.height > 0 && !helpers.beforeStart(rect));
+  };
+  // The text a person can see: `innerText` also gives text that is transparent,
+  // clipped away or placed off the page. `known` keeps what was already built.
+  helpers.shownText = (element, known) => {
+    if (known.has(element)) return known.get(element);
+    const style = getComputedStyle(element);
+    let text = '';
+    if (dom.localName(element) === 'br') text = ' ';
+    else if (style.display !== 'none') {
+      let shows = null;
+      for (const node of dom.childNodes(element)) {
+        if (node.nodeType === Node.ELEMENT_NODE) text += helpers.shownText(node, known);
+        else if (node.nodeType === Node.TEXT_NODE) {
+          if (!node.data.trim()) text += ' ';
+          else if ((shows ??= helpers.showsText(element)) && helpers.painted(node)) text += node.data;
+        }
+      }
+      if (!/^(inline|contents|ruby)/.test(style.display)) text = ` ${text} `;
+    }
+    known.set(element, text);
+    return text;
+  };
+  helpers.text = (element, known) => {
+    if (dom.editable(element) || dom.matches(element, typed) || dom.querySelector(element, typed)) return null;
+    return helpers.shownText(element, known).replace(/\s+/g, ' ').trim();
   };
   helpers.textNodes = (element) => {
-    if (element.isContentEditable || element.matches(typed)
-      || ['script', 'style', 'noscript', 'template', 'title'].includes(element.localName)) return [];
+    if (dom.editable(element) || dom.matches(element, typed)
+      || ['script', 'style', 'noscript', 'template', 'title'].includes(dom.localName(element))) return [];
     const found = [];
-    for (const node of element.childNodes) {
-      if (node.nodeType !== Node.TEXT_NODE || !node.data.trim()) continue;
-      const range = document.createRange();
-      range.selectNodeContents(node);
-      if ([...range.getClientRects()].some((rect) => rect.width > 0 && rect.height > 0)) found.push(node.data);
+    for (const node of dom.childNodes(element)) {
+      if (node.nodeType === Node.TEXT_NODE && node.data.trim() && helpers.painted(node)) found.push(node.data);
     }
     return found;
   };
@@ -184,7 +231,7 @@ function pageHelpers() {
   };
   helpers.values = (element) => {
     const style = getComputedStyle(element);
-    const typedStyle = element.computedStyleMap();
+    const typedStyle = dom.computedStyleMap(element);
     const out = {};
     const setColor = (name) => {
       const text = style.getPropertyValue(name);
@@ -223,39 +270,35 @@ function pageHelpers() {
     return out;
   };
 
-  helpers.describe = (element) => {
+  helpers.describe = (element, known) => {
     const style = getComputedStyle(element);
     if (style.display === 'none') return { rendered: false };
     const visible = helpers.visible(element);
     const holder = helpers.parent(element);
-    // A box of its own is not needed to show text: `display: contents` has none.
-    let shown = visible;
-    if (style.display === 'contents' && style.visibility === 'visible') {
-      let node = holder;
-      while (node && getComputedStyle(node).display === 'contents') node = helpers.parent(node);
-      shown = !node || helpers.visible(node);
-    }
     return {
       rendered: true,
       visible,
       writing: style.writingMode,
       // The browser draws its own radio button round whatever radius is set.
-      ownRound: element.localName === 'input' && element.type === 'radio' && style.appearance !== 'none',
+      ownRound: dom.localName(element) === 'input' && element.type === 'radio' && style.appearance !== 'none',
       direction: style.direction,
       em: parseFloat(style.fontSize),
       parentEm: holder ? parseFloat(getComputedStyle(holder).fontSize) : 16,
       values: helpers.values(element),
-      marked: element.hasAttribute('data-mockup-key'),
+      marked: dom.hasAttribute(element, 'data-mockup-key'),
       control: helpers.control(element),
-      text: visible ? helpers.text(element) : null,
-      pieces: shown ? helpers.textNodes(element) : [],
-      tag: element.localName,
-      id: element.id,
-      first: element.classList[0] ?? '',
+      text: visible ? helpers.text(element, known) : null,
+      pieces: helpers.showsText(element) ? helpers.textNodes(element) : [],
+      tag: dom.localName(element),
+      id: dom.getAttribute(element, 'id') ?? '',
+      first: (dom.getAttribute(element, 'class') ?? '').trim().split(/\s+/)[0],
     };
   };
-  helpers.describeAll = (...elements) => elements.map(helpers.describe);
-  helpers.matching = (selector, ...elements) => elements.map((element) => element.matches(selector));
+  helpers.describeAll = (...elements) => {
+    const known = new Map();
+    return elements.map((element) => helpers.describe(element, known));
+  };
+  helpers.matching = (selector, ...elements) => elements.map((element) => dom.matches(element, selector));
 
   helpers.settled = () => {
     if (document.fonts.status !== 'loaded') return 'fonts are still loading';

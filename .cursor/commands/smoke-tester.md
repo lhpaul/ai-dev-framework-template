@@ -27,7 +27,8 @@ every declared viewport with
 is reached only when the host page reports `data-mockup-ready="1"`, no
 `data-mockup-error`, and `data-mockup-screen`, state, viewport and chrome equal
 the requested ones; open the implementation at the same size and reach the
-declared state by following the runbook step and nothing else; run the conformance check
+declared state by following the runbook step and nothing else (in a case
+the check does not cover, the Design Mapping's implementation paths also help); run the conformance check
 (`mockup-conformance.sh`, "Implementation conformance" in
 `docs/workflow/development-workflow/mockup-framework.md`) on both pages, then
 compare by eye against the declaration's "What changes" note, and record PASS,

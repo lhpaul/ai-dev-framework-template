@@ -197,7 +197,9 @@ row 2). The tester never writes the missing step.
 **5. Open the implementation at the same size.** Open the implementation at
 the viewport's width and height. With no declared viewport, open it at the
 size of the mockup's product window: the frame that holds the product page,
-without the browser bar or the device frame. Open the route of the runbook
+without the browser bar or the device frame. (In a case the check does not
+cover, that size is the full window, or for a `phone` frame the device frame's
+size, 393 × 852.) Open the route of the runbook
 step, or the manifest's when the step gives none
 ([Finding the screen](../mockup-framework.md#finding-the-screen)), and bring it
 to the declared state by following the runbook step and nothing else. The

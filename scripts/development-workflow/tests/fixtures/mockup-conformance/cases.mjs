@@ -299,6 +299,23 @@ try {
     style: 'button { text-transform: uppercase }',
     ...swap('<h1>Sign in</h1>', '<h1 style="display:none">Sign in</h1><h1>SIGN&nbsp;\n <b>in</b></h1>'),
   }, 13, []);
+  // Text nobody can see does not count, whatever visible element holds it.
+  const hides = {
+    transparent: 'opacity: 0', clipped: 'position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0)',
+    'off-page': 'position: absolute; left: -9999px', flat: 'display: block; height: 0; overflow: hidden',
+  };
+  for (const [name, hide] of Object.entries(hides)) {
+    await expectCase(`text-${name}`, swap('<h1>Sign in</h1>', `<h1 style="width: 60px; height: 40px"><span style="${hide}">Sign in</span></h1>`),
+      12, [lost('text', 'Sign in')]);
+  }
+  await expectCase('text-indent', swap('<h1>Sign in</h1>', '<h1 style="text-indent: -9999px">Sign in</h1>'), 12, [lost('text', 'Sign in')]);
+  await expectCase('text-with-hidden-part', swap('<h1>Sign in</h1>', `<h1>Sign<br><i>in</i><span style="${hides.clipped}"> to the shop</span></h1>`), 13, []);
+  // Fields named like a property of their form do not confuse the reader.
+  await expectCase('named-fields', {
+    style: '.f { padding-left: 11px }',
+    body: `<form class="f" id="own">${['id', 'matches', 'parentElement', 'childNodes', 'localName', 'getAttribute', 'checkVisibility']
+      .map((name) => `<input type="hidden" name="${name}">`).join('')}F</form>`,
+  }, 12, [miss('form#own "F"', 'padding (left) 11px')]);
   await expectCase('moved', {
     ...swap('<h1>Sign in</h1>', ''), body: '<div class="chat"><h1>Sign in</h1></div>',
   }, 13, []);

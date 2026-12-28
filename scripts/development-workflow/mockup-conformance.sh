@@ -111,7 +111,7 @@ else
   [ -d "$repo_root" ] || die_usage "--repo-root is not a directory"
 
   # shellcheck source=scripts/development-workflow/workflow-lib.sh
-  source "$script_dir/workflow-lib.sh"
+  source "$script_dir/workflow-lib.sh" || die_env "workflow-lib.sh could not be loaded"
   # Capture the whole opt-in outcome first: a helper that fails stops here.
   optin=""
   optin="$(workflow_design_opt_in "$repo_root")" || die_env "the design opt-in check failed"

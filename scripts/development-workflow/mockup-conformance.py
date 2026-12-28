@@ -367,12 +367,15 @@ def check_committed(root, paths):
         status, out, _ = run_tool(["git", "-C", root, "ls-files", "--", ":(literal)" + path])
         if status != 0 or not out.strip():
             raise CallerError("%s is not committed in the artifact repository" % path)
-    status, out, _ = run_tool(["git", "-C", root, "status", "--porcelain", "--untracked-files=all", "--"]
+    status, out, _ = run_tool(["git", "-C", root, "status", "--porcelain", "-z", "--untracked-files=all",
+                               "--ignored=matching", "--"]
                               + [":(literal)" + path for path in paths + [".ai-dev-workflow.yaml"]])
     if status != 0:
         raise CallerError("Git cannot read the state of the design tree")
-    if out.strip():
-        raise CallerError("the design tree, the runbook or the configuration has uncommitted changes")
+    # An ignored file is in no commit either; only the system's own are harmless.
+    if [entry for entry in out.split("\0")
+            if entry and not (entry.startswith("!! ") and os.path.basename(entry) in (".DS_Store", "Thumbs.db"))]:
+        raise CallerError("the design tree, the runbook or the configuration has uncommitted or ignored changes")
 
 
 def write_json(path, value):
@@ -894,14 +897,19 @@ def case_result(case):
 
 # ── The report ──────────────────────────────────────────────────────────────
 
+def printable(text):
+    return one_line(re.sub(r"[\x00-\x1f\x7f-\x9f]", " ", str(text)))
+
+
 def markdown(text):
-    """Page and runbook text as plain Markdown text: no markup, no mention."""
-    text = one_line(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("@", "&#64;")
+    """Page and runbook text as plain Markdown text: no markup, mention or issue link."""
+    text = printable(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("@", "&#64;")
+    text = re.sub(r"(?<!&)#(?=[0-9])", "&#35;", text)
     return re.sub(r"([\\`*_\[\]|~])", r"\\\1", text)
 
 
 def code_span(text):
-    return "`%s`" % one_line(text).replace("`", "'")
+    return "`%s`" % printable(text).replace("`", "'")
 
 
 def case_title(case):
@@ -1003,9 +1011,9 @@ def report(options, _lines, verify):
 def main(argv):
     command, rest = argv[0], argv[1:]
     options = dict(zip(rest[::2], rest[1::2]))
-    verify = load_verify(options["--manifest-module"])
-    lines = sys.stdin.buffer.read().decode("utf-8", "replace").splitlines() if command == "prepare" else []
     try:
+        verify = load_verify(options["--manifest-module"])
+        lines = sys.stdin.buffer.read().decode("utf-8", "replace").splitlines() if command == "prepare" else []
         return {"prepare": prepare, "report": report}[command](options, lines, verify)
     except CallerError as exc:
         sys.stderr.write("mockup-conformance: %s\n" % exc)
