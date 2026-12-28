@@ -115,7 +115,7 @@ cat > "$MOCK_BIN/gh" <<'MOCK_GH'
 args="$*"
 arg_value() {
   local arg
-  for arg in "${all[@]}"; do
+  for arg in ${all[@]+"${all[@]}"}; do
     case "$arg" in "$1="*) printf '%s' "${arg#*=}"; return 0 ;; esac
   done
 }
@@ -262,7 +262,7 @@ GATE_ARGS=(--issue 501 --status Backlog --artifact-stage "" --branch-pr-evidence
 export AI_DEV_WORKFLOW_CONFIG_FILE="$ENV_CFG"
 run "$TMP_ROOT" "$HOST_SCRIPTS/list_open_framework_items.sh" --repo-root "$TMP_ROOT/consumer"
 check "list_script_reads_target" "501|board=22" "$(field FRAMEWORK_ITEMS_JSON | jq -r '.[].number')|$READS"
-run "$TMP_ROOT" "$HOST_SCRIPTS/framework-mode-backlog-type-gate.sh" "${GATE_ARGS[@]}" --repo-root "$TMP_ROOT/framework"
+run "$TMP_ROOT" "$HOST_SCRIPTS/framework-mode-backlog-type-gate.sh" ${GATE_ARGS[@]+"${GATE_ARGS[@]}"} --repo-root "$TMP_ROOT/framework"
 check "gate_holds_on_target_type" "hold|$TARGET_READS" "$(field RESULT)|$READS"
 run "$TMP_ROOT" "$HOST_SCRIPTS/workflow-batch-plan.sh" --repo-root "$TMP_ROOT/framework" "$EMPTY_DEV"
 check "batch_plan_holds_on_target_status_and_type" "Backlog|hold-misclassified-type|applied|$TARGET_READS" \
@@ -287,7 +287,7 @@ check "discover_unconfigured_target_names_no_provider" "0:0" "$RC:$(grep -c '^Pr
 
 echo "=== Scripts: a private local file in the target has no effect ==="
 printf 'issue_tracker:\n  project_number: 44\n' > "$TMP_ROOT/framework/.ai-dev-workflow.local.yaml"
-run "$TMP_ROOT" "$HOST_SCRIPTS/framework-mode-backlog-type-gate.sh" "${GATE_ARGS[@]}" --repo-root "$TMP_ROOT/framework"
+run "$TMP_ROOT" "$HOST_SCRIPTS/framework-mode-backlog-type-gate.sh" ${GATE_ARGS[@]+"${GATE_ARGS[@]}"} --repo-root "$TMP_ROOT/framework"
 check "gate_ignores_target_private_file" "hold|$TARGET_READS" "$(field RESULT)|$READS"
 
 echo "=== Scripts: default runs keep today's sources ==="
@@ -301,7 +301,7 @@ for form in none checkout symlink; do
     symlink) root_args=(--repo-root "$TMP_ROOT/host-link") ;;
   esac
   host_mode framework
-  run "$TMP_ROOT/framework" "$HOST_SCRIPTS/framework-mode-backlog-type-gate.sh" "${GATE_ARGS[@]}" ${root_args[@]+"${root_args[@]}"}
+  run "$TMP_ROOT/framework" "$HOST_SCRIPTS/framework-mode-backlog-type-gate.sh" ${GATE_ARGS[@]+"${GATE_ARGS[@]}"} ${root_args[@]+"${root_args[@]}"}
   check "gate_default_$form" "pass|type_routes_today|$ENV_READS" "$(field RESULT)|$(field REASON)|$READS"
   run "$TMP_ROOT/framework" "$HOST_SCRIPTS/workflow-batch-plan.sh" ${root_args[@]+"${root_args[@]}"} "$EMPTY_DEV"
   check "batch_plan_default_$form" "applied|$ENV_READS" "$(field MISCLASSIFIED_TYPE_CHECK)|$READS"
