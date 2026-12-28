@@ -142,7 +142,7 @@ case "$args" in
     case "$field" in
       "Tool Type") host_type="Feature" ;;
       "Env Type") host_type="Bug" ;;
-      "Target Type") target_type="Workflow" ;;
+      "Target Type") target_type="${MOCK_TARGET_TYPE:-Workflow}" ;;
     esac
     printf '{"data":{"repository":{"issue":{"projectItems":{"nodes":[%s,%s],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}}}\n' \
       "$(node 11 "In Development" "$host_type")" "$(node 22 Backlog "$target_type")"
@@ -264,6 +264,8 @@ run "$TMP_ROOT" "$HOST_SCRIPTS/list_open_framework_items.sh" --repo-root "$TMP_R
 check "list_script_reads_target" "501|board=22" "$(field FRAMEWORK_ITEMS_JSON | jq -r '.[].number')|$READS"
 run "$TMP_ROOT" "$HOST_SCRIPTS/framework-mode-backlog-type-gate.sh" ${GATE_ARGS[@]+"${GATE_ARGS[@]}"} --repo-root "$TMP_ROOT/framework"
 check "gate_holds_on_target_type" "hold|$TARGET_READS" "$(field RESULT)|$READS"
+MOCK_TARGET_TYPE=Feature run "$TMP_ROOT" "$HOST_SCRIPTS/framework-mode-backlog-type-gate.sh" ${GATE_ARGS[@]+"${GATE_ARGS[@]}"} --repo-root "$TMP_ROOT/framework"
+check "gate_passes_on_reclassified_target_type" "pass|type_routes_today|$TARGET_READS" "$(field RESULT)|$(field REASON)|$READS"
 run "$TMP_ROOT" "$HOST_SCRIPTS/workflow-batch-plan.sh" --repo-root "$TMP_ROOT/framework" "$EMPTY_DEV"
 check "batch_plan_holds_on_target_status_and_type" "Backlog|hold-misclassified-type|applied|$TARGET_READS" \
   "$(field STATUS)|$(field NEXT_ACTION)|$(field MISCLASSIFIED_TYPE_CHECK)|$READS"
