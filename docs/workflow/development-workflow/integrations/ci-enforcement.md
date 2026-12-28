@@ -118,7 +118,8 @@ That dispatch run is attached to the default branch, not the PR head, so it
 cannot replace a red `policy` check left by an earlier PR event. When it sets
 the status to `success`, it re-runs every failed `policy` run of the current
 head, one at a time (#2237). Each re-run reads the clean summary and replaces
-its own check. This step is best effort: if a run cannot be listed or re-run,
+its own check. This step stops if the PR head changes. It is best effort: if a
+run cannot be listed or re-run, or takes over about two minutes to finish,
 the dispatch run shows a warning and keeps its result, and you can re-run the
 red check with `gh run rerun <run-id>`. GitHub allows re-runs for 30 days after
 the first run.

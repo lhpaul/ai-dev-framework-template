@@ -425,8 +425,8 @@ jobs:
           #
           # Runs of one concurrency group cancel each other, so each re-run
           # finishes before the next starts. The head is checked before every
-          # re-run, so a run for an older head never cancels the run of a new
-          # push. Best effort: the guard status is already posted, so a
+          # re-run, to keep a run for an older head from cancelling the run of a
+          # new push. Best effort: the guard status is already posted, so a
           # problem here warns and never changes this job's result.
           rerun_failed_policy_checks() {
             local failed_runs run_id attempt
