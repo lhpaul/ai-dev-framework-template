@@ -417,7 +417,7 @@ Read `FRAMEWORK_ITEMS_LOOKUP_STATUS` (exact key; the third key,
   the downstream script-bug review as satisfied — it did not run.
 
 In a **consumer repository**, `list_open_framework_items.sh` delegates to
-the unchanged `list_open_workflow_type_issues` (Workflow-only filtering). In
+`list_open_workflow_type_issues` (its Workflow-only filtering is unchanged). In
 a **framework-mode repository**, it returns every open, non-terminal board
 item regardless of Type — because this template repository refuses to file
 new `Workflow`-typed items (#1583), so a Workflow-only filter would

@@ -136,9 +136,9 @@ Read `FRAMEWORK_ITEMS_LOOKUP_STATUS` (exact key; the third key,
   (`FRAMEWORK_ITEMS_LOOKUP_REASON`); do **not** record a finding as having
   no related item solely because the lookup was unavailable.
 
-In a **consumer repository**, the wrapper delegates to the unchanged
-`list_open_workflow_type_issues` (Workflow-only filtering — it treats the
-project **Type** field, not repository labels, as authoritative for
+In a **consumer repository**, the wrapper delegates to
+`list_open_workflow_type_issues` (its Workflow-only filtering is unchanged — it
+treats the project **Type** field, not repository labels, as authoritative for
 workflow-framework item discovery). In a **framework-mode repository**
 (`template.is_template: true`), it returns every open, non-terminal board
 item regardless of Type, because this template repository refuses to file

@@ -263,7 +263,7 @@ failure, which the run reports as a `missing_tracker_context` stop instead of
 silent drift. See
 [`tracker-status-mapping.md`](../tracker-status-mapping.md).
 
-For manual debugging, call `workflow_github_project_item_for_issue <issue> <project-number>` after sourcing `workflow-lib.sh`; it returns the project item ID, project ID, current Status, and current Type for exactly one issue.
+For manual debugging, call `workflow_github_project_item_for_issue <issue> <project-number> [config-file]` after sourcing `workflow-lib.sh`; it returns the project item ID, project ID, current Status, and current Type for exactly one issue.
 
 ### One-shot Type update and discovery
 
@@ -289,10 +289,24 @@ The targeted Type read honors `issue_tracker.custom_fields.type_field`, then
 GitHub's native Issue Type, then `Custom Type`, `CustomType`, and `Type`.
 Type writes remain limited to configured project fields; this does not add
 native Issue Type mutation support.
+
+The read helpers `get_tracker_status_for_issue`, `get_tracker_type_for_issue`
+and `list_open_workflow_type_issues` accept an optional config file as their
+last argument (#1806). With it, the provider, project number and Type field name
+come from that file only: `AI_DEV_WORKFLOW_CONFIG_FILE` is not consulted, and a
+file that does not exist reads as no tracker configured.
+`GITHUB_PROJECT_NUMBER` still overrides the project number. Without the
+argument, they use the config of the checkout that holds the scripts, and
+`AI_DEV_WORKFLOW_CONFIG_FILE` can still select the Type field name. A script
+that accepts `--repo-root` for the repository whose tracker it reads must pass
+`"$(workflow_target_config_file "$repo_root")"` to each of these calls. That
+function prints nothing for the scripts' own checkout, so a default run keeps
+its sources.
+
 `list_open_workflow_type_issues` fetches open issues first and then
 cross-references a single project item-list result, so callers do not perform
 one full-board scan per issue. It keeps Workflow-only filtering in every
-repository mode and is unchanged by #1583; for release/retrospective "open
+repository mode; for release/retrospective "open
 framework items" reads, use `list_open_framework_items.sh` instead — the
 wrapper that returns every open item regardless of Type in a framework-mode
 repository (see `05-prepare-release-protocol.md` and
