@@ -48,7 +48,7 @@ out or executes PR head code, and never reads files from untrusted fork heads.
 | --- | --- | --- | --- |
 | `opened`, `reopened`, `ready_for_review` | Evaluates reviewer-loop guard status; regression labeling waits for current-head clean/skipped summary evidence. | Skips implementation labels and posts successful skipped-guard status. | Skips privileged label and status mutation. |
 | `synchronize` | Removes stale `ready-for-regression` when current-head clean reviewer-loop evidence is absent, then evaluates reviewer-loop guard status. | Skips implementation labels and posts successful skipped-guard status. | Skips privileged label and status mutation. |
-| `workflow_dispatch` (`pr_number`) | Fetches the PR and latest canonical summary from comments, applies regression policy on clean/skipped current-head summaries, and refreshes the PR-scoped guard status. | Posts successful skipped-guard status. | Skips privileged label and status mutation. |
+| `workflow_dispatch` (`pr_number`) | Fetches the PR and latest canonical summary from comments, applies regression policy on clean/skipped current-head summaries, and refreshes the PR-scoped guard status. When that status is `success`, re-runs the failed `policy` runs of the current head. | Posts successful skipped-guard status. | Skips privileged label and status mutation. |
 
 The `ready-for-regression` label is a readiness signal for configured real
 regression checks. It does not by itself enable inactive placeholder regression

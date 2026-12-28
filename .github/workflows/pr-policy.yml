@@ -397,6 +397,26 @@ jobs:
             fi
           }
 
+          # Wait up to two minutes for a re-run to finish. Right after the
+          # request the API can still show the earlier attempt as completed, so
+          # only a later attempt counts.
+          wait_for_policy_rerun() {
+            local run_id="$1"
+            local earlier_attempt="$2"
+            local state
+
+            for _ in {1..24}; do
+              state="$(gh api "repos/$REPO/actions/runs/$run_id" \
+                | jq -r --argjson earlier "$earlier_attempt" \
+                  'if .run_attempt > $earlier then .status else "stale" end')" || state=""
+              if [ "$state" = "completed" ]; then
+                return 0
+              fi
+              sleep 5
+            done
+            return 1
+          }
+
           # A pull_request_target run leaves its `policy` check on the PR head,
           # while this workflow_dispatch run reports on the default branch. A
           # check that failed on an earlier non-clean verdict would therefore
@@ -409,8 +429,9 @@ jobs:
           # push. Best effort: the guard status is already posted, so a
           # problem here warns and never changes this job's result.
           rerun_failed_policy_checks() {
-            local failed_runs run_id
+            local failed_runs run_id attempt
             local previous_run=""
+            local previous_attempt=""
 
             if ! failed_runs="$(gh api \
               "repos/$REPO/actions/workflows/pr-policy.yml/runs?event=pull_request_target&head_sha=$HEAD_SHA&per_page=100" \
@@ -423,14 +444,15 @@ jobs:
                   # list, and then the head match is the only evidence.
                   | [.pull_requests[]?.number] as $prs
                   | select(($prs | length) == 0 or ($prs | index($pr)) != null)
-                  | .id')"; then
+                  | "\(.id) \(.run_attempt)"')"; then
               echo "::warning::Could not list the failed policy runs of ${HEAD_SHA}. If the policy check of PR #${PR_NUMBER} is red, re-run it."
               return 0
             fi
 
-            for run_id in $failed_runs; do
+            while read -r run_id attempt; do
+              [ -n "$run_id" ] || continue
               if [ -n "$previous_run" ] &&
-                ! timeout 120 gh run watch "$previous_run" --repo "$REPO" --compact > /dev/null; then
+                ! wait_for_policy_rerun "$previous_run" "$previous_attempt"; then
                 echo "::warning::Policy run ${previous_run} did not finish in time. Re-run the remaining red policy checks of PR #${PR_NUMBER}."
                 return 0
               fi
@@ -441,10 +463,11 @@ jobs:
               if gh api --method POST "repos/$REPO/actions/runs/$run_id/rerun" > /dev/null; then
                 echo "Re-ran failed policy run ${run_id} for PR #${PR_NUMBER} at ${HEAD_SHA}."
                 previous_run="$run_id"
+                previous_attempt="$attempt"
               else
                 echo "::warning::Could not re-run policy run ${run_id}. Re-run it with: gh run rerun ${run_id} --repo ${REPO}"
               fi
-            done
+            done <<<"$failed_runs"
           }
 
           if ! pr_json="$(gh api "repos/$REPO/pulls/$PR_NUMBER")"; then
