@@ -28,7 +28,7 @@ Searches and reads ran at `origin/develop` `957bdb89`. Paths without a folder ar
 | V3 | Who supplies a verification request | `git grep -n LOCAL_AI_REVIEWER_VERIFICATION_REQUEST_ID -- . ':!docs/specs' ':!CHANGELOG.md'` | Set only at `pr-review-loop.sh:6539`, inside the path, and in `test-local-ai-reviewer.sh`. No document mentions it |
 | V4 | Consumers of the units that change | Searches S2 | Listed in [Consumers of the reduced units](#consumers-of-the-reduced-units) |
 | V5 | Producers of a framework entry | `git grep -n 'ORIGIN=framework' -- . ':!docs/specs' ':!CHANGELOG.md'` | One producer, `local-ai-reviewer.sh:1795`; the rest is help text and tests |
-| V6 | Prose that describes the path without a removed name | `git grep -niE 'verification.only\|ticket proof\|matching proof\|explicit.(current \|matching )?(proof\|verif)\|verification evidence is missing\|targeted (local\|verification)\|PR-Agent verification' -- . ':!docs/specs' ':!CHANGELOG.md'`, then a manual read | Passages listed in [Documentation Updates](#documentation-updates) and [Changed tests](#changed-tests). The other hits are the merge-recovery rule ("explicit verified recovery") and unrelated text |
+| V6 | Prose that describes the path without a removed name | `git grep -niE 'verification.only\|ticket proof\|matching proof\|explicit.(current \|matching )?(proof\|verif)\|verification evidence is missing\|targeted (local\|verification)\|PR-Agent verification' -- . ':!docs/specs' ':!CHANGELOG.md'`, then a manual read | Passages listed in [Documentation Updates](#documentation-updates) and [Changed tests](#changed-tests). Hits in files that neither section lists are the merge-recovery rule ("explicit verified recovery") or unrelated text |
 | V7 | Design opt-in | `workflow_design_opt_in "$PWD"` | `not_opted_in` |
 | V8 | Suites before the change | Each suite with a changed or new case, run once. `test-pr-agent-inline-code.sh` ran without `--image-smoke` | All exit 0 |
 | V9 | `test-pr-review-loop-finding-deferral.sh`, comment change only | Run beside four other suites, then alone | Three cases failed under that load, one with exit 141 (closed pipe); alone it exits 0. The implementer runs it alone before reading a failure as a regression |
@@ -100,7 +100,7 @@ Line numbers are at `957bdb89`. Any `import`, local variable or temporary file l
 ### Readiness and shared library
 
 - [ ] `apply-readiness-labels.sh:531` — print `{"verdict": …}` only. No classification rule changes.
-- [ ] `workflow-lib.sh:6564` — `workflow_pr_agent_evidence_verdict <body>` runs `--inspect-pr-agent` and prints its verdict, or `escalate` when the inspection fails, as today. The repository, pull request, head and request arguments go away.
+- [ ] `workflow-lib.sh:6564` — `workflow_pr_agent_evidence_verdict <body>` runs `--inspect-pr-agent` and prints its verdict, or `escalate` when the inspection fails, as today. The repository, pull request, head and request arguments go away, and the comment above it stops describing an authenticated request.
 - [ ] `apply-readiness-labels.sh:1701` — call it with the body only. Keep `|| escalate issue-comment-parse-failed`.
 - [ ] `workflow-lib.sh:6123` — remove `workflow_review_evidence_ledger_proof` and its comment.
 
@@ -114,12 +114,12 @@ Line numbers are at `957bdb89`. Any `import`, local variable or temporary file l
 - [ ] 5281, 11833 and 12404–12418 — stop forwarding, printing and copying the proof and verifier. The metadata helper returns only the snapshot and manifest, so a proof in an older entry is not copied into a new one (BR9).
 - [ ] 12787–12826 — build the record without proof and verifier, and remove the `EVIDENCE_REVIEW_FAILED_HEAD` block.
 - [ ] 11599 — remove `reviewer_loop_local_second_pass_failed_for_head`.
-- [ ] 12193–12196 — reword the comment: a recorded clean result is not reused when either phrase is present, so the review is classified again. The rule does not change.
+- [ ] 12186–12188 — reword the comment: a recorded clean result is not reused when either phrase is present, so the review is classified again. The rule and the decision below it do not change.
 - [ ] Help text 987–991 — remove the PR-Agent verification entry. Lines 985–986 on `ORIGIN=framework` stay (BR10).
 
 ### Local reviewer
 
-- [ ] `local-ai-reviewer.sh:1364–1368`, 1395, 1407, 1455 — remove the request variable, the result file and the `verification_request_id` field of the context bundle.
+- [ ] `local-ai-reviewer.sh:1364–1367`, 1395 and 1407 — remove the result file, the proof default, the request variable and the `verification_request_id` field of the context bundle. The evidence collection that starts at 1368 stays. In the cleanup at 1455 only `evidence_result_file` goes.
 - [ ] 1771 — the condition keeps only `LOCAL_AI_REVIEWER_REQUIRE_EVIDENCE`.
 - [ ] 1775–1796 — remove the matcher call and the framework entry.
 - [ ] 1889, 1919 and 1968 — remove the proof from the evidence file and the output.
@@ -168,6 +168,8 @@ This is the evidence for BR2. It uses the finished tests and two versions of the
 
 **Naming rule**: a test that asserts something this item removes has a name that starts with `2238_removed_` (Python: `test_2238_removed_`). In the base checkout exactly those tests fail, which is also their failing-first proof. Every other test passes in both. In the head checkout all pass.
 
+The rule applies to each assertion, not to a group: an assertion that also passes on the base code gets an ordinary name, even when it sits beside a `2238_removed_` one.
+
 Two conditions keep the comparison honest:
 
 - An assertion that stays keeps its expected value. Tests that compare the whole `--inspect-pr-agent` object compare its `verdict` instead, and one `2238_removed_` test asserts that `verdict` is the only field.
@@ -180,9 +182,9 @@ Two conditions keep the comparison honest:
 | Loop outcomes | `test-pr-review-loop-pr-agent-coderabbit.sh` | For a clean, a blocking and an ambiguous review, each found at once and found by waiting: result, reason, exit status and whether a snapshot is printed | AC5 |
 | Reuse of a recorded clean PR-Agent result | `test-pr-review-loop-staged-gates.sh` | Unchanged evidence, changed evidence, and each of the two phrases | AC15 |
 | History with proof fields | `test-pr-review-loop-staged-gates.sh` | The same history with and without the fields gives the same cycle counts and the same reuse decision | AC10 |
-| `2238_removed_` history | `test-pr-review-loop-staged-gates.sh` | A new entry built from an older one with a proof has no proof fields; the older entry is unchanged | AC10 |
+| `2238_removed_` history | `test-pr-review-loop-staged-gates.sh` | A new entry built from an older one with a proof has no proof fields. An ordinary test asserts that the older entry is unchanged | AC10 |
 | Supplied proof | `test-local-ai-reviewer.sh` | A clean and a blocking response, with a valid, an unverified, a stale and a malformed proof, give the result, reason, exit status and counts of the same response without it | AC9 |
-| `2238_removed_` request by hand | `test-local-ai-reviewer.sh` | Setting the variable changes neither the result nor the context bundle, and no proof line is printed | AC8 |
+| `2238_removed_` request by hand | `test-local-ai-reviewer.sh` | With a clean response that has no proof, setting the variable changes neither the result nor the context bundle, and no proof line is printed. The base code turns that response into `needs_fixes` | AC8 |
 | Unreadable evidence | `test-local-ai-reviewer.sh` | With `LOCAL_AI_REVIEWER_REQUIRE_EVIDENCE=1` it escalates; without it the result is accepted as today | AC7 |
 | Instructions kept | The three preset suites | Every BR7 instruction is present | AC11 |
 | `2238_removed_` instructions | The three preset suites | No proof schema, no `verification_request_id`, no "additional evidence_verification object" | AC11 |
@@ -193,7 +195,7 @@ Two conditions keep the comparison honest:
 | File | Change |
 | --- | --- |
 | `test-review-evidence-context.py` | Remove the tests that only exercise `verify()`. In the manifest-drift, unavailable-context and deferral-comment tests, keep the snapshot assertions and drop the proof ones. Keep the classifier tests on `verdict`. Keep the shared-predicate variants through readiness: a proof in history, whatever its state, does not change a ticket-only review |
-| `test-pr-review-loop-pr-agent-coderabbit.sh` | `2061_targeted_*`: keep the clean verdict, no local dispatch, reviewed head, persisted head, peer dispatch and readiness for the immediate and polled cases; remove the variants that differ only in a local result the loop never asks for. Remove `2116_verification_*`, which replaces the classifier's answer |
+| `test-pr-review-loop-pr-agent-coderabbit.sh` | `2061_targeted_*`: keep the clean verdict, no local dispatch, reviewed head, persisted head, peer dispatch and readiness for the immediate and polled cases; remove `unverified`, `code`, `drift`, `waiting` and `skipped`, which differ only in a local result the loop never asks for. Keep `no_retry` and `retry`: a failed local review recorded on the head does not change a clean PR-Agent review. Remove `2116_verification_*`, which replaces the classifier's answer |
 | `test-local-ai-reviewer.sh` | The `#2061` block loses the request variable. Keep full body, second page, bookkeeping, manifest and drift cases. Remove the "proof pending", "bookkeeping cannot supply proof" and `2344_framework_entry_origin` cases. The test that a reviewer cannot forge its origin stays |
 | `test-local-ai-reviewer-pr-review-loop-dispatch.sh` | Keep snapshot and manifest forwarding; replace the proof case with a `2238_removed_` one |
 | `test-pr-review-loop-staged-gates.sh` | Remove `2061_targeted_finding_records_failed_head` and `1656_s8c_failed_head_count`. `2045_retry_does_not_erase_failure` and `2061_same_sha_findings_retry_preserves_history` keep their assertion and count the entries with `jq` |
@@ -253,6 +255,7 @@ None. The suites create their fixtures.
 All describe the same behavior: a verification request inside the validated ticket analysis is informational, and any other one escalates to a human.
 
 - [ ] `docs/workflow/development-workflow/protocols/93-automated-reviewer-loop-protocol.md`
+  - Human override rules (508–510): the marker never acknowledges a PR-Agent `escalate` verdict, including one caused by a verification request.
   - Remove the paragraph on PR-Agent verification that needs a local pass (550–557).
   - "Findings that cannot be deferred": the rule covers an entry added by the framework; drop "when verification evidence is missing".
   - "Published evidence and verification": keep the snapshot, the ticket exception and the untrusted-data rules. Remove the proof predicate, the proof record, the `verification_only` sentence and the paragraph that sends other requests to the local reviewer; state that they escalate as `pr_agent_ambiguous_review`.
@@ -287,13 +290,13 @@ No `docs/project/`, `docs/best-practices/` or `AGENTS.md` change.
 
 1. Repeat S1 and S2 on the starting commit and update the classification list.
 2. Write the new tests that do not assert a removal, and confirm that they pass on the current code.
-3. Reduce `_pr_agent_classify` and `workflow_pr_agent_evidence_verdict`; remove the helpers, arms and fields that lose their use in the loop and the library.
+3. Reduce `_pr_agent_classify` and `workflow_pr_agent_evidence_verdict`, and change the readiness call at `apply-readiness-labels.sh:1701` in the same commit; remove the helpers, arms and fields that lose their use in the loop and the library.
 4. Drop the field from `--inspect-pr-agent`.
 5. Remove the request, matcher call, framework entry and proof fields from `local-ai-reviewer.sh`, then `verify` from `review-evidence-context.py`.
 6. Remove the proof request from the three presets.
 7. Update and remove the existing tests; add the `2238_removed_` tests.
 8. Repeat S1 and S2 until they show no new candidate.
-9. Update the documentation and the manifest notes.
+9. Update the documentation and the manifest notes, then repeat V6 and read its hits: S1 cannot find prose without a removed name.
 10. Run the two-revision comparison, the planted proofs, the selected suites and the smoke runbook.
 11. Add `changelog.d/2238.removed.dead-verification-path.md` with this body:
 

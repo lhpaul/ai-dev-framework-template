@@ -50,7 +50,7 @@ printf '### No major issues detected\n### Verification status: pending\n' |
 
 **Maps to**: AC5 to AC12, AC14, AC15
 
-These suites are independent and can run at the same time.
+These suites are independent. Several can run at the same time, except the last one: it runs alone, because its cases can fail under load.
 
 <!-- workflow-shell-contract: bash-zsh -->
 ```bash
@@ -64,6 +64,9 @@ bash scripts/development-workflow/tests/test-local-claude-review-command.sh
 bash scripts/development-workflow/tests/test-local-codex-review-command.sh
 bash scripts/development-workflow/tests/test-local-http-review-command.sh
 bash scripts/development-workflow/tests/test-local-finding-deferral.sh
+bash scripts/development-workflow/tests/test-pr-agent-inline-code.sh
+bash scripts/development-workflow/tests/test-pr-review-loop-human-override.sh
+bash scripts/development-workflow/tests/test-pr-review-loop-finding-deferral.sh
 ```
 
 **Expected result**: each one exits 0. The pull request also shows the two-revision comparison of the plan: on the base code, only the tests named `2238_removed_` fail.
