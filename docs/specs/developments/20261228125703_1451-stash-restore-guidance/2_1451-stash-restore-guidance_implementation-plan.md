@@ -108,7 +108,7 @@ Rows are read top to bottom; the first match applies.
 | 7 | Start | Some changes are not own, and no worktree can be used | Stash as described below, then switch. If the stash fails or does not produce exactly one entry, go to row 10. If the switch fails, restore at once and go to row 10 | Continue, with a restore owed |
 | 8 | Return, or from row 4 | Uncommitted changes remain that are not own or cannot be committed | On the item's branch, commit any own changes by explicit path. Leave the rest as it is: do not switch, stash or discard | Stop and ask |
 | 9 | Return | No uncommitted changes, and a stash of this run is outstanding | Restore as described below, and end on the original branch instead of the integration branch. If any step fails, go to row 10 | Continue |
-| 10 | Only from rows 7 and 9 | The stash, the switch or the restore did not complete | Keep any entry that exists; do not retry, clean up or drop | Stop and ask |
+| 10 | Only from rows 7 and 9 | The stash, the switch, the restore or the recovery of another session's entry did not complete | Keep any entry that exists; do not retry, clean up or drop | Stop and ask |
 
 **Stop and ask** uses the existing `unclear_requirements` stop condition, because the run needs a human decision about work it does not own. The final state is "waiting on human decision", never "ready for human review", even when the pull request itself is ready. The report names the item, the original branch and the affected paths. If the run ever created an entry, the report also gives its commit id and tag, and the recovery command: `git stash apply --index <commit>` while the entry exists, or `git stash store -m "On <branch>: <tag>" <commit>` when the entry is gone but the commit is not. When row 7 already restored the work after a failed switch, the report says so and gives no recovery command. When a restore failed partway, it says that the checkout may hold part of the restored files.
 
@@ -116,7 +116,7 @@ Rows are read top to bottom; the first match applies.
 
 **Order at the end of a runner's run**: run the completion self-check while the item branch is still checked out, then restore under row 9, then print the summary with the captured self-check output. The self-check would report a discrepancy on the original branch.
 
-**Interrupted runs**: before its first branch switch, a resumed run looks for entries with its own item's tag. One match means a restore is owed: the return rows apply before new work starts. More than one match is a stop, as in row 10. This check comes before the table.
+**Interrupted runs**: before its first branch switch, a resumed run looks for entries with its own item's tag. One match means a restore is owed: the return rows apply before new work starts. More than one match is a stop, as in row 10. This check comes before the table. A batch run that finds such an entry does not restore it; it reports it to the Portfolio Orchestrator.
 
 ### Stash and restore
 
@@ -136,17 +136,35 @@ SHA=$(git stash list --format='%H %gs' |
 # exactly one line expected; otherwise row 10
 
 # Block 3: restore, on the original branch with a clean tree
-# (same commit as when stashed, apply, content is back, then drop)
+# Untracked files: compare the entry's third parent with the checkout
+untracked_ok() {
+  git rev-parse -q --verify "$SHA^3" >/dev/null || return 0 # none were stashed
+  tmp_index=$(git rev-parse --path-format=absolute --git-path adf-stash-check-index)
+  GIT_INDEX_FILE="$tmp_index" git read-tree "$SHA^3" &&
+    GIT_INDEX_FILE="$tmp_index" git diff --quiet --
+}
+# Drop, and put back another session's entry if the list shifted meanwhile
+drop_own() {
+  OUT=$(git stash drop "$1") || return 1
+  printf '%s\n' "$OUT"
+  GONE=$(printf '%s\n' "$OUT" | sed -n 's/.*(\([0-9a-f]*\))$/\1/p')
+  [ "$GONE" = "$SHA" ] && return 0
+  git stash store -m "$(git log -1 --format=%s "$GONE")" "$GONE" &&
+    git stash list --format='%H' | grep -qx "$GONE"
+}
 [ "$(git rev-parse HEAD)" = "$(git rev-parse "$SHA^1")" ] &&
   git stash apply --index "$SHA" &&
-  git diff --quiet "$SHA" -- && git diff --cached --quiet "$SHA^2" -- &&
+  git diff --quiet "$SHA" -- && git diff --cached --quiet "$SHA^2" -- && untracked_ok &&
   SEL=$(git stash list --format='%gd %H' | awk -v s="$SHA" '$2 == s { print $1 }') &&
-  git stash drop "$SEL"
+  drop_own "$SEL"
 ```
 
-Block 3 is one chain, so the drop is reached only after a complete restore. A non-zero exit leads to row 10 with the entry kept, including when the branch gained commits since the stash. If the checkout was on a detached commit, "original branch" means that commit.
+The last command of block 3 is one chain, so the drop is reached only after the tracked files, the index and the untracked files all match the entry by path, content and mode. A non-zero exit leads to row 10 with the entry kept, including when the branch gained commits since the stash. If the checkout was on a detached commit, "original branch" means that commit.
 
-`git stash drop` prints the commit it removed. Another session can add an entry between the lookup and the drop, so that commit must equal the run's own. If it does not, the run puts the printed commit back under its original message, `git stash store -m "$(git log -1 --format=%s <commit>)" <commit>`, so its owner can still find it by tag. It leaves its own entry in place, and reports it. The files are already restored at that point, so this is not a stop.
+Another session can add an entry between the lookup and the drop, so the run compares the commit that `git stash drop` prints with its own. If they differ, it puts the other entry back under its original message, so its owner can still find it by tag, and checks that the entry is listed again.
+
+- **Put back and listed**: the run leaves its own entry in place, reports both commits, and continues, because its files are already restored.
+- **Not put back**: row 10 applies. The stop report names the other entry's commit, its message and the `git stash store` command that recovers it, and says that this run's own files are restored.
 
 Known limit: a file that was staged as new and then deleted from the checkout comes back as present, because git does not record that deletion in the entry.
 
@@ -212,7 +230,8 @@ S2 is the consumer search. The rule is read in order: isolation context first, t
    - a clean tree yields no entry, and unmerged paths make the stash fail;
    - a failed switch after the stash is followed by a complete restore;
    - a restore blocked by an untracked file, or by a branch that moved, exits non-zero and keeps the entry;
-   - a drop that removed another entry can be undone, and that entry keeps its message;
+   - a changed or missing untracked file is detected before the drop;
+   - a drop that removed another entry puts it back with its message, and exits non-zero when that fails;
    - a branch already checked out in a worktree makes `git worktree add` fail, which is row 2 and not a reason to stash.
 3. **CI selects the suite**: a `# covers:` line for each of the eight guidance files.
 
@@ -258,6 +277,12 @@ None. The tests and the runbook create disposable repositories.
 | A stash hides files that a live session is still editing | Low | High | Allowed only when no worktree can be used; the start of the run is the only point where it can happen |
 | A runner treats someone else's changes as its own | Low | High | Unknown origin counts as not own; own work is committed by explicit path |
 | An existing wording test breaks | Med | Low | Run the selected suites before opening the pull request |
+
+---
+
+## Reversal
+
+Reverting the implementation pull request restores the previous guidance in full; it changes no data, configuration or script behavior. Runs already in progress keep the text they loaded. A stash entry created under the new rule outlives a revert, so before reverting, run `git stash list` in each checkout in use and restore any `adf-stash/` entry by hand. Repositories that already synced the template need the same revert through their next sync.
 
 ---
 
