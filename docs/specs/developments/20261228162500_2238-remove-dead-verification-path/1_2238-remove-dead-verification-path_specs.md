@@ -20,7 +20,7 @@ This item is about named parts of the framework, so the names below are the subj
 | Proof | The `review_evidence_verification.v1` record that the local reviewer is asked for on that route |
 | Verification request | The identifier of the PR-Agent review to verify (`verification_request_id`), which only that route supplies |
 | Evidence snapshot | The fingerprint of the pull request description and comments that a review saw. It is **not** part of the verification path: the loop and readiness use it today to refuse a review whose evidence changed |
-| Live use | A use, outside the verification path, that can change a result, a reason, an exit status, a readiness decision, a decision to reuse a recorded result, or the evidence snapshot. Looking up, printing or copying a proof is not a live use |
+| Live use | A use, outside the verification path, that can change a result, a reason, an exit status, a readiness decision, a decision to reuse a recorded result, the evidence snapshot, or any output other than the removed fields and reason. Looking up, printing or copying a proof is not a live use |
 | Piece | A branch, function, command, setting, output field, instruction, test or document section that belongs to the verification path or is used by it |
 
 ---
@@ -84,7 +84,7 @@ This item is about named parts of the framework, so the names below are the subj
 - **BR5**: Supplying a verification request by hand, through the environment, is not a documented way to run the local reviewer and does not count as another use. After this item it has no effect.
 - **BR6**: These behaviors are used outside the verification path and stay:
   - computing the evidence snapshot and recording it with a clean result;
-  - comparing the snapshot in the loop, before it reuses a recorded clean result of PR-Agent or the local reviewer, and in readiness, for the local reviewer only;
+  - comparing the snapshot in the loop, before it reuses a recorded clean result of PR-Agent or the local reviewer and before it reports a clean run, and in readiness, for the local reviewer only;
   - not reusing a recorded clean PR-Agent result when the pull request text or a comment contains "Requires further human verification" or "PR Code Verified". Only the explanation that mentions a proof is reworded;
   - re-running a review whose evidence changed while it ran, and explaining what changed;
   - stopping the explicit retry of the local review when the evidence cannot be read;
@@ -118,7 +118,7 @@ The first row that fits decides. Uses inside the verification path, and tests or
 
 ## Acceptance Criteria
 
-- [ ] **AC1**: A case-sensitive search of the repository for each string in [Removed names](#removed-names) finds nothing outside merged specs and plans, this item's own spec and plan, changelog text, and tests that prove BR5, BR8 or BR9.
+- [ ] **AC1**: A case-sensitive search of the repository for each string in [Removed names](#removed-names) finds nothing outside merged specs and plans, this item's own spec, plan and test runbook, changelog text, and tests that prove BR5, BR7, BR8 or BR9.
 - [ ] **AC2**: The implementation pull request lists every removed, reduced and kept piece with its uses, its classification and the command that found them. A reviewer who repeats a command at the listed commit gets the same uses.
 - [ ] **AC3**: No piece classified Undetermined remains without a recorded maintainer answer when the pull request is marked ready.
 - [ ] **AC4**: The PR-Agent review samples in the existing tests, run before and after the change, give the same verdict for each sample. They include clean, blocking, security, ambiguous, ticket-only verification and independent verification reviews.
@@ -147,6 +147,9 @@ The first row that fits decides. Uses inside the verification path, and tests or
 - `EVIDENCE_VERIFIER`
 - `EVIDENCE_REVIEW_FAILED_HEAD`
 - `VERIFICATION_LOCAL_REVIEWER_STATE`
+- `workflow_review_evidence_ledger_proof`
+- `_pr_agent_local_pending`
+- `_pr_agent_verification_dead_end`
 - `pr_agent_verification_requires_local_reviewer`
 
 `LOCAL_AI_REVIEWER_REQUIRE_EVIDENCE` is not in the list: the explicit retry of the local review uses it.
