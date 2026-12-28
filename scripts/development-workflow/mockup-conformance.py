@@ -362,18 +362,22 @@ def design_commit(root):
     return out.strip()
 
 
-def check_committed(root, paths):
+def check_committed(root, paths, read):
     for path in paths:
         status, out, _ = run_tool(["git", "-C", root, "ls-files", "--", ":(literal)" + path])
         if status != 0 or not out.strip():
             raise CallerError("%s is not committed in the artifact repository" % path)
-    status, out, _ = run_tool(["git", "-C", root, "status", "--porcelain", "-z", "--untracked-files=all",
-                               "--ignored=matching", "--"]
-                              + [":(literal)" + path for path in paths + [".ai-dev-workflow.yaml"]])
-    if status != 0:
-        raise CallerError("Git cannot read the state of the design tree")
-    # An ignored file is in no commit either; only the system's own are harmless.
-    if [entry for entry in out.split("\0")
+    # An ignored file is in no commit either, so none may be among the files the
+    # run reads; only the system's own are harmless. Elsewhere in the design tree,
+    # which may be the whole repository, ignored files are ordinary.
+    entries = []
+    for ignored, names in (("--ignored=no", paths + [".ai-dev-workflow.yaml"]), ("--ignored=matching", read)):
+        status, out, _ = run_tool(["git", "-C", root, "status", "--porcelain", "-z", "--untracked-files=all",
+                                   ignored, "--"] + [":(literal)" + name for name in names])
+        if status != 0:
+            raise CallerError("Git cannot read the state of the design tree")
+        entries += out.split("\0")
+    if [entry for entry in entries
             if entry and not (entry.startswith("!! ") and os.path.basename(entry) in (".DS_Store", "Thumbs.db"))]:
         raise CallerError("the design tree, the runbook or the configuration has uncommitted or ignored changes")
 
@@ -491,7 +495,7 @@ def prepare(options, optin_lines, verify):
                     os.path.join(root, runbook)):
                 raise CallerError("runbook: not a file in the artifact repository")
             paths.append(runbook)
-        check_committed(root, paths)
+        check_committed(root, paths, [prefix + "mockups", prefix + "tokens.json"] + paths[1:])
         for item in request["declarations"]:
             manifest_path, problem = resolve_declaration(item, root, prefix, options)
             resolved.append((manifest_path, problem))

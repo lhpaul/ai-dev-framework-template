@@ -86,15 +86,15 @@ def manifest(kind="design-intent", viewports=True):
     return "window.__MOCKUP_MANIFEST__ = %s;\n" % json.dumps(value)
 
 
-def make_repo(name, block=BLOCK):
+def make_repo(name, block=BLOCK, at="design"):
     root = os.path.join(work, name)
     write(os.path.join(root, ".ai-dev-workflow.yaml"), "version: 1\n" + block)
-    write(os.path.join(root, "design/tokens.json"), json.dumps(TOKENS))
+    write(os.path.join(root, at, "tokens.json"), json.dumps(TOKENS))
     mirror = ("<style>:root { --color-text: #1b1f24; --color-primary: #2a5bd7; "
               "--font-family: \"Segoe UI\", sans-serif; --space-sm: 8px; --space-ghost: var(--none); }</style>")
     for app, args in (("app", {}), ("plain", {"viewports": False}), ("copy", {"kind": "reproduction"})):
-        write(os.path.join(root, "design/mockups", app, "index.html"), mirror)
-        write(os.path.join(root, "design/mockups", app, "mockup-manifest.js"), manifest(**args))
+        write(os.path.join(root, at, "mockups", app, "index.html"), mirror)
+        write(os.path.join(root, at, "mockups", app, "mockup-manifest.js"), manifest(**args))
     write(os.path.join(root, "docs/run.smoke-test.md"), "# Runbook\n")
     git(root, "init", "-q")
     git(root, "add", "-A")
@@ -292,9 +292,20 @@ strict("uncommitted design tree", good)
 os.remove(os.path.join(repo, "design/new.txt"))
 exclude = os.path.join(repo, ".git/info/exclude")
 write(exclude, "*.local\n.DS_Store\n")
-write(os.path.join(repo, "design/a.local"), "x")
-strict("ignored file in the design tree", good)
-os.remove(os.path.join(repo, "design/a.local"))
+write(os.path.join(repo, "design/mockups/app/a.local"), "x")
+strict("ignored file among the mockups", good)
+os.remove(os.path.join(repo, "design/mockups/app/a.local"))
+# With the repository as the design root, ordinary ignored files stop nothing.
+flat = make_repo("flat", BLOCK + "  root: .\n", at="")
+write(os.path.join(flat, ".git/info/exclude"), "node_modules/\n*.local\n.DS_Store\n")
+for name in ("node_modules/pkg/index.js", "settings.local", "mockups/.DS_Store"):
+    write(os.path.join(flat, name), "x")
+check("root .: ignored files outside the mockups", prepare(flat, good)[1], 0)
+write(os.path.join(flat, "mockups/app/a.local"), "x")
+strict("root .: ignored file among the mockups", good, root=flat)
+os.remove(os.path.join(flat, "mockups/app/a.local"))
+write(os.path.join(flat, "new.txt"), "x")
+strict("root .: file in no commit", good, root=flat)
 write(os.path.join(repo, "docs/run.smoke-test.md"), "# Changed\n")
 strict("uncommitted runbook", good)
 git(repo, "checkout", "-q", "--", "docs")

@@ -1615,9 +1615,9 @@ bash scripts/development-workflow/mockup-conformance.sh report --out <folder>
   applicable; for `prepare`, the cases are written. Exit `1`: a result is
   Finding, Skipped or Stopped; for `prepare`, the whole run is Stopped. Exit
   `2`: a caller or environment error with stderr only and empty stdout, for
-  example an invalid request, a folder in use, or uncommitted or ignored
-  files in the design tree, the runbook or the configuration. A stage reads exit `2` as a
-  check that could not complete, never as a pass.
+  example an invalid request, a folder in use, uncommitted changes in the
+  design tree, the runbook or the configuration, or an ignored file among the
+  mockups, the tokens and the runbook. A stage reads exit `2` as a check that could not complete, never as a pass.
 - `--out` holds `run.json`, `cases/`, `readings/`, `outcomes/`, `captures/` and
   `results.json`, which keeps every value found. Nothing is written elsewhere.
 - Suites: `tests/test-mockup-conformance.sh` (cases, results and report,

@@ -62,7 +62,8 @@ function pageHelpers() {
   const dom = {
     ...Object.fromEntries(['parentElement', 'getRootNode', 'childNodes'].map((name) => [name, own(Node, name)])),
     ...Object.fromEntries(['assignedSlot', 'getBoundingClientRect', 'checkVisibility', 'getAttribute', 'hasAttribute',
-      'matches', 'querySelector', 'computedStyleMap', 'localName'].map((name) => [name, own(Element, name)])),
+      'matches', 'querySelector', 'computedStyleMap', 'localName',
+      'scrollLeft', 'scrollTop'].map((name) => [name, own(Element, name)])),
     editable: (element) => element instanceof HTMLElement && own(HTMLElement, 'isContentEditable')(element),
   };
 
@@ -101,33 +102,87 @@ function pageHelpers() {
   helpers.parent = (element) => dom.assignedSlot(element) ?? dom.parentElement(element)
     ?? (dom.getRootNode(element) instanceof ShadowRoot ? dom.getRootNode(element).host : null);
 
-  // The part of an element that its ancestors do not cut off.
-  helpers.shownBox = (element) => {
-    const rect = dom.getBoundingClientRect(element);
+  // Which edges a scrolling box starts from: no scrolling reaches past them.
+  const starts = (style) => {
+    const vertical = !style.writingMode.startsWith('horizontal');
+    const rtl = style.direction === 'rtl';
+    const flex = /flex$/.test(style.display) ? style.flexDirection : '';
+    const against = flex.endsWith('-reverse');
+    const inline = against && flex.startsWith('row');
+    const block = against && flex.startsWith('column');
+    const fromRight = vertical ? /-rl$/.test(style.writingMode) !== block : rtl !== inline;
+    const fromBottom = vertical ? rtl !== inline : block;
+    return { fromRight, fromBottom };
+  };
+  // Whether an element holds its positioned descendants, fixed ones included.
+  const holdsFixed = (style) => ['transform', 'translate', 'rotate', 'scale', 'perspective', 'filter', 'backdropFilter']
+    .some((name) => style[name] && style[name] !== 'none') || /paint|layout|strict|content/.test(style.contain);
+
+  // A modal dialog or an open popover is drawn over the page: nothing around it cuts it off.
+  const onTop = (element, style) => /^(fixed|absolute)$/.test(style.position)
+    && dom.matches(element, ':modal, :popover-open, :fullscreen');
+
+  // The part of a box that is shown, or that scrolling can bring into view.
+  // `start` is the element the box belongs to; it cuts off its own text, not itself.
+  helpers.shownPart = (rect, start, isText) => {
     const box = { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
-    const cut = (style, area) => {
-      if (style.overflowX === 'hidden' || style.overflowX === 'clip') {
-        box.left = Math.max(box.left, area.left);
-        box.right = Math.min(box.right, area.right);
-      }
-      if (style.overflowY === 'hidden' || style.overflowY === 'clip') {
-        box.top = Math.max(box.top, area.top);
-        box.bottom = Math.min(box.bottom, area.bottom);
-      }
+    let { width, height } = rect;
+    const page = getComputedStyle(document.documentElement);
+    const body = document.body && getComputedStyle(document.body);
+    // The window takes its scrolling from the root element, or else from body.
+    const own = page.overflowX !== 'visible' || page.overflowY !== 'visible' || !body;
+    const windowStyle = own ? page : body;
+    const clip = (axis, start, end) => {
+      const [low, high] = axis === 'X' ? ['left', 'right'] : ['top', 'bottom'];
+      box[low] = Math.max(box[low], start);
+      box[high] = Math.min(box[high], end);
     };
-    let position = getComputedStyle(element).position;
-    for (let node = helpers.parent(element); node; node = helpers.parent(node)) {
+    const reach = (axis, start, end, scrolled, fromEnd) => {
+      const [low, high] = axis === 'X' ? ['left', 'right'] : ['top', 'bottom'];
+      const reached = fromEnd ? box[low] + scrolled < end : box[high] + scrolled > start;
+      if (axis === 'X') width = Math.min(width, box[high] - box[low]);
+      else height = Math.min(height, box[high] - box[low]);
+      [box[low], box[high]] = reached ? [start, end] : [0, 0];
+    };
+    let position = 'static';
+    for (let node = start; node; node = helpers.parent(node)) {
       const style = getComputedStyle(node);
-      const contains = style.position !== 'static' || style.transform !== 'none';
-      const escapes = (position === 'absolute' && !contains)
-        || (position === 'fixed' && style.transform === 'none');
-      // The root element's overflow belongs to the window, which scrolls.
-      if (!escapes) {
-        if (node !== document.documentElement && node !== document.body) cut(style, dom.getBoundingClientRect(node));
+      if (node === start && !isText) {
         position = style.position;
+        if (onTop(node, style)) break;
+        continue;
       }
+      if (style.display === 'contents') continue;
+      const fixes = holdsFixed(style);
+      if ((position === 'absolute' && style.position === 'static' && !fixes) || (position === 'fixed' && !fixes)) continue;
+      position = style.position;
+      const isWindow = node === document.documentElement || (node === document.body && !own);
+      if (!isWindow && style.display !== 'inline' && (style.overflowX !== 'visible' || style.overflowY !== 'visible')) {
+        const outer = dom.getBoundingClientRect(node);
+        const area = {
+          left: outer.left + parseFloat(style.borderLeftWidth), right: outer.right - parseFloat(style.borderRightWidth),
+          top: outer.top + parseFloat(style.borderTopWidth), bottom: outer.bottom - parseFloat(style.borderBottomWidth),
+        };
+        const { fromRight, fromBottom } = starts(style);
+        if (/^(auto|scroll)$/.test(style.overflowX)) reach('X', area.left, area.right, dom.scrollLeft(node), fromRight);
+        else if (style.overflowX !== 'visible') clip('X', area.left, area.right);
+        if (/^(auto|scroll)$/.test(style.overflowY)) reach('Y', area.top, area.bottom, dom.scrollTop(node), fromBottom);
+        else if (style.overflowY !== 'visible') clip('Y', area.top, area.bottom);
+      }
+      if (onTop(node, style)) break;
     }
-    return { width: box.right - box.left, height: box.bottom - box.top, right: box.right, bottom: box.bottom };
+    if (position === 'fixed') {
+      clip('X', 0, innerWidth);
+      clip('Y', 0, innerHeight);
+    } else {
+      const { fromRight, fromBottom } = starts({
+        writingMode: (body ?? page).writingMode, direction: (body ?? page).direction, display: '', flexDirection: '',
+      });
+      if (/^(hidden|clip)$/.test(windowStyle.overflowX)) clip('X', 0, innerWidth);
+      if (fromRight ? box.left + scrollX >= document.documentElement.clientWidth : box.right + scrollX <= 0) box.right = box.left;
+      if (fromBottom ? box.top + scrollY >= document.documentElement.clientHeight : box.bottom + scrollY <= 0) box.bottom = box.top;
+    }
+    return { width: Math.min(width, box.right - box.left), height: Math.min(height, box.bottom - box.top) };
   };
 
   helpers.clippedAway = (element) => {
@@ -140,21 +195,19 @@ function pageHelpers() {
       }
       const inset = /^inset\(([\d.]+)%\)$/.exec(style.clipPath);
       if (inset && Number(inset[1]) >= 50) return true;
+      if (onTop(node, style)) return false;
     }
     return false;
   };
 
-  // Placed before the page's start, where no scrolling reaches it.
-  helpers.beforeStart = (box) => getComputedStyle(document.documentElement).direction === 'ltr'
-    && (box.right + scrollX <= 0 || box.bottom + scrollY <= 0);
-
+  const rendered = (element) => dom.checkVisibility(element, {
+    checkOpacity: true, checkVisibilityCSS: true, opacityProperty: true, visibilityProperty: true,
+  });
   helpers.visible = (element) => {
-    if (!dom.checkVisibility(element, {
-      checkOpacity: true, checkVisibilityCSS: true, opacityProperty: true, visibilityProperty: true,
-    })) return false;
-    const box = helpers.shownBox(element);
+    if (!rendered(element)) return false;
+    const box = helpers.shownPart(dom.getBoundingClientRect(element), element, false);
     if (!(box.width > 0 && box.height > 0) || (box.width <= 1 && box.height <= 1)) return false;
-    return !helpers.beforeStart(box) && !helpers.clippedAway(element);
+    return !helpers.clippedAway(element);
   };
 
   const roles = {
@@ -174,20 +227,55 @@ function pageHelpers() {
 
   // Text that a person may have typed is never read.
   const typed = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
-  // Whether the text directly inside an element is shown. A box of its own is
-  // not needed: `display: contents` has none.
-  helpers.showsText = (element) => {
-    const style = getComputedStyle(element);
-    if (style.display !== 'contents') return helpers.visible(element);
-    if (style.visibility !== 'visible') return false;
-    let node = helpers.parent(element);
-    while (node && getComputedStyle(node).display === 'contents') node = helpers.parent(node);
-    return !node || helpers.visible(node);
+  // Whether an element hides the text directly inside it and stays visible itself.
+  const hidesContent = (element, style) => {
+    if (dom.localName(element) === 'details') {
+      const shown = getComputedStyle(element, '::details-content').contentVisibility;
+      if (shown === 'hidden' || (!dom.hasAttribute(element, 'open') && shown !== 'visible')) return true;
+    }
+    return style.contentVisibility === 'hidden' && !/^(inline|contents)$/.test(style.display);
   };
-  helpers.painted = (node) => {
-    const range = document.createRange();
-    range.selectNodeContents(node);
-    return [...range.getClientRects()].some((rect) => rect.width > 0 && rect.height > 0 && !helpers.beforeStart(rect));
+  const transparent = (style) => {
+    if (helpers.color(style.webkitTextFillColor)?.[3] !== 0) return false;
+    return style.textShadow === 'none' && !(parseFloat(style.webkitTextStrokeWidth) > 0);
+  };
+  // Whether a person can see a text node: at least about half a line of it, in
+  // an element that shows its content.
+  helpers.textShown = (node, known) => {
+    if (known.has(node)) return known.get(node);
+    const shown = () => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const lines = [...range.getClientRects()].filter(({ width, height }) => width > 0 && height > 0);
+      if (lines.length === 0) return false;
+      const holder = node.assignedSlot ?? node.parentElement ?? node.getRootNode().host;
+      const own = getComputedStyle(holder);
+      if (own.visibility !== 'visible') return false;
+      // `display: contents` has no box of its own, so the next one up decides.
+      let box = holder;
+      let style = own;
+      while (style.display === 'contents' && helpers.parent(box)) {
+        if (hidesContent(box, style)) return false;
+        box = helpers.parent(box);
+        style = getComputedStyle(box);
+      }
+      if (hidesContent(box, style) || !dom.checkVisibility(box, { checkOpacity: true, opacityProperty: true })) return false;
+      if (helpers.clippedAway(box)) return false;
+      if (transparent(own)) {
+        // A background may be drawn through the letters instead.
+        let through = box;
+        while (through && !getComputedStyle(through).backgroundClip.includes('text')) through = helpers.parent(through);
+        if (!through) return false;
+      }
+      return lines.some((line) => {
+        const part = helpers.shownPart(line, box, true);
+        const enough = Math.min(line.width, line.height) / 2;
+        return part.width >= enough && part.height >= enough;
+      });
+    };
+    const answer = shown();
+    known.set(node, answer);
+    return answer;
   };
   // The text a person can see: `innerText` also gives text that is transparent,
   // clipped away or placed off the page. `known` keeps what was already built.
@@ -197,12 +285,11 @@ function pageHelpers() {
     let text = '';
     if (dom.localName(element) === 'br') text = ' ';
     else if (style.display !== 'none') {
-      let shows = null;
       for (const node of dom.childNodes(element)) {
         if (node.nodeType === Node.ELEMENT_NODE) text += helpers.shownText(node, known);
         else if (node.nodeType === Node.TEXT_NODE) {
           if (!node.data.trim()) text += ' ';
-          else if ((shows ??= helpers.showsText(element)) && helpers.painted(node)) text += node.data;
+          else if (helpers.textShown(node, known)) text += node.data;
         }
       }
       if (!/^(inline|contents|ruby)/.test(style.display)) text = ` ${text} `;
@@ -214,12 +301,12 @@ function pageHelpers() {
     if (dom.editable(element) || dom.matches(element, typed) || dom.querySelector(element, typed)) return null;
     return helpers.shownText(element, known).replace(/\s+/g, ' ').trim();
   };
-  helpers.textNodes = (element) => {
+  helpers.textNodes = (element, known) => {
     if (dom.editable(element) || dom.matches(element, typed)
       || ['script', 'style', 'noscript', 'template', 'title'].includes(dom.localName(element))) return [];
     const found = [];
     for (const node of dom.childNodes(element)) {
-      if (node.nodeType === Node.TEXT_NODE && node.data.trim() && helpers.painted(node)) found.push(node.data);
+      if (node.nodeType === Node.TEXT_NODE && node.data.trim() && helpers.textShown(node, known)) found.push(node.data);
     }
     return found;
   };
@@ -288,7 +375,7 @@ function pageHelpers() {
       marked: dom.hasAttribute(element, 'data-mockup-key'),
       control: helpers.control(element),
       text: visible ? helpers.text(element, known) : null,
-      pieces: helpers.showsText(element) ? helpers.textNodes(element) : [],
+      pieces: helpers.textNodes(element, known),
       tag: dom.localName(element),
       id: dom.getAttribute(element, 'id') ?? '',
       first: (dom.getAttribute(element, 'class') ?? '').trim().split(/\s+/)[0],

@@ -310,6 +310,46 @@ try {
   }
   await expectCase('text-indent', swap('<h1>Sign in</h1>', '<h1 style="text-indent: -9999px">Sign in</h1>'), 12, [lost('text', 'Sign in')]);
   await expectCase('text-with-hidden-part', swap('<h1>Sign in</h1>', `<h1>Sign<br><i>in</i><span style="${hides.clipped}"> to the shop</span></h1>`), 13, []);
+  const title = (html, more = {}) => ({ ...swap('<h1>Sign in</h1>', html), ...more });
+  const unseen = {
+    'closed-details': title('<details><summary>More</summary>Sign in</details>'),
+    'closed-details-element': title('<details><summary>More</summary><p>Sign in</p></details>'),
+    'until-found': title('<div hidden="until-found" style="width:90px;height:40px">Sign in</div>'),
+    'content-hidden': title('<div style="content-visibility:hidden;width:90px;height:40px">Sign in</div>'),
+    'content-hidden-contents': title('<div style="content-visibility:hidden;width:90px;height:40px"><span style="display:contents">Sign in</span></div>'),
+    'indented-out': title('<h1 style="text-indent:100%;white-space:nowrap;overflow:hidden">Sign in</h1>'),
+    'pushed-out': title('<div style="height:20px;overflow:hidden"><br>Sign in</div>'),
+    'cut-by-border-box': title('<div style="height:0;border:8px solid;overflow:hidden">Sign in</div>'),
+    'right-to-left': title('<h1 style="position:absolute;right:-9999px">Sign in</h1>', { style: 'html { direction: rtl }' }),
+    'right-to-left-body': title('<h1 style="position:absolute;right:-9999px">Sign in</h1>', { style: 'body { direction: rtl }' }),
+    'closed-drawer': title('<div style="position:fixed;top:0;left:100%;width:200px">Sign in</div>'),
+    'before-scroller': title('<div style="overflow:auto;position:relative;height:60px"><p style="position:absolute;top:-500px">Sign in</p></div>'),
+    'cut-around-scroller': title('<div style="height:0;overflow:hidden"><div style="overflow:auto;height:60px">Sign in</div></div>'),
+    'no-colour': title('<h1 style="color:transparent">Sign in</h1>'),
+  };
+  for (const [name, page] of Object.entries(unseen)) await expectCase(`unseen-${name}`, page, 12, [lost('text', 'Sign in')]);
+  const scrolled = (style, more = '') => title(`<div id="pane" style="height:60px;overflow:auto;${style}"><h1>Sign in</h1><div style="height:900px;flex:none"></div>${more}</div>
+    <script>document.querySelector('#pane').scrollTop = 300;</script>`);
+  const seen = {
+    'open-details': title('<details open><summary>More</summary>Sign in</details>'),
+    'scrolled-up': scrolled(''),
+    'scrolled-app': title('<main id="pane" style="overflow:auto;height:80px"><h1>Sign in</h1><div style="height:3000px"></div></main><script>document.querySelector("#pane").scrollTop = 1500;</script>',
+      { style: 'html, body { height: 100%; overflow: hidden }' }),
+    'scrolled-body': title('<h1>Sign in</h1><div style="height:3000px"></div><script>document.body.scrollTop = 1500;</script>',
+      { style: 'html { height: 100%; overflow: hidden } body { height: 100%; overflow: auto }' }),
+    'below-in-scroller': title('<div style="height:60px;overflow:auto"><div style="height:900px"></div><h1>Sign in</h1></div>'),
+    'newest-first': title('<div style="height:60px;overflow:auto;display:flex;flex-direction:column-reverse"><div style="height:900px;flex:none"></div><h1>Sign in</h1></div>'),
+    'right-to-left': title('<h1 style="position:absolute;left:-300px;width:200px">Sign in</h1>', { style: 'html { direction: rtl }' }),
+    'escapes-cut': title('<div style="height:0;overflow:hidden"><h1 style="position:absolute">Sign in</h1></div>'),
+    'popover': title('<div style="height:0;overflow:hidden;transform:translate(0)"><div popover>Sign in</div></div><script>document.querySelector("[popover]").showPopover();</script>'),
+    'flat-holder': title('<div style="height:0">Sign in</div>'),
+    'shortened': title('<h1 style="width:50px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Sign in</h1>'),
+    'gradient': title('<h1 style="color:transparent;background:linear-gradient(#1b1f24,#1b1f24);background-clip:text">Sign in</h1>'),
+    'slotted': title('<div id="host">Sign in</div><script>document.querySelector("#host").attachShadow({ mode: "open" }).innerHTML = "<p><slot></slot></p>";</script>'),
+  };
+  for (const [name, page] of Object.entries(seen)) await expectCase(`seen-${name}`, page, 13, []);
+  await expectCase('scrolled-button', swap('<button>Continue</button>', `<div id="pane" style="height:60px;overflow:auto"><button>Continue</button><div style="height:900px"></div></div>
+    <script>document.querySelector('#pane').scrollTop = 300;</script>`), 13, []);
   // Fields named like a property of their form do not confuse the reader.
   await expectCase('named-fields', {
     style: '.f { padding-left: 11px }',

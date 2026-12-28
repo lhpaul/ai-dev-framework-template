@@ -1086,7 +1086,9 @@ primary controls of a page:
   observation and not a finding. An image screen can have none.
 - A marked text is present when the whole visible text of one element or one
   text node of the implementation equals it, ignoring letter case and repeated
-  spaces. "Continue now" is not "Continue".
+  spaces. "Continue now" is not "Continue". Text is visible when a person can
+  see it or scroll to it: not in a closed `<details>`, transparent, cut off by
+  its container or placed where no scrolling reaches.
 - A marked control is present when a visible control of the same type has the
   same accessible name, compared the same way. A link does not stand in for a
   button. A marked control with no accessible name, or a marked element that
@@ -1116,7 +1118,7 @@ the actor's answer to "does the declaration say this part changes?".
 
 `--repo-root` is the artifact repository: the mockup, manifest, tokens and
 runbook are read there, at its current commit, and uncommitted changes to them
-are an error. The base addresses are the running applications, which may come
+or ignored files among them are an error. The base addresses are the running applications, which may come
 from another repository. The check never looks for application source.
 
 ### Finding the screen
