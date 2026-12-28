@@ -93,6 +93,7 @@ DESIGN_RULES=(
   'no pixel comparison; the check never decides how the screen looks (#2216)'
   'the runbook and the named previews are inputs (#2216)'
   'the comment names what was compared (#2216)'
+  'a case the check does not cover keeps the earlier rules (#2216)'
 )
 DESIGN_TOKENS=(
   'workflow_design_opt_in'
@@ -116,6 +117,7 @@ DESIGN_TOKENS=(
   'No pixel threshold or image difference is used|never decides how the screen looks'
   '`ITEM_RUNBOOK`|the smoke runbook the plan links|when it names several applications|the preview of each one by name'
   '`Conformance`|`**Conformance**` line'
+  'cannot be brought to the declared state is Differs|in a case the check does not cover a page could not be opened or asks for a login without a session'
 )
 SMOKE_RULES=(
   'opt-in read first (BR1, BR14)'
@@ -135,6 +137,7 @@ SMOKE_RULES=(
   'not compared unless result row 10 (#2216)'
   'Finding is FAIL and Stopped is BLOCKED (#2216)'
   'a missing prerequisite is a dash, never PASSED (#2216)'
+  'a case the check does not cover keeps the earlier rules (#2216)'
 )
 SMOKE_TOKENS=(
   'workflow_design_opt_in'
@@ -154,6 +157,7 @@ SMOKE_TOKENS=(
   '`Not compared: <cause>`|FAIL only under result row 10'
   'A Finding is FAIL|every Stopped result is BLOCKED'
   'result row 8|write a dash|never PASSED'
+  'a state that cannot be reached is FAIL|leave the step to the by-eye result'
 )
 
 # Surface text is wrapped, so compare with runs of whitespace collapsed.
@@ -522,6 +526,8 @@ $SKILL~s/following the runbook step and nothing else/following any path/~the dec
 $SKILL~s/it is Differs only under result/it is Differs under result/~not compared unless result row 10 (#2216) (lacks 'Differs only under result row 10')
 $SKILL~s/any conformance result is Skipped/any page is missing/~Stopped is Blocked, Finding is Needs Revision, Skipped is Skipped (#2216) (lacks 'conformance result is Skipped')
 $SKILL~s/and .ITEM_RUNBOOK. (/and (/~the runbook and the named previews are inputs (#2216) (lacks '\`ITEM_RUNBOOK\`')
+.cursor/commands/smoke-tester.md~s/a state that cannot be reached is FAIL/it is skipped/~a case the check does not cover keeps the earlier rules (#2216) (lacks 'a state that cannot be reached is FAIL')
+$SKILL~s/be opened or asks for a login without a session, or/be opened, or/~a case the check does not cover keeps the earlier rules (#2216) (lacks 'in a case the check does not cover a page could not be opened or asks for a login without a session')
 .cursor/commands/smoke-tester.md~s/write a dash/write PASS/~a missing prerequisite is a dash, never PASSED (#2216) (lacks 'write a dash')
 $P02~s/. .Visible sign. .*//~the declared-state step says how to reach the state (#2216) (lacks 'Visible sign')
 $P04~s/or Skipped under result row 5/or Skipped/~the smoke results of the check (#2216) (lacks 'or Skipped under result row 5')

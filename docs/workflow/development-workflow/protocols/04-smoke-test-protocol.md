@@ -202,7 +202,8 @@ step, or the manifest's when the step gives none
 ([Finding the screen](../mockup-framework.md#finding-the-screen)), and bring it
 to the declared state by following the runbook step and nothing else. The
 Design Mapping's implementation paths say which code builds the screen; they
-are not another way to reach it.
+are not another way to reach it, except in a case the check does not cover,
+where they also help.
 
 **6. Run the conformance check.** Run it with the implementation in the
 declared state and before the by-eye comparison, as

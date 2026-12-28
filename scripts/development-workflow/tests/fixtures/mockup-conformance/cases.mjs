@@ -227,6 +227,11 @@ try {
       <iframe src="${elsewhere}/inner"></iframe>`,
   }, 13, []);
   check('content of another site is listed', excluded.left_out, ['.chat (third party)', `content of another site: ${elsewhere}/inner`]);
+  // The browser forces its own radius on a radio button, not on one the page draws.
+  const radio = (style) => ({ style: `input { border-radius: 4px } ${style}`, body: '<input type="radio" class="r" aria-label="Pick">' });
+  await expectCase('own-radio', radio(''), 13, []);
+  await expectCase('drawn-radio', radio('.r { appearance: none; border-radius: 7px }'), 12,
+    ['top left', 'top right', 'bottom right', 'bottom left'].map((corner) => miss('field "Pick"', `corner radius (${corner}) 7px`)));
   await expectCase('inherited', {
     style: '.box { color: #123456 } .box p { margin: 0 }', body: '<div class="box"><p>One</p><p>Two</p></div>',
   }, 12, [miss('div.box', 'text color #123456')]);

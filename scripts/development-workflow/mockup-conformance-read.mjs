@@ -239,6 +239,8 @@ function pageHelpers() {
       rendered: true,
       visible,
       writing: style.writingMode,
+      // The browser draws its own radio button round whatever radius is set.
+      ownRound: element.localName === 'input' && element.type === 'radio' && style.appearance !== 'none',
       direction: style.direction,
       em: parseFloat(style.fontSize),
       parentEm: holder ? parseFloat(getComputedStyle(holder).fontSize) : 16,
@@ -663,6 +665,7 @@ async function readSetValues(page, elements) {
       const { by, value: declared } = element.set.get(name);
       if (by !== 'product' || declared === 'currentcolor') continue;
       if (!element.visible && !used.has(`${index} ${name}`)) continue;
+      if (element.ownRound && property === 'corner radius') continue;
       const value = element.values[name];
       if (!value) continue;
       list.push({

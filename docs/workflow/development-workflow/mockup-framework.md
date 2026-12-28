@@ -1169,7 +1169,7 @@ for `sign_in_page`, `session`: whether the run had a session for the page.
 | --- | --- |
 | `reached` | The declared state is shown, with its visible sign when the step has one. A sign-in or "not found" page that is itself the declared screen is `reached` |
 | `sign_in_page` | A sign-in page is shown in place of the screen |
-| `missing_prerequisite` | The test data, the user or the simulated answer the step names was not available, also when the page opened; the detail names it |
+| `missing_prerequisite` | The application did not answer at its address, or the test data, the user or the simulated answer the step names was not available, also when the page opened; the detail names it |
 | `route_not_found` | The application answers that the route does not exist |
 | `application_error` | The page opens with any other application error |
 | `sign_not_shown` | The state is not shown although everything the step names was available |
@@ -1229,9 +1229,13 @@ first row that matches decides.
 | Skipped | Row 8: a prerequisite is missing, so the step records neither PASS nor FAIL and the run stops at its prerequisites, unless another step is FAIL or BLOCKED. Row 5: a person who can open both pages decides by eye, and the step says the check was skipped and why | Nothing to add; never read as a pass |
 | Not applicable | Decided by eye | Nothing to add |
 
-When a declared state is not reached in the implementation, the conformance
-result gives the cause and the by-eye result is `Not compared: <cause>`. It is
-Differs only under result row 10.
+In a covered case, when a declared state is not reached in the implementation,
+the conformance result gives the cause and the by-eye result is
+`Not compared: <cause>`. It is Differs only under result row 10. A Not
+applicable result changes nothing: a page that cannot be brought to the
+declared state is still Differs in the design review and FAIL in the smoke
+test, and a page that cannot be opened, or a login without a session, is still
+Skipped in the design review.
 
 ### Values compared
 

@@ -55,7 +55,9 @@ Recommended model tier: `balanced`
    - An unreachable design is Blocked, never Approved, and never compared
      against a substitute. So is every other Stopped conformance result.
    - Open the implementation at the same size and reach the declared state by
-     following the runbook step and nothing else. Run the conformance check of
+     following the runbook step and nothing else; in a case the check does not
+     cover, the Design Mapping's implementation paths also help. Run the
+     conformance check of
      [Implementation conformance](../../../docs/workflow/development-workflow/mockup-framework.md#implementation-conformance)
      (`mockup-conformance.sh`, from the base branch copy) on both open pages,
      then compare by eye against the declaration's "What changes" note. A
@@ -64,7 +66,8 @@ Recommended model tier: `balanced`
      decides how the screen looks.
    - A state not reached in the implementation is `Not compared: <cause>`, with
      the cause its conformance result gives; it is Differs only under result
-     row 10.
+     row 10. In a case the check does not cover (Not applicable), an
+     implementation that cannot be brought to the declared state is Differs.
    - The reader (`readCase`) captures both sides from the pages already opened at that size;
      never re-open one with a one-shot screenshot command, which starts a fresh
      page at the default size.
@@ -73,7 +76,8 @@ Recommended model tier: `balanced`
    - The verdict is Skipped, never Approved, naming every declaration not
      compared, when any conformance result is Skipped (no browser provider, no
      preview confirmed to serve the PR head, or a session or test data the step
-     names is missing) or the console or accessibility check did not run on any one of the opened pages.
+     names is missing), or in a case the check does not cover a page could not
+     be opened or asks for a login without a session, or the console or accessibility check did not run on any one of the opened pages.
      Needs Revision comes first: a conformance result is a Finding, a
      declaration differs, or the PR introduces a blocking finding seen in the browser or proved by the source.
    - The comment keeps `## Design Review Summary` and
