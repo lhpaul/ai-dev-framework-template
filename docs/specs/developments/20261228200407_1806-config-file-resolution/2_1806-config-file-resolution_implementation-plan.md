@@ -25,7 +25,7 @@ The brief asks for an architectural decision. This plan recommends **option (b)*
 | --- | --- | --- |
 | Closes the gaps in the brief | Yes. When `AI_DEV_WORKFLOW_CONFIG_FILE` is set, it still wins over `--repo-root` for the Type field name (probe H3), and for every setting if the two resolvers are folded into one, as the brief suggests | Yes |
 | Size | One function | The functions and scripts listed in Layer-by-Layer Changes |
-| Who changes behavior | Every caller of `workflow_config_file()` that runs in another directory, including review, guardrail and tracker-write paths | Only scripts called with a `--repo-root` that names another repository |
+| Who changes behavior | Every caller of `workflow_config_file()` that runs in another directory, including review, guardrail and tracker-write paths | Only scripts called with a `--repo-root` that names another checkout |
 | Workflow hub | A hub script working inside a product checkout reads the product's config instead of the hub's (probe H1) | Unchanged |
 | Private local overrides | The functions that decide whether they apply compare a path with `workflow_config_file()`; the answer changes with the directory (probe H2) | Unchanged |
 | Risk for consumers | A silent change for repositories that sync these scripts | None for calls without the new argument |
@@ -132,7 +132,7 @@ This section is the only definition of the new argument, `[config_file]`, always
 | A path to a missing file | Nothing: the read behaves as when no tracker is configured, and never falls back to the script checkout's config |
 
 - `GITHUB_PROJECT_NUMBER` keeps winning over the project number of any file.
-- The call sites get the argument from one new function, `workflow_target_config_file <repo_root>`. It prints `<repo_root>/.ai-dev-workflow.yaml` when that root is not the checkout holding the script, and nothing when it is. It compares physical paths, so a symlink to the same checkout counts as the same one.
+- The call sites get the argument from one new function, `workflow_target_config_file <repo_root>`. It prints `<repo_root>/.ai-dev-workflow.yaml` when that root is not the checkout holding the script, and nothing when it is. It returns 0 in both cases, because the callers run under `set -e`. It compares physical paths, so a symlink to the same checkout counts as the same one.
 - That file is the versioned shared one. No private local file of another checkout is read or copied.
 - The repository name and owner still come from `gh` and git in the working directory. The changed scripts already change to the target root before they read.
 
@@ -150,7 +150,7 @@ Update the header comment of each changed function. `workflow_config_file()` and
 
 ### Call sites
 
-Each script passes the output of `workflow_target_config_file` for its target root to the reads below.
+Each script passes the output of `workflow_target_config_file` for its target root to the reads below. The root is `$PWD` in `list_open_framework_items.sh` and `framework-mode-backlog-type-gate.sh`, which have already changed to it, and `$repo_root` in the others.
 
 | Script | Change |
 | --- | --- |
