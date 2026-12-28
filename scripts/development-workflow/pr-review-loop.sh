@@ -6013,7 +6013,7 @@ run_pr_agent_review() {
   # formal GitHub PR reviews (APPROVED/CHANGES_REQUESTED/COMMENTED). The summary
   # comment always contains "PR Reviewer Guide" in its body. Legacy body markers
   # and current ticket-compliance analysis distinguish clean from has-issues:
-  #   "No major issues detected"                                → clean
+  #   "No major issues detected" as a heading or <strong>       → clean
   #   "Recommended focus areas for review" → may or may not be blocking (see below)
   #
   # PR-Agent always emits "Recommended focus areas for review" when it finds any

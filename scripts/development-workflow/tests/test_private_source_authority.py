@@ -608,7 +608,7 @@ raise SystemExit(result.returncode)
         for flag in ('--classify-pr-agent', '--pr-agent-focus-labels'):
             self.reads.unlink(missing_ok=True)
             result = subprocess.run(['/bin/bash', str(self.f.runtime / 'apply-readiness-labels.sh'), flag],
-                                    env=self.f.env, cwd=self.f.runtime, input='No major issues detected\n',
+                                    env=self.f.env, cwd=self.f.runtime, input='### No major issues detected\n',
                                     text=True, capture_output=True, timeout=30)
             self.assertEqual(result.returncode, 0)
             self.assertFalse(self.reads.exists(), 'stdin-only classifier must not read configuration')
