@@ -25,7 +25,6 @@ The issue checked only the Claude Code files. This table adds the other tools.
 | P1. Authoring roles told to run a reviewer gate | `product-manager` and `tech-lead` agents | The same two agents, the `generate-new-feature` and `generate-implementation-plan` commands, and the `workflow` rule | `workflow-spec-writer` and `workflow-plan-writer` skills |
 | P2a. `/run-epic` offers `--items` | `run-epic` command: its description and two responsibilities | Not present, already corrected | `run-epic` skill metadata (`agents/openai.yaml`) offers an "explicit item list"; the skill text is already correct |
 | P2b. `/run-work` "will route to this protocol automatically" | `run-epic` command | `run-epic` command | `run-epic` skill |
-| P2c. A notice calls `/run-epic --items` "deprecated", as if it were still accepted | `run-items` command | `run-items` command | `run-items` skill |
 | P3. Framework-only sentence with no condition | `orchestrator` agent | `orchestrator` agent | Not present |
 | P4. Code review ignores `REVIEW.md` | `code-review` command | Not present: `review-code` uses `REVIEW.md` | Not present: the `code-review` skill leads to `REVIEW.md` |
 | P5. Copied "Merge-session admission" section | 8 files | 7 files | 8 files |
@@ -49,8 +48,9 @@ include instructions that belong to each file and stay.
 ## Decisions to Confirm at Spec Review
 
 The issue leaves two choices open (C1 and C2), and checking the files raised a
-third (C3). This spec recommends one option for each. None is approved until Luis confirms it by approving this spec; choosing the
-alternative changes only the rules and criteria of that point.
+third (C3). This spec recommends one option for each. None is approved until
+Luis confirms it by approving this spec; choosing the alternative changes only
+the rules and criteria of that point.
 
 ### C1: who runs the reviewer gate (P1)
 
@@ -201,9 +201,10 @@ read from one place.
   the branch and the pull request, says that the reviewer gate has not run, and
   gives Protocol 91 from the draft pull request as the next step.
 - **BR5**: The two Cursor commands, the Cursor `workflow` rule and the two
-  Codex writer skills keep both cases apart for specs and plans: when dispatched, the same as BR4; when run directly in a
-  session, that session continues with Protocol 91 from the draft pull request.
-  What the Cursor rule says about implementation work does not change.
+  Codex writer skills keep both cases apart for specs and plans: when
+  dispatched, the same as BR4; when run directly in a session, that session
+  continues with Protocol 91 from the draft pull request. What the Cursor rule
+  says about implementation work does not change.
 - **BR6**: Who reviews is still decided by Protocol 91. This item does not
   change the reviewers, their order or their limits.
 
@@ -211,8 +212,7 @@ read from one place.
 
 - **BR7**: Every `/run-epic` surface requires `--epic` and sends explicit item
   lists to `/run-items`. None offers `--items` or an explicit item list as
-  input to `/run-epic`. The notices in the `/run-items` surfaces say that
-  `/run-epic` does not take `--items`, not that the option is deprecated.
+  input to `/run-epic`.
 - **BR8**: Every `/run-epic` surface that mentions `/run-work <epic-number>`
   says that it prints the `/run-epic` command to run and changes nothing.
 - **BR9**: The internal use of an item list by the scripts, which Protocol 95
@@ -238,13 +238,13 @@ read from one place.
   Unconfirmed findings, problems that were there before the change, and
   nitpicks are not reported.
 - **BR14**: The command fixes no number of helper agents and names no model.
-- **BR15**: Except for C2 and C3, what the command does stays the same: it checks eligibility before
-  reviewing and again before posting, names the repository that owns the
-  change, links each finding to the exact lines, posts a comment, and neither
-  edits code nor pushes.
+- **BR15**: Except for C2 and C3, what the command does stays the same: it
+  checks eligibility before reviewing and again before posting, names the
+  repository that owns the change, links each finding to the exact lines, posts
+  a comment, and neither edits code nor pushes.
 - **BR16**: The command does not contradict itself about emojis (C2) or about
   what happens when no finding is confirmed (C3). In the second case it posts
-  the "No issues found" comment.
+  the "No issues found" comment, unless Luis chooses the alternative in C3.
 
 ### P5: merge-session admission
 
@@ -272,8 +272,10 @@ These files are synced to consumer repositories, so the change was checked from
 their side:
 
 - **No action is needed after a sync.** No option, permission, tool or output
-  that a consumer's automation reads is removed. `--items` was never accepted
-  by Protocol 95 as a `/run-epic` option.
+  that a consumer's automation reads is removed. Protocol 95 stopped offering
+  `--items` for `/run-epic` in v0.34.0. The script behind the command still
+  accepts it with a deprecation warning, and this item does not change that;
+  whoever still uses it is directed to `/run-items`.
 - **P3 corrects consumers directly**: they are the ones who read the
   conflicting sentence.
 - **P5 relies on Protocol 94 being present.** The workflow documentation and
@@ -304,8 +306,7 @@ their side:
 
 - [ ] AC4: No `/run-epic` surface, including its description and metadata,
   offers `--items` or an explicit item list as its input. Each one names
-  `/run-items` for that case. The three `/run-items` notices no longer call the
-  option deprecated.
+  `/run-items` for that case.
 - [ ] AC5: No surface says that `/run-work` routes to the epic protocol
   automatically. The three that said so now say that it prints the `/run-epic`
   command and changes nothing.
@@ -381,7 +382,7 @@ their side:
 | O2 | AC4 |
 | O3 | AC5 |
 | O4 | AC6 |
-| O5 | AC7, AC10 |
+| O5 | AC7, AC10, C3 |
 | O6 | AC8, BR13 |
 | O7 | AC9, C2 |
 | O8 | AC11, AC12, AC13, AC14 |
@@ -406,6 +407,9 @@ at spec review.
   Proposed follow-up, once the pointer has been used in the agent files.
 - An automated check that stops the copies from coming back. It would be a
   script change.
+- The notice in the `/run-items` files that calls `/run-epic --items`
+  deprecated. It matches what the script does and already points to
+  `/run-items`.
 - Changing Protocols 01, 02, 91, 95 or 96, or `REVIEW.md`.
 - Changing how the reviewer gate, the merge session or the epic run works.
 - The hosted Claude review workflow, which runs a published plugin and not this
