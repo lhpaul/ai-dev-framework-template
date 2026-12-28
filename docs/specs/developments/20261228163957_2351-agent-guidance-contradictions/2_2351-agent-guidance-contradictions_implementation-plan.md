@@ -44,12 +44,51 @@ Every search ran at `957bdb89` (`origin/develop`), from the repository root.
 | V3 | P3 files | `grep -rn "Classify this repository's own" .claude .cursor .agents .codex` | Both `orchestrator` agents |
 | V4 | P5 files | `grep -rl 'Freeze the entire selected ordered set' .claude .cursor .agents .codex` | The files listed under P5 below: 23, the spec's figure. `grep -r` does not follow the links in `.agents/skills`, so each Codex skill appears once |
 | V5 | P5 copies are the same | Compared both paragraphs in the V4 files with the link target blanked | All identical. The heading is the same too, and the link depth is `../../` in `.claude` and `.cursor`, `../../../` in `.agents` and `.codex` |
-| V6 | Text that tests require | Took every quoted literal of 12 characters or more in the `.sh` and `.py` files of `scripts/**/tests/`, looked for it in the lines this plan changes (all of `code-review.md` included), and kept the matches where the same test names that file | Two files. `code-review.md`: "Resolve and report the implementation artifact owner" and "product implementation PRs are reviewed in the selected product" (`test-workflow-agent-product-repo-guidance.sh`). `.agents/skills/run-epic/agents/openai.yaml`, `default_prompt`: `merge_granted`, `merge_denied`, `ready_human_merge`, `policy_inconsistent` and `out_of_scope` (`test-may-merge-terminal-contract.sh`). P2 and P4 keep all of them |
+| V6 | Text that tests require in the lines this plan changes | The script under "V6 command" below | See "V6 result" below. P2 and P4 keep all the required text |
 | V7 | Readers of the comment emojis | `grep -rn '👍' scripts .github` | Only text about the Codex GitHub App. Nothing reads the `/code-review` comment |
 | V8 | Open pull requests on the same files | `gh pr list --state open --json number,files` | None changes a file of this plan |
 | V9 | How consumers receive the files | Read `sync-manifest.yaml` | `docs/workflow/`, `.claude/agents/`, `.claude/commands/`, `.claude/skills/`, `.codex/skills/`, `.agents/skills/`, `.cursor/commands/`, `.cursor/agents/` and `.cursor/rules/` are all synced, so the pointer and its target travel together |
 | V10 | What the author hands off | Read Protocols 01 and 02, Step 6 | The Work Item Runner runs the review gate, the loops and readiness; standalone use continues with Protocol 91 from the draft pull request |
 | V11 | What `/run-work` does with an epic | Read Protocol 95 ("`redirect_epic` with `REDIRECT_COMMAND`") and the Protocol 96 routing table | It prints the `/run-epic` command and performs no mutation |
+
+**V6 command.** Run it from the repository root at the revision above. It takes
+every quoted literal of 12 characters or more in the shell and Python tests,
+and prints those found in a changed line of a file that the same test names.
+The changed lines are the ones that contain the old wording of P1, P2, P3 or
+P5, plus all of `code-review.md`. It only gathers evidence for this plan and is
+not part of the implementation.
+
+```python
+import glob, re, subprocess
+OLD = ["runs its reviewer gate", "through reviewer gate", "through the review gate",
+       "will route to this protocol", "explicit item list", "`--items`",
+       "Classify this repository's own", "Freeze the entire selected ordered set",
+       "Deferred reports quota/reset"]
+FILES = subprocess.check_output(["git", "ls-files", ".claude", ".cursor", ".agents", ".codex"], text=True).split()
+FILES = [f for f in FILES if f.endswith((".md", ".mdc", ".yaml"))]
+for test in sorted(glob.glob("scripts/**/tests/*.sh", recursive=True) + glob.glob("scripts/**/tests/*.py", recursive=True)):
+    text = open(test, errors="ignore").read()
+    quoted = {a or b for a, b in re.findall(r'"([^"\n]{12,})"|\'([^\'\n]{12,})\'', text)}
+    for f in FILES:
+        if f.split("/", 1)[1] not in text:
+            continue
+        lines = open(f).read().split("\n")
+        changed = lines if f.endswith("commands/code-review.md") else [l for l in lines if any(o in l for o in OLD)]
+        hits = sorted(q for q in quoted if any(q in l for l in changed))
+        if hits:
+            print(test.split("/")[-1], f, hits)
+```
+
+**V6 result.** Two files have required text:
+
+- `.claude/commands/code-review.md`: "Resolve and report the implementation
+  artifact owner" and "product implementation PRs are reviewed in the selected
+  product", from `test-workflow-agent-product-repo-guidance.sh`.
+- `.agents/skills/run-epic/agents/openai.yaml`, `default_prompt`:
+  `merge_granted`, `merge_denied`, `ready_human_merge`, `policy_inconsistent`
+  and `out_of_scope`, from `test-may-merge-terminal-contract.sh`. The search
+  also prints the path of `guardrails-enforcement.md` for this file; that test
+  uses it to open the document and does not look for it in the YAML.
 
 ---
 
@@ -316,8 +355,9 @@ of scope in the spec.
 
 **Residual check**: the searches V1 to V4, run again at the implementation
 head, plus the same search as V4 for "Deferred reports quota/reset", which
-finds the second copied paragraph. The old wording must be gone, and any remaining match must be one the
-"Result" column explains. The implementation pull request records the output.
+finds the second copied paragraph. The old wording must be gone, and any
+remaining match must be one the "Result" column explains. The implementation
+pull request records the output.
 
 ---
 
@@ -347,6 +387,21 @@ follow-ups.
 | A draft pull request is left waiting because the author stopped | Medium | Low | The author's answer says that the gate has not run and gives the next step |
 | `/code-review` loses a behavior in the rewrite | Low | Medium | Runbook step 4 checks each behavior of BR15 |
 | A consumer edited one of these files | Medium | Low | It sees a normal difference in its next sync; no option, tool or permission is removed |
+
+---
+
+## Reversal
+
+Every change is text in versioned files; there is no stored data to restore.
+
+- **Before the merge**: drop the commit of the point.
+- **After the merge or a release**: open a pull request to `develop` that
+  reverts the merged change, or only the edits of one point. Consumers receive the earlier text in their next
+  sync after the release that carries it. A run already in progress keeps the
+  text it loaded.
+- **If P5 is reverted**: restore the copies. The paragraph added to section 3.6
+  can stay, because it repeats what the copies say. Never remove that paragraph
+  while the pointers are in place.
 
 ---
 
