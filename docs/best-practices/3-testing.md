@@ -94,7 +94,7 @@ Reviewers recognise the case from the diff: for the check concerned it touches o
 
 See `REVIEW.md` → Code Review Checklist → Pass 2 → "PRs that add or modify an automated check, guard, lint rule, or CI job" for the reviewer-facing enforcement of this rule.
 
-For a worked instance of this rule — a regex-based key-extraction scanner, its full edge-case table, and a named dynamic-key concatenation gap (`t('x.' + k)`) that a naive first version missed and a fix closed with documented regression cases — see [`docs/best-practices/stack/i18n.md` § Key-extraction scanner and the dynamic-key pitfall](stack/i18n.md#key-extraction-scanner-and-the-dynamic-key-pitfall).
+For a worked instance of this rule — a regex-based key-extraction scanner, its full edge-case table, and a named dynamic-key concatenation gap (`t('x.' + k)`) that a naive first version missed and a fix closed with documented regression cases — see [Key-extraction scanner and the dynamic-key pitfall](https://github.com/lhpaul/ai-dev-framework-template/blob/main/docs/best-practices/stack/i18n.md#key-extraction-scanner-and-the-dynamic-key-pitfall) in the template's i18n guide. The link points to the template because `docs/best-practices/stack/` is project-specific and is not synced to other repositories.
 
 ## Live-Validate New or Changed GraphQL Queries
 
