@@ -23,7 +23,7 @@ The brief asks for an architectural decision. This plan recommends **option (b)*
 
 | | (a) Make `workflow_config_file()` follow the working directory | (b) Pass the config file explicitly — recommended |
 | --- | --- | --- |
-| Closes the gaps in the brief | Yes, except when `AI_DEV_WORKFLOW_CONFIG_FILE` is set: it wins over `--repo-root` (probe H3) | Yes |
+| Closes the gaps in the brief | Yes. When `AI_DEV_WORKFLOW_CONFIG_FILE` is set, it still wins over `--repo-root` for the Type field name (probe H3), and for every setting if the two resolvers are folded into one, as the brief suggests | Yes |
 | Size | One function | The functions and scripts listed in Layer-by-Layer Changes |
 | Who changes behavior | Every caller of `workflow_config_file()` that runs in another directory, including review, guardrail and tracker-write paths | Only scripts called with a `--repo-root` that names another repository |
 | Workflow hub | A hub script working inside a product checkout reads the product's config instead of the hub's (probe H1) | Unchanged |
@@ -148,7 +148,7 @@ Update each function's header comment. `workflow_config_file()` and `workflow_ef
 
 | Script | Change |
 | --- | --- |
-| `list_open_framework_items.sh` | Consumer branch passes `fm_config_file`. Its header calls the function "unchanged"; correct it |
+| `list_open_framework_items.sh` | Consumer branch passes `fm_config_file`. Its header and usage text call the function "unchanged"; say instead that its Workflow-only filtering is unchanged |
 | `framework-mode-backlog-type-gate.sh` | Type read passes the target config it already uses for framework mode |
 | `workflow-batch-plan.sh` | Project-number read and status read pass `$repo_root/.ai-dev-workflow.yaml` |
 | `workflow-next-action.sh` | Type read in `implementation_item_is_hub_only` passes the file its provider check already reads |
@@ -214,6 +214,7 @@ None. Fixtures are created by the suite.
 
 - [ ] `docs/workflow/development-workflow/integrations/github-projects.md` — in "One-shot Type update and discovery", document the optional argument and drop the statement that `list_open_workflow_type_issues` is unchanged; update the `workflow_github_project_item_for_issue` signature in the manual-debugging note.
 - [ ] `scripts/development-workflow/README.md` — in the `discover-workflow-state.sh`, `workflow-next-action.sh` and `workflow-batch-plan.sh` sections, say that `--repo-root` also selects the tracker config.
+- [ ] `docs/workflow/development-workflow/protocols/05-prepare-release-protocol.md` and `06-retrospective-protocol.md` — where they call `list_open_workflow_type_issues` unchanged, say that its filtering is unchanged.
 - [ ] `tests/test-framework-mode-type-routing.sh` — correct the comments that say `--repo-root` does not select the config.
 
 No `docs/project/`, `docs/best-practices/` or `AGENTS.md` change.
