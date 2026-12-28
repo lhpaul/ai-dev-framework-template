@@ -72,11 +72,11 @@ Each was observed in the S4 run, and each shapes the restore steps:
 
 - **Producer**: git, in `do_drop_stash` of `builtin/stash.c`. The text is translated, so it varies with the user's language.
 - **Population and window**: the message as printed by git 2.56.0 in 20 languages, captured on 2026-12-28.
-- **Occurrences and variants**: 20 real outputs, one per language, in 20 languages; `es` and `pt_BR` share one wording, so there are 19 variants.
+- **Occurrences and variants**: 20 real outputs, one per language, in 20 languages; `es` and `pt_BR` share one wording, so there are 19 variants. New wordings were still appearing at the end of the sample.
 - **Locators**: the outputs are embedded below. To capture one again, run `LC_ALL=en_US.UTF-8 LANGUAGE=<language> git stash drop 'stash@{0}'` in a disposable repository. The source strings are found with `git grep -A1 'msgid "Dropped %s (%s)"' v2.56.0 -- po` in a clone of the git repository.
 - **Part relied on**: exactly one full commit id appears in the text. The words, their order and the punctuation are not relied on.
 - **Other outputs**: git publishes no contract for this text. If no single commit id can be read, the run goes to row 10 and the report quotes the output as printed.
-- **Adequacy**: the language is the known source of variation, and the sample shows the same single commit id across wordings that differ in word order, script and punctuation. The design does not need the sample to be a complete list of languages: it relies only on a single commit id being present, and any other output goes to row 10. The text is read only when the run's own entry is still listed after a drop, so an unexpected format cannot turn a normal restore into a failure.
+- **Adequacy**: the language is the known source of variation, and the sample shows the same single commit id across wordings that differ in word order, script and punctuation. The design does not need the sample to be a complete list of languages: it relies only on a single commit id being present, and any other output goes to row 10. The text is read after every drop. An unexpected format therefore stops the run even after a normal restore, which is the safe side: the files are already restored, and a person checks which entry was removed.
 
 ```text
 en: Dropped stash@{0} (a0181d0e47a139f1bda141176330c55e1a1a5251)
@@ -141,7 +141,7 @@ Rows are read top to bottom; the first match applies.
 | 7 | Start | Some changes are not own, and no worktree can be used | Stash as described below, then switch. If the stash fails or does not produce exactly one entry, go to row 10. If the checkout is still not clean after the stash (git skips nested repositories, for example), or the switch fails, restore at once and go to row 10 | Continue, with a restore owed |
 | 8 | Return, or from row 4 | Uncommitted changes remain that are not own or cannot be committed | On the item's branch, commit any own changes by explicit path. Leave the rest as it is: do not switch, stash or discard | Stop and ask |
 | 9 | Return | No uncommitted changes, and a stash of this run is outstanding | Restore as described below, and end on the original branch instead of the integration branch. If any step fails, go to row 10 | Continue |
-| 10 | Only from rows 7 and 9 | The stash, the switch, the restore or the recovery of another session's entry did not complete | Keep any entry that exists; do not retry, clean up or drop | Stop and ask |
+| 10 | Only from rows 7 and 9 | The stash, the switch, the restore or the recovery of another session's entry did not complete, or the removed entry could not be identified | Keep any entry that exists; do not retry, clean up or drop | Stop and ask |
 
 **Stop and ask** uses the existing `unclear_requirements` stop condition, because the run needs a human decision about work it does not own. The final state is "waiting on human decision", never "ready for human review", even when the pull request itself is ready. The report names the item, the original branch and the affected paths. If the run ever created an entry, the report also gives its commit id and tag, and the recovery command: `git stash apply --index <commit>` while the entry exists, or `git stash store -m "On <branch>: <tag>" <commit>` when the entry is gone but the commit is not. When row 7 already restored the work, the report says so and gives no recovery command. When a restore failed partway, it says that the checkout may hold part of the restored files.
 
@@ -178,15 +178,18 @@ untracked_ok() {
   rm -f "${tmp_index:?}"
   return "$same"
 }
-# Drop. If the list shifted, another session's entry went instead: put it back
+# Drop, then compare the removed commit with ours. If they differ, put it back
 drop_own() {
   OUT=$(git stash drop "$1") || return 1
   printf '%s\n' "$OUT"
-  grep -qx "$SHA" <<<"$(git stash list --format='%H')" || return 0 # ours is gone
   GONE=$(grep -oE '[0-9a-f]{40,64}' <<<"$OUT") || return 1
+  case "$GONE" in
+    "$SHA") return 0 ;;          # ours was removed
+    *[!0-9a-f]*) return 1 ;;     # more than one id: cannot tell which
+  esac
   git stash store -m "$(git log -1 --format=%s "$GONE")" "$GONE" &&
     grep -qx "$GONE" <<<"$(git stash list --format='%H')" &&
-    echo "PUT BACK $GONE; own entry $SHA is restored and still listed"
+    echo "PUT BACK $GONE, which is not this run's entry $SHA"
 }
 [ "$(git rev-parse HEAD)" = "$(git rev-parse "$SHA^1")" ] &&
   git stash apply --index "$SHA" &&
@@ -197,10 +200,12 @@ drop_own() {
 
 The last command of block 3 is one chain, so the drop is reached only after the tracked files, the index and the untracked files all match the entry by path, content and mode. A non-zero exit leads to row 10 with the entry kept, including when the branch gained commits since the stash. If the checkout was on a detached commit, "original branch" means that commit.
 
-Another session can add an entry between the lookup and the drop, so the run checks that its own entry is no longer listed. If it still is, another entry was removed. The run reads that commit from the output of `git stash drop`, puts the entry back under its original message, so its owner can still find it by tag, and checks that the entry is listed again.
+Another session can add or remove entries between the lookup and the drop, so the selector may name someone else's entry by then. The run always reads the removed commit from the output of `git stash drop` and compares it with its own. That its own entry is no longer listed proves nothing, because another session may have removed it. If the commits differ, the run puts the other entry back under its original message, so its owner can still find it by tag, and checks that the entry is listed again.
 
-- **Put back and listed**: the run leaves its own entry in place and continues, because its files are already restored. The report names both commits, says that this run's entry is a leftover whose work is already restored, and gives the commands to find and drop it.
+- **Put back and listed**: the run does not try to drop again and continues, because its files are already restored. The report names both commits. If this run's entry is still listed, the report says that it is a leftover whose work is already restored, and gives the commands to find and drop it. If it is no longer listed, the report says that another session removed it.
 - **Not put back**: row 10 applies. The stop report names the other entry's commit, its message and the `git stash store` command that recovers it, and says that this run's own files are restored.
+- **Removed commit not readable**: row 10 applies. The stop report quotes the output of `git stash drop` as printed, says that the removed entry could not be identified and may belong to another session, and says that this run's own files are restored.
+- **Nothing dropped**: when the drop itself fails, for example because this run's entry is already gone, row 10 applies. The stop report says that this run's own files are restored.
 
 Known limit: a file that was staged as new and then deleted from the checkout comes back as present, because git does not record that deletion in the entry.
 
@@ -268,7 +273,9 @@ S2 is the consumer search. The rule is read in order: isolation context first, t
    - a restore blocked by an untracked file, or by a branch that moved, exits non-zero and keeps the entry;
    - a changed or missing untracked file is detected before the drop;
    - a drop that removed another entry puts it back with its message, and exits non-zero when that fails;
-   - a normal restore and the race both work when git prints another language;
+   - the same holds when another session removes this run's entry between the lookup and the drop, so that the selector names someone else's entry and this run's entry is no longer listed: the other entry must be back in the list;
+   - a drop whose output holds no commit id, or more than one, exits non-zero;
+   - a normal restore and both races work when git prints another language;
    - a branch already checked out in a worktree makes `git worktree add` fail, which is row 2 and not a reason to stash.
 3. **CI selects the suite**: a `# covers:` line for each of the eight guidance files.
 
