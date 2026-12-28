@@ -291,7 +291,8 @@ jobs:
           # that pr-review-loop.sh triggers after posting its summary then
           # flips the same status context to success or failure. A dispatch
           # run, a non-clean latest summary, a skipped hotfix summary, a clean
-          # summary with no head history, and any fetch failure still fail.
+          # summary with no head history, and any fetch failure still set the
+          # status to failure; the exit block below decides the job result.
           reviewer_loop_guard_verdict() {
             if [ "${FOUND:-0}" -le 0 ]; then
               if [ "${EVENT_NAME:-}" = "pull_request_target" ]; then
