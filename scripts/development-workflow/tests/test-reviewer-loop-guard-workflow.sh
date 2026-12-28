@@ -82,12 +82,14 @@ run_test "dispatch_concurrency_uses_pr_number_input" "yes" "$(contains "github.e
 run_test "synchronize_events_get_separate_concurrency" "yes" "$(contains "'pr-synchronize' ||")"
 run_test "pr_lifecycle_events_get_separate_concurrency" "yes" "$(contains "'pr-label-and-guard' ||")"
 run_test "pr_events_get_separate_concurrency" "yes" "$(contains "'pr-event'")"
-run_test "guard_path_cancels_stale_runs" "yes" "$(contains "cancel-in-progress: true")"
+# PR events cancel their stale runs; summary dispatches queue (#2237).
+run_test "guard_path_cancels_stale_runs" "yes" \
+  "$(contains "cancel-in-progress: \${{ github.event_name != 'workflow_dispatch' }}")"
 
 run_test "no_default_max_wait" "yes" "$(not_contains "GUARD_MAX_WAIT")"
 run_test "no_poll_interval" "yes" "$(not_contains "GUARD_POLL_INTERVAL")"
-# The guard never waits for a summary. The one allowed wait is between two
-# re-runs of red policy checks (#2237).
+# The guard never waits for a summary. The one allowed wait is for a policy
+# run to finish (#2237).
 run_test "no_sleep_polling" "1" "$(grep -c "sleep " "$WORKFLOW" || true)"
 # PR #1818 codex-github round 13: the privileged job loads the readiness
 # helper from the repository's TRUSTED default branch, never from the PR head
@@ -358,11 +360,11 @@ echo "=== Re-run of red policy checks after a clean summary (#2237) ==="
 RERUN_FUNCTIONS="$(
   extract_workflow_function refresh_pr_metadata
   extract_workflow_function refreshed_metadata_matches_current_head
-  extract_workflow_function wait_for_policy_rerun
+  extract_workflow_function wait_for_policy_run
   extract_workflow_function rerun_failed_policy_checks
 )"
 run_test "only_sleep_is_in_rerun_wait" "1" \
-  "$(extract_workflow_function wait_for_policy_rerun | grep -c "sleep " || true)"
+  "$(extract_workflow_function wait_for_policy_run | grep -c "sleep " || true)"
 RERUN_CALL_SITE="$(
   awk '
     /^          if \[ "\$EVENT_NAME" = "workflow_dispatch" \] && \[ "\$STATE" = "success" \]; then$/ { found=1 }
@@ -375,10 +377,12 @@ run_test "rerun_call_site_extractable" "yes" \
   "$(grep -Fq 'rerun_failed_policy_checks' <<<"$RERUN_CALL_SITE" && echo yes || echo no)"
 
 policy_run() {
-  # id conclusion [head] [event] [PR numbers as a JSON array]
+  # id conclusion|unfinished [head] [event] [PR numbers as a JSON array]
   jq -cn --argjson id "$1" --arg conclusion "$2" --arg head "${3:-$LIVE_HEAD}" \
     --arg event "${4:-$PRT}" --argjson prs "${5:-[2237]}" \
-    '{id: $id, run_attempt: 1, conclusion: $conclusion, head_sha: $head, event: $event,
+    '{id: $id, run_attempt: 1, head_sha: $head, event: $event,
+      status: (if $conclusion == "unfinished" then "in_progress" else "completed" end),
+      conclusion: (if $conclusion == "unfinished" then null else $conclusion end),
       pull_requests: ($prs | map({number: .}))}'
 }
 
@@ -400,8 +404,10 @@ rerun_trace() {
     HEAD_REPO=example/repo
     LABEL_NAME="ready-for-regression"
     # The first read after a re-run still shows the earlier attempt as
-    # completed; the new attempt appears after one sleep.
+    # completed; the new attempt appears after one sleep. Run 31 starts
+    # unfinished on its first attempt.
     slept=0
+    reran=""
     sleep() { slept=1; }
     gh() {
       local run_id
@@ -419,9 +425,18 @@ rerun_trace() {
           run_id="${run_id%/rerun}"
           [ "$failing" != "rerun-$run_id" ] || return 1
           printf 'rerun:%s ' "$run_id" >&3
+          slept=0
+          reran="$run_id"
           ;;
         "api repos/example/repo/actions/runs/"*)
-          if [ "$slept" = 1 ] && [ "$failing" != wait ]; then
+          if [ "${2##*/}" = 31 ] && [ "$reran" != 31 ]; then
+            if [ "$slept" = 1 ] && [ "$failing" != wait ]; then
+              printf 'settled:31 ' >&3
+              printf '{"run_attempt": 1, "status": "completed"}'
+            else
+              printf '{"run_attempt": 1, "status": "in_progress"}'
+            fi
+          elif [ "$slept" = 1 ] && [ "$failing" != wait ]; then
             printf 'finished:%s ' "${2##*/}" >&3
             printf '{"run_attempt": 2, "status": "completed"}'
           else
@@ -440,21 +455,30 @@ rerun_trace() {
 
 ONE_RED="$(policy_run 11 failure)"
 TWO_RED="$(policy_run 11 failure; policy_run 12 failure)"
-run_test "rerun_one_red_run" "rerun:11 exit:0" \
+run_test "rerun_one_red_run" "rerun:11 finished:11 exit:0" \
   "$(rerun_trace workflow_dispatch success "$ONE_RED")"
-run_test "rerun_waits_between_red_runs" "rerun:11 finished:11 rerun:12 exit:0" \
+run_test "rerun_waits_between_red_runs" "rerun:11 finished:11 rerun:12 finished:12 exit:0" \
   "$(rerun_trace workflow_dispatch success "$TWO_RED")"
-run_test "rerun_accepts_omitted_pr_list" "rerun:11 exit:0" \
+run_test "rerun_accepts_omitted_pr_list" "rerun:11 finished:11 exit:0" \
   "$(rerun_trace workflow_dispatch success "$(policy_run 11 failure "$LIVE_HEAD" "$PRT" '[]')")"
-run_test "rerun_ignores_other_runs" "rerun:11 exit:0" \
+run_test "rerun_ignores_other_runs" "rerun:11 finished:11 exit:0" \
   "$(rerun_trace workflow_dispatch success "$(
     policy_run 21 success
-    policy_run 22 cancelled
     policy_run 23 failure "$STALE_HEAD"
     policy_run 24 failure "$LIVE_HEAD" workflow_dispatch
     policy_run 25 failure "$LIVE_HEAD" "$PRT" '[9999]'
     policy_run 11 failure
   )")"
+# A check cancelled by an interrupted recovery is red on the PR too.
+run_test "rerun_recovers_cancelled_run" "rerun:22 finished:22 exit:0" \
+  "$(rerun_trace workflow_dispatch success "$(policy_run 22 cancelled)")"
+# An unfinished run is never cancelled: it settles before anything is re-run.
+UNFINISHED_LAST="$(policy_run 11 failure; policy_run 31 unfinished)"
+run_test "rerun_waits_for_unfinished_run" \
+  "settled:31 rerun:31 finished:31 rerun:11 finished:11 exit:0" \
+  "$(rerun_trace workflow_dispatch success "$UNFINISHED_LAST")"
+run_test "rerun_stops_when_unfinished_run_hangs" "::warning:: exit:0" \
+  "$(rerun_trace workflow_dispatch success "$UNFINISHED_LAST" "$LIVE_HEAD" wait)"
 run_test "rerun_nothing_red" "exit:0" \
   "$(rerun_trace workflow_dispatch success "$(policy_run 21 success)")"
 run_test "rerun_not_for_failed_verdict" "exit:0" \
@@ -465,7 +489,7 @@ run_test "rerun_skips_moved_head" "exit:0" \
   "$(rerun_trace workflow_dispatch success "$ONE_RED" "$STALE_HEAD")"
 run_test "rerun_list_failure_only_warns" "::warning:: exit:0" \
   "$(rerun_trace workflow_dispatch success "$ONE_RED" "$LIVE_HEAD" list)"
-run_test "rerun_failure_warns_and_continues" "rerun:12 ::warning:: exit:0" \
+run_test "rerun_failure_warns_and_continues" "rerun:12 finished:12 ::warning:: exit:0" \
   "$(rerun_trace workflow_dispatch success "$TWO_RED" "$LIVE_HEAD" rerun-11)"
 run_test "rerun_stops_when_wait_fails" "rerun:11 ::warning:: exit:0" \
   "$(rerun_trace workflow_dispatch success "$TWO_RED" "$LIVE_HEAD" wait)"

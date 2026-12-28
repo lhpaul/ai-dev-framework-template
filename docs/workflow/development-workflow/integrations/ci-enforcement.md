@@ -48,7 +48,7 @@ out or executes PR head code, and never reads files from untrusted fork heads.
 | --- | --- | --- | --- |
 | `opened`, `reopened`, `ready_for_review` | Evaluates reviewer-loop guard status; regression labeling waits for current-head clean/skipped summary evidence. | Skips implementation labels and posts successful skipped-guard status. | Skips privileged label and status mutation. |
 | `synchronize` | Removes stale `ready-for-regression` when current-head clean reviewer-loop evidence is absent, then evaluates reviewer-loop guard status. | Skips implementation labels and posts successful skipped-guard status. | Skips privileged label and status mutation. |
-| `workflow_dispatch` (`pr_number`) | Fetches the PR and latest canonical summary from comments, applies regression policy on clean/skipped current-head summaries, and refreshes the PR-scoped guard status. When that status is `success`, re-runs the failed `policy` runs of the current head. | Posts successful skipped-guard status. | Skips privileged label and status mutation. |
+| `workflow_dispatch` (`pr_number`) | Fetches the PR and latest canonical summary from comments, applies regression policy on clean/skipped current-head summaries, and refreshes the PR-scoped guard status. When that status is `success`, re-runs the red `policy` runs of the current head. | Posts successful skipped-guard status. | Skips privileged label and status mutation. |
 
 The `ready-for-regression` label is a readiness signal for configured real
 regression checks. It does not by itself enable inactive placeholder regression
@@ -116,9 +116,11 @@ gates must read the guard status context, not the `policy` job conclusion. A
 
 That dispatch run is attached to the default branch, not the PR head, so it
 cannot replace a red `policy` check left by an earlier PR event. When it sets
-the status to `success`, it re-runs every failed `policy` run of the current
-head, one at a time (#2237). Each re-run reads the clean summary and replaces
-its own check. This step stops if the PR head changes. It is best effort: if a
+the status to `success`, it re-runs every failed or cancelled `policy` run of
+the current head, one at a time (#2237). Each re-run reads the clean summary
+and replaces its own check. A `policy` run that is still in progress is waited
+for and then re-run. Dispatch runs for the same PR queue instead of cancelling
+each other, so a later summary never interrupts a re-run. This step stops if the PR head changes. It is best effort: if a
 run cannot be listed or re-run, or takes over about two minutes to finish,
 the dispatch run shows a warning and keeps its result, and you can re-run the
 red check with `gh run rerun <run-id>`. GitHub allows re-runs for 30 days after
