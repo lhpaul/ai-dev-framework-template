@@ -9,6 +9,11 @@ source "$SCRIPT_DIR/workflow-lib.sh"
 COMMENT_MARKER="<!-- documentation-stage-alignment -->"
 MISMATCH_EXIT=8
 INFRASTRUCTURE_EXIT=10
+# GitHub rejects comments above 65536 characters, so the warning comment lists
+# at most this many unexpected files, each cut to this many characters. The
+# command output always lists every file in full.
+WARNING_FILE_LIMIT=200
+WARNING_NAME_LIMIT=250
 
 usage() {
   cat <<'EOF'
@@ -81,7 +86,7 @@ normalize_fixture() {
 
 live_pr_state() {
   local number="$1"
-  local repo pr_json files_output files_json file_count
+  local repo pr_json file_pages files_json file_count
 
   if ! gh_available; then
     infrastructure_exit "GitHub CLI authentication is required for this script"
@@ -96,18 +101,27 @@ live_pr_state() {
   if [ -z "$pr_json" ]; then
     infrastructure_exit "empty PR response for #$number"
   fi
-  if ! files_output="$(gh pr diff "$number" --repo "$repo" --name-only 2>/dev/null)"; then
+  # The PR diff endpoint (gh pr diff) answers HTTP 406 above 300 files, so read
+  # the paginated files API (#2370). It lists at most 3000 files, above the
+  # 1000-file limit below, so a truncated list never passes as complete. A
+  # renamed file counts under its new path only, as in git diff --name-only.
+  if ! file_pages="$(gh api "repos/${repo}/pulls/${number}/files?per_page=100" --paginate --jq '[.[].filename]' 2>/dev/null)"; then
     infrastructure_exit "failed to read changed files for PR #$number"
   fi
-  file_count="$(printf '%s\n' "$files_output" | sed '/^$/d' | wc -l | tr -d ' ')"
+  if ! files_json="$(printf '%s\n' "$file_pages" |
+    jq -s -c 'add // [] | map(if type == "string" and length > 0 then . else error("invalid filename") end)' 2>/dev/null)"; then
+    infrastructure_exit "failed to normalize changed files for PR #$number"
+  fi
+  if ! file_count="$(printf '%s\n' "$files_json" | jq 'length')"; then
+    infrastructure_exit "failed to normalize changed files for PR #$number"
+  fi
   if [ "$file_count" -gt 1000 ]; then
     infrastructure_exit "changed file list exceeds documentation-stage alignment limit of 1000 files"
   fi
-  if ! files_json="$(printf '%s\n' "$files_output" | jq -R -s -c 'split("\n") | map(select(length > 0))')"; then
-    infrastructure_exit "failed to normalize changed files for PR #$number"
-  fi
 
-  if ! printf '%s\n' "$pr_json" | jq --argjson files "$files_json" --arg repo "$repo" '{
+  # File lists go through stdin: Linux caps one argument at 128 KiB, which a
+  # long list passed with --argjson can exceed.
+  if ! printf '%s\n%s\n' "$pr_json" "$files_json" | jq -s --arg repo "$repo" '.[1] as $files | .[0] | {
     pr_number: .number,
     title: (.title // ""),
     head: .headRefName,
@@ -160,6 +174,11 @@ spec_document_folder() {
   if path_has_unsafe_segment "$path"; then
     return 1
   fi
+  # The caller keeps folders in a newline-separated list, where a folder name
+  # with a line break would read as two folders and allow an unrelated one.
+  case "$path" in
+    *$'\n'*) return 1 ;;
+  esac
   if [[ "$path" =~ ^(docs/specs/developments/.+)/1_[^/]+_specs(\.doc)?\.md$ ]]; then
     printf '%s\n' "${BASH_REMATCH[1]}"
     return 0
@@ -382,17 +401,17 @@ EOF
     fi
   fi
 
-  jq -n \
+  printf '%s\n' "$unexpected_json" | jq \
     --arg stage "$stage" \
     --arg head "$head" \
     --arg result "$result" \
     --arg reason "$reason" \
     --arg marker "$COMMENT_MARKER" \
     --argjson aligned "$aligned" \
-    --argjson unexpected "$unexpected_json" \
     --arg design_opt_in "$design_opt_in" \
     --arg design_home "$design_home" \
-    '{stage: $stage, head: $head, result: $result, aligned: $aligned, reason: $reason, unexpected_files: $unexpected, warning_marker: $marker}
+    '. as $unexpected
+      | {stage: $stage, head: $head, result: $result, aligned: $aligned, reason: $reason, unexpected_files: $unexpected, warning_marker: $marker}
       + (if $design_opt_in != "" then {design_opt_in: $design_opt_in} else {} end)
       + (if $design_home != "" then {design_home: $design_home} else {} end)'
 }
@@ -400,13 +419,18 @@ EOF
 warning_body() {
   local result_json="$1"
 
-  printf '%s\n' "$result_json" | jq -r --arg marker "$COMMENT_MARKER" '
+  printf '%s\n' "$result_json" | jq -r --arg marker "$COMMENT_MARKER" --argjson limit "$WARNING_FILE_LIMIT" \
+    --argjson name_limit "$WARNING_NAME_LIMIT" '
     $marker + "\n" +
     "### Documentation-stage alignment mismatch\n\n" +
     "This PR is on " + .head + ", so Protocol 91 Step 8a blocks ready-for-human-review until the diff contains only expected " + .stage + "-stage artifacts or the mismatch is escalated.\n\n" +
     "**Reason:** " + .reason + "\n\n" +
     (if (.unexpected_files | length) > 0 then
-      "**Unexpected files:**\n" + (.unexpected_files | map("- " + .) | join("\n")) + "\n"
+      "**Unexpected files:**\n" + (.unexpected_files[:$limit] |
+        map("- " + (gsub("[\\r\\n]"; " ") | if length > $name_limit then .[:$name_limit] + "..." else . end)) | join("\n")) + "\n" +
+      (if (.unexpected_files | length) > $limit then
+        "- ... and \((.unexpected_files | length) - $limit) more; run the check with --pr to list them all.\n"
+      else "" end)
     else
       "**Unexpected files:** none; no stage artifact was found in the PR diff.\n"
     end) +
