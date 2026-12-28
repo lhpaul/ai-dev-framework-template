@@ -44,7 +44,7 @@ Every search ran at `957bdb89` (`origin/develop`), from the repository root.
 | V3 | P3 files | `grep -rn "Classify this repository's own" .claude .cursor .agents .codex` | Both `orchestrator` agents |
 | V4 | P5 files | `grep -rl 'Freeze the entire selected ordered set' .claude .cursor .agents .codex` | The files listed under P5 below: 23, the spec's figure. `grep -r` does not follow the links in `.agents/skills`, so each Codex skill appears once |
 | V5 | P5 copies are the same | Compared both paragraphs in the V4 files with the link target blanked | All identical. The heading is the same too, and the link depth is `../../` in `.claude` and `.cursor`, `../../../` in `.agents` and `.codex` |
-| V6 | Text that tests require | Took every quoted literal of 12 characters or more in the `.sh` and `.py` files of `scripts/**/tests/` and looked for it in the lines this plan changes, including all of `code-review.md` | Two sentences are asserted, both in `code-review.md`: "Resolve and report the implementation artifact owner" and "product implementation PRs are reviewed in the selected product" (`test-workflow-agent-product-repo-guidance.sh`). P4 keeps that paragraph. The other matches are generic words or command fragments that no test looks for in these files |
+| V6 | Text that tests require | Took every quoted literal of 12 characters or more in the `.sh` and `.py` files of `scripts/**/tests/`, looked for it in the lines this plan changes (all of `code-review.md` included), and kept the matches where the same test names that file | Two files. `code-review.md`: "Resolve and report the implementation artifact owner" and "product implementation PRs are reviewed in the selected product" (`test-workflow-agent-product-repo-guidance.sh`). `.agents/skills/run-epic/agents/openai.yaml`, `default_prompt`: `merge_granted`, `merge_denied`, `ready_human_merge`, `policy_inconsistent` and `out_of_scope` (`test-may-merge-terminal-contract.sh`). P2 and P4 keep all of them |
 | V7 | Readers of the comment emojis | `grep -rn '👍' scripts .github` | Only text about the Codex GitHub App. Nothing reads the `/code-review` comment |
 | V8 | Open pull requests on the same files | `gh pr list --state open --json number,files` | None changes a file of this plan |
 | V9 | How consumers receive the files | Read `sync-manifest.yaml` | `docs/workflow/`, `.claude/agents/`, `.claude/commands/`, `.claude/skills/`, `.codex/skills/`, `.agents/skills/`, `.cursor/commands/`, `.cursor/agents/` and `.cursor/rules/` are all synced, so the pointer and its target travel together |
@@ -88,7 +88,7 @@ file's style; the meaning may not change.
 `.cursor/agents/tech-lead.md` (AC1, AC3):
 
 - [ ] In `description`, replace "runs its reviewer gate, and resolves PR
-  readiness" with:
+  readiness." (with its period) with:
 
   > opens the draft PR, and returns to its dispatcher for the reviewer gate and
   > PR readiness. Does not review its own spec.
@@ -149,10 +149,12 @@ file's style; the meaning may not change.
   two responsibilities ("Require `--epic <issue-number>`. For explicit item
   lists, use `/run-items`." and "Resolve native GitHub sub-issues for the
   epic.").
-- [ ] `.agents/skills/run-epic/agents/openai.yaml` (AC4): remove "or explicit
-  item list" from `short_description` and `default_prompt`, and add to
-  `default_prompt`, after its first sentence, "For an explicit item list, use
-  $run-items."
+- [ ] `.agents/skills/run-epic/agents/openai.yaml` (AC4, AC5): remove "or
+  explicit item list" from `short_description` and `default_prompt`. In both,
+  add "For an explicit item list, use $run-items." after the first sentence. In
+  `default_prompt`, after the sentence that prefers `$run-work <epic-number>`,
+  add "$run-work prints the $run-epic command to run and changes nothing."
+  (BR8). The rest of `default_prompt` stays word for word (V6).
 - [ ] `.claude/commands/run-epic.md`, `.cursor/commands/run-epic.md` and
   `.agents/skills/run-epic/SKILL.md` (AC5): in the note at the top, replace "it
   will route to this protocol automatically when the target is epic-like" with:
@@ -210,8 +212,9 @@ The remaining sections:
   issues names both files. Add below the list:
 
   > Something that `REVIEW.md` or a relevant `CLAUDE.md` explicitly requires,
-  > such as tests, is not a false positive because of this list. The bar in the
-  > verification step still applies.
+  > such as tests, is not dismissed as a general quality issue or a nitpick. The
+  > other entries still apply: an issue explicitly silenced in the code, or on
+  > lines the pull request did not change, is not reported.
 
 - [ ] **Notes**: "if referring to a CLAUDE.md, you must link it" names
   `REVIEW.md` too. Add that the command neither edits code nor pushes; this is
@@ -312,7 +315,8 @@ of scope in the spec.
 | AC16 | Runbook step 6: the list of changed files |
 
 **Residual check**: the searches V1 to V4, run again at the implementation
-head. The old wording must be gone, and any remaining match must be one the
+head, plus the same search as V4 for "Deferred reports quota/reset", which
+finds the second copied paragraph. The old wording must be gone, and any remaining match must be one the
 "Result" column explains. The implementation pull request records the output.
 
 ---

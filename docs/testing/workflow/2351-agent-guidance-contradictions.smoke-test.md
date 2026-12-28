@@ -81,7 +81,8 @@ posts "No issues found". The allowed tools are the same.
 
 **Maps to**: AC11, AC12, AC13, AC14
 
-1. Run `grep -rl 'Freeze the entire selected ordered set' .claude .cursor .agents .codex`.
+1. Run `grep -rl -e 'Freeze the entire selected ordered set' -e 'Deferred reports quota/reset' .claude .cursor .agents .codex`.
+   Each text belongs to one of the two copied paragraphs.
 2. Open the pointer link from one file in `.claude/`, `.cursor/`, `.agents/`
    and `.codex/`.
 3. Run `git diff origin/develop...HEAD -- docs/workflow/development-workflow/protocols/94-batch-merge-protocol.md`.
