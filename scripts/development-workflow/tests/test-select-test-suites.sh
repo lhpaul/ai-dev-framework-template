@@ -890,7 +890,20 @@ wf = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))
 job = wf["jobs"]["select"]
 steps = job["steps"]
 CREDENTIAL = re.compile(r"github\.token|github\[|secrets[.\[]|toJSON\(\s*(github|secrets)", re.IGNORECASE)
+# Every command the token step may start. An allow-list, so that a new way to
+# run a file from the checkout is caught without naming it here.
+TOKEN_STEP_COMMANDS = {"set", "echo", "export", "printf", "base64", "tr", "git", "sed"}
 problems = []
+
+
+def commands(script):
+    """Yield the first word of each simple command in a plain shell script."""
+    script = re.sub(r"^\s*#.*$", "", script.replace("\\\n", " "), flags=re.MULTILINE)
+    for part in re.split(r"\n|;|\||&|`|[$<>]\(", script):
+        part = re.sub(r"""^\s*(\w+=("[^"]*"|'[^']*'|\S*)(\s+|$))*""", "", part)
+        if part.strip(" \t\"')"):
+            yield part.split()[0]
+
 
 for scope, env in (("workflow", wf.get("env")), ("job", job.get("env"))):
     if CREDENTIAL.search(str(env or {})):
@@ -909,7 +922,7 @@ for step in steps:
     run = str(step.get("run", ""))
     if step.get("name") != "List changed files":
         problems.append("unexpected-token-step")
-    if re.search(r"scripts/|\$selector", run):
+    if not set(commands(run)) <= TOKEN_STEP_COMMANDS:
         problems.append("token-step-runs-checkout-code")
     if re.search(r"GITHUB_(ENV|OUTPUT|STATE)|git config", run):
         problems.append("token-step-exports-state")
@@ -955,17 +968,27 @@ token-step-exports-state" \
     outputs:')"
   run_test "planted_git_config_export_is_caught" "token-step-exports-state" \
     "$(plant 'export GIT_CONFIG_COUNT=3' 'git config --local a.b c')"
+  for planted_command in 'bash ./from-checkout.sh || true' './from-checkout.sh' \
+    'x="$(python3 from-checkout.py)"' 'MODE=1 . ./from-checkout.sh'; do
+    run_test "planted_checkout_command_is_caught: $planted_command" "token-step-runs-checkout-code" \
+      "$(plant 'export GIT_CONFIG_COUNT=3' "$planted_command")"
+  done
 
   # Behavior: run both shipped steps, in order, against a real repository.
-  python3 - "$WORKFLOW_FILE" "$TOKEN_PROBE_DIR" <<'EXTRACT_STEPS'
+  # A renamed step fails here by name; the runs below then fail too.
+  extract_out="$(python3 - "$WORKFLOW_FILE" "$TOKEN_PROBE_DIR" 2>&1 <<'EXTRACT_STEPS'
 import sys, yaml
 steps = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))["jobs"]["select"]["steps"]
 for name, target in (("List changed files", "list.sh"), ("Resolve suites to run", "resolve.sh")):
-    [run] = [s["run"] for s in steps if s.get("name") == name]
-    open(f"{sys.argv[2]}/{target}", "w", encoding="utf-8").write(run)
+    runs = [s["run"] for s in steps if s.get("name") == name]
+    if len(runs) != 1:
+        raise SystemExit(f"expected one step named {name!r}, found {len(runs)}")
+    open(f"{sys.argv[2]}/{target}", "w", encoding="utf-8").write(runs[0])
 EXTRACT_STEPS
+)" || true
+  run_test "shipped_steps_are_extracted" "" "$extract_out"
 
-  probe_git() { git -C "$1" -c user.name=t -c user.email=t@example.invalid "${@:2}"; }
+  probe_git() { git -C "$1" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "${@:2}"; }
   probe_origin="$TOKEN_PROBE_DIR/origin"
   probe_checkout="$TOKEN_PROBE_DIR/checkout"
   git init --quiet "$probe_origin"
@@ -1024,7 +1047,7 @@ GITSPY
        GITHUB_OUTPUT="$TOKEN_PROBE_DIR/output2" GITHUB_STEP_SUMMARY="$TOKEN_PROBE_DIR/summary2" \
        SELECT_TEST_SUITES_REPO_ROOT="$SOURCE_REPO_ROOT" \
        bash -e <(sed "s|^selector=.*|selector='$SELECTOR'|" "$TOKEN_PROBE_DIR/resolve.sh") ) \
-    > /dev/null 2>&1
+    > "$TOKEN_PROBE_DIR/missing.out" 2>&1
   missing_list_ec=$?
   set -e
 
@@ -1047,6 +1070,9 @@ GITSPY
     "$([ -s "$TOKEN_PROBE_DIR/leaks" ] && echo yes || echo no)"
   run_test "missing_changed_files_list_fails_the_step" "yes" \
     "$([ "$missing_list_ec" -ne 0 ] && echo yes || echo no)"
+  assert_contains "missing_changed_files_list_is_named" \
+    "ERROR: changed-files file not found: $TOKEN_PROBE_DIR/absent/changed-files.txt" \
+    "$(cat "$TOKEN_PROBE_DIR/missing.out")"
 fi
 
 cleanup_shard_probe
