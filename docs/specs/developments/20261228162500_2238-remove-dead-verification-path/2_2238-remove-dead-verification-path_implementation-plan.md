@@ -28,7 +28,7 @@ Searches and reads ran at `origin/develop` `957bdb89`. Paths without a folder ar
 | V3 | Who supplies a verification request | `git grep -n LOCAL_AI_REVIEWER_VERIFICATION_REQUEST_ID -- . ':!docs/specs' ':!CHANGELOG.md'` | Set only at `pr-review-loop.sh:6539`, inside the path, and in `test-local-ai-reviewer.sh`. No document mentions it |
 | V4 | Consumers of the units that change | Searches S2 | Listed in [Consumers of the reduced units](#consumers-of-the-reduced-units) |
 | V5 | Producers of a framework entry | `git grep -n 'ORIGIN=framework' -- . ':!docs/specs' ':!CHANGELOG.md'` | One producer, `local-ai-reviewer.sh:1795`; the rest is help text and tests |
-| V6 | Prose that describes the path without a removed name | `git grep -niE 'verification.only\|ticket proof\|matching proof\|explicit.(current \|matching )?(proof\|verif)\|verification evidence is missing\|targeted (local\|verification)\|PR-Agent verification' -- . ':!docs/specs' ':!CHANGELOG.md'`, then a manual read | Passages listed in [Layer-by-Layer Changes](#layer-by-layer-changes), [Changed tests](#changed-tests) and [Documentation Updates](#documentation-updates). Hits in files that none of the three lists are the merge-recovery rule ("explicit verified recovery"), the title of issue #2116 quoted as data in `test-run-epic-policy-recommender.sh`, which stays, or unrelated text |
+| V6 | Prose that describes the path without a removed name | Search S3, then a manual read | Passages listed in [Layer-by-Layer Changes](#layer-by-layer-changes), [Changed tests](#changed-tests) and [Documentation Updates](#documentation-updates). Hits in files that none of the three lists are the merge-recovery rule ("explicit verified recovery"), the title of issue #2116 quoted as data in `test-run-epic-policy-recommender.sh`, which stays, or unrelated text |
 | V7 | Design opt-in | `workflow_design_opt_in "$PWD"` | `not_opted_in` |
 | V8 | Suites before the change | Each suite with a changed or new case, run once. `test-pr-agent-inline-code.sh` ran without `--image-smoke` | All exit 0 |
 | V9 | `test-pr-review-loop-finding-deferral.sh`, comment change only | Run beside four other suites, then alone | Three cases failed under that load, one with exit 141 (closed pipe); alone it exits 0. The implementer runs it alone before reading a failure as a regression |
@@ -50,6 +50,13 @@ for name in workflow_pr_agent_evidence_verdict _pr_agent_classify inspect-pr-age
   VERDICT_REASON _pr_agent_human_action LOCAL_AI_REVIEWER_REQUIRE_EVIDENCE; do
   git grep -nE -- "$name" -- . ':!docs/specs' ':!CHANGELOG.md'
 done
+```
+
+S3, for prose without a removed name:
+
+```bash
+git grep -niE 'verification.only|ticket proof|matching proof|explicit.(current |matching )?(proof|verif)|verification evidence is missing|targeted (local|verification)|PR-Agent verification' \
+  -- . ':!docs/specs' ':!CHANGELOG.md'
 ```
 
 ---
@@ -296,7 +303,7 @@ No `docs/project/`, `docs/best-practices/` or `AGENTS.md` change.
 6. Remove the proof request from the three presets.
 7. Update and remove the existing tests; add the `2238_removed_` tests.
 8. Repeat S1 and S2 until they show no new candidate.
-9. Update the documentation and the manifest notes, then repeat V6 and read its hits: S1 cannot find prose without a removed name.
+9. Update the documentation and the manifest notes, then repeat S3 and read its hits: S1 cannot find prose without a removed name.
 10. Run the two-revision comparison, the planted proofs, the selected suites and the smoke runbook.
 11. Add `changelog.d/2238.removed.dead-verification-path.md` with this body:
 
