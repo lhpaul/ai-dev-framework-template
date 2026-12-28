@@ -71,15 +71,16 @@ Each was observed in the S4 run, and each shapes the restore steps:
 **Rule 1 — sampling record for the output of `git stash drop`**
 
 - **Producer**: git, in `do_drop_stash` of `builtin/stash.c`. The text is translated, so it varies with the user's language.
-- **Population and window**: the message as printed by git 2.56.0 in each language it is translated to, captured on 2026-12-28.
-- **Occurrences and variants**: 19 real outputs, one per language, in 19 languages; `es` and `pt_BR` share one wording, so there are 18 variants. No further language in that release translates the message: the catalogs for `el`, `is` and `ko` have no entry for it, so they print the English text.
+- **Population and window**: the message as printed by git 2.56.0 in 20 languages, captured on 2026-12-28.
+- **Occurrences and variants**: 20 real outputs, one per language, in 20 languages; `es` and `pt_BR` share one wording, so there are 19 variants.
 - **Locators**: the outputs are embedded below. To capture one again, run `LC_ALL=en_US.UTF-8 LANGUAGE=<language> git stash drop 'stash@{0}'` in a disposable repository. The source strings are found with `git grep -A1 'msgid "Dropped %s (%s)"' v2.56.0 -- po` in a clone of the git repository.
 - **Part relied on**: exactly one full commit id appears in the text. The words, their order and the punctuation are not relied on.
 - **Other outputs**: git publishes no contract for this text. If no single commit id can be read, the run goes to row 10 and the report quotes the output as printed.
-- **Adequacy**: the languages are the known source of variation, and the sample covers all of them. The text is read only when the run's own entry is still listed after a drop, so an unexpected format cannot turn a normal restore into a failure.
+- **Adequacy**: the language is the known source of variation, and the sample shows the same single commit id across wordings that differ in word order, script and punctuation. The design does not need the sample to be a complete list of languages: it relies only on a single commit id being present, and any other output goes to row 10. The text is read only when the run's own entry is still listed after a drop, so an unexpected format cannot turn a normal restore into a failure.
 
 ```text
 en: Dropped stash@{0} (a0181d0e47a139f1bda141176330c55e1a1a5251)
+af: stash@{0} (aff9a92bff2827dc083c90336b52608f9d54dbe4) laat val
 bg: Изтрито: „stash@{0}“ (bef0725a63f4e8d17b571fcdc40899bfa7f05f12)
 ca: Descartada stash@{0} (df7ff8614aced125ccccf6d9858827fc1a5fa9ee)
 de: stash@{0} (a39f0e19d13a237e60a643bf7822fe95e13b90b1) gelöscht
