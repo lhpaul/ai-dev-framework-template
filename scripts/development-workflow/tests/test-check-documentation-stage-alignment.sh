@@ -628,8 +628,9 @@ assert_live_infrastructure_error "live_entry_without_filename_is_an_infrastructu
 large_files 301 "$REAL_DEV/assets/"
 run_live_50 files-fail
 assert_live_infrastructure_error "live_files_api_failure_is_an_infrastructure_error" "failed to read changed files for PR #50"
-run_fails_contains "live_missing_pr_is_an_infrastructure_error" "failed to read PR #404" \
-  env PATH="$MOCK_BIN:$PATH" WORKFLOW_TARGET_GITHUB_REPO="example/repo" "$CHECKER" --pr 404
+missing_pr_output="$(run_checker_expect_status 10 \
+  env PATH="$MOCK_BIN:$PATH" WORKFLOW_TARGET_GITHUB_REPO="example/repo" "$CHECKER" --pr 404 --json || true)"
+run_test "live_missing_pr_is_an_infrastructure_error" "ERROR: failed to read PR #404" "$missing_pr_output"
 
 echo ""
 echo "Passed: $PASS_COUNT"
