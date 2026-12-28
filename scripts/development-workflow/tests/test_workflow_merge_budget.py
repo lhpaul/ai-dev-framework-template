@@ -1678,6 +1678,113 @@ class Composed(unittest.TestCase):
         self.assertEqual(json.loads(self.fixture.read_text())['events'].count(['pr','merge']),1)
         self.assertTrue(self.command(['git','ls-remote','origin','refs/heads/develop']).stdout.startswith(resolved))
 
+    def interrupted_local_merge(self, *argv):
+        """Leave local_merge uncertain with no recorded commit, then return the session."""
+        session = self.begin()
+        failed = self.helper('run-step','--session',session,'--repo','org/repo','--pr','12',
+                             '--step','local_merge','--phase','local_merge','--',*(argv or ['false']),success=False)
+        self.assertNotEqual(failed.returncode,0)
+        step = json.loads(Path(session).read_text())['prs'][0]['steps']['local_merge']
+        self.assertEqual(step['status'],'uncertain')
+        self.assertNotIn('commit',step)
+        return session
+
+    def assert_local_merge_deferred(self, session, reason):
+        result = self.helper('resume','--session',session,success=False)
+        self.assertEqual(result.returncode,2)
+        report = json.loads(result.stdout)
+        self.assertEqual(report['outcome'],'Deferred')
+        self.assertIn(reason,report['reason'])
+        self.assertNotEqual(report['prs'][0]['steps']['local_merge']['status'],'pending')
+        return report
+
+    def test_actual_unperformed_local_merge_recovers_and_merges_once(self):
+        # The reviewed head was pushed from another clone, so it is not local yet.
+        other = self.root/'2240-other-clone'
+        self.command(['git','clone','-q','--branch','feature/12-item',str(self.origin),str(other)])
+        self.command(['git','-C',str(other),'-c','user.name=Fixture','-c','user.email=fixture@example.invalid',
+                      'commit','-q','--allow-empty','-m','fixture remote head'])
+        self.head = self.command(['git','-C',str(other),'rev-parse','HEAD']).stdout.strip()
+        self.command(['git','-C',str(other),'push','-q','origin','HEAD:feature/12-item','HEAD:refs/pull/12/head'])
+        self.data['prs']['12']['headRefOid'] = self.head
+        self.fixture.write_text(json.dumps(self.data))
+        self.command(['git','checkout','-q','develop'])
+        self.command(['git','checkout','-qb','2240-operator-context'])
+        holder = self.root/'2240-base-holder'
+        self.command(['git','worktree','add','-q',str(holder),'develop'])
+        merge = ['bash',str(self.scripts/'batch-merge.sh'),'merge','--pr','12','--expected-head-sha',self.head,'--base','develop']
+        session = self.interrupted_local_merge(*merge)
+        recovered = json.loads(self.helper('resume','--session',session).stdout)
+        self.assertEqual(recovered['outcome'],'Admitted')
+        self.assertEqual(recovered['prs'][0]['steps']['local_merge']['status'],'pending')
+        for phase in ('base_push','merge_api','merge_verify'):  # Admitted does not mean merged.
+            denied = self.helper('run-step','--session',session,'--repo','org/repo','--pr','12',
+                                 '--step',phase,'--phase',phase,'--','true',success=False)
+            self.assertNotEqual(denied.returncode,0)
+            self.assertIn('retry it before any push or merge',denied.stderr)
+        self.assertNotIn(['pr','merge'],json.loads(self.fixture.read_text())['events'])
+        self.command(['git','worktree','remove',str(holder)])
+        self.command([*merge[:2],'--merge-session',session,*merge[2:]],self.env)
+        steps = json.loads(self.helper('report','--session',session).stdout)['prs'][0]['steps']
+        self.assertEqual([steps[key]['status'] for key in ('local_merge','base_push','merge_api')],['completed']*3)
+        self.assertEqual(json.loads(self.fixture.read_text())['events'].count(['pr','merge']),1)
+
+    def test_actual_local_merge_absence_is_retryable_only_without_contrary_evidence(self):
+        with self.subTest(case='conflict in progress, then aborted'):
+            (self.repo/'base.txt').write_text('feature change\n')
+            self.command(['git','commit','-qam','fixture feature conflict'])
+            self.head = self.command(['git','rev-parse','HEAD']).stdout.strip()
+            self.command(['git','push','-q','origin','feature/12-item'])
+            self.data['prs']['12']['headRefOid'] = self.head
+            self.fixture.write_text(json.dumps(self.data))
+            self.command(['git','checkout','-q','develop'])
+            (self.repo/'base.txt').write_text('base change\n')
+            self.command(['git','commit','-qam','fixture base conflict'])
+            session = self.interrupted_local_merge('git','merge','--no-ff','--no-edit',self.head)
+            self.assert_local_merge_deferred(session,'local merge is still in progress')
+            self.command(['git','merge','--abort'])
+            recovered = json.loads(self.helper('resume','--session',session).stdout)
+            self.assertEqual(recovered['prs'][0]['steps']['local_merge']['status'],'pending')
+        with self.subTest(case='merge present on a base that is not checked out'):
+            session = self.interrupted_local_merge()
+            self.command(['git','merge','-q','--no-ff','--no-edit','-X','theirs',self.head])
+            self.command(['git','checkout','-qb','2240-operator-context','HEAD^1'])
+            self.assert_local_merge_deferred(session,'approved base already contains the PR head')
+            self.command(['git','checkout','-q','develop'])
+            recovered = json.loads(self.helper('resume','--session',session).stdout)
+            self.assertEqual(recovered['prs'][0]['steps']['local_merge']['status'],'completed')
+            self.command(['git','reset','-q','--hard','HEAD^1'])  # Disposable fixture repository.
+        with self.subTest(case='checkout on the PR branch, base without the merge'):
+            session = self.interrupted_local_merge()
+            self.command(['git','checkout','-q','feature/12-item'])
+            recovered = json.loads(self.helper('resume','--session',session).stdout)
+            self.assertEqual(recovered['prs'][0]['steps']['local_merge']['status'],'pending')
+            self.command(['git','checkout','-q','develop'])
+        with self.subTest(case='later merge step already attempted'):
+            session = self.interrupted_local_merge()
+            state = json.loads(Path(session).read_text())
+            state['prs'][0]['steps']['base_push']['intentAt'] = state['prs'][0]['steps']['local_merge']['intentAt']
+            Path(session).write_text(json.dumps(state))
+            self.assert_local_merge_deferred(session,'a later merge step was attempted')
+        with self.subTest(case='recorded commit without the PR head'):
+            session = self.interrupted_local_merge()
+            state = json.loads(Path(session).read_text())
+            state['prs'][0]['steps']['local_merge']['commit'] = self.command(['git','rev-parse','HEAD']).stdout.strip()
+            Path(session).write_text(json.dumps(state))
+            self.assert_local_merge_deferred(session,'recorded local merge commit does not contain the PR head')
+        with self.subTest(case='ancestry evidence unavailable'):
+            session = self.interrupted_local_merge()
+            state = json.loads(Path(session).read_text())
+            state['prs'][0]['steps']['local_merge']['commit'] = 'f'*40
+            Path(session).write_text(json.dumps(state))
+            self.assert_local_merge_deferred(session,'external evidence unavailable (exit 128)')
+        with self.subTest(case='PR merged elsewhere'):
+            session = self.interrupted_local_merge()
+            data = json.loads(self.fixture.read_text()); data['prs']['12']['state'] = 'MERGED'
+            self.fixture.write_text(json.dumps(data))
+            self.assert_local_merge_deferred(session,'PR is already merged but its local merge is absent')
+        self.assertNotIn(['pr','merge'],json.loads(self.fixture.read_text())['events'])
+
     def test_actual_failed_push_retries_frozen_commit_after_checkout_change(self):
         session = self.begin()
         self.command(['git','checkout','develop'])
