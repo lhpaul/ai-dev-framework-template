@@ -22,9 +22,10 @@ The issue checked only the Claude Code files. This table adds the other tools.
 
 | Point | Claude Code | Cursor | Codex and shared skills |
 | --- | --- | --- | --- |
-| P1. Authoring roles told to run a reviewer gate | `product-manager` and `tech-lead` agents | The same two agents, and the `generate-new-feature` and `generate-implementation-plan` commands | `workflow-spec-writer` and `workflow-plan-writer` skills |
+| P1. Authoring roles told to run a reviewer gate | `product-manager` and `tech-lead` agents | The same two agents, the `generate-new-feature` and `generate-implementation-plan` commands, and the `workflow` rule | `workflow-spec-writer` and `workflow-plan-writer` skills |
 | P2a. `/run-epic` offers `--items` | `run-epic` command: its description and two responsibilities | Not present, already corrected | `run-epic` skill metadata (`agents/openai.yaml`) offers an "explicit item list"; the skill text is already correct |
 | P2b. `/run-work` "will route to this protocol automatically" | `run-epic` command | `run-epic` command | `run-epic` skill |
+| P2c. A notice calls `/run-epic --items` "deprecated", as if it were still accepted | `run-items` command | `run-items` command | `run-items` skill |
 | P3. Framework-only sentence with no condition | `orchestrator` agent | `orchestrator` agent | Not present |
 | P4. Code review ignores `REVIEW.md` | `code-review` command | Not present: `review-code` uses `REVIEW.md` | Not present: the `code-review` skill leads to `REVIEW.md` |
 | P5. Copied "Merge-session admission" section | 8 files | 7 files | 8 files |
@@ -47,8 +48,8 @@ include instructions that belong to each file and stay.
 
 ## Decisions to Confirm at Spec Review
 
-The issue leaves two choices open. This spec recommends one option for each.
-Neither is approved until Luis confirms it by approving this spec; choosing the
+The issue leaves two choices open (C1 and C2), and checking the files raised a
+third (C3). This spec recommends one option for each. None is approved until Luis confirms it by approving this spec; choosing the
 alternative changes only the rules and criteria of that point.
 
 ### C1: who runs the reviewer gate (P1)
@@ -76,6 +77,16 @@ alternative changes only the rules and criteria of that point.
 - **Alternative: drop the rule and keep the format.** Posted comments would
   look exactly as today.
 
+### C3: what the code review says when it finds nothing (P4)
+
+The command contradicts itself here too, which the issue does not mention: one
+step says to stop without a comment when no finding passes the bar, and the
+comment format defines a "No issues found" comment for that case.
+
+- **Recommended: post the "No issues found" comment.** The format exists for
+  this case, and a silent end looks the same as a review that never ran.
+- **Alternative: stop without a comment**, and remove that format.
+
 ## Use Cases
 
 ### Use Case 1: An authoring agent finishes a spec or a plan
@@ -88,7 +99,7 @@ complete
 
 1. The agent opens the draft pull request.
 2. If another session dispatched it, it returns the branch and the pull request
-   to that dispatcher and stops.
+   to that dispatcher, says that the reviewer gate has not run, and stops.
 3. The dispatcher runs the reviewer gate, the reviewer loop, CI and readiness.
 
 **Postconditions**: The document was reviewed by the reviewer that Protocol 91
@@ -97,7 +108,9 @@ selects, not by the agent that wrote it.
 **Considerations**:
 
 - A person who calls the agent directly gets the same result: their session is
-  the dispatcher.
+  the dispatcher. The agent's answer tells them that the gate is pending and
+  that the next step is Protocol 91 from the draft pull request, so the pull
+  request is not left waiting unnoticed.
 - A Cursor command or a Codex skill can run in the person's own session, with
   no dispatcher. That session then continues with Protocol 91 from the draft
   pull request, as Protocols 01 and 02 say for standalone use.
@@ -184,10 +197,13 @@ read from one place.
 - **BR4**: The `product-manager` and `tech-lead` agents, in Claude Code and
   Cursor, say that they open the draft pull request, return to the dispatcher
   for the reviewer gate and readiness, and do not review their own spec or
-  plan. This holds in the description and in the body.
-- **BR5**: The two Cursor commands and the two Codex writer skills keep both
-  cases apart: when dispatched, the same as BR4; when run directly in a
+  plan. This holds in the description and in the body. What they return names
+  the branch and the pull request, says that the reviewer gate has not run, and
+  gives Protocol 91 from the draft pull request as the next step.
+- **BR5**: The two Cursor commands, the Cursor `workflow` rule and the two
+  Codex writer skills keep both cases apart for specs and plans: when dispatched, the same as BR4; when run directly in a
   session, that session continues with Protocol 91 from the draft pull request.
+  What the Cursor rule says about implementation work does not change.
 - **BR6**: Who reviews is still decided by Protocol 91. This item does not
   change the reviewers, their order or their limits.
 
@@ -195,7 +211,8 @@ read from one place.
 
 - **BR7**: Every `/run-epic` surface requires `--epic` and sends explicit item
   lists to `/run-items`. None offers `--items` or an explicit item list as
-  input to `/run-epic`.
+  input to `/run-epic`. The notices in the `/run-items` surfaces say that
+  `/run-epic` does not take `--items`, not that the option is deprecated.
 - **BR8**: Every `/run-epic` surface that mentions `/run-work <epic-number>`
   says that it prints the `/run-epic` command to run and changes nothing.
 - **BR9**: The internal use of an item list by the scripts, which Protocol 95
@@ -215,15 +232,19 @@ read from one place.
   false positives and the "no issues" message.
 - **BR12**: Something `REVIEW.md` requires, such as tests, is not discarded as
   a general quality remark.
-- **BR13**: Every finding is verified against the code before it is reported,
-  and one that cannot be confirmed is not reported. The bar for reporting is no
-  lower than today.
+- **BR13**: Every finding is verified against the code before it is reported.
+  It is reported only if it is confirmed and either will be hit in practice or
+  breaks an explicit requirement of `REVIEW.md` or a relevant `CLAUDE.md`.
+  Unconfirmed findings, problems that were there before the change, and
+  nitpicks are not reported.
 - **BR14**: The command fixes no number of helper agents and names no model.
-- **BR15**: What the command does stays the same: it checks eligibility before
+- **BR15**: Except for C2 and C3, what the command does stays the same: it checks eligibility before
   reviewing and again before posting, names the repository that owns the
   change, links each finding to the exact lines, posts a comment, and neither
   edits code nor pushes.
-- **BR16**: The command does not contradict itself about emojis (C2).
+- **BR16**: The command does not contradict itself about emojis (C2) or about
+  what happens when no finding is confirmed (C3). In the second case it posts
+  the "No issues found" comment.
 
 ### P5: merge-session admission
 
@@ -261,8 +282,9 @@ their side:
 - **A consumer that edited one of these files** sees the usual difference to
   review in its next sync.
 - **Visible differences**: the two authoring agents stop at the draft pull
-  request (C1), and `/code-review` can report findings based on `REVIEW.md` and
-  posts no emojis (C2).
+  request (C1), and `/code-review` can report findings based on `REVIEW.md`,
+  posts no emojis (C2) and always posts a comment when it finishes a review
+  (C3).
 
 ## Acceptance Criteria
 
@@ -271,16 +293,19 @@ their side:
 - [ ] AC1: The description and body of `product-manager` and `tech-lead`, in
   Claude Code and Cursor, say to open the draft pull request, return to the
   dispatcher, and not review their own work. None says that the agent runs its
-  reviewer gate or resolves readiness.
-- [ ] AC2: The two Cursor commands and the two Codex writer skills state both
-  cases of BR5.
+  reviewer gate or resolves readiness. Each says what the agent returns: the
+  branch, the pull request, that the gate has not run, and the next step.
+- [ ] AC2: The two Cursor commands, the Cursor `workflow` rule and the two
+  Codex writer skills state both cases of BR5, and the rule's wording for
+  implementation work is unchanged.
 - [ ] AC3: The tool lists and model settings of those agents are unchanged.
 
 ### P2
 
 - [ ] AC4: No `/run-epic` surface, including its description and metadata,
   offers `--items` or an explicit item list as its input. Each one names
-  `/run-items` for that case.
+  `/run-items` for that case. The three `/run-items` notices no longer call the
+  option deprecated.
 - [ ] AC5: No surface says that `/run-work` routes to the epic protocol
   automatically. The three that said so now say that it prints the `/run-epic`
   command and changes nothing.
@@ -296,13 +321,18 @@ their side:
 
 - [ ] AC7: The `code-review` command names `REVIEW.md` and the relevant
   `CLAUDE.md` files as its contract in every place BR11 lists, and says what
-  happens when `REVIEW.md` is missing.
-- [ ] AC8: The command names no model and no fixed number of agents, and
-  requires each finding to be verified before it is reported.
+  happens when `REVIEW.md` is missing. Its list of false positives does not
+  exclude something that `REVIEW.md` requires.
+- [ ] AC8: The command names no model and no fixed number of agents, and states
+  the bar of BR13: what must be true to report a finding, and what is never
+  reported.
 - [ ] AC9: The command keeps "Avoid emojis", and its comment formats contain
   none. If Luis chooses the alternative in C2, the rule is gone and the formats
   are unchanged.
-- [ ] AC10: The behaviors listed in BR15 are still in the command, and its
+- [ ] AC10: The command gives one instruction for a review with no confirmed
+  finding: post the "No issues found" comment. If Luis chooses the alternative
+  in C3, it says to stop without a comment and that format is gone. The
+  behaviors listed in BR15 are still in the command, and its
   allowed tools are unchanged.
 
 ### P5
@@ -320,7 +350,8 @@ their side:
 ### All points
 
 - [ ] AC15: The existing tests that read these files pass without being
-  changed, and so do the documentation checks.
+  changed, and so do the Markdown lint, the Markdown heuristic lint and the
+  workflow shell-snippet lint.
 - [ ] AC16: The change touches only the files in "What Is Present Today",
   section 3.6 for BR19, and the release note.
 
@@ -351,7 +382,7 @@ their side:
 | O3 | AC5 |
 | O4 | AC6 |
 | O5 | AC7, AC10 |
-| O6 | AC8 |
+| O6 | AC8, BR13 |
 | O7 | AC9, C2 |
 | O8 | AC11, AC12, AC13, AC14 |
 | O9 | BR1; separate criteria for each point |
@@ -368,8 +399,8 @@ at spec review.
 
 - **`AGENTS.md`** carries the P3 sentence and the P5 paragraphs too. The issue
   limits the scope to the per-tool folders, and each project owns that part of
-  its `AGENTS.md`, so a sync would not deliver the correction. Proposed
-  follow-up.
+  its `AGENTS.md`, so a sync would not deliver the correction. The GitHub
+  Projects integration page has the P3 sentence as well. Proposed follow-up.
 - **The same P5 paragraphs in workflow documents**: Protocols 03, 90, 91, 93
   and 95, the guardrails, workflow and Linear pages, and the scripts README.
   Proposed follow-up, once the pointer has been used in the agent files.
