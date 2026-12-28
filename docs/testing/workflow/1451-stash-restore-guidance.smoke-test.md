@@ -5,17 +5,17 @@
 **Created in**: Plan Ready stage
 **Updated in**: In Development stage
 
-G1–G4 are the goals listed in the plan. "The table" is the decision table in Protocol 91, "Uncommitted work and stash rule".
+G1–G3 are the goals listed in the plan. "The table" is the decision table in Protocol 91, "Uncommitted work rule".
 
 ---
 
 ## Prerequisites
 
 - [ ] A checkout of the implementation branch
-- [ ] git, bash and zsh
+- [ ] git and bash
 - [ ] An empty scratch directory outside any repository you care about
 
-Never run Steps 3 to 6 in a real checkout: they create and remove stash entries.
+Never run Steps 3 to 6 in a real checkout: they create branches and leave uncommitted changes.
 
 ---
 
@@ -23,7 +23,7 @@ Never run Steps 3 to 6 in a real checkout: they create and remove stash entries.
 
 ### Step 1: The automated suite passes
 
-**Maps to**: G2, G4
+**Maps to**: G3
 
 1. Run `bash scripts/development-workflow/tests/test-stash-guidance.sh`.
 
@@ -31,12 +31,12 @@ Never run Steps 3 to 6 in a real checkout: they create and remove stash entries.
 
 ### Step 2: The copies agree
 
-**Maps to**: G3, G4
+**Maps to**: G2, G3
 
 1. Run `git grep -niE 'stash' -- .claude/agents .cursor/agents .codex/skills docs/workflow/development-workflow/protocols`.
 2. Open each main-tree return rule in the results.
 
-**Expected result**: the six copies say the same things: skip the rule in an own worktree, commit own work and switch, follow Protocol 91 for the exceptions, and leave a runner's stash to the runner. They link to the canonical section. None offers a plain "commit or stash". The passages that forbid stashing after a suspected leak are unchanged.
+**Expected result**: the six copies say the same things: skip the rule in an own worktree, commit own work and switch, and stop and ask when changes that are not own remain. They link to the canonical section. None offers a stash. The passages that forbid stashing after a suspected leak are unchanged.
 
 ### Step 3: A separate worktree leaves the other item's work alone
 
@@ -48,25 +48,23 @@ Never run Steps 3 to 6 in a real checkout: they create and remove stash entries.
 
 **Expected result**: row 5 matches. The second item has its own worktree, `git stash list` is empty, and the first checkout is on the same branch with the same status output.
 
-### Step 4: An unavoidable stash comes back
+### Step 4: No worktree can be used, so the run stops
 
 **Maps to**: G2
 
-1. Start from the state of Step 3, item 2. Assume the human required this checkout, so row 7 matches.
-2. Run the documented stash commands. Then create a branch for the second item and commit a file.
-3. From another worktree of the same repository, modify a file and run `git stash push -m "other session"`.
-4. Follow row 9 with the documented restore commands.
+1. Start from the state of Step 3, item 2. Assume the human required this checkout, so no separate worktree can be used.
+2. Acting as the runner for the second item, read the table and carry out the matching row.
 
-**Expected result**: the checkout is back on `feature/1-other` with the saved status output, and `git stash list` shows only `other session`.
+**Expected result**: row 6 matches. The guidance leads to a stop with `unclear_requirements` and a final state of "waiting on human decision". The report names the item, the checkout and its branch, the affected paths and why no worktree can be used, and asks how to proceed. The checkout has the same branch and status output as before, and `git stash list` is empty.
 
-### Step 5: A restore that cannot be done stops the run
+### Step 5: Changes that are not own at the end of a run
 
-**Maps to**: G3
+**Maps to**: G2
 
-1. Repeat Step 4 up to item 2. Record the entry's commit id, then remove that entry with `git stash drop` to simulate its loss.
-2. Follow the table for the return.
+1. In a new repository like the one in Step 3, item 1, create a branch for the second item, and commit a file on it. Then modify a tracked file, as if another session had done it.
+2. Acting as the runner for the second item, follow the table for the return.
 
-**Expected result**: the restore cannot find the entry, so row 9 leads to row 10. The guidance leads to a stop with `unclear_requirements`, a final state of "waiting on human decision", and a report naming the item, original branch, paths, commit id, tag and the `git stash store` recovery command. It does not lead to `git stash pop` or to a "ready" summary.
+**Expected result**: row 7 matches. The run stays on the item's branch, leaves the modified file as it is, creates no stash, and stops and asks. It does not print a "ready" summary.
 
 ### Step 6: A resumed run finds its own worktree
 
@@ -84,10 +82,9 @@ Never run Steps 3 to 6 in a real checkout: they create and remove stash entries.
 
 ## Assertions Checklist
 
-- [ ] G1: another item's uncommitted work leads to a separate worktree, not a stash
-- [ ] G2: an unavoidable stash is restored exactly before the terminal summary
-- [ ] G3: a stash that cannot be restored stops the run and asks the human
-- [ ] G4: Protocol 91 holds the rule, and Protocol 03 and the six copies point to it consistently
+- [ ] G1: another item's uncommitted work leads to a separate worktree
+- [ ] G2: when no separate worktree can be used, the run stops and asks, and never stashes
+- [ ] G3: Protocol 91 holds the rule, and Protocol 03 and the six copies point to it consistently
 
 ---
 
