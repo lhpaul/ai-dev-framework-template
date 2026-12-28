@@ -513,7 +513,9 @@ def classify(body):
         if "needs_fixes" in focus_verdicts:
             return "needs_fixes"
         return "needs_fixes" if needs_fixes else "clean"
-    no_major = re.search(r"<strong>No major issues detected</strong>|^[ \t]*(?:#{1,6}[ \t]+(?:⚡[ \t]*)?)?No major issues detected[.]?[ \t]*$", body, re.M)
+    # PR-Agent renders this verdict as a heading or a <strong> cell. A bare line
+    # is prose, and a heading indented four columns is a code block (#2239).
+    no_major = re.search(r"<strong>No major issues detected</strong>|^ {0,3}#{1,6}[ \t]+(?:⚡[ \t]*)?No major issues detected[.]?[ \t]*$", body, re.M)
     if needs_fixes:
         return "needs_fixes"
     if ticket or no_major:
@@ -1517,7 +1519,7 @@ codex_current_occupancy_comment_ids() {
 #   - pr-agent: run_pr_agent_review's completion surface — the latest issue
 #     comment by the bot whose body contains "PR Reviewer Guide" and the
 #     visible head marker, classified by the shared stdin classifier
-#     that _pr_agent_classify applies ("No major issues detected" clean; hard-blocker focus-area
+#     that _pr_agent_classify applies ("No major issues detected" as a heading or <strong> clean; hard-blocker focus-area
 #     labels needs-fixes; unreadable section needs-fixes).
 #   - coderabbit-cli / local-ai-reviewer: both reviewer scripts are pure-CLI
 #     readers (coderabbit-cli-reviewer.sh and local-ai-reviewer.sh make no

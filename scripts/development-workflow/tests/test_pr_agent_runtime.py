@@ -704,7 +704,7 @@ class InlineProducerHTMLTests(unittest.TestCase):
 class CommentSplitBoundaryTests(unittest.TestCase):
     """#2046: boundaries that let hidden markup classify as clean."""
 
-    CLEAN = "## PR Reviewer Guide\n\nNo major issues detected\n\n"
+    CLEAN = "## PR Reviewer Guide\n\n### No major issues detected\n\n"
     BLOCKER = "<h3>Recommended focus areas for review</h3><strong>Critical</strong><head>"
     FENCE = "```html\n" + BLOCKER + "\n```\n"
 
