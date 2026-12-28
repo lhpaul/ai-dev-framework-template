@@ -107,27 +107,21 @@ The verdict is read from the **latest** matching summary comment (#1810):
   not be read; the workflow exits with code 1 so GitHub can retry on the next
   event.
 
-Neither `pending` nor `failure` is a pass. Merge gates must read the guard
-status context, not the `policy` job conclusion, which does not carry the
-verdict on PR events:
+A `pending` status is not a pass. The `policy` job exits 0 for it, so the job
+check does not stay red on the PR head while the status waits. The
+`workflow_dispatch` run that `pr-review-loop.sh` triggers after posting its
+summary then sets the same status context to `success` or `failure`. Merge
+gates must read the guard status context, not the `policy` job conclusion. A
+`failure` status always exits 1.
 
-| Guard outcome | `pull_request_target` job | `workflow_dispatch` job |
-| --- | --- | --- |
-| `success` | exits 0 | exits 0 |
-| `pending` | exits 0 | not produced |
-| `failure`: the summary is not clean, or is not accepted for this PR | exits 0 (#2237) | exits 1 |
-| `failure` (transient): metadata, head fields, or comments unreadable | exits 1 | exits 1 |
-| any, when a readiness-label change failed | exits 1 | exits 1 |
-
-The `workflow_dispatch` run that `pr-review-loop.sh` triggers after posting its
-summary sets the same status context to `success` or `failure`. That run is
-attached to the default branch, not the PR head, and a check run's conclusion
-never changes, so a red `policy` check from an earlier PR event would stay on
-the PR after the loop ran clean. The verdict therefore lives only in the status.
-
-A repository that requires the `policy` check in branch protection must not
-treat it as proof of review: require the guard status as described in
-[Wiring the Guard into Branch Protection](#wiring-the-guard-into-branch-protection).
+That dispatch run is attached to the default branch, not the PR head, so it
+cannot replace a red `policy` check left by an earlier PR event. When it sets
+the status to `success`, it re-runs every failed `policy` run of the current
+head, one at a time (#2237). Each re-run reads the clean summary and replaces
+its own check. This step is best effort: if a run cannot be listed or re-run,
+the dispatch run shows a warning and keeps its result, and you can re-run the
+red check with `gh run rerun <run-id>`. GitHub allows re-runs for 30 days after
+the first run.
 
 ---
 
@@ -248,7 +242,7 @@ repository.
 | `issues: write` | Read PR issue comments and create the `ready-for-regression` repository label when it is absent. |
 | `pull-requests: write` | Read PR metadata and apply or remove PR labels. |
 | `statuses: write` | Post the reviewer-loop guard commit status. |
-| `actions: write` | Dispatch the configured e2e/regression workflow before applying `ready-for-regression`. |
+| `actions: write` | Dispatch the configured e2e/regression workflow before applying `ready-for-regression`, and re-run failed `policy` runs after a clean summary. |
 
 No other permissions are requested. The workflow uses the default
 `GITHUB_TOKEN` injected by GitHub Actions and does not require additional

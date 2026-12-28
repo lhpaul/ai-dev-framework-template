@@ -334,9 +334,7 @@ Conditions are evaluated in order and stop at the first unmet one:
    `configured_reviewer_check_names_json` are excluded, and so is any status
    whose name starts with `Reviewer-loop completion guard (#` (#1879), and
    the CheckRun named `policy` whose `workflowName` is exactly `PR policy`
-   (#1884). That workflow job posts the guard. On pull request events it no
-   longer fails with a non-clean verdict (#2237), but red `policy` checks
-   from earlier workflow versions can remain on a head. The
+   (#1884). That workflow job posts the guard and fails with it. The
    guard reports this loop's own last summary and turns green only after a
    clean summary, which needs this gate to pass first, so counting it would
    deadlock the gate after any non-clean run. `pr-ci-loop.sh` still counts

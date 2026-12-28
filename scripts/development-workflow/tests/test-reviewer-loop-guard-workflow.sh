@@ -317,18 +317,17 @@ run_test "dispatch_clean_stale_head_fails" "failure" \
 run_test "dispatch_clean_current_head_succeeds" "success" \
   "$(guard_state_for 1 "$(summary_fixture clean "$LIVE_HEAD")" workflow_dispatch)"
 
-# Job exit, after the status is posted: pending exits 0, and failure exits 1
-# except on pull_request_target (#2237).
+# Job exit: failure exits 1 and pending exits 0, after the status is posted.
 run_test "pending_exits_zero_after_status" "yes" \
   "$(contains 'echo "Guard PENDING: ${DESCRIPTION} Awaiting the reviewer-loop summary dispatch."')"
 run_test "failure_still_exits_nonzero" "yes" "$(contains 'echo "Guard FAILED: ${DESCRIPTION}"')"
 run_test "comment_fetch_failure_still_fails" "yes" \
   "$(contains 'Could not fetch PR comments. Re-run the workflow to retry.')"
-# Exercise the block the workflow runs after posting the status, starting at
-# the label-policy failure so its precedence over the verdict is covered too.
+# The exit decision follows the posted status: the job stays red only for a
+# real failure. Exercise the block the workflow runs after posting the status.
 extract_guard_exit_block() {
   awk '
-    /^          echo "Posted commit status / { found=1 }
+    $0 == "          if [ \"$STATE\" = \"failure\" ]; then" { found=1 }
     found { print }
     found && /^          echo "Guard PASSED/ { exit }
   ' "$WORKFLOW" | sed 's/^          //'
@@ -337,16 +336,8 @@ GUARD_EXIT_BLOCK="$(extract_guard_exit_block)"
 guard_exit_for() {
   # shellcheck disable=SC2034 # read by the eval'd exit block
   (
-    set -euo pipefail
     STATE="$1"
-    # Optional: event name (omitted or empty leaves it unset, the strict
-    # posture) and whether an earlier label mutation failed.
-    unset EVENT_NAME
-    if [ -n "${2:-}" ]; then EVENT_NAME="$2"; fi
-    LABEL_POLICY_FAILED="${3:-false}"
     DESCRIPTION="synthetic"
-    HEAD_SHA="$LIVE_HEAD"
-    GUARD_CONTEXT="synthetic guard"
     eval "$GUARD_EXIT_BLOCK"
   ) > /dev/null 2>&1 && echo 0 || echo 1
 }
@@ -355,17 +346,117 @@ run_test "guard_exit_block_extractable" "yes" \
 run_test "guard_exit_pending_is_zero" "0" "$(guard_exit_for pending)"
 run_test "guard_exit_failure_is_one" "1" "$(guard_exit_for failure)"
 run_test "guard_exit_success_is_zero" "0" "$(guard_exit_for success)"
-# #2237: the job's check run is immutable and bound to the PR head, so on a PR
-# event the verdict must not turn it red. Dispatch runs and label-policy
-# failures keep failing.
-run_test "guard_exit_prt_failure_is_zero" "0" "$(guard_exit_for failure "$PRT")"
-run_test "guard_exit_prt_pending_is_zero" "0" "$(guard_exit_for pending "$PRT")"
-run_test "guard_exit_prt_success_is_zero" "0" "$(guard_exit_for success "$PRT")"
-run_test "guard_exit_dispatch_failure_is_one" "1" "$(guard_exit_for failure workflow_dispatch)"
-run_test "guard_exit_dispatch_success_is_zero" "0" "$(guard_exit_for success workflow_dispatch)"
-run_test "guard_exit_blank_event_failure_is_one" "1" "$(guard_exit_for failure " ")"
-run_test "guard_exit_prt_label_failure_is_one" "1" "$(guard_exit_for failure "$PRT" true)"
-run_test "guard_exit_prt_label_failure_on_success_is_one" "1" "$(guard_exit_for success "$PRT" true)"
+
+echo ""
+echo "=== Re-run of red policy checks after a clean summary (#2237) ==="
+
+# The workflow's own functions run against a stubbed `gh`; nothing calls
+# GitHub. Every case runs in a subshell, and the stub prints each mutation or
+# wait, so the output is the exact ordered trace.
+RERUN_FUNCTIONS="$(
+  extract_workflow_function refresh_pr_metadata
+  extract_workflow_function refreshed_metadata_matches_current_head
+  extract_workflow_function rerun_failed_policy_checks
+)"
+RERUN_CALL_SITE="$(
+  awk '
+    /^          if \[ "\$EVENT_NAME" = "workflow_dispatch" \] && \[ "\$STATE" = "success" \]; then$/ { found=1 }
+    found { print }
+    found && /^          fi$/ { exit }
+  ' "$WORKFLOW" | sed 's/^          //'
+)"
+run_test "rerun_functions_extractable" "3" "$(grep -c '() {' <<<"$RERUN_FUNCTIONS" || true)"
+run_test "rerun_call_site_extractable" "yes" \
+  "$(grep -Fq 'rerun_failed_policy_checks' <<<"$RERUN_CALL_SITE" && echo yes || echo no)"
+
+policy_run() {
+  # id conclusion [head] [event] [PR numbers as a JSON array]
+  jq -cn --argjson id "$1" --arg conclusion "$2" --arg head "${3:-$LIVE_HEAD}" \
+    --arg event "${4:-$PRT}" --argjson prs "${5:-[2237]}" \
+    '{id: $id, conclusion: $conclusion, head_sha: $head, event: $event,
+      pull_requests: ($prs | map({number: .}))}'
+}
+
+rerun_trace() {
+  # event state runs-json-lines [live-head] [failing step: list|watch|rerun-<id>]
+  # shellcheck disable=SC2034,SC2329 # used by the eval'd workflow code
+  (
+    set -euo pipefail
+    EVENT_NAME="$1"
+    STATE="$2"
+    runs="$3"
+    live_head="${4:-$LIVE_HEAD}"
+    failing="${5:-}"
+    REPO=example/repo
+    PR_NUMBER=2237
+    HEAD_SHA="$LIVE_HEAD"
+    BRANCH=fix/2237-synthetic
+    BASE_BRANCH=develop
+    HEAD_REPO=example/repo
+    LABEL_NAME=ready-for-regression
+    timeout() { shift; "$@"; }
+    gh() {
+      local run_id
+      case "$*" in
+        "api repos/example/repo/actions/workflows/pr-policy.yml/runs?"*)
+          [ "$failing" != list ] || return 1
+          jq -s '{workflow_runs: .}' <<<"$runs"
+          ;;
+        "api repos/example/repo/pulls/2237")
+          jq -n --arg head "$live_head" '{head: {sha: $head, ref: "fix/2237-synthetic",
+            repo: {full_name: "example/repo"}}, base: {ref: "develop"}}'
+          ;;
+        "api --method POST repos/example/repo/actions/runs/"*"/rerun")
+          run_id="${4#repos/example/repo/actions/runs/}"
+          run_id="${run_id%/rerun}"
+          [ "$failing" != "rerun-$run_id" ] || return 1
+          printf 'rerun:%s ' "$run_id" >&3
+          ;;
+        "run watch "*)
+          printf 'watch:%s ' "$3" >&3
+          [ "$failing" != watch ] || return 1
+          ;;
+        *) printf 'unexpected:%s ' "$*" >&3 ;;
+      esac
+    }
+    eval "$RERUN_FUNCTIONS"
+    { log="$(set -euo pipefail; eval "$RERUN_CALL_SITE" 2> /dev/null)"; } 3>&1
+    grep -o '::warning::' <<<"$log" || true
+    printf 'exit:0'
+  ) | tr '\n' ' '
+}
+
+ONE_RED="$(policy_run 11 failure)"
+TWO_RED="$(policy_run 11 failure; policy_run 12 failure)"
+run_test "rerun_one_red_run" "rerun:11 exit:0" \
+  "$(rerun_trace workflow_dispatch success "$ONE_RED")"
+run_test "rerun_waits_between_red_runs" "rerun:11 watch:11 rerun:12 exit:0" \
+  "$(rerun_trace workflow_dispatch success "$TWO_RED")"
+run_test "rerun_accepts_omitted_pr_list" "rerun:11 exit:0" \
+  "$(rerun_trace workflow_dispatch success "$(policy_run 11 failure "$LIVE_HEAD" "$PRT" '[]')")"
+run_test "rerun_ignores_other_runs" "rerun:11 exit:0" \
+  "$(rerun_trace workflow_dispatch success "$(
+    policy_run 21 success
+    policy_run 22 cancelled
+    policy_run 23 failure "$STALE_HEAD"
+    policy_run 24 failure "$LIVE_HEAD" workflow_dispatch
+    policy_run 25 failure "$LIVE_HEAD" "$PRT" '[9999]'
+    policy_run 11 failure
+  )")"
+run_test "rerun_nothing_red" "exit:0" \
+  "$(rerun_trace workflow_dispatch success "$(policy_run 21 success)")"
+run_test "rerun_not_for_failed_verdict" "exit:0" \
+  "$(rerun_trace workflow_dispatch failure "$ONE_RED")"
+# A re-run is itself a pull_request_target run, so it must never re-run others.
+run_test "rerun_not_from_pr_event" "exit:0" "$(rerun_trace "$PRT" success "$ONE_RED")"
+run_test "rerun_skips_moved_head" "exit:0" \
+  "$(rerun_trace workflow_dispatch success "$ONE_RED" "$STALE_HEAD")"
+run_test "rerun_list_failure_only_warns" "::warning:: exit:0" \
+  "$(rerun_trace workflow_dispatch success "$ONE_RED" "$LIVE_HEAD" list)"
+run_test "rerun_failure_warns_and_continues" "rerun:12 ::warning:: exit:0" \
+  "$(rerun_trace workflow_dispatch success "$TWO_RED" "$LIVE_HEAD" rerun-11)"
+run_test "rerun_stops_when_wait_fails" "rerun:11 watch:11 ::warning:: exit:0" \
+  "$(rerun_trace workflow_dispatch success "$TWO_RED" "$LIVE_HEAD" watch)"
 
 echo ""
 echo "=== Summary parsing under pipefail, synthetic bodies (#2019) ==="

@@ -17,10 +17,8 @@
 #     - fetch the PR, evaluate the latest canonical summary from comments,
 #       apply regression policy on clean/skipped current-head summaries, and
 #       refresh the PR-scoped guard status
-#
-# Verdict location: the PR-scoped guard commit status carries the reviewer-loop
-# verdict. On pull_request_target the `policy` job exits 0 whatever that verdict
-# is, and fails only for operational errors (#2237). Gates must read the status.
+#     - when that status is success, re-run the failed `policy` runs of the
+#       current head, because this run cannot replace their check (#2237)
 #
 # Do not re-add issue_comment triggers: they billed ~1 minute per comment and
 # dominated Actions minutes without changing policy outcomes beyond the
@@ -291,8 +289,7 @@ jobs:
           # that pr-review-loop.sh triggers after posting its summary then
           # flips the same status context to success or failure. A dispatch
           # run, a non-clean latest summary, a skipped hotfix summary, a clean
-          # summary with no head history, and any fetch failure still set the
-          # status to failure; the exit block below decides the job result.
+          # summary with no head history, and any fetch failure still fail.
           reviewer_loop_guard_verdict() {
             if [ "${FOUND:-0}" -le 0 ]; then
               if [ "${EVENT_NAME:-}" = "pull_request_target" ]; then
@@ -398,6 +395,56 @@ jobs:
             else
               echo "Label '${LABEL_NAME}' applied to PR #${PR_NUMBER} via apply-readiness-labels.sh."
             fi
+          }
+
+          # A pull_request_target run leaves its `policy` check on the PR head,
+          # while this workflow_dispatch run reports on the default branch. A
+          # check that failed on an earlier non-clean verdict would therefore
+          # stay red after the loop runs clean (#2237). Re-running that run
+          # makes it read the clean summary and replaces its own check.
+          #
+          # Runs of one concurrency group cancel each other, so each re-run
+          # finishes before the next starts. The head is checked before every
+          # re-run, so a run for an older head never cancels the run of a new
+          # push. Best effort: the guard status is already posted, so a
+          # problem here warns and never changes this job's result.
+          rerun_failed_policy_checks() {
+            local failed_runs run_id
+            local previous_run=""
+
+            if ! failed_runs="$(gh api \
+              "repos/$REPO/actions/workflows/pr-policy.yml/runs?event=pull_request_target&head_sha=$HEAD_SHA&per_page=100" \
+              | jq -r --arg head "$HEAD_SHA" --argjson pr "$PR_NUMBER" '
+                  .workflow_runs[]
+                  | select(.event == "pull_request_target"
+                      and .head_sha == $head
+                      and .conclusion == "failure")
+                  # Another PR can share this head. GitHub may also omit the
+                  # list, and then the head match is the only evidence.
+                  | [.pull_requests[]?.number] as $prs
+                  | select(($prs | length) == 0 or ($prs | index($pr)) != null)
+                  | .id')"; then
+              echo "::warning::Could not list the failed policy runs of ${HEAD_SHA}. If the policy check of PR #${PR_NUMBER} is red, re-run it."
+              return 0
+            fi
+
+            for run_id in $failed_runs; do
+              if [ -n "$previous_run" ] &&
+                ! timeout 120 gh run watch "$previous_run" --repo "$REPO" --compact > /dev/null; then
+                echo "::warning::Policy run ${previous_run} did not finish in time. Re-run the remaining red policy checks of PR #${PR_NUMBER}."
+                return 0
+              fi
+              if ! refreshed_metadata_matches_current_head; then
+                echo "PR #${PR_NUMBER} changed; leaving the policy runs of ${HEAD_SHA} as they are."
+                return 0
+              fi
+              if gh api --method POST "repos/$REPO/actions/runs/$run_id/rerun" > /dev/null; then
+                echo "Re-ran failed policy run ${run_id} for PR #${PR_NUMBER} at ${HEAD_SHA}."
+                previous_run="$run_id"
+              else
+                echo "::warning::Could not re-run policy run ${run_id}. Re-run it with: gh run rerun ${run_id} --repo ${REPO}"
+              fi
+            done
           }
 
           if ! pr_json="$(gh api "repos/$REPO/pulls/$PR_NUMBER")"; then
@@ -541,20 +588,13 @@ jobs:
 
           echo "Posted commit status '${STATE}' for SHA ${HEAD_SHA} with context '${GUARD_CONTEXT}'."
 
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$STATE" = "success" ]; then
+            rerun_failed_policy_checks
+          fi
+
           if [ "$LABEL_POLICY_FAILED" = "true" ]; then
             echo "PR policy label mutation failed after reviewer-loop guard status was posted."
             exit 1
-          fi
-
-          # A failed verdict on a pull_request_target event stays in the guard
-          # status only (#2237). This job's check run is bound to the PR head
-          # and its conclusion is immutable, while the workflow_dispatch run
-          # that resolves the verdict is attached to the default branch, so a
-          # red `policy` check here would outlive the later clean summary.
-          # Operational failures (metadata, comments, labels) exit 1 above.
-          if [ "$STATE" = "failure" ] && [ "${EVENT_NAME:-}" = "pull_request_target" ]; then
-            echo "Guard NOT CLEAN: ${DESCRIPTION} The verdict is the '${GUARD_CONTEXT}' commit status."
-            exit 0
           fi
 
           if [ "$STATE" = "failure" ]; then
