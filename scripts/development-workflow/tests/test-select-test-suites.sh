@@ -921,7 +921,7 @@ TOKENCHECK
   # Plant one regression in a copy of the shipped workflow. An edit whose
   # anchor is gone must fail, not silently test the unmodified file.
   plant() {
-    python3 - "$WORKFLOW_FILE" "$TOKEN_PROBE_DIR/planted.yml" "$1" "$2" <<'PLANT'
+    python3 - "$WORKFLOW_FILE" "$TOKEN_PROBE_DIR/planted.yml" "$1" "$2" 2>&1 <<'PLANT' || return 1
 import sys
 source, target, old, new = sys.argv[1:]
 text = open(source, encoding="utf-8").read()
@@ -942,6 +942,9 @@ PLANT
 token-step-runs-checkout-code
 token-step-exports-state" \
     "$(plant '          EVENT_NAME: ${{ github.event_name }}' '          EVENT_NAME: ${{ github.token }}')"
+  # A lost anchor must not fall back to the file the previous plant wrote.
+  run_test "lost_plant_anchor_is_reported" "plant anchor not found: 'no such line'" \
+    "$(plant 'no such line' '')"
   # GitHub expressions ignore case, so the check must too.
   run_test "planted_mixed_case_token_is_caught" "unexpected-token-step
 token-step-runs-checkout-code
