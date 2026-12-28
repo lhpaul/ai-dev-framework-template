@@ -34,7 +34,7 @@
 | S1: every stash mention in guidance, configuration and scripts | `git grep -niE 'stash' f719feb2 -- .claude .cursor .codex docs/workflow scripts AGENTS.md REVIEW.md` | Classified in the table below |
 | S2: every copy of the main-tree return rule | `git grep -nE 'Main-tree return rule' f719feb2 -- .` | The six agent and skill files listed as "Permits stash" below; no protocol contains the rule |
 | S3: Codex skills seen from `.agents/skills/` | `git ls-files -s .agents/skills/workflow-implementer .agents/skills/workflow-item-orchestrator` | Both are symlinks (mode `120000`) to `.codex/skills/`, so they need no separate edit |
-| Documentation outside the workflow folder | `git grep -niE 'stash|main-tree return' f719feb2 -- docs/project docs/best-practices AGENTS.md` | No hits |
+| Documentation outside the workflow folder | `git grep -ni -e 'stash' -e 'main-tree return' f719feb2 -- docs/project docs/best-practices AGENTS.md` | No hits |
 | Open pull requests that edit the eight guidance files | `gh pr list --state open --limit 100 --json number,files`, filtered by those paths, on 2026-12-28 | None. Open at that time: #2377, #2380 and this plan's #2386 |
 | Completion self-check and the current branch | Read `repository.branch` in `scripts/development-workflow/item-completion-self-check.sh` | It accepts the item branch or the expected base, and reports a discrepancy for any other branch |
 | S4: git behavior the rule depends on | Disposable repository with two worktrees, git 2.56.0, bash and zsh | See "Git facts" |
@@ -100,7 +100,7 @@ Rows are read top to bottom; the first match applies.
 | # | When | Checkout state | Action | Outcome |
 | --- | --- | --- | --- | --- |
 | 1 | Any | The run has `BATCH_CONTEXT=true` | Existing isolation rules apply; never stash | Continue or stop as those rules say |
-| 2 | Start | The item's branch is already checked out in another worktree | Work in that worktree. After a checkpoint pause, the existing Checkpoint-Resume Gate decides first | Continue |
+| 2 | Start | The item's branch is already checked out in another worktree | Work in that worktree, once the existing branch-reuse validation accepts the branch. After a checkpoint pause, the existing Checkpoint-Resume Gate decides first | Continue |
 | 3 | Start or return | No uncommitted changes, and no stash of this run is outstanding | Switch branches as today | Continue |
 | 4 | Start or return | All changes are own | Commit them by explicit path, then read the table again. If the checkout is not on the item's branch, or the changes cannot be committed, go to row 8 | Continue |
 | 5 | Start | Some changes are not own, and a worktree can be used | Create a worktree for this item with the existing Case A, B or C recipe, and work there. Leave the original checkout untouched | Continue |
@@ -110,7 +110,7 @@ Rows are read top to bottom; the first match applies.
 | 9 | Return | No uncommitted changes, and a stash of this run is outstanding | Restore as described below, and end on the original branch instead of the integration branch. If any step fails, go to row 10 | Continue |
 | 10 | Only from rows 7 and 9 | The stash, the switch or the restore did not complete | Keep any entry that exists; do not retry, clean up or drop | Stop and ask |
 
-**Stop and ask** uses the existing `unclear_requirements` stop condition, because the run needs a human decision about work it does not own. The final state is "waiting on human decision", never "ready for human review", even when the pull request itself is ready. The report names the item, the original branch and the affected paths. If the run ever created an entry, the report also gives its commit id and tag, and the recovery command: `git stash apply --index <commit>` while the entry exists, or `git stash store -m "On <branch>: <tag>" <commit>` when the entry is gone but the commit is not.
+**Stop and ask** uses the existing `unclear_requirements` stop condition, because the run needs a human decision about work it does not own. The final state is "waiting on human decision", never "ready for human review", even when the pull request itself is ready. The report names the item, the original branch and the affected paths. If the run ever created an entry, the report also gives its commit id and tag, and the recovery command: `git stash apply --index <commit>` while the entry exists, or `git stash store -m "On <branch>: <tag>" <commit>` when the entry is gone but the commit is not. When row 7 already restored the work after a failed switch, the report says so and gives no recovery command. When a restore failed partway, it says that the checkout may hold part of the restored files.
 
 **Who restores**: the runner or agent that created the entry. In a row 7 run, the runner tells every stage agent that a restore is owed by the runner. A stage agent dispatched that way stays on the item branch and returns, because restoring earlier would mix the other item's changes into later review fixes.
 
@@ -136,16 +136,19 @@ SHA=$(git stash list --format='%H %gs' |
 # exactly one line expected; otherwise row 10
 
 # Block 3: restore, on the original branch with a clean tree
-[ "$(git rev-parse HEAD)" = "$(git rev-parse "$SHA^1")" ] # the branch has not moved
-git stash apply --index "$SHA"
-git diff --quiet "$SHA" -- && git diff --cached --quiet "$SHA^2" -- # content is back
-SEL=$(git stash list --format='%gd %H' | awk -v s="$SHA" '$2 == s { print $1 }')
-git stash drop "$SEL"
+# (same commit as when stashed, apply, content is back, then drop)
+[ "$(git rev-parse HEAD)" = "$(git rev-parse "$SHA^1")" ] &&
+  git stash apply --index "$SHA" &&
+  git diff --quiet "$SHA" -- && git diff --cached --quiet "$SHA^2" -- &&
+  SEL=$(git stash list --format='%gd %H' | awk -v s="$SHA" '$2 == s { print $1 }') &&
+  git stash drop "$SEL"
 ```
 
-Every check in block 3 that fails leads to row 10, including a branch that gained commits since the stash. If the checkout was on a detached commit, "original branch" means that commit.
+Block 3 is one chain, so the drop is reached only after a complete restore. A non-zero exit leads to row 10 with the entry kept, including when the branch gained commits since the stash. If the checkout was on a detached commit, "original branch" means that commit.
 
-`git stash drop` prints the commit it removed. Another session can add an entry between the lookup and the drop, so that commit must equal the run's own. If it does not, the run puts the printed commit back with `git stash store`, leaves its own entry in place, and reports it. The files are already restored at that point, so this is not a stop.
+`git stash drop` prints the commit it removed. Another session can add an entry between the lookup and the drop, so that commit must equal the run's own. If it does not, the run puts the printed commit back under its original message, `git stash store -m "$(git log -1 --format=%s <commit>)" <commit>`, so its owner can still find it by tag. It leaves its own entry in place, and reports it. The files are already restored at that point, so this is not a stop.
+
+Known limit: a file that was staged as new and then deleted from the checkout comes back as present, because git does not record that deletion in the entry.
 
 ---
 
@@ -156,8 +159,8 @@ Every check in block 3 that fails leads to row 10, including a branch that gaine
 - [ ] `docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md` (G1–G4)
   - Add `### Uncommitted work and stash rule` in Step 2, right after "Pre-dispatch branch check". It holds everything in the section above. The command blocks declare the `bash-zsh` shell contract.
   - "When not in batch dispatch" (Step 3): worktree creation stays optional for direct single-item runs, except where row 5 requires it. A row 5 run has no manifest, so it uses the section's existing suggested worktree path.
-  - Same place: say what a row 5 run passes to stage agents: the worktree path, expected branch, artifact repo root, approved base, mutation classification and `isolation: "worktree"`, plus the instruction that the branch already exists, so branching steps and the main-tree return do not apply. The run does not set `BATCH_CONTEXT=true`, which also controls batch reporting. A row 7 run passes the "restore is owed by the runner" instruction instead.
-  - Main-tree check before worktree removal (Step 3): in a row 5 run, the original checkout is expected to be on another branch, dirty, or both, and may change while its owner works. The four-case handling does not apply. The run only confirms that the original checkout is not on this item's branch, and never corrects it.
+  - Same place: say what a row 2 or row 5 run passes to stage agents: the worktree path, expected branch, artifact repo root, approved base, mutation classification and `isolation: "worktree"`, plus the instruction that the branch already exists, so branching steps and the main-tree return do not apply. The run does not set `BATCH_CONTEXT=true`, which also controls batch reporting. A row 7 run passes the "restore is owed by the runner" instruction instead.
+  - Main-tree check before worktree removal (Step 3): in a row 2 or row 5 run, the original checkout is expected to be on another branch, dirty, or both, and may change while its owner works. The four-case handling does not apply. The run only confirms that the original checkout is not on this item's branch, and never corrects it.
   - Resume Rules (Step 5): point to the interrupted-run rule.
   - Work Item Runner Summary (Step 6): state the order at the end of a run, and add one `Stash:` line with these forms: `none`; `restored <commit> on <branch>`; `restored <commit> on <branch>, entry left in place`; `not created, <reason>`; `NOT RESTORED <commit> from <branch>, <recovery command>`.
 - [ ] `docs/workflow/development-workflow/protocols/03-implement-development-protocol.md` (G4): next to the existing isolation paragraph, add a short paragraph that applies to every path: before a branching step in a checkout with uncommitted changes, follow the canonical section; never stash outside it.
@@ -208,8 +211,8 @@ S2 is the consumer search. The rule is read in order: isolation context first, t
    - an entry added later by another worktree survives, and an item whose number contains this one's is not matched;
    - a clean tree yields no entry, and unmerged paths make the stash fail;
    - a failed switch after the stash is followed by a complete restore;
-   - a restore blocked by an untracked file, or by a branch that moved, keeps the entry;
-   - a drop that removed another entry can be undone with `git stash store`;
+   - a restore blocked by an untracked file, or by a branch that moved, exits non-zero and keeps the entry;
+   - a drop that removed another entry can be undone, and that entry keeps its message;
    - a branch already checked out in a worktree makes `git worktree add` fail, which is row 2 and not a reason to stash.
 3. **CI selects the suite**: a `# covers:` line for each of the eight guidance files.
 
