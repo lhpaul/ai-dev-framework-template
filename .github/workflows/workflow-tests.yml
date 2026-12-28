@@ -150,12 +150,50 @@ jobs:
           # outside the fetched depth silently produces the wrong change set.
           fetch-depth: 0
           filter: blob:none
+          # This job runs the selector from the pull request. Leaving the
+          # checkout token in .git/config would put it within reach of that
+          # code (#1835). Only the next step authenticates to the remote.
+          persist-credentials: false
 
+      # The only step in this job that holds the token (#1835). It must not run
+      # anything from the checkout, and it must not hand the token to a later
+      # step: the header lives in this step's environment, never in .git/config.
+      # The diff belongs here too, not only the fetch: this is a partial clone,
+      # so rename detection can download file contents, which a private
+      # repository serves only to an authenticated request.
+      - name: List changed files
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          FETCH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          basic="$(printf 'x-access-token:%s' "$FETCH_TOKEN" | base64 | tr -d '\n')"
+          echo "::add-mask::$basic"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL}/.extraheader"
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $basic"
+
+          # actions/checkout leaves HEAD on the PR's merge ref, so
+          # merge-base against the base branch is the fork point and
+          # base..HEAD is exactly this PR's changes.
+          # No background maintenance: it would outlive this step with the
+          # token still in its environment.
+          git fetch --no-tags --quiet --no-auto-maintenance origin \
+            "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF"
+          base_sha="$(git merge-base "refs/remotes/origin/$BASE_REF" HEAD)"
+          echo "Diffing $base_sha..HEAD"
+          # Outside the checkout, where the PR cannot have placed a symlink.
+          git diff --name-only "$base_sha" HEAD > "$RUNNER_TEMP/changed-files.txt"
+          echo "Changed files:"
+          sed 's/^/  /' "$RUNNER_TEMP/changed-files.txt"
+
+      # Runs code from the pull request: keep every credential out of this step
+      # and the ones after it.
       - name: Resolve suites to run
         id: select
         env:
           EVENT_NAME: ${{ github.event_name }}
-          BASE_REF: ${{ github.event.pull_request.base.ref }}
         run: |
           set -euo pipefail
           selector=scripts/development-workflow/select-test-suites.sh
@@ -167,19 +205,10 @@ jobs:
             lines="$(bash "$selector" --all)"
           else
             echo "mode=selected" >> "$GITHUB_OUTPUT"
-            # actions/checkout leaves HEAD on the PR's merge ref, so
-            # merge-base against the base branch is the fork point and
-            # base..HEAD is exactly this PR's changes.
-            git fetch --no-tags --quiet origin \
-              "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF"
-            base_sha="$(git merge-base "refs/remotes/origin/$BASE_REF" HEAD)"
-            echo "Diffing $base_sha..HEAD"
-            git diff --name-only "$base_sha" HEAD > changed-files.txt
-            echo "Changed files:"
-            sed 's/^/  /' changed-files.txt
-            shards="$(bash "$selector" --changed-files changed-files.txt \
+            changed_files="$RUNNER_TEMP/changed-files.txt"
+            shards="$(bash "$selector" --changed-files "$changed_files" \
               --shards "$SHARD_COUNT" --format json)"
-            lines="$(bash "$selector" --changed-files changed-files.txt)"
+            lines="$(bash "$selector" --changed-files "$changed_files")"
           fi
 
           count="$(printf '%s\n' "$lines" | grep -c . || true)"
