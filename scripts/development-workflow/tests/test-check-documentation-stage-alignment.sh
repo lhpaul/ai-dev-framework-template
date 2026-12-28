@@ -393,6 +393,18 @@ cat > "$MOCK_BIN/gh" <<'MOCK_GH'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$MOCK_GH_CALL_LOG"
 
+# serve_pages <filter> <file> - like gh api --paginate --jq: applies the
+# caller's own filter to each 100-entry page of the JSON array in <file>.
+serve_pages() {
+  jq -c '. as $all | range(0; [length, 1] | max; 100) as $i | $all[$i:$i + 100]' "$2" | jq -c "$1"
+}
+# serve_files <filter> <path>... - the same for a list of paths.
+serve_files() {
+  local filter="$1"
+  shift
+  printf '%s\n' "$@" | jq -R '{filename: ., status: "added"}' | jq -s -c '.' | jq -c "$filter"
+}
+
 case "$*" in
   auth\ status)
     if [ "${MOCK_GH_MODE:-ok}" = "auth-fail" ]; then
@@ -410,8 +422,8 @@ JSON
 {"number":43,"headRefName":"spec/9-x","baseRefName":"develop","title":"Spec with design","headRefOid":"4343434343434343434343434343434343434343"}
 JSON
     ;;
-  pr\ diff\ 43\ --repo\ example/repo\ --name-only)
-    printf '%s\n' \
+  api\ repos/example/repo/pulls/43/files\?per_page=100\ --paginate\ --jq\ *)
+    serve_files "$5" \
       'docs/specs/developments/20260101000000_9-x/1_9-x_specs.md' \
       'design/README.md' \
       'design/mockups/intent-app/index.html'
@@ -429,13 +441,42 @@ JSON
 {"number":44,"headRefName":"spec/9-x","baseRefName":"develop","title":"Spec only","headRefOid":"4444444444444444444444444444444444444444"}
 JSON
     ;;
-  pr\ diff\ 44\ --repo\ example/repo\ --name-only)
-    printf '%s\n' 'docs/specs/developments/20260101000000_9-x/1_9-x_specs.md'
+  api\ repos/example/repo/pulls/44/files\?per_page=100\ --paginate\ --jq\ *)
+    serve_files "$5" 'docs/specs/developments/20260101000000_9-x/1_9-x_specs.md'
     ;;
-  pr\ diff\ 42\ --repo\ example/repo\ --name-only)
-    printf '%s\n' \
+  api\ repos/example/repo/pulls/42/files\?per_page=100\ --paginate\ --jq\ *)
+    serve_files "$5" \
       'docs/specs/developments/20260714165420_1206-block-implementation-code-in-plan-prs/2_1206-block-implementation-code-in-plan-prs_implementation-plan.md' \
       'src/example.ts'
+    ;;
+  pr\ view\ 404\ *)
+    echo 'GraphQL: Could not resolve to a PullRequest with the number of 404.' >&2
+    exit 1
+    ;;
+  pr\ view\ 50\ --repo\ example/repo\ --json\ number,headRefName,baseRefName,title,headRefOid)
+    cat <<'JSON'
+{"number":50,"headRefName":"spec/9-x","baseRefName":"develop","title":"Large spec PR","headRefOid":"5050505050505050505050505050505050505050"}
+JSON
+    ;;
+  pr\ diff\ *)
+    echo 'could not find pull request diff: HTTP 406: Sorry, the diff exceeded the maximum number of files (300).' >&2
+    exit 1
+    ;;
+  api\ repos/example/repo/pulls/50/files\?per_page=100\ --paginate\ --jq\ *)
+    if [ "${MOCK_GH_MODE:-ok}" = "files-fail" ]; then
+      echo 'gh: Bad Gateway (HTTP 502)' >&2
+      exit 1
+    fi
+    serve_pages "$5" "$MOCK_GH_FILES_JSON"
+    ;;
+  api\ repos/example/repo/git/trees/5050505050505050505050505050505050505050)
+    echo '{"tree":[],"truncated":false}'
+    ;;
+  api\ repos/example/repo/issues/50/comments\ --paginate\ --slurp)
+    echo '[[]]'
+    ;;
+  pr\ comment\ 50\ --repo\ example/repo\ --body\ *)
+    printf '%s' "$7" > "$MOCK_GH_COMMENT_BODY"
     ;;
   api\ repos/example/repo/issues/42/comments\ --paginate\ --slurp)
     cat <<'JSON'
@@ -460,13 +501,13 @@ MOCK_PATH_ORIGINAL="$PATH"
 export PATH="$MOCK_BIN:$PATH"
 export MOCK_GH_CALL_LOG="$CALL_LOG"
 export WORKFLOW_TARGET_GITHUB_REPO="example/repo"
-live_output="$(run_checker_expect_status 8 "$CHECKER" --pr 42 --json)"
+live_output="$(run_checker_expect_status 8 "$CHECKER" --pr 42 --json || true)"
 export PATH="$MOCK_PATH_ORIGINAL"
 unset WORKFLOW_TARGET_GITHUB_REPO
 run_test "warning_comment_updates_existing_marker" "true" "$(grep -Fq 'api -X PATCH repos/example/repo/issues/comments/99 -f body=' "$CALL_LOG" && echo true || echo false)"
-run_test "live_mode_reports_mismatch" "mismatch" "$(printf '%s\n' "$live_output" | jq -r '.result')"
+run_test "live_mode_reports_mismatch" "mismatch" "$(printf '%s\n' "$live_output" | jq -r '.result' 2>/dev/null || echo unparsable)"
 run_test "warning_body_avoids_shell_backticks" "false" "$(grep -F 'api -X PATCH repos/example/repo/issues/comments/99 -f body=' "$CALL_LOG" | grep -F '`' > /dev/null && echo true || echo false)"
-run_test "live_mode_uses_explicit_repo" "true" "$(grep -Fq 'pr view 42 --repo example/repo' "$CALL_LOG" && grep -Fq 'pr diff 42 --repo example/repo' "$CALL_LOG" && echo true || echo false)"
+run_test "live_mode_uses_explicit_repo" "true" "$(grep -Fq 'pr view 42 --repo example/repo' "$CALL_LOG" && grep -Fq 'api repos/example/repo/pulls/42/files?per_page=100 --paginate' "$CALL_LOG" && echo true || echo false)"
 
 : > "$CALL_LOG"
 export PATH="$MOCK_BIN:$PATH"
@@ -503,6 +544,92 @@ unset WORKFLOW_TARGET_GITHUB_REPO
 run_test "live_accepted_spec_pr_is_aligned" "aligned" "$(printf '%s\n' "$live_lazy_output" | jq -r '.result' 2>/dev/null || echo unparsable)"
 run_test "live_accepted_spec_pr_makes_no_tree_read" "false" "$(grep -Fq 'git/trees' "$CALL_LOG" && echo true || echo false)"
 run_test "live_accepted_spec_pr_output_unchanged" "absent" "$(printf '%s\n' "$live_lazy_output" | jq -r 'if has("design_opt_in") then .design_opt_in else "absent" end' 2>/dev/null || echo unparsable)"
+
+# More than 300 changed files (#2370): gh pr diff answers HTTP 406 there (the
+# mock does the same for every PR), so live mode reads the paginated files API.
+# Each live result is compared with --input for the same file list.
+export MOCK_GH_FILES_JSON="$TMP_ROOT/pr-files.json"
+export MOCK_GH_COMMENT_BODY="$TMP_ROOT/pr-comment.md"
+LONG_NAME="$(printf 'x%.0s' {1..120})"
+
+# large_files <count> <prefix> - a files API array: one spec document plus
+# <count> - 1 files under <prefix>.
+large_files() {
+  jq -n --arg spec "$REAL_SPEC" --arg prefix "$2" --arg long "$LONG_NAME" --argjson count "$1" \
+    '[{filename: $spec, status: "added"}] + [range(1; $count) | {filename: "\($prefix)\($long)-\(.).html", status: "added"}]' \
+    > "$MOCK_GH_FILES_JSON"
+}
+
+# run_live_50 <mode> - sets live_out and live_status.
+run_live_50() {
+  : > "$CALL_LOG"
+  rm -f "$MOCK_GH_COMMENT_BODY"
+  set +e
+  live_out="$(PATH="$MOCK_BIN:$PATH" WORKFLOW_TARGET_GITHUB_REPO="example/repo" MOCK_GH_MODE="$1" \
+    "$CHECKER" --pr 50 --json 2>"$TMP_ROOT/live-50.err")"
+  live_status=$?
+  set -e
+}
+
+# assert_live_matches_input <name> <expected-result> <expected-status>
+assert_live_matches_input() {
+  local name="$1" fixture input_out input_status
+  fixture="$TMP_ROOT/large-input.json"
+  jq '{head: "spec/9-x", changed_files: map(.filename)}' "$MOCK_GH_FILES_JSON" > "$fixture"
+  set +e
+  input_out="$("$CHECKER" --input "$fixture" --json 2>/dev/null)"
+  input_status=$?
+  set -e
+  run_live_50 ok
+  run_test "$name" "$2 exit $3" "$(jq -r '.result' <<< "$live_out" 2>/dev/null || true) exit $live_status"
+  run_test "${name}_matches_input" "same" \
+    "$([ -n "$live_out" ] && [ "$live_out" = "$input_out" ] && [ "$live_status" = "$input_status" ] && echo same || echo different)"
+}
+
+# assert_live_infrastructure_error <name> <expected-message>
+assert_live_infrastructure_error() {
+  run_test "$1" "exit 10 with message" \
+    "exit $live_status $(grep -Fq -- "$2" "$TMP_ROOT/live-50.err" && echo 'with message' || echo 'without message')"
+}
+
+large_files 301 "$REAL_DEV/assets/"
+assert_live_matches_input "live_301_files_aligned" aligned 0
+large_files 1000 "src/"
+assert_live_matches_input "live_1000_files_mismatch" mismatch 8
+run_test "live_1000_files_reports_every_unexpected_file" "999" "$(jq '.unexpected_files | length' <<< "$live_out" 2>/dev/null || true)"
+run_test "live_1000_files_comment_fits_github_limit" "true" \
+  "$([ -s "$MOCK_GH_COMMENT_BODY" ] && [ "$(wc -c < "$MOCK_GH_COMMENT_BODY")" -le 65536 ] && echo true || echo false)"
+run_test "live_1000_files_comment_counts_omitted_files" "true" \
+  "$(grep -Fq -- '- ... and 799 more;' "$MOCK_GH_COMMENT_BODY" 2>/dev/null && echo true || echo false)"
+large_files 201 "src/"
+run_live_50 ok
+run_test "live_200_unexpected_files_comment_lists_all" "200" "$(grep -c '^- src/' "$MOCK_GH_COMMENT_BODY" 2>/dev/null || true)"
+run_test "live_200_unexpected_files_comment_omits_none" "false" \
+  "$(grep -Fq -- '- ... and' "$MOCK_GH_COMMENT_BODY" 2>/dev/null && echo true || echo false)"
+
+large_files 1001 "$REAL_DEV/assets/"
+run_live_50 ok
+assert_live_infrastructure_error "live_1001_files_exceeds_limit" "exceeds documentation-stage alignment limit of 1000 files"
+
+echo '[]' > "$MOCK_GH_FILES_JSON"
+assert_live_matches_input "live_empty_file_list_is_a_mismatch" mismatch 8
+
+# A renamed file counts under its new path; unusual names survive intact.
+jq -n --arg spec "$REAL_SPEC" --arg dev "$REAL_DEV" '[
+  {filename: $spec, status: "added"},
+  {filename: ($dev + "/assets/home.html"), previous_filename: "src/home.html", status: "renamed"},
+  {filename: ($dev + "/assets/a b*\n\u00f1.html"), status: "added"}]' > "$MOCK_GH_FILES_JSON"
+assert_live_matches_input "live_renamed_and_unusual_names" aligned 0
+
+echo '[{"status": "added"}]' > "$MOCK_GH_FILES_JSON"
+run_live_50 ok
+assert_live_infrastructure_error "live_entry_without_filename_is_an_infrastructure_error" "failed to normalize changed files for PR #50"
+
+large_files 301 "$REAL_DEV/assets/"
+run_live_50 files-fail
+assert_live_infrastructure_error "live_files_api_failure_is_an_infrastructure_error" "failed to read changed files for PR #50"
+run_fails_contains "live_missing_pr_is_an_infrastructure_error" "failed to read PR #404" \
+  env PATH="$MOCK_BIN:$PATH" WORKFLOW_TARGET_GITHUB_REPO="example/repo" "$CHECKER" --pr 404
 
 echo ""
 echo "Passed: $PASS_COUNT"
