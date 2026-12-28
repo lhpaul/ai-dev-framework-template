@@ -42,11 +42,12 @@ Never run Steps 3 to 6 in a real checkout: they create branches and leave uncomm
 
 **Maps to**: G1
 
-1. In the scratch directory, create a repository with one commit and a local bare `origin` that has its `develop` branch.
+1. In the scratch directory, create a repository with a local bare `origin` that has its `develop` branch. Its first commit includes a `.gitignore` with the line `.claude/worktrees/`, so that the new worktree does not show up as an untracked file.
 2. Check out a branch `feature/1-other`. Modify a tracked file, stage a new file and leave another file untracked. Save the output of `git status --porcelain`.
-3. Acting as the runner for a second item, read the table and carry out the matching row.
+3. Acting as the runner for a second item, read the table and carry out the matching row. Then add a file for the second item, as a stage agent would, following the write rules.
+4. Read what the guidance tells the runner to pass to an agent that fixes review findings.
 
-**Expected result**: row 5 matches. The second item has its own worktree, `git stash list` is empty, and the first checkout is on the same branch with the same status output.
+**Expected result**: row 5 matches. The second item has its own worktree, `git stash list` is empty, and the first checkout is on the same branch with the same status output. The added file is inside the new worktree. The guidance gives the fixing agent the worktree path and tells it to write only there.
 
 ### Step 4: No worktree can be used, so the run stops
 

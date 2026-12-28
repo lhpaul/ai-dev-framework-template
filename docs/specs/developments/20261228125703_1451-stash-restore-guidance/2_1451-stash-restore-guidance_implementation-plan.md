@@ -42,7 +42,8 @@
 | S2: every copy of the main-tree return rule | `git grep -nE 'Main-tree return rule' f719feb2 -- .` | The six agent and skill files listed as "Permits stash" below; no protocol contains the rule |
 | S3: Codex skills seen from `.agents/skills/` | `git ls-files -s .agents/skills/workflow-implementer .agents/skills/workflow-item-orchestrator` | Both are symlinks (mode `120000`) to `.codex/skills/`, so they need no separate edit |
 | Documentation outside the workflow folder | `git grep -ni -e 'stash' -e 'main-tree return' f719feb2 -- docs/project docs/best-practices AGENTS.md` | No hits |
-| Open pull requests that edit the eight guidance files | `gh pr list --state open --limit 100 --json number,files`, filtered by those paths, on 2026-12-28 | One: #2388 (#2216) edits Protocol 91, only in the design review parts of Step 7a. This plan edits Steps 2 and 3, so the changes do not overlap. Also open: #2387, #2391 and this plan's #2386 |
+| Open pull requests that edit the eight guidance files | `gh pr list --state open --limit 100 --json number,files`, filtered by those paths, on 2026-12-28 | One: #2388 (#2216) edits Protocol 91, only in the design review parts of Step 7a. This plan edits Steps 2 and 3, so the changes do not overlap |
+| S5: isolation rules limited to batch runs | `git grep -n 'BATCH_CONTEXT=true' f719feb2 -- docs/workflow/development-workflow/protocols/91-orchestrate-work-protocol.md` and the same search in the three item-orchestrator files | Protocol 91 limits these to batch runs: the pre-mutation self-check, "Worktree Git Discipline", the Write and Edit path rule, the stage-agent handoff and the Step 7 fixer handoff. The item-orchestrator files repeat all but the last; the Codex skill has no separate git discipline or path rule |
 | S4: git behavior the rule depends on | Disposable repository with two worktrees, git 2.56.0; `do_drop_stash` in `builtin/stash.c` at tag `v2.56.0` | See "Git facts" |
 
 ### Classification of the S1 hits
@@ -73,6 +74,7 @@ The brief counts Protocols 91 and 03 among the copies. At this revision neither 
 | Obligation | Scope | Discharge point |
 | --- | --- | --- |
 | Use a separate worktree | A run without `BATCH_CONTEXT=true` whose checkout has changes that are not its own | Before the run's first branch switch |
+| Write only inside the worktree | Every agent of a row 2 or row 5 run, including stage and fixer agents | Before each `Write` or `Edit` call; the runner puts the worktree path in every handoff |
 | Stop and ask | Rows 6 and 7 of the decision table | At the failing step; the summary, or the stage agent's report, carries it |
 
 ---
@@ -120,6 +122,8 @@ Rows are read top to bottom; the first match applies.
   - Add `### Uncommitted work rule` in Step 2, right after "Pre-dispatch branch check". It holds everything in the section above.
   - "When not in batch dispatch" (Step 3): worktree creation stays optional for direct single-item runs, except where row 5 requires it. A row 5 run has no manifest, so it uses the section's existing suggested worktree path.
   - Same place: say what a row 2 or row 5 run passes to stage agents: the worktree path, expected branch, artifact repo root, approved base, mutation classification and `isolation: "worktree"`, plus the instruction that the branch already exists, so branching steps and the main-tree return do not apply. The run does not set `BATCH_CONTEXT=true`, which also controls batch reporting.
+  - Same place: state that every agent of a row 2 or row 5 run, including the runner itself and an agent a person invokes directly, writes only inside the worktree. Every `Write` and `Edit` call targets a path under the worktree path. These existing rules then apply without the marker: the pre-mutation self-check, "Worktree Git Discipline", and the "Write and Edit paths inside a worktree" rule. Change the scope text of each one, which today says batch runs only, to "batch runs, and row 2 or row 5 runs".
+  - "Fixer agent worktree isolation rule" (Step 7): extend it to row 2 and row 5 runs. Every agent sent to fix review or CI findings, from Step 7a, Step 7 or Step 8, receives the same values as a stage agent, plus the instruction to write only under the worktree path. An agent that dispatches a fixer itself, such as `automated-reviewer-loop`, passes them on. The `BATCH_CONTEXT=true` value and the mention of it in the branch-skip instruction stay batch only.
   - Main-tree check before worktree removal (Step 3): in a row 2 or row 5 run, the original checkout is expected to be on another branch, dirty, or both, and may change while its owner works. The four-case handling does not apply. The run only confirms that the original checkout is not on this item's branch, and never corrects it.
 - [ ] `docs/workflow/development-workflow/protocols/03-implement-development-protocol.md` (G3): next to the existing isolation paragraph, add a short paragraph that applies to every path: before a branching step in a checkout with uncommitted changes, follow the canonical section; never stash.
 
@@ -138,7 +142,7 @@ In all six files, edit the main-tree return rule as a whole (G2, G3), not only i
 - [ ] `.cursor/agents/developer.md`
 - [ ] `.codex/skills/workflow-implementer/SKILL.md`
 
-The three item-orchestrator files also get one sentence for the start of the run (G1), since that is when the reported stash was made: uncommitted changes that are not this run's own mean a separate worktree, or a stop when none can be used, per the canonical section.
+The three item-orchestrator files also get one sentence for the start of the run (G1), since that is when the reported stash was made: uncommitted changes that are not this run's own mean a separate worktree, or a stop when none can be used, per the canonical section. Where these files repeat the batch-only isolation rules (S5), extend their scope text in the same way as in Protocol 91, so that a row 2 or row 5 run writes only inside its worktree and passes the worktree path to every stage and fixer agent.
 
 ### Outcome at each consumer of the return rule
 
@@ -163,7 +167,8 @@ S2 is the consumer search. The rule is read in order: isolation context first, t
 **Coverage intent**
 
 1. **Copies agree**: each of the six copies and Protocol 03 links the canonical anchor, the anchor exists in Protocol 91, and none of the six still offers a stash. Text that forbids stashing, old or new, must not trip the check. Fixed-string checks are enough; no parser is needed. The check must fail when run against the text at `f719feb2`.
-2. **CI selects the suite**: a `# covers:` line for each of the eight guidance files.
+2. **Writes stay in the worktree**: the Write and Edit path rule and the fixer isolation rule in Protocol 91, and the isolation rules in the three item-orchestrator files, name the single-item runs that use a worktree. Fixed-string checks here too.
+3. **CI selects the suite**: a `# covers:` line for each of the eight guidance files.
 
 This volume is proportionate: the change is wording only, and the realistic failure is one copy drifting from the others. The worktree recipe that row 5 uses already has its own suite, `test-worktree-recipe.sh`.
 
@@ -207,6 +212,7 @@ None. The runbook creates a disposable repository.
 | Copies drift apart again | Med | Med | One canonical section, short pointers, and the consistency test |
 | An agent stashes anyway, because the command is still pre-approved | Low | High | The canonical section and every copy forbid it, and no copy offers it; see "Open question" |
 | Runs stop more often than before | Low | Low | A stop happens only when no worktree can be used, and the report says what the human can do |
+| An agent of a single-item run writes into the other item's checkout | Med | High | The write rules cover these runs, and every stage and fixer handoff carries the worktree path |
 | A runner treats someone else's changes as its own | Low | High | Unknown origin counts as not own; own work is committed by explicit path |
 | An existing wording test breaks | Med | Low | Run the selected suites before opening the pull request |
 
