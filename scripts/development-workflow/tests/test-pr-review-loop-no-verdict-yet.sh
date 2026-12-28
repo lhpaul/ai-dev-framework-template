@@ -1300,7 +1300,7 @@ _1789_out="$(_1789_run_gh run_pr_agent_review 5)"
 run_test "1789_T2.26_pr_agent_superseded_by_newer_run_kept_skip" "skipped|no_review|0|1" \
   "$(_1789_rre "$_1789_out")|$(kv_value_default NO_VERDICT_YET "$_1789_out" "")"
 # ...and a summary that then carries the H marker is the verdict.
-_1789_fx issue-comments@4 "[{\"id\":501,\"user\":{\"login\":\"github-actions[bot]\"},\"created_at\":\"2020-01-01T00:00:30Z\",\"updated_at\":\"2020-01-01T00:00:40Z\",\"html_url\":\"https://github.com/owner/repo/pull/42#issuecomment-501\",\"body\":\"## PR Reviewer Guide 🔍\\n\\n#### (Review updated until commit https://github.com/owner/repo/commit/$_1789_H)\\n\\nNo major issues detected\"}]"
+_1789_fx issue-comments@4 "[{\"id\":501,\"user\":{\"login\":\"github-actions[bot]\"},\"created_at\":\"2020-01-01T00:00:30Z\",\"updated_at\":\"2020-01-01T00:00:40Z\",\"html_url\":\"https://github.com/owner/repo/pull/42#issuecomment-501\",\"body\":\"## PR Reviewer Guide 🔍\\n\\n#### (Review updated until commit https://github.com/owner/repo/commit/$_1789_H)\\n\\n### No major issues detected\"}]"
 _1789_out="$(_1789_run_gh run_pr_agent_review 6)"
 run_test "1789_T2.26_pr_agent_bound_summary_is_verdict" "clean||0" "$(_1789_rre "$_1789_out")"
 # A failure-type run on another revision (the default-branch tip an
@@ -2566,7 +2566,7 @@ unset -f _1789_refs _1789_gr_rec _1789_gr_trigger
 # ---------------------------------------------------------------------------
 _1789_pa_marker() { printf '#### (Review updated until commit https://%s/%s/commit/%s)' "${2:-github.com}" "${3:-acme/widgets}" "$1"; }
 _1789_pa_block() { printf '<!-- pr-agent-review-state:v1 {"head_sha":"%s","findings":[{"last_seen_head_sha":"%s"}]} -->' "$1" "$1"; }
-_1789_pa_body() { printf '## PR Reviewer Guide 🔍\n\n%s\n\nNo major issues detected\n%s' "${1:-}" "${2:-}"; }
+_1789_pa_body() { printf '## PR Reviewer Guide 🔍\n\n%s\n\n### No major issues detected\n%s' "${1:-}" "${2:-}"; }
 # _1789_pa_sum <id> <created_at> <updated_at> <body>
 _1789_pa_sum() {
   jq -nc --argjson id "$1" --arg c "$2" --arg u "$3" --arg body "$4" \

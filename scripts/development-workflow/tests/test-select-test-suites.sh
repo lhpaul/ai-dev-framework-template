@@ -864,6 +864,217 @@ else
   run_test "budget_suite_exists_for_actual_coverage_proof" "yes" "no"
 fi
 
+# ---------------------------------------------------------------------------
+# Area: the select job keeps the checkout token away from PR code (#1835)
+# ---------------------------------------------------------------------------
+echo ""
+echo "=== Select job token isolation ==="
+
+# Template only, like the shipped shard values above: a consumer merges this
+# workflow by hand and may name or split its steps differently.
+if [ "$is_template" != true ]; then
+  echo "SKIP: select job token isolation — not the template repository"
+elif [ "$SHARD_PROBE_YAML" = no ]; then
+  echo "SKIP: select job token isolation — missing PyYAML (pip install PyYAML)"
+else
+  TOKEN_PROBE_DIR="$SHARD_PROBE_DIR/token isolation"
+  mkdir -p "$TOKEN_PROBE_DIR"
+  cat > "$TOKEN_PROBE_DIR/check.py" <<'TOKENCHECK'
+"""Print one line per way PR code could reach the token, or 'ok'."""
+import re
+import sys
+
+import yaml
+
+wf = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))
+job = wf["jobs"]["select"]
+steps = job["steps"]
+CREDENTIAL = re.compile(r"github\.token|github\[|secrets[.\[]|toJSON\(\s*(github|secrets)", re.IGNORECASE)
+# Every command the token step may start. An allow-list, so that a new way to
+# run a file from the checkout is caught without naming it here.
+TOKEN_STEP_COMMANDS = {"set", "echo", "export", "printf", "base64", "tr", "git", "sed"}
+problems = []
+
+
+def commands(script):
+    """Yield the first word of each simple command in a plain shell script."""
+    script = re.sub(r"^\s*#.*$", "", script.replace("\\\n", " "), flags=re.MULTILINE)
+    for part in re.split(r"\n|;|\||&|`|[$<>]\(", script):
+        part = re.sub(r"""^\s*(\w+=("[^"]*"|'[^']*'|\S*)(\s+|$))*""", "", part)
+        if part.strip(" \t\"')"):
+            yield part.split()[0]
+
+
+for scope, env in (("workflow", wf.get("env")), ("job", job.get("env"))):
+    if CREDENTIAL.search(str(env or {})):
+        problems.append(f"{scope}-env-holds-token")
+
+checkouts = [s for s in steps if str(s.get("uses", "")).startswith("actions/checkout@")]
+if not checkouts:
+    problems.append("no-checkout")
+for step in checkouts:
+    if (step.get("with") or {}).get("persist-credentials") is not False:
+        problems.append("checkout-persists-token")
+
+for step in steps:
+    if step in checkouts or not CREDENTIAL.search(str(step)):
+        continue
+    run = str(step.get("run", ""))
+    if step.get("name") != "List changed files":
+        problems.append("unexpected-token-step")
+    if not set(commands(run)) <= TOKEN_STEP_COMMANDS:
+        problems.append("token-step-runs-checkout-code")
+    if re.search(r"GITHUB_(ENV|OUTPUT|STATE)|git config", run):
+        problems.append("token-step-exports-state")
+
+print("\n".join(problems) or "ok")
+TOKENCHECK
+
+  token_check() { python3 "$TOKEN_PROBE_DIR/check.py" "$1" 2>&1; }
+  # Plant one regression in a copy of the shipped workflow. An edit whose
+  # anchor is gone must fail, not silently test the unmodified file.
+  plant() {
+    python3 - "$WORKFLOW_FILE" "$TOKEN_PROBE_DIR/planted.yml" "$1" "$2" 2>&1 <<'PLANT' || return 1
+import sys
+source, target, old, new = sys.argv[1:]
+text = open(source, encoding="utf-8").read()
+if old not in text:
+    raise SystemExit(f"plant anchor not found: {old!r}")
+open(target, "w", encoding="utf-8").write(text.replace(old, new, 1))
+PLANT
+    token_check "$TOKEN_PROBE_DIR/planted.yml"
+  }
+
+  run_test "select_job_isolates_token" "ok" "$(token_check "$WORKFLOW_FILE")"
+  # The first persist-credentials line in the file is the select job's.
+  run_test "planted_persisted_checkout_is_caught" "checkout-persists-token" \
+    "$(plant '          persist-credentials: false' '          persist-credentials: true')"
+  run_test "planted_default_checkout_is_caught" "checkout-persists-token" \
+    "$(plant '          persist-credentials: false' '')"
+  run_test "planted_token_in_selector_step_is_caught" "unexpected-token-step
+token-step-runs-checkout-code
+token-step-exports-state" \
+    "$(plant '          EVENT_NAME: ${{ github.event_name }}' '          EVENT_NAME: ${{ github.token }}')"
+  # A lost anchor must not fall back to the file the previous plant wrote.
+  run_test "lost_plant_anchor_is_reported" "plant anchor not found: 'no such line'" \
+    "$(plant 'no such line' '')"
+  # GitHub expressions ignore case, so the check must too.
+  run_test "planted_mixed_case_token_is_caught" "unexpected-token-step
+token-step-runs-checkout-code
+token-step-exports-state" \
+    "$(plant '          EVENT_NAME: ${{ github.event_name }}' '          EVENT_NAME: ${{ GitHub.Token }}')"
+  run_test "planted_job_env_token_is_caught" "job-env-holds-token" \
+    "$(plant '    outputs:' '    env: { LEAK: "${{ secrets.GITHUB_TOKEN }}" }
+    outputs:')"
+  run_test "planted_git_config_export_is_caught" "token-step-exports-state" \
+    "$(plant 'export GIT_CONFIG_COUNT=3' 'git config --local a.b c')"
+  for planted_command in 'bash ./from-checkout.sh || true' './from-checkout.sh' \
+    'x="$(python3 from-checkout.py)"' 'MODE=1 . ./from-checkout.sh'; do
+    run_test "planted_checkout_command_is_caught: $planted_command" "token-step-runs-checkout-code" \
+      "$(plant 'export GIT_CONFIG_COUNT=3' "$planted_command")"
+  done
+
+  # Behavior: run both shipped steps, in order, against a real repository.
+  # A renamed step fails here by name; the runs below then fail too.
+  extract_out="$(python3 - "$WORKFLOW_FILE" "$TOKEN_PROBE_DIR" 2>&1 <<'EXTRACT_STEPS'
+import sys, yaml
+steps = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))["jobs"]["select"]["steps"]
+for name, target in (("List changed files", "list.sh"), ("Resolve suites to run", "resolve.sh")):
+    runs = [s["run"] for s in steps if s.get("name") == name]
+    if len(runs) != 1:
+        raise SystemExit(f"expected one step named {name!r}, found {len(runs)}")
+    open(f"{sys.argv[2]}/{target}", "w", encoding="utf-8").write(runs[0])
+EXTRACT_STEPS
+)" || true
+  run_test "shipped_steps_are_extracted" "" "$extract_out"
+
+  probe_git() { git -C "$1" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "${@:2}"; }
+  probe_origin="$TOKEN_PROBE_DIR/origin"
+  probe_checkout="$TOKEN_PROBE_DIR/checkout"
+  git init --quiet "$probe_origin"
+  probe_git "$probe_origin" checkout --quiet -b develop
+  mkdir -p "$probe_origin/$S"
+  # The PR's selector: it records any credential it can see.
+  cat > "$probe_origin/$S/select-test-suites.sh" <<'SPY'
+{ env; git config --list; } | awk 'tolower($0) ~ /extraheader|authorization|fetch_token|probe-token/' >> "$SPY_LEAKS"
+while [ $# -gt 0 ]; do
+  if [ "$1" = --changed-files ]; then cat "$2" > "$SPY_CHANGED"; fi
+  if [ "$1" = --shards ]; then echo '[]'; exit 0; fi
+  shift
+done
+echo suite.sh
+SPY
+  probe_git "$probe_origin" add -A
+  probe_git "$probe_origin" commit --quiet -m base
+  git clone --quiet "$probe_origin" "$probe_checkout"
+  # The base branch moves on after the PR forks; that change is not the PR's.
+  echo base > "$probe_origin/base only.txt"
+  probe_git "$probe_origin" add -A
+  probe_git "$probe_origin" commit --quiet -m later
+  echo pr > "$probe_checkout/pr file.txt"
+  probe_git "$probe_checkout" add -A
+  probe_git "$probe_checkout" commit --quiet -m pr
+
+  # Record which git commands can see the header, then run the real git.
+  mkdir -p "$TOKEN_PROBE_DIR/bin" "$TOKEN_PROBE_DIR/tmp"
+  real_git="$(command -v git)"
+  cat > "$TOKEN_PROBE_DIR/bin/git" <<'GITSPY'
+#!/usr/bin/env bash
+printf '%s|%s|%s\n' "$1" "${GIT_CONFIG_KEY_0:-}" "${GIT_CONFIG_VALUE_0:-}" >> "$GIT_SPY_LOG"
+printf '%s|%s|%s\n' "$1" "$("$REAL_GIT" config maintenance.auto)" "$("$REAL_GIT" config gc.auto)" >> "$GIT_SPY_LOG.maintenance"
+exec "$REAL_GIT" "$@"
+GITSPY
+  chmod +x "$TOKEN_PROBE_DIR/bin/git"
+  : > "$TOKEN_PROBE_DIR/leaks"
+  : > "$TOKEN_PROBE_DIR/git.log"
+
+  set +e
+  ( cd "$probe_checkout" \
+    && PATH="$TOKEN_PROBE_DIR/bin:$PATH" REAL_GIT="$real_git" \
+       GIT_SPY_LOG="$TOKEN_PROBE_DIR/git.log" BASE_REF=develop \
+       FETCH_TOKEN=probe-token GITHUB_SERVER_URL=https://github.com \
+       RUNNER_TEMP="$TOKEN_PROBE_DIR/tmp" bash -e "$TOKEN_PROBE_DIR/list.sh" ) \
+    > "$TOKEN_PROBE_DIR/list.out" 2>&1
+  list_ec=$?
+  ( cd "$probe_checkout" \
+    && EVENT_NAME=pull_request SHARD_COUNT=1 RUNNER_TEMP="$TOKEN_PROBE_DIR/tmp" \
+       SPY_LEAKS="$TOKEN_PROBE_DIR/leaks" SPY_CHANGED="$TOKEN_PROBE_DIR/changed" \
+       GITHUB_OUTPUT="$TOKEN_PROBE_DIR/output" GITHUB_STEP_SUMMARY="$TOKEN_PROBE_DIR/summary" \
+       bash -e "$TOKEN_PROBE_DIR/resolve.sh" ) > "$TOKEN_PROBE_DIR/resolve.out" 2>&1
+  resolve_ec=$?
+  ( cd "$probe_checkout" \
+    && EVENT_NAME=pull_request SHARD_COUNT=1 RUNNER_TEMP="$TOKEN_PROBE_DIR/absent" \
+       GITHUB_OUTPUT="$TOKEN_PROBE_DIR/output2" GITHUB_STEP_SUMMARY="$TOKEN_PROBE_DIR/summary2" \
+       SELECT_TEST_SUITES_REPO_ROOT="$SOURCE_REPO_ROOT" \
+       bash -e <(sed "s|^selector=.*|selector='$SELECTOR'|" "$TOKEN_PROBE_DIR/resolve.sh") ) \
+    > "$TOKEN_PROBE_DIR/missing.out" 2>&1
+  missing_list_ec=$?
+  set -e
+
+  run_test "list_step_succeeds" "0" "$list_ec"
+  run_test "resolve_step_succeeds" "0" "$resolve_ec"
+  run_test "selector_receives_only_pr_changes" "pr file.txt" \
+    "$(cat "$TOKEN_PROBE_DIR/changed" 2>/dev/null || true)"
+  expected_header="http.https://github.com/.extraheader|AUTHORIZATION: basic $(printf 'x-access-token:probe-token' | base64)"
+  for git_command in fetch diff; do
+    run_test "git_${git_command}_is_authenticated" "$git_command|$expected_header" \
+      "$(awk -F'|' -v name="$git_command" '$1 == name' "$TOKEN_PROBE_DIR/git.log")"
+    run_test "git_${git_command}_starts_no_background_maintenance" "$git_command|false|0" \
+      "$(awk -F'|' -v name="$git_command" '$1 == name' "$TOKEN_PROBE_DIR/git.log.maintenance")"
+  done
+  run_test "selector_sees_no_credential" "" "$(cat "$TOKEN_PROBE_DIR/leaks")"
+  # Prove the spy can see a leak, or the empty result above means nothing.
+  probe_git "$probe_checkout" config http.https://github.com/.extraheader "AUTHORIZATION: basic x"
+  ( cd "$probe_checkout" && SPY_LEAKS="$TOKEN_PROBE_DIR/leaks" bash "$S/select-test-suites.sh" >/dev/null )
+  run_test "selector_spy_detects_persisted_header" "yes" \
+    "$([ -s "$TOKEN_PROBE_DIR/leaks" ] && echo yes || echo no)"
+  run_test "missing_changed_files_list_fails_the_step" "yes" \
+    "$([ "$missing_list_ec" -ne 0 ] && echo yes || echo no)"
+  assert_contains "missing_changed_files_list_is_named" \
+    "ERROR: changed-files file not found: $TOKEN_PROBE_DIR/absent/changed-files.txt" \
+    "$(cat "$TOKEN_PROBE_DIR/missing.out")"
+fi
+
 cleanup_shard_probe
 trap - EXIT
 

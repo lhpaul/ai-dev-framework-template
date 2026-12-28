@@ -17,6 +17,8 @@
 #     - fetch the PR, evaluate the latest canonical summary from comments,
 #       apply regression policy on clean/skipped current-head summaries, and
 #       refresh the PR-scoped guard status
+#     - when that status is success, re-run the red `policy` runs of the
+#       current head, because this run cannot replace their check (#2237)
 #
 # Do not re-add issue_comment triggers: they billed ~1 minute per comment and
 # dominated Actions minutes without changing policy outcomes beyond the
@@ -50,7 +52,8 @@ concurrency:
       'pr-label-and-guard' ||
       'pr-event'
     }}
-  cancel-in-progress: true
+  # Summary dispatches queue: one may be re-running red policy checks (#2237).
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
   policy:
@@ -395,6 +398,91 @@ jobs:
             fi
           }
 
+          # Wait up to two minutes for a policy run to finish an attempt later
+          # than the given one. Right after a re-run request the API can still
+          # show the earlier attempt as completed.
+          wait_for_policy_run() {
+            local run_id="$1"
+            local earlier_attempt="$2"
+            local state
+
+            for _ in {1..24}; do
+              state="$(gh api "repos/$REPO/actions/runs/$run_id" \
+                | jq -r --argjson earlier "$earlier_attempt" \
+                  'if .run_attempt > $earlier then .status else "stale" end')" || state=""
+              if [ "$state" = "completed" ]; then
+                return 0
+              fi
+              sleep 5
+            done
+            return 1
+          }
+
+          # A pull_request_target run leaves its `policy` check on the PR head,
+          # while this workflow_dispatch run reports on the default branch. A
+          # check that failed on an earlier non-clean verdict would therefore
+          # stay red after the loop runs clean (#2237). Re-running that run
+          # makes it read the clean summary and replaces its own check.
+          #
+          # Runs of one concurrency group cancel each other. Runs unfinished at
+          # listing time come first: each is waited for, then re-run, because it
+          # may have read the earlier summary. A PR event that arrives later can
+          # still cancel a re-run. Every re-run is waited for too, and
+          # dispatch runs queue (see `concurrency`), so a later dispatch never
+          # meets a re-run of this one. Cancelled runs are also re-run, so the
+          # next dispatch recovers a check left by an interrupted recovery.
+          #
+          # The head is checked before every re-run, to keep a run for an older
+          # head from cancelling the run of a new push. Best effort: the guard
+          # status is already posted, so a problem here warns and never changes
+          # this job's result.
+          rerun_failed_policy_checks() {
+            local policy_runs run_id attempt state
+
+            if ! policy_runs="$(gh api \
+              "repos/$REPO/actions/workflows/pr-policy.yml/runs?event=pull_request_target&head_sha=$HEAD_SHA&per_page=100" \
+              | jq -r --arg head "$HEAD_SHA" --argjson pr "$PR_NUMBER" '
+                  [.workflow_runs[]
+                  | select(.event == "pull_request_target" and .head_sha == $head)
+                  # Another PR can share this head. GitHub may also omit the
+                  # list, and then the head match is the only evidence.
+                  | [.pull_requests[]?.number] as $prs
+                  | select(($prs | length) == 0 or ($prs | index($pr)) != null)
+                  | if .status != "completed" then . + {state: "unfinished"}
+                    elif .conclusion == "failure" or .conclusion == "cancelled"
+                    then . + {state: "red"}
+                    else empty end]
+                  | sort_by(.state != "unfinished")[]
+                  | "\(.id) \(.run_attempt) \(.state)"')"; then
+              echo "::warning::Could not list the policy runs of ${HEAD_SHA}. If the policy check of PR #${PR_NUMBER} is red, re-run it."
+              return 0
+            fi
+
+            while read -r run_id attempt state; do
+              [ -n "$run_id" ] || continue
+              if [ "$state" = "unfinished" ] &&
+                ! wait_for_policy_run "$run_id" "$((attempt - 1))"; then
+                echo "::warning::Policy run ${run_id} did not finish in time. Re-run any red policy check of PR #${PR_NUMBER}."
+                return 0
+              fi
+              if ! refreshed_metadata_matches_current_head; then
+                echo "PR #${PR_NUMBER} changed; leaving the policy runs of ${HEAD_SHA} as they are."
+                return 0
+              fi
+              if gh api --method POST "repos/$REPO/actions/runs/$run_id/rerun" > /dev/null; then
+                echo "Re-ran policy run ${run_id} for PR #${PR_NUMBER} at ${HEAD_SHA}."
+              else
+                echo "::warning::Could not re-run policy run ${run_id}. Re-run it with: gh run rerun ${run_id} --repo ${REPO}"
+                continue
+              fi
+              if ! wait_for_policy_run "$run_id" "$attempt"; then
+                echo "::warning::The re-run of policy run ${run_id} did not finish in time. Re-run any red policy check of PR #${PR_NUMBER}."
+                return 0
+              fi
+              echo "Policy run ${run_id} finished its re-run."
+            done <<<"$policy_runs"
+          }
+
           if ! pr_json="$(gh api "repos/$REPO/pulls/$PR_NUMBER")"; then
             echo "ERROR: failed to fetch PR #${PR_NUMBER} metadata."
             post_failure_status_if_possible \
@@ -535,6 +623,10 @@ jobs:
             -f context="$GUARD_CONTEXT"
 
           echo "Posted commit status '${STATE}' for SHA ${HEAD_SHA} with context '${GUARD_CONTEXT}'."
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$STATE" = "success" ]; then
+            rerun_failed_policy_checks
+          fi
 
           if [ "$LABEL_POLICY_FAILED" = "true" ]; then
             echo "PR policy label mutation failed after reviewer-loop guard status was posted."

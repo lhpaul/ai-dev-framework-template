@@ -128,6 +128,9 @@ case "$*" in
   rev-parse\ HEAD)
     printf 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n'
     ;;
+  cat-file\ -e\ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)
+    exit 0
+    ;;
   merge-base\ --is-ancestor\ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\ HEAD)
     exit 0
     ;;
