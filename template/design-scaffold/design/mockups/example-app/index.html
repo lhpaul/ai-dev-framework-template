@@ -79,25 +79,26 @@
 </head>
 <body>
   <!-- Placeholder content: replace it with the product's own screens. Put all
-       product content inside .screen elements. -->
+       product content inside .screen elements. data-mockup-key marks the key
+       texts and primary controls the implementation must show. -->
   <section class="screen" id="s-home">
-    <h1>Home</h1>
+    <h1 data-mockup-key>Home</h1>
     <div class="cards">
       <div class="card">Placeholder card one</div>
       <div class="card">Placeholder card two</div>
       <div class="card">Placeholder card three</div>
     </div>
-    <p><a href="#screen=sign-in">Go to sign in</a></p>
+    <p><a href="#screen=sign-in" data-mockup-key>Go to sign in</a></p>
   </section>
 
   <section class="screen" id="s-sign-in" hidden>
-    <h1>Sign in</h1>
+    <h1 data-mockup-key>Sign in</h1>
     <form onsubmit="return false">
-      <label for="email">Email</label>
-      <input id="email" type="email" placeholder="name@example.test">
-      <p class="error">Enter a valid email address.</p>
+      <label for="email" data-mockup-key>Email</label>
+      <input id="email" type="email" placeholder="name@example.test" data-mockup-key>
+      <p class="error" data-mockup-key>Enter a valid email address.</p>
       <p class="filled-value">name@example.test</p>
-      <button type="button">Continue</button>
+      <button type="button" data-mockup-key>Continue</button>
     </form>
     <p><a id="fill-example" href="#screen=sign-in&amp;state=filled">Fill in example data</a></p>
   </section>
