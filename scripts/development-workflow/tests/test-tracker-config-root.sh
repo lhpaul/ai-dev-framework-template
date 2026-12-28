@@ -281,7 +281,7 @@ run "$TMP_ROOT" "$HOST_SCRIPTS/workflow-batch-plan.sh" --repo-root "$TMP_ROOT/li
 check "batch_plan_linear_target_defers_status" "502|" "$(field TRACKER_STATUS_DEFERRED)|$READS"
 mkdir -p "$TMP_ROOT/linear/docs/specs/developments/20260101000000_unnumbered"
 run "$TMP_ROOT" "$HOST_SCRIPTS/workflow-batch-plan.sh" --repo-root "$TMP_ROOT/linear" docs/specs/developments/20260101000000_unnumbered
-check "batch_plan_linear_target_keeps_unnumbered_folder" "" "$(field SKIP_REASON)"
+check "batch_plan_linear_target_keeps_unnumbered_folder" "0|unnumbered|" "$RC|$(field SLUG)|$(field SKIP_REASON)"
 run "$TMP_ROOT" "$HOST_SCRIPTS/list_open_framework_items.sh" --repo-root "$TMP_ROOT/unconfigured"
 check "list_script_unconfigured_target_reads_nothing" "ok|[]|" "$(field FRAMEWORK_ITEMS_LOOKUP_STATUS)|$(field FRAMEWORK_ITEMS_JSON)|$READS"
 run "$TMP_ROOT" "$HOST_SCRIPTS/discover-workflow-state.sh" --repo-root "$TMP_ROOT/unconfigured"
