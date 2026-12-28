@@ -621,6 +621,22 @@ jq -n --arg spec "$REAL_SPEC" --arg dev "$REAL_DEV" '[
   {filename: ($dev + "/assets/a b*\n\u00f1.html"), status: "added"}]' > "$MOCK_GH_FILES_JSON"
 assert_live_matches_input "live_renamed_and_unusual_names" aligned 0
 
+# A line break in a spec folder name must not add a second allowed folder.
+jq -n '[
+  {filename: "docs/specs/developments/d\nsrc/1_a_specs.md", status: "added"},
+  {filename: "src/assets/evil.sh", status: "added"}]' > "$MOCK_GH_FILES_JSON"
+assert_live_matches_input "live_newline_in_spec_folder_allows_no_other_folder" mismatch 8
+run_test "live_newline_in_spec_folder_reports_the_other_file" "true" \
+  "$(jq '.unexpected_files | index("src/assets/evil.sh") != null' <<< "$live_out" 2>/dev/null || true)"
+
+# Names in the comment stay on one line and are cut, so 200 of the longest fit.
+jq -n --arg spec "$REAL_SPEC" '[{filename: $spec, status: "added"}, {filename: "src/a\n## b.ts", status: "added"}]
+  + [range(0; 199) | {filename: ("src/" + ("y" * 400) + "\(.)"), status: "added"}]' > "$MOCK_GH_FILES_JSON"
+run_live_50 ok
+run_test "live_long_names_comment_fits_github_limit" "true" \
+  "$([ -s "$MOCK_GH_COMMENT_BODY" ] && [ "$(wc -c < "$MOCK_GH_COMMENT_BODY")" -le 65536 ] && echo true || echo false)"
+run_test "live_newline_name_stays_on_one_comment_line" "1" "$(grep -Fxc -- '- src/a ## b.ts' "$MOCK_GH_COMMENT_BODY" 2>/dev/null || true)"
+
 echo '[{"status": "added"}]' > "$MOCK_GH_FILES_JSON"
 run_live_50 ok
 assert_live_infrastructure_error "live_entry_without_filename_is_an_infrastructure_error" "failed to normalize changed files for PR #50"

@@ -10,8 +10,10 @@ COMMENT_MARKER="<!-- documentation-stage-alignment -->"
 MISMATCH_EXIT=8
 INFRASTRUCTURE_EXIT=10
 # GitHub rejects comments above 65536 characters, so the warning comment lists
-# at most this many unexpected files. The command output always lists them all.
+# at most this many unexpected files, each cut to this many characters. The
+# command output always lists every file in full.
 WARNING_FILE_LIMIT=200
+WARNING_NAME_LIMIT=250
 
 usage() {
   cat <<'EOF'
@@ -172,6 +174,11 @@ spec_document_folder() {
   if path_has_unsafe_segment "$path"; then
     return 1
   fi
+  # The caller keeps folders in a newline-separated list, where a folder name
+  # with a line break would read as two folders and allow an unrelated one.
+  case "$path" in
+    *$'\n'*) return 1 ;;
+  esac
   if [[ "$path" =~ ^(docs/specs/developments/.+)/1_[^/]+_specs(\.doc)?\.md$ ]]; then
     printf '%s\n' "${BASH_REMATCH[1]}"
     return 0
@@ -412,13 +419,15 @@ EOF
 warning_body() {
   local result_json="$1"
 
-  printf '%s\n' "$result_json" | jq -r --arg marker "$COMMENT_MARKER" --argjson limit "$WARNING_FILE_LIMIT" '
+  printf '%s\n' "$result_json" | jq -r --arg marker "$COMMENT_MARKER" --argjson limit "$WARNING_FILE_LIMIT" \
+    --argjson name_limit "$WARNING_NAME_LIMIT" '
     $marker + "\n" +
     "### Documentation-stage alignment mismatch\n\n" +
     "This PR is on " + .head + ", so Protocol 91 Step 8a blocks ready-for-human-review until the diff contains only expected " + .stage + "-stage artifacts or the mismatch is escalated.\n\n" +
     "**Reason:** " + .reason + "\n\n" +
     (if (.unexpected_files | length) > 0 then
-      "**Unexpected files:**\n" + (.unexpected_files[:$limit] | map("- " + .) | join("\n")) + "\n" +
+      "**Unexpected files:**\n" + (.unexpected_files[:$limit] |
+        map("- " + (gsub("[\\r\\n]"; " ") | if length > $name_limit then .[:$name_limit] + "..." else . end)) | join("\n")) + "\n" +
       (if (.unexpected_files | length) > $limit then
         "- ... and \((.unexpected_files | length) - $limit) more; run the check with --pr to list them all.\n"
       else "" end)
