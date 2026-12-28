@@ -2526,8 +2526,10 @@ continues as in Path A.
 **Invocation inputs and verdict parsing.** Whenever a row invokes the design
 review surface (G2, G3, G5, G6), the runner passes, besides Path B's inputs,
 `ARTIFACT_REPO_ROOT` (the item's artifact repository root), `ITEM_SPEC` and
-`ITEM_PLAN` (a path, or `none` for each). `FRONTEND_FILES` may be empty under
-G6. The surface's own opt-in read then reads the same repository the runner
+`ITEM_PLAN` (a path, or `none` for each), and `ITEM_RUNBOOK` (the smoke runbook
+the plan links, or `none`). When the runbook names several applications, the
+runner also states the preview of each one by name, when it has it.
+`FRONTEND_FILES` may be empty under G6. The surface's own opt-in read then reads the same repository the runner
 read. The runner handles the result with the Path B verdict table below,
 whichever row invoked the surface.
 
@@ -2558,9 +2560,23 @@ set this way:
 **Opening a declared state.** The address with `chrome=off`, one opening per
 declared viewport, the reached rule and the same-size rule are stated once in
 [Protocol 04 §3b](04-smoke-test-protocol.md#3b-declared-state-steps-opted-in-repositories);
-the design review follows them unchanged. The comparison is by eye, and
-today's console-error and accessibility checks run on every implementation
-page opened (BR13).
+the design review follows them unchanged. The conformance check of
+[Implementation conformance](../mockup-framework.md#implementation-conformance)
+runs on both open pages before the comparison by eye; in a case it covers, its
+result and consumer tables prevail over any earlier sentence, here included.
+No pixel threshold or image difference is used, and the conformance check never
+decides how the screen looks. Today's console-error and accessibility checks
+run on every implementation page opened (BR13).
+
+**Which copy of the check runs.** The reader shares a process with the
+signed-in session, so the review runs the helper from a base branch, never from
+the pull request head. It exports the whole `scripts/development-workflow/`
+folder to its private directory, because the helper calls its sibling scripts.
+The branch is the pull request's base when that repository holds the workflow
+scripts, and the hub's artifact base branch for a product pull request in
+`workflow_hub` mode. Documents, manifest and tokens are still read at the
+commit of BR2. When that branch has no helper yet, the result is row 11, unless
+an earlier result row applies.
 
 **Design review decision table.** Applies when the Work Item Runner reaches
 the design review gate of an implementation pull request. Rows are evaluated
@@ -2573,17 +2589,23 @@ read per BR2.
 | 2 | Invalid configuration | Not read | — | — | Blocked | Fix the design block; rerun the review |
 | 3 | Opted in | The item has a spec or a plan, and its section is missing, contradictory, any declaration broken, any other result than No screens affected or All references resolve, or the reference check cannot run (BR3) | — | — | Blocked | Fix the declarations, mapping or manifest through the authoring path; rerun |
 | 4 | Opted in | No screens affected, or the item has neither a spec nor a plan (Fast Track) | — | — | As today (row 1) | As today |
-| 5 | Opted in | One or more declarations | A browser provider is available, and any declaration is unreachable at any viewport | Any | Blocked | Make each named declaration reachable; rerun |
-| 6 | Opted in | One or more declarations | All reached, or not opened because no browser provider is available | Nothing in row 7 applies, and either a page is not reachable (no preview confirmed to serve the PR head, no browser provider, or a login without a session), or the console or accessibility check did not run on any one of the pages opened | Skipped, naming the declarations not compared and what stopped it | As today for Skipped; does not clear an earlier Blocked or Needs Revision (BR12) |
-| 7 | Opted in | One or more declarations | All reached, or not opened because no browser provider is available | Any declaration differs from what it says changes, or an opened page cannot be brought to the declared state (a login redirect or a page that could not be opened is row 6, not this case), or the PR introduces a console error or a critical or serious accessibility finding, seen in the browser or proved by the source | Needs Revision | Fix the implementation; rerun |
-| 8 | Opted in | One or more declarations | All reached | Every declaration matches, both checks ran on every page opened, and no blocking finding | Approved | Continue to the reviewer dispatch |
+| 5 | Opted in | One or more declarations | Any conformance result is Stopped, or a browser provider is available and any declaration is unreachable at any viewport | Any | Blocked | The action the conformance result table gives for each; rerun |
+| 6 | Opted in | One or more declarations | All reached, or not opened because no browser provider is available | Nothing in row 7 applies, and either any conformance result is Skipped (no browser provider, no preview confirmed to serve the PR head, or a session or test data the step names is missing), or the console or accessibility check did not run on any one of the pages opened | Skipped, naming the declarations not compared and what stopped it | As today for Skipped; does not clear an earlier Blocked or Needs Revision (BR12) |
+| 7 | Opted in | One or more declarations | All reached, or not opened because no browser provider is available | Any conformance result is a Finding, or any declaration differs from what it says changes, or the PR introduces a console error or a critical or serious accessibility finding, seen in the browser or proved by the source | Needs Revision | Fix the implementation, or the design through its own path; rerun |
+| 8 | Opted in | One or more declarations | All reached | Every conformance result is Conforms or Not applicable, every declaration matches, both checks ran on every page opened, and no blocking finding | Approved | Continue to the reviewer dispatch |
 
 Row 3 applies only to an item with a spec or a plan, so a Fast Track item
 never matches it and reaches row 4 (BR3, BR11). Row 5 comes before rows 6
-to 8, so a run where one design is unreachable is Blocked even when the application is also unreachable or another declaration
-differs; the comment still lists every result. Without a browser provider the
-review can open no mockup, so row 5 cannot match and row 6 reports Skipped
-(D12), unless the source proves a blocking finding (row 7). Every row ends in a verdict with a next action; Blocked and Needs
+to 8, so a run with one Stopped result is Blocked even when the application is
+also unreachable or another declaration differs; the comment still lists every
+result. Without a browser provider every covered result is Skipped, so row 5
+cannot match and row 6 reports Skipped (D12), unless the source proves a
+blocking finding (row 7). A state not reached in the implementation is
+`Not compared: <cause>`, with the cause its conformance result gives; it is
+Differs, and so row 7, only under result row 10. For a Not applicable result,
+which the check does not cover, a page that cannot be brought to the declared
+state stays row 7, and a page not reachable or a login without a session stays
+row 6. Every row ends in a verdict with a next action; Blocked and Needs
 Revision keep the pull request from readiness (BR12), Skipped continues as it
 does today.
 
@@ -2626,13 +2648,13 @@ After the agent posts its PR comment, parse the verdict from the comment header 
 | ---------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | `Approved`       | Proceed normally to "Reviewer dispatch map"                                                                          |
 | `Needs Revision` | Treat as a review finding. Do not advance to `ready-for-human-review` until the issues are resolved or explicitly accepted (BR-5) |
-| `Skipped`        | No page was reviewed, or the console or accessibility check did not run; log the reason and continue without blocking (BR-3, BR-4) |
+| `Skipped`        | No page was reviewed, a declaration was not compared, or the console or accessibility check did not run; log the reason and continue without blocking (BR-3, BR-4) |
 | `Blocked` | Treat as a review finding. Do not advance to `ready-for-human-review` until a later design review is `Approved` or a human explicitly accepts it (BR-5). The runner never changes a Blocked verdict and never accepts one itself. |
 
 In an opted-in repository ([Declared states](#declared-states-opted-in-repositories)):
 
 - A later `Skipped` does not clear an earlier `Blocked` or `Needs Revision`,
-  because it compared nothing. The latest `## Design Review Summary` comment
+  because it left at least one declaration not compared. The latest `## Design Review Summary` comment
   on the PR whose verdict is not `Skipped` decides the hold; with none,
   nothing is held.
 - A surface that returns `No review` posts no comment and does not clear an
@@ -2660,7 +2682,9 @@ The design-reviewer agent resolves the preview base URL in this order (BR-11):
 2. Local development server started by the agent from the PR head (the server address becomes the base URL).
 3. If neither is available, the agent skips preview navigation and falls back to a report noting that no live preview was accessible.
 
-For pages behind a login, a project may add `docs/testing/design-review-sign-in.md`, which names the test account's environment variables and how to sign in. The agent reads it from the PR's base branch. Without it, those pages are reported as not reviewed.
+When the item's runbook names several applications, the agent resolves one base address for each: the preview the runner states for it by name, else a local server started from that application's folder at the PR head. An application with neither has no address, and its declarations follow the [conformance result table](../mockup-framework.md#conformance-results): Skipped, unless an earlier row applies. The same holds for one application without a confirmed preview.
+
+For pages behind a login, a project may add `docs/testing/design-review-sign-in.md`, which names the test account's environment variables and how to sign in. The agent reads it from the PR's base branch. Without it, those pages are reported as not reviewed. For a declared state, the conformance result decides: Stopped when the runbook step names no user, Skipped when it names one and there is no session.
 
 #### Browser automation provider
 
@@ -2708,7 +2732,9 @@ commands, puts the checkout path and their outputs in the prompt (and the item's
 tracker type for a plan review), and removes the checkout after the verdict.
 When the opt-in read answers `DESIGN_OPT_IN=not_opted_in`, it passes that answer
 alone. The checkout is made where the reviewer can read it, and the prompt tells
-the reviewer to use what it was given and not to make its own. Include the `STAGE_ROLE_TOOL_OR_PATH_DENIED:` report contract and instruct the reviewer to report an explicit access denial before returning an ordinary verdict. The receiver checks the report and established access evidence before applying any ordinary verdict; a confirmed denial stops under the stage-role decision contract and never enters the fixer loop solely as `NEEDS REVISION`. A generic `NEEDS REVISION` without evidence of denial retains the normal review path. Request a read-only review and exactly one
+the reviewer to use what it was given and not to make its own. For a code review
+in an opted-in repository the parent also passes the design review comment that
+section's rule on recorded conformance results names, or says there is none. Include the `STAGE_ROLE_TOOL_OR_PATH_DENIED:` report contract and instruct the reviewer to report an explicit access denial before returning an ordinary verdict. The receiver checks the report and established access evidence before applying any ordinary verdict; a confirmed denial stops under the stage-role decision contract and never enters the fixer loop solely as `NEEDS REVISION`. A generic `NEEDS REVISION` without evidence of denial retains the normal review path. Request a read-only review and exactly one
 `VERDICT: APPROVED` or `VERDICT: NEEDS REVISION`. The parent applies deterministic
 fixes, commits and pushes them, and re-runs the required reviewers after the push.
 Preserve existing CLI permission controls; never add permission-bypass flags or
@@ -2722,6 +2748,11 @@ review failures, and `4` waits for the reviewer. A non-zero CLI exit, timeout,
 permission denial, or missing/ambiguous verdict is a review failure, not an
 availability result.
 Every dispatched failure is a review failure under either policy.
+
+**An accepted design review verdict**: a session that received a human's
+acceptance of a design review verdict tells every reviewer it dispatches,
+native or read-only, which verdict was accepted, because no comment or marker
+records it. It never infers an acceptance.
 
 **UX/design gate with a hosted reviewer**: when a configured reviewer of a
 plan review or code review pass is hosted (`coderabbit` or `codex-github`),

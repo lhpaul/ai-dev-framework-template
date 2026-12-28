@@ -86,6 +86,13 @@ DESIGN_RULES=(
   'declared-states table in the comment (AC5)'
   'both screenshots side by side (AC5)'
   'section heading points at Protocol 91'
+  'the conformance check runs and is stated once (#2216)'
+  'the declared state is reached only by the runbook step (#2216)'
+  'not compared unless result row 10 (#2216)'
+  'Stopped is Blocked, Finding is Needs Revision, Skipped is Skipped (#2216)'
+  'no pixel comparison; the check never decides how the screen looks (#2216)'
+  'the runbook and the named previews are inputs (#2216)'
+  'the comment names what was compared (#2216)'
 )
 DESIGN_TOKENS=(
   'workflow_design_opt_in'
@@ -102,6 +109,13 @@ DESIGN_TOKENS=(
   'Implementation address'
   'both screenshots side by side'
   'Declared states (opted-in repositories)'
+  'mockup-conformance.sh|mockup-framework.md#implementation-conformance|readCase'
+  'following the runbook step and nothing else'
+  '`Not compared: <cause>`|Differs only under result row 10'
+  'Stopped|conformance result is a Finding|conformance result is Skipped'
+  'No pixel threshold or image difference is used|never decides how the screen looks'
+  '`ITEM_RUNBOOK`|the smoke runbook the plan links|when it names several applications|the preview of each one by name'
+  '`Conformance`|`**Conformance**` line'
 )
 SMOKE_RULES=(
   'opt-in read first (BR1, BR14)'
@@ -116,6 +130,11 @@ SMOKE_RULES=(
   'no affected screen and Fast Track behave as today (BR11)'
   'compared by eye (BR13, D5)'
   'section heading points at Protocol 04 section 3b'
+  'the conformance check runs and is stated once (#2216)'
+  'the declared state is reached only by the runbook step (#2216)'
+  'not compared unless result row 10 (#2216)'
+  'Finding is FAIL and Stopped is BLOCKED (#2216)'
+  'a missing prerequisite is a dash, never PASSED (#2216)'
 )
 SMOKE_TOKENS=(
   'workflow_design_opt_in'
@@ -130,6 +149,11 @@ SMOKE_TOKENS=(
   'No screens affected'
   'by eye'
   'Declared-state steps (opted-in repositories)'
+  'mockup-conformance.sh|Implementation conformance'
+  'following the runbook step and nothing else'
+  '`Not compared: <cause>`|FAIL only under result row 10'
+  'A Finding is FAIL|every Stopped result is BLOCKED'
+  'result row 8|write a dash|never PASSED'
 )
 
 # Surface text is wrapped, so compare with runs of whitespace collapsed.
@@ -246,6 +270,28 @@ check_rule "$P91" 'a later Skipped does not clear an earlier hold (BR12)' \
 check_rule "$P91" 'opted-in items with a spec or plan are reviewed without frontend files (D8)' \
   'even when no frontend file changed'
 
+# The conformance check (#2216): the contract states it once, the plan and the
+# template carry the lines a step needs, and both protocols apply its results.
+assert_heading "$FRAMEWORK" '## Implementation conformance'
+assert_heading "$FRAMEWORK" '### Conformance results'
+for file in "$P02" "$RUNBOOK_TEMPLATE"; do
+  check_rule "$file" 'the declared-state step says how to reach the state (#2216)' \
+    'Route|Application|How to reach it|Visible sign|Leave out|Not a web application'
+done
+for file in "$P04" "$P91"; do
+  check_rule "$file" 'the conformance result prevails in a covered case (#2216)' \
+    'mockup-framework.md#implementation-conformance|prevail over any earlier sentence'
+  check_rule "$file" 'not compared unless result row 10 (#2216)' '`Not compared: <cause>`|result row 10'
+done
+check_rule "$P04" 'the smoke results of the check (#2216)' \
+  'The conformance result is a Finding|the conformance result is Stopped for any other reason|or Skipped under result row 5|stopped at its prerequisites'
+check_rule "$P91" 'the design review verdicts of the check (#2216)' \
+  'Any conformance result is Stopped|any conformance result is Skipped|Any conformance result is a Finding|Every conformance result is Conforms or Not applicable'
+check_rule "$P91" 'the check runs from a base branch copy (#2216)' \
+  'from a base branch, never from the pull request head|whole `scripts/development-workflow/` folder'
+check_rule "$P91" 'the runner passes the runbook and named previews (#2216)' \
+  '`ITEM_RUNBOOK`|the preview of each one by name'
+
 # DSH and repo-scoped skills resolve to the Codex copy.
 SKILL_ALIAS=.agents/skills/workflow-design-reviewer
 if [ -L "$ROOT/$SKILL_ALIAS" ]; then
@@ -300,7 +346,7 @@ declared_state_text() {
     section || verdict || paragraph || /With declarations \(/ ||
       /opted in to the HTML Mockup Framework/ || /opted in or has an invalid design block/ ||
       /may be empty under G6/ || /^- `ARTIFACT_REPO_ROOT`: / || /^- `ITEM_SPEC` and `ITEM_PLAN`: / ||
-      /[|]Blocked>/ { print }
+      /^- `ITEM_RUNBOOK`: / || /[|]Blocked>/ { print }
     /^Without declarations, / { verdict = 0 }
   '
 }
@@ -345,7 +391,7 @@ if [ "$IS_TEMPLATE" = "false" ]; then
   assert_same_declared_text .claude/agents/design-reviewer.md .cursor/agents/design-reviewer.md \
     '## Step 0: ' '## Step 0b: ' '## Step 4a: ' '### Declared States Section' \
     '**Blocked** (row 5)' '**Approved** (row 8)' 'Without declarations, ' \
-    'may be empty under G6' '- `ARTIFACT_REPO_ROOT`: ' '- `ITEM_SPEC` and `ITEM_PLAN`: ' '|Blocked>'
+    'may be empty under G6' '- `ARTIFACT_REPO_ROOT`: ' '- `ITEM_SPEC` and `ITEM_PLAN`: ' '- `ITEM_RUNBOOK`: ' '|Blocked>'
   assert_same_declared_text .claude/agents/smoke-tester.md .cursor/agents/smoke-tester.md \
     '**Declared screen states (opted-in repositories).**' 'BLOCKED per declaration and viewport'
 else
@@ -442,7 +488,7 @@ FAIL: $CLAUDE_SMOKE and $CURSOR_SMOKE bodies differ below the frontmatter"
   for plant in \
     's/^- \*\*Invalid configuration\*\*/- **Unusual configuration**/' \
     's/^- \*\*One or more declarations resolve\*\*/- **All declarations resolve**/' \
-    's/^1\. \*\*Mockup side first, for every declaration/1. **Mockup side first, for some declarations/' \
+    's/^2\. \*\*Mockup side first, for every declaration/2. **Mockup side first, for some declarations/' \
     's/^- \*\*Blocked\*\* (row 5): any declaration/- **Blocked** (row 5): every declaration/' \
     's/^With declarations (Step 0b), skip this step/With declarations (Step 0b), run this step/' \
     's/^A Blocked comment adds one line per problem/A Blocked comment adds one line/' \
@@ -451,6 +497,8 @@ FAIL: $CLAUDE_SMOKE and $CURSOR_SMOKE bodies differ below the frontmatter"
     's/|Blocked>$/>/' \
     '/^- `ITEM_SPEC` and `ITEM_PLAN`: /d' \
     '/^- `ARTIFACT_REPO_ROOT`: /d' \
+    's/^\(- `ITEM_RUNBOOK`: the smoke runbook the plan links\), or `none`/\1/' \
+    's/^4\. \*\*Run the check on both open pages/4. **Run the check on one page/' \
     's/; may be empty under G6//'; do
     reset_plant false
     add_local_steps
@@ -462,6 +510,23 @@ FAIL: $CLAUDE_SMOKE and $CURSOR_SMOKE bodies differ below the frontmatter"
   edit_plant "$CURSOR_SMOKE" 's/^incomplete, and you never write the missing step/incomplete, and you write the missing step/'
   expect_plant "consumer, changed smoke rule fails" \
     "FAIL: $CLAUDE_SMOKE and $CURSOR_SMOKE declared-state text differs"
+  # A conformance rule dropped from one surface or document (#2216).
+  SKILL=.codex/skills/workflow-design-reviewer/SKILL.md
+  while IFS='~' read -r file plant expected; do
+    [ -n "$file" ] || continue
+    reset_plant false
+    edit_plant "$file" "$plant"
+    expect_plant "dropped conformance rule fails: $file: $plant" "FAIL: $file drops rule: $expected"
+  done <<PLANTS
+$SKILL~s/following the runbook step and nothing else/following any path/~the declared state is reached only by the runbook step (#2216) (lacks 'following the runbook step and nothing else')
+$SKILL~s/it is Differs only under result/it is Differs under result/~not compared unless result row 10 (#2216) (lacks 'Differs only under result row 10')
+$SKILL~s/any conformance result is Skipped/any page is missing/~Stopped is Blocked, Finding is Needs Revision, Skipped is Skipped (#2216) (lacks 'conformance result is Skipped')
+$SKILL~s/and .ITEM_RUNBOOK. (/and (/~the runbook and the named previews are inputs (#2216) (lacks '\`ITEM_RUNBOOK\`')
+.cursor/commands/smoke-tester.md~s/write a dash/write PASS/~a missing prerequisite is a dash, never PASSED (#2216) (lacks 'write a dash')
+$P02~s/. .Visible sign. .*//~the declared-state step says how to reach the state (#2216) (lacks 'Visible sign')
+$P04~s/or Skipped under result row 5/or Skipped/~the smoke results of the check (#2216) (lacks 'or Skipped under result row 5')
+$P91~s/Any conformance result is Stopped, or a browser/A browser/~the design review verdicts of the check (#2216) (lacks 'Any conformance result is Stopped')
+PLANTS
   # The same rule missing from both copies is not an agreement.
   reset_plant false
   for file in "$CLAUDE_REVIEWER" "$CURSOR_REVIEWER"; do

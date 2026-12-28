@@ -84,7 +84,8 @@ Write a browser automation script following the approach described in the projec
 For each runbook step, record:
 
 - **Step number and description**
-- **Result**: PASS or FAIL
+- **Result**: PASS or FAIL (a declared-state step also uses BLOCKED or a dash,
+  [§3b](#3b-declared-state-steps-opted-in-repositories))
 - **Details**: What was observed (for failures, include expected vs. actual)
 
 ### 3a. Design fidelity steps (when present)
@@ -109,9 +110,13 @@ snapshot or a living design source:
 This subsection applies only in a repository opted in to the
 [HTML Mockup Framework](../mockup-framework.md). It is the single statement of
 how a declared screen state is opened, when it counts as reached and how it is
-compared. The design review
+compared by eye. The design review
 ([Protocol 91, Declared states](91-orchestrate-work-protocol.md#declared-states-opted-in-repositories))
-opens declared states by the same rules.
+opens declared states by the same rules. How the conformance result of a state
+is decided is stated in
+[Implementation conformance](../mockup-framework.md#implementation-conformance);
+in a case it covers, its result and consumer tables prevail over any earlier
+sentence, here included.
 
 **1. Read the opt-in first.** On every run, before any other step of this
 subsection, run `workflow_design_opt_in` (from
@@ -191,16 +196,44 @@ row 2). The tester never writes the missing step.
 
 **5. Open the implementation at the same size.** Open the implementation at
 the viewport's width and height. With no declared viewport, open it at the
-size the mockup shows: the same full window, or for a `phone` frame the device
-frame's size (393 × 852,
-[Frames and viewports](../mockup-framework.md#frames-and-viewports)). Then
-bring it to the declared state, using the plan's Design Mapping implementation
-paths and the runbook step.
+size of the mockup's product window: the frame that holds the product page,
+without the browser bar or the device frame. Open the route of the runbook
+step, or the manifest's when the step gives none
+([Finding the screen](../mockup-framework.md#finding-the-screen)), and bring it
+to the declared state by following the runbook step and nothing else. The
+Design Mapping's implementation paths say which code builds the screen; they
+are not another way to reach it.
 
-**6. Compare by eye.** The implementation either shows what the declaration's
+**6. Run the conformance check.** Run it with the implementation in the
+declared state and before the by-eye comparison, as
+[Implementation conformance](../mockup-framework.md#implementation-conformance)
+says:
+
+1. After item 3 and before opening a page, write the request and run
+   `mockup-conformance.sh prepare --request <file> --repo-root <artifact root> --out <new folder>`
+   from the checkout that holds the workflow scripts (the hub in
+   `workflow_hub` mode). Give one base address per application; a smoke run
+   uses the application of the runbook's prerequisites. A case it already
+   decided needs no page for the check.
+2. Install the browser packages in a private directory, never in the checkout:
+   `npm install --prefix "<private directory>" --ignore-scripts playwright`, then
+   `node "<private directory>/node_modules/playwright/cli.js" install chromium`. If that
+   fails, the provider is not available: say so in the request.
+3. For each pending case, open both pages at the sizes the case gives, call
+   `readCase` on them and record the outcome. The reader takes the pair of
+   captures. When the application is not running, still open the mockup.
+4. Run `mockup-conformance.sh report --out <folder>`. An exit 2 of either
+   command is a check that could not complete (result row 11), never a pass.
+
+**7. Compare by eye.** The implementation either shows what the declaration's
 "What changes" note says, or does not. Small differences that do not
-contradict it are observations, not failures. The comparison is a visual
-review: no pixel threshold, image diff or comparison script. Never compare
+contradict it are observations, not failures, except what the conformance
+check reports as a Finding: a value outside the tokens and the mockup, or a
+missing marked text or control. When the state was not reached in the
+implementation, the by-eye result is `Not compared: <cause>`, with the cause
+the conformance result gives. The comparison is a visual review: no pixel
+threshold or image difference is used, and the conformance check never decides
+how the screen looks. Never compare
 against a substitute: no similar screen, screenshot, design-tool frame or
 framework default stands in for a design that could not be opened. An
 unreachable design is BLOCKED, never PASS.
@@ -216,17 +249,30 @@ configuration, is smoke tested as today.
 | --- | --- | --- |
 | 1 | Invalid configuration (BR1); or, for an item with a spec or a plan, the declarations cannot be read or do not resolve, the reference check reports any other result than No screens affected or All references resolve, or it cannot run (BR3) | BLOCKED, naming each problem |
 | 2 | A declaration of the item has no runbook step, or its step lacks a declared viewport (BR10) | BLOCKED, runbook incomplete |
-| 3 | The mockup state is not reached (BR6) | BLOCKED, naming the address and what was wrong |
-| 4 | The implementation does not show what the declaration says changes, or cannot be brought to the declared state | FAIL, with expected versus actual |
-| 5 | The implementation shows what the declaration says changes | PASS |
+| 3 | The mockup state is not reached (BR6), or the conformance result is Stopped for any other reason | BLOCKED, naming the address or the step and what was wrong |
+| 4 | The conformance result is a Finding (result row 10 or 12), or the implementation does not show what the declaration says changes. In a case the check does not cover, also when it cannot be brought to the declared state | FAIL, with expected versus actual |
+| 5 | The implementation shows what the declaration says changes, and the conformance result is Conforms or Not applicable, or Skipped under result row 5 | PASS |
+
+**Skipped results.** They come after rows 1 to 4:
+
+- **Result row 5** (no browser provider): a person who can open both pages
+  decides by eye with rows 3 to 5, and the step says the check was skipped and
+  why.
+- **Result row 8** (the application is not running, or the run lacks a session,
+  a user or test data the step names): the step stops there. Its result cell
+  holds a dash and names what is missing; it is neither PASS nor FAIL.
 
 The run's verdict is FAILED when any step failed, otherwise BLOCKED when row
-1 or 2 matched or any step is blocked, otherwise PASSED. Every step is still
+1 or 2 matched or any step is blocked. Otherwise, with any step under result
+row 8, the run ticks no verdict: it is reported as stopped at its
+prerequisites, naming what is missing, and is repeated once that is supplied.
+Otherwise it is PASSED. Every step is still
 run and reported ([Fail Handling](#fail-handling)). A BLOCKED run is not a
 pass: like FAILED, it does not meet the Pass Criteria, and each blocked step
-names the action needed; the run is repeated after the action. A step whose
-application cannot be started is handled as today: the smoke test stops at
-its prerequisites.
+names the action needed; the run is repeated after the action. When the
+application of a declared-state step cannot be started, only that step stops
+(result row 8) and the others still run; a step whose runbook lines are
+incomplete is BLOCKED even then.
 
 **Both test approaches.** Declared-state steps are carried out as visual
 comparisons whichever approach §2 selects (Path A, committed suite, or Path
@@ -236,14 +282,17 @@ suite does not replace them.
 **Report fields (opted-in repositories only).** The Output Format block below
 is unchanged. In an opted-in repository the report also uses:
 
-- the step result `BLOCKED`, beside PASS and FAIL;
+- the step result `BLOCKED`, beside PASS and FAIL, and a dash for result row 8;
+- in the details of each declared-state step, the conformance result with its
+  reason, findings and both captures, as `report` prints them;
 - the summary line `- Blocked: [N]`;
 - the verdict line `[ ] BLOCKED — see blocked steps above`;
 - in a blocked or failed declared-state row, the declaration
   (`<mockup> <screen_id> <state_id or whole screen>`) and the viewport. A
   blocked row also names the address tried, what was wrong and the action
-  needed: fix the declaration, fix the mockup or manifest through the path the
-  framework defines, or make the mockup available to the run.
+  needed: the one the
+  [result table](../mockup-framework.md#conformance-results) gives, or for rows
+  1 and 2, fix the declaration or complete the runbook.
 
 ---
 

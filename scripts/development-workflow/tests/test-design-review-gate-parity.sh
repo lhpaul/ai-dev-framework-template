@@ -211,9 +211,9 @@ row "$T" '| 1 | Not opted in | Nothing; no result line |'
 row "$T" '| 2 | Invalid design block, or the opt-in cannot be read (BR1) | Blocked |'
 row "$T" '| 3 | No spec or plan by path, and the change does not touch the interface (BR3) | Result: No UI change |'
 row "$T" '| 4 | No spec or plan by path, and the change touches the interface (BR3) | BR8 and BR9 (BR10) |'
-row "$T" '| 5 | Feature or refactor whose declarations or mapping cannot be read (a missing design section included), or whose reference check cannot run, or a feature whose spec cannot be found or whose spec check does not answer No screens affected or All references resolve (BR4, BR11) | Blocked; BR8 and BR9 are still checked, and for every declaration that was read, BR6 and unlisted screens (BR7) are still judged (BR11) |'
+row "$T" '| 5 | Feature or refactor whose declarations or mapping cannot be read (a missing design section included), or whose reference check cannot run, or a feature whose spec cannot be found or whose spec check does not answer No screens affected or All references resolve (BR4, BR11) | Blocked; BR8 and BR9 are still checked, and for every declaration that was read, BR6 and unlisted screens (BR7) are still judged (BR11); recorded conformance results are still read |'
 row "$T" '| 6 | Feature or refactor whose reference check on the plan answers No screens affected, and the change does not touch the interface (BR3) | Result: No UI change |'
-row "$T" '| 7 | Anything else | Reference check, BR6, BR7, BR8, BR9, and BR11 for each declaration |'
+row "$T" '| 7 | Anything else | Reference check, BR6, BR7, BR8, BR9, BR11 for each declaration, and recorded conformance results |'
 
 # Every row of the gate result table, the severities and the output line.
 T='Gate result and output'
@@ -228,6 +228,19 @@ row "$T" '| Unlisted screen or state the reviewer can name (BR7) | blocking |'
 row "$T" '| Shared change whose affected screens cannot be determined (BR7) | important |'
 row "$T" '| New or changed state no manifest holds (BR8) | blocking |'
 row "$T" '| Manifest verification failed (BR9) | blocking |'
+row "$T" '| Finding the design review recorded for the same commits | blocking |'
+row "$T" '| Stopped result the design review recorded for the same commits (labelled `Blocked`) | blocking |'
+
+# The gate reads the recorded conformance results and runs nothing (#2216).
+has "$REVIEW rule on recorded conformance results" "$(section "$REVIEW" '### Gate rules')" \
+  '**Recorded conformance results.**' '`## Design Review Summary`' '`**Conformance**` line' \
+  'naming the reviewed commit and the commit this gate reads the design tree at' \
+  'whose verdict is not `Skipped`' 'Skipped is never read as a pass' \
+  'No such comment, or a verdict a human accepted, adds nothing' \
+  'this is an exception to "A check that cannot run makes the gate Blocked"' \
+  'does not run the application or the check' 'Plan review does not use these results'
+has "$REVIEW comparison stays with the design review" "$(section "$REVIEW" '### Gate rules')" \
+  'stays with the design review; this gate only reads the result it recorded'
 has "$REVIEW gate output line" "$(section "$REVIEW" "### $T")" "$OUTPUT_LINE" \
   '`Passed`, `Findings`, `Blocked` or `No UI change`'
 
@@ -272,11 +285,22 @@ has "$P91 cross-runner paragraph hands over the gate evidence" "$cross" \
   "runs that section's commands" 'puts the checkout path and their outputs in the prompt' \
   "the item's tracker type for a plan review" \
   'answers `DESIGN_OPT_IN=not_opted_in`, it passes that answer alone' \
-  'made where the reviewer can read it' 'use what it was given and not to make its own'
+  'made where the reviewer can read it' 'use what it was given and not to make its own' \
+  'also passes the design review comment' 'or says there is none'
+
+# An accepted verdict is told to every reviewer (#2216).
+accepted_start='**An accepted design review verdict**'
+case "$dispatch" in
+  *"$accepted_start"*) accepted="$(paragraph "$P91" "$accepted_start")" ;;
+  *) accepted="" ;;
+esac
+has "$P91 accepted-verdict paragraph in 'Reviewer dispatch map'" "$accepted" \
+  'tells every reviewer it dispatches' 'which verdict was accepted' 'never infers an acceptance'
 
 has "$FRAMEWORK subsection '### UX/design gate'" \
   "$(section "$FRAMEWORK" '### UX/design gate')" \
-  'REVIEW.md#uxdesign-gate-opted-in-repositories' 'Blocked, never approved'
+  'REVIEW.md#uxdesign-gate-opted-in-repositories' 'Blocked, never approved' \
+  'only reads a recorded' '(#implementation-conformance)'
 
 echo ""
 echo "Passed: $PASS_COUNT"
