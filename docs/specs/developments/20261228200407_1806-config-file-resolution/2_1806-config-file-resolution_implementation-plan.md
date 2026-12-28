@@ -7,7 +7,7 @@
 
 ## Summary
 
-**Approach**: the tracker read functions in `workflow-lib.sh` take an optional config-file argument, and every script that already accepts `--repo-root` for the repository whose tracker it reads passes that repository's `.ai-dev-workflow.yaml`. Calls without the argument behave exactly as today. This is option (b) of the brief.
+**Approach**: the tracker read functions in `workflow-lib.sh` take an optional config-file argument, and every script that already accepts `--repo-root` for the repository whose tracker it reads passes that repository's `.ai-dev-workflow.yaml` when it is not the checkout holding the script. Calls without the argument behave exactly as today. This is option (b) of the brief.
 
 **Estimated complexity**: S
 
@@ -95,6 +95,8 @@ Each option was prototyped in a disposable copy of the revision. The copy's conf
 | H2 is the script checkout's config still the default one, from inside a product checkout | yes | **no** | yes |
 | H3 `workflow_effective_config_file()` with `AI_DEV_WORKFLOW_CONFIG_FILE` naming the script checkout, from inside the target | script checkout | script checkout | script checkout |
 
+The option (b) prototype passed the file for every root. The rule that passes nothing for the script checkout was tried separately: it printed nothing for that checkout and for a symlink to it, and the target's path for another directory.
+
 G3 is not in the brief. It is the same defect in the portfolio scan, so this plan covers it.
 
 ### Suite comparison
@@ -130,7 +132,8 @@ This section is the only definition of the new argument, `[config_file]`, always
 | A path to a missing file | Nothing: the read behaves as when no tracker is configured, and never falls back to the script checkout's config |
 
 - `GITHUB_PROJECT_NUMBER` keeps winning over the project number of any file.
-- Callers pass only `<repo root>/.ai-dev-workflow.yaml`, the versioned shared file. No private local file of another checkout is read or copied.
+- The call sites get the argument from one new function, `workflow_target_config_file <repo_root>`. It prints `<repo_root>/.ai-dev-workflow.yaml` when that root is not the checkout holding the script, and nothing when it is. It compares physical paths, so a symlink to the same checkout counts as the same one.
+- That file is the versioned shared one. No private local file of another checkout is read or copied.
 - The repository name and owner still come from `gh` and git in the working directory. The changed scripts already change to the target root before they read.
 
 ### Functions in `workflow-lib.sh`
@@ -141,20 +144,23 @@ This section is the only definition of the new argument, `[config_file]`, always
 | `workflow_github_project_item_for_issue <issue> <project_number>` | Accept `[config_file]` for the Type field name |
 | `get_tracker_status_for_issue <issue>`, `get_tracker_type_for_issue <issue>` | Accept `[config_file]` and pass it to every config read and to the item lookup |
 | `list_open_workflow_type_issues` | Accept `[config_file]` and pass it to every config read |
+| `workflow_target_config_file <repo_root>` | New; defined in Argument contract |
 
-Update each function's header comment. `workflow_config_file()` and `workflow_effective_config_file()` do not change.
+Update the header comment of each changed function. `workflow_config_file()` and `workflow_effective_config_file()` do not change.
 
 ### Call sites
 
+Each script passes the output of `workflow_target_config_file` for its target root to the reads below.
+
 | Script | Change |
 | --- | --- |
-| `list_open_framework_items.sh` | Consumer branch passes `fm_config_file`. Its header and usage text call the function "unchanged"; say instead that its Workflow-only filtering is unchanged |
-| `framework-mode-backlog-type-gate.sh` | Type read passes the target config it already uses for framework mode |
-| `workflow-batch-plan.sh` | Project-number read and status read pass `$repo_root/.ai-dev-workflow.yaml` |
-| `workflow-next-action.sh` | Type read in `implementation_item_is_hub_only` passes the file its provider check already reads |
-| `discover-workflow-state.sh` | Provider line passes `$repo_root/.ai-dev-workflow.yaml` |
+| `list_open_framework_items.sh` | Call to `list_open_workflow_type_issues` in the consumer branch. Its header and usage text call the function "unchanged"; say instead that its Workflow-only filtering is unchanged |
+| `framework-mode-backlog-type-gate.sh` | Type read |
+| `workflow-batch-plan.sh` | Project-number read and status read |
+| `workflow-next-action.sh` | Type read in `implementation_item_is_hub_only` |
+| `discover-workflow-state.sh` | Provider line |
 
-In each of these scripts, the root defaults to the checkout holding the script, so a run without `--repo-root` reads the same file as today. One narrow difference: when `AI_DEV_WORKFLOW_CONFIG_FILE` names another file, the Type field name in these scripts now comes from the root's config, like the provider and project number already did.
+In each of these scripts the root defaults to the checkout holding the script. A run without `--repo-root`, or with that same checkout as root, therefore passes nothing and keeps today's sources, including `AI_DEV_WORKFLOW_CONFIG_FILE` for the Type field name.
 
 ### Scripts reviewed
 
@@ -192,6 +198,7 @@ New suite `tests/test-tracker-config-root.sh`, with `# covers:` headers for `wor
 
 - Each changed script with a target repository that differs in provider, project number or Type field name: assert the board and field queried and the result.
 - Each row of the argument contract, plus `GITHUB_PROJECT_NUMBER` precedence and `AI_DEV_WORKFLOW_CONFIG_FILE` pointing at another file.
+- A run without `--repo-root`, and one that names the script checkout itself, with `AI_DEV_WORKFLOW_CONFIG_FILE` pointing at a file with another Type field name: the Type field still comes from that file, as today.
 - A Linear target: the status read returns the deferred-read line.
 - Reads without an argument from inside another repository keep using the script checkout's config. This protects the hub behavior that option (a) would break.
 - A fabricated private local file in the target with a different project number has no effect.
@@ -236,7 +243,7 @@ No `docs/project/`, `docs/best-practices/` or `AGENTS.md` change.
 ## Implementation Order
 
 1. Write `tests/test-tracker-config-root.sh` and record its failures.
-2. Add the argument to the `workflow-lib.sh` functions.
+2. Add the argument and `workflow_target_config_file` to `workflow-lib.sh`.
 3. Update the call sites.
 4. Run the new suite and the selected suites; confirm all pass.
 5. Run the smoke runbook.
