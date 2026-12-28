@@ -889,7 +889,7 @@ import yaml
 wf = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))
 job = wf["jobs"]["select"]
 steps = job["steps"]
-CREDENTIAL = re.compile(r"github\.token|github\[|secrets[.\[]|toJSON\(\s*(github|secrets)")
+CREDENTIAL = re.compile(r"github\.token|github\[|secrets[.\[]|toJSON\(\s*(github|secrets)", re.IGNORECASE)
 problems = []
 
 for scope, env in (("workflow", wf.get("env")), ("job", job.get("env"))):
@@ -942,11 +942,16 @@ PLANT
 token-step-runs-checkout-code
 token-step-exports-state" \
     "$(plant '          EVENT_NAME: ${{ github.event_name }}' '          EVENT_NAME: ${{ github.token }}')"
+  # GitHub expressions ignore case, so the check must too.
+  run_test "planted_mixed_case_token_is_caught" "unexpected-token-step
+token-step-runs-checkout-code
+token-step-exports-state" \
+    "$(plant '          EVENT_NAME: ${{ github.event_name }}' '          EVENT_NAME: ${{ GitHub.Token }}')"
   run_test "planted_job_env_token_is_caught" "job-env-holds-token" \
     "$(plant '    outputs:' '    env: { LEAK: "${{ secrets.GITHUB_TOKEN }}" }
     outputs:')"
   run_test "planted_git_config_export_is_caught" "token-step-exports-state" \
-    "$(plant 'export GIT_CONFIG_COUNT=1' 'git config --local a.b c')"
+    "$(plant 'export GIT_CONFIG_COUNT=3' 'git config --local a.b c')"
 
   # Behavior: run both shipped steps, in order, against a real repository.
   python3 - "$WORKFLOW_FILE" "$TOKEN_PROBE_DIR" <<'EXTRACT_STEPS'
@@ -965,7 +970,7 @@ EXTRACT_STEPS
   mkdir -p "$probe_origin/$S"
   # The PR's selector: it records any credential it can see.
   cat > "$probe_origin/$S/select-test-suites.sh" <<'SPY'
-{ env; git config --list; } | grep -iE 'extraheader|AUTHORIZATION|FETCH_TOKEN|probe-token' >> "$SPY_LEAKS" || true
+{ env; git config --list; } | awk 'tolower($0) ~ /extraheader|authorization|fetch_token|probe-token/' >> "$SPY_LEAKS"
 while [ $# -gt 0 ]; do
   if [ "$1" = --changed-files ]; then cat "$2" > "$SPY_CHANGED"; fi
   if [ "$1" = --shards ]; then echo '[]'; exit 0; fi
@@ -990,6 +995,7 @@ SPY
   cat > "$TOKEN_PROBE_DIR/bin/git" <<'GITSPY'
 #!/usr/bin/env bash
 printf '%s|%s|%s\n' "$1" "${GIT_CONFIG_KEY_0:-}" "${GIT_CONFIG_VALUE_0:-}" >> "$GIT_SPY_LOG"
+printf '%s|%s|%s\n' "$1" "$("$REAL_GIT" config maintenance.auto)" "$("$REAL_GIT" config gc.auto)" >> "$GIT_SPY_LOG.maintenance"
 exec "$REAL_GIT" "$@"
 GITSPY
   chmod +x "$TOKEN_PROBE_DIR/bin/git"
@@ -1026,7 +1032,9 @@ GITSPY
   expected_header="http.https://github.com/.extraheader|AUTHORIZATION: basic $(printf 'x-access-token:probe-token' | base64)"
   for git_command in fetch diff; do
     run_test "git_${git_command}_is_authenticated" "$git_command|$expected_header" \
-      "$(grep "^$git_command|" "$TOKEN_PROBE_DIR/git.log" || true)"
+      "$(awk -F'|' -v name="$git_command" '$1 == name' "$TOKEN_PROBE_DIR/git.log")"
+    run_test "git_${git_command}_starts_no_background_maintenance" "$git_command|false|0" \
+      "$(awk -F'|' -v name="$git_command" '$1 == name' "$TOKEN_PROBE_DIR/git.log.maintenance")"
   done
   run_test "selector_sees_no_credential" "" "$(cat "$TOKEN_PROBE_DIR/leaks")"
   # Prove the spy can see a leak, or the empty result above means nothing.

@@ -170,16 +170,19 @@ jobs:
           set -euo pipefail
           basic="$(printf 'x-access-token:%s' "$FETCH_TOKEN" | base64 | tr -d '\n')"
           echo "::add-mask::$basic"
-          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_COUNT=3
           export GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL}/.extraheader"
           export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $basic"
+          # No background maintenance: it could outlive this step with the
+          # token still in its environment. Set here rather than as a fetch
+          # option, so it also covers the downloads the diff can start.
+          export GIT_CONFIG_KEY_1=maintenance.auto GIT_CONFIG_VALUE_1=false
+          export GIT_CONFIG_KEY_2=gc.auto GIT_CONFIG_VALUE_2=0
 
           # actions/checkout leaves HEAD on the PR's merge ref, so
           # merge-base against the base branch is the fork point and
           # base..HEAD is exactly this PR's changes.
-          # No background maintenance: it would outlive this step with the
-          # token still in its environment.
-          git fetch --no-tags --quiet --no-auto-maintenance origin \
+          git fetch --no-tags --quiet origin \
             "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF"
           base_sha="$(git merge-base "refs/remotes/origin/$BASE_REF" HEAD)"
           echo "Diffing $base_sha..HEAD"
