@@ -48,7 +48,7 @@ out or executes PR head code, and never reads files from untrusted fork heads.
 | --- | --- | --- | --- |
 | `opened`, `reopened`, `ready_for_review` | Evaluates reviewer-loop guard status; regression labeling waits for current-head clean/skipped summary evidence. | Skips implementation labels and posts successful skipped-guard status. | Skips privileged label and status mutation. |
 | `synchronize` | Removes stale `ready-for-regression` when current-head clean reviewer-loop evidence is absent, then evaluates reviewer-loop guard status. | Skips implementation labels and posts successful skipped-guard status. | Skips privileged label and status mutation. |
-| `workflow_dispatch` (`pr_number`) | Fetches the PR and latest canonical summary from comments, applies regression policy on clean/skipped current-head summaries, and refreshes the PR-scoped guard status. | Posts successful skipped-guard status. | Skips privileged label and status mutation. |
+| `workflow_dispatch` (`pr_number`) | Fetches the PR and latest canonical summary from comments, applies regression policy on clean/skipped current-head summaries, and refreshes the PR-scoped guard status. When that status is `success`, re-runs the red `policy` runs of the current head. | Posts successful skipped-guard status. | Skips privileged label and status mutation. |
 
 The `ready-for-regression` label is a readiness signal for configured real
 regression checks. It does not by itself enable inactive placeholder regression
@@ -110,11 +110,22 @@ The verdict is read from the **latest** matching summary comment (#1810):
 A `pending` status is not a pass. The `policy` job exits 0 for it, so the job
 check does not stay red on the PR head while the status waits. The
 `workflow_dispatch` run that `pr-review-loop.sh` triggers after posting its
-summary then sets the same status context to `success` or `failure`. That
-dispatch run is attached to the default branch, not the PR head, so a red job
-check from the earlier event would never be replaced. Merge gates must read the
-guard status context, not the `policy` job conclusion. A `failure` status
-always exits 1.
+summary then sets the same status context to `success` or `failure`. Merge
+gates must read the guard status context, not the `policy` job conclusion. A
+`failure` status always exits 1.
+
+That dispatch run is attached to the default branch, not the PR head, so it
+cannot replace a red `policy` check left by an earlier PR event. When it sets
+the status to `success`, it re-runs every failed or cancelled `policy` run of
+the current head, one at a time (#2237). Each re-run reads the clean summary
+and replaces its own check. A `policy` run that is still in progress is waited
+for and then re-run. Dispatch runs for the same PR queue instead of cancelling
+each other, so a later summary never interrupts a re-run. A PR event that
+arrives during a re-run still can; the next dispatch recovers it. This step stops if the PR head changes. It is best effort: if a
+run cannot be listed or re-run, or takes over about two minutes to finish,
+the dispatch run shows a warning and keeps its result, and you can re-run the
+red check with `gh run rerun <run-id>`. GitHub allows re-runs for 30 days after
+the first run.
 
 ---
 
@@ -235,7 +246,7 @@ repository.
 | `issues: write` | Read PR issue comments and create the `ready-for-regression` repository label when it is absent. |
 | `pull-requests: write` | Read PR metadata and apply or remove PR labels. |
 | `statuses: write` | Post the reviewer-loop guard commit status. |
-| `actions: write` | Dispatch the configured e2e/regression workflow before applying `ready-for-regression`. |
+| `actions: write` | Dispatch the configured e2e/regression workflow before applying `ready-for-regression`, and re-run failed `policy` runs after a clean summary. |
 
 No other permissions are requested. The workflow uses the default
 `GITHUB_TOKEN` injected by GitHub Actions and does not require additional
