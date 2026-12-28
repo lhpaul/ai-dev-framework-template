@@ -120,7 +120,8 @@ the status to `success`, it re-runs every failed or cancelled `policy` run of
 the current head, one at a time (#2237). Each re-run reads the clean summary
 and replaces its own check. A `policy` run that is still in progress is waited
 for and then re-run. Dispatch runs for the same PR queue instead of cancelling
-each other, so a later summary never interrupts a re-run. This step stops if the PR head changes. It is best effort: if a
+each other, so a later summary never interrupts a re-run. A PR event that
+arrives during a re-run still can; the next dispatch recovers it. This step stops if the PR head changes. It is best effort: if a
 run cannot be listed or re-run, or takes over about two minutes to finish,
 the dispatch run shows a warning and keeps its result, and you can re-run the
 red check with `gh run rerun <run-id>`. GitHub allows re-runs for 30 days after

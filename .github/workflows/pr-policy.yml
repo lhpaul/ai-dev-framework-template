@@ -424,10 +424,10 @@ jobs:
           # stay red after the loop runs clean (#2237). Re-running that run
           # makes it read the clean summary and replaces its own check.
           #
-          # Runs of one concurrency group cancel each other, so no re-run starts
-          # while another policy run of this head is unfinished. Unfinished runs
-          # come first: each is waited for, then re-run, because it may have
-          # read the earlier summary. Every re-run is waited for too, and
+          # Runs of one concurrency group cancel each other. Runs unfinished at
+          # listing time come first: each is waited for, then re-run, because it
+          # may have read the earlier summary. A PR event that arrives later can
+          # still cancel a re-run. Every re-run is waited for too, and
           # dispatch runs queue (see `concurrency`), so a later dispatch never
           # meets a re-run of this one. Cancelled runs are also re-run, so the
           # next dispatch recovers a check left by an interrupted recovery.
