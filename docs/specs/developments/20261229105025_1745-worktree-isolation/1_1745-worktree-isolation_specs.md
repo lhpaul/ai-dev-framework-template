@@ -103,8 +103,8 @@ In this document:
 
 | # | Isolation flag and worktree path | Batch marker | Outcome | Required next action |
 | --- | --- | --- | --- | --- |
-| 1 | Both present | Any | Work in the worktree | Run the self-check (BR4), then continue under the worktree limits |
-| 2 | Only one present, or the flag has an unrecognized value | Any | Incomplete assignment | Stop before any change and report (BR6) |
+| 1 | The flag has its recognized value and the path is present | Any | Work in the worktree | Run the self-check (BR4), then continue under the worktree limits |
+| 2 | Only one is present, or the flag has an unrecognized value, with or without a path | Any | Incomplete assignment | Stop before any change and report (BR6) |
 | 3 | Neither present | True | Batch run without an assignment | Stop before any change and report (BR6) |
 | 4 | Neither present | Explicitly false | Work in the main checkout | The dispatcher stated that this is not a batch run. Continue under the main checkout rules |
 | 5 | Neither present | Absent | Work in the main checkout | Nothing was said about a batch, so the run is not treated as one. Continue under the main checkout rules |
@@ -178,7 +178,7 @@ The issue lists Protocols 90 and 95 as needing no change. Their dispatch rules d
 - [ ] **AC12**: The cases that BR18 says are unchanged behave as they do today, including a batch runner that receives a path where the worktree does not exist yet and creates it. The batch-specific behavior in BR10 is unchanged.
 - [ ] **AC13**: The Cursor dispatch profiles page describes the new behavior and no longer lists #1745 as an open gap.
 - [ ] **AC14**: An automated check fails when one of the covered contracts makes the worktree limits depend on the batch marker again. The existing test suites that read the changed files pass.
-- [ ] **AC15**: Outside a batch, an agent whose assigned path does not exist stops before its first change and does not work in the main checkout.
+- [ ] **AC15**: Outside a batch, an agent with a complete worktree assignment (row 1) whose path does not exist stops, whether it is read-only or may make changes, and does not work in the main checkout. A path without the flag follows AC2.
 - [ ] **AC16**: The release note tells downstream repositories that a partial assignment outside a batch, or an unrecognized marker value without an assignment, now stops the run.
 - [ ] **AC17**: A handoff that names only supporting fields, such as a branch or a base, with no isolation flag, no worktree path and no marker, continues in the main checkout.
 - [ ] **AC18**: When a person starts an agent directly with only part of an assignment, the agent asks for the rest before its first change.
