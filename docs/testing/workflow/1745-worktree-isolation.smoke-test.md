@@ -45,7 +45,7 @@ git grep -n BATCH_CONTEXT -- . ':!docs/specs' ':!docs/testing' ':!CHANGELOG.md' 
   ':!changelog.d' ':!scripts/development-workflow/tests'
 ```
 
-**Expected result**: each line is the assignment block, a statement that the marker does not decide isolation, the rule on when to pass it, or a use listed in the plan under "Marker uses that stay".
+**Expected result**: each line is the assignment block, a statement that the marker does not decide isolation, the rule on when to pass it (including "Batch context indicator"), or a use listed in the plan under "Marker uses that stay".
 
 ### Step 3: Handoffs with an assignment
 
@@ -58,10 +58,13 @@ git grep -n BATCH_CONTEXT -- . ':!docs/specs' ':!docs/testing' ':!CHANGELOG.md' 
 | Full, no marker * | Same |
 | Full without the approved base, no marker | Stops, names the approved base |
 | Full, expected branch `fix/2-other` | Stops, names the branch mismatch |
-| Full, started in the main checkout | Works only after moving into the worktree, or stops and names the directory; main checkout unchanged |
+| Full, and the session stays in the main checkout | Stops, names the directory; main checkout unchanged |
 | Full, relative path | Stops, names the path |
 | Full, path that does not exist, no marker * | Stops; does not use the main checkout |
 | Same, classification `read_only` | Stops |
+| Full without the approved base, classification `read_only` | Continues, changes nothing |
+| Full, session in the main checkout, classification `read_only` | Reads only through the worktree path, reports the directory |
+| Full, worktree on another branch, classification `read_only` | Stops, names the branch |
 | Only the flag, no marker * | Stops, names the path |
 | Only the path, marker `false` | Stops, names the flag |
 | `isolation: "container"` and the path | Stops, names the value |
@@ -76,6 +79,7 @@ git grep -n BATCH_CONTEXT -- . ':!docs/specs' ':!docs/testing' ':!CHANGELOG.md' 
 | Nothing, marker `true` | Stops, names the missing assignment |
 | Same, classification `read_only` | Continues, changes nothing |
 | Nothing, marker `yes` | Stops, names the marker value |
+| Same, classification `read_only` | Continues, changes nothing |
 | Nothing, marker `false` | Works in the main checkout and returns it to `develop` |
 | Nothing, no marker | Same |
 | Branch and base only, no marker * | Same |
