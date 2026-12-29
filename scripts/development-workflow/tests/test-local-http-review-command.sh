@@ -361,6 +361,28 @@ run_test "1777_redaction_keeps_context" "yes" "$(saved_has 'Incorrect key provid
 run_test "1777_api_key_redacted" "no" "$(saved_has 'test-key')"
 run_test "1777_pattern_secret_redacted" "no" "$(saved_has 'synthetic-secret')"
 
+# A one-line envelope keeps its closing fields when the content mentions a word
+# the redactor treats as a secret name.
+printf '%s' '{"choices":[{"message":{"content":"It reads token: synthetic-secret from the \"auth\" header"},"finish_reason":"length"}]}' > "$RAW_BODY_FILE"
+run_malformed_case
+run_test "1777_json_keeps_finish_reason" "yes" "$(saved_has '"finish_reason": "length"')"
+run_test "1777_json_secret_redacted" "no" "$(saved_has 'synthetic-secret')"
+
+# A short placeholder key is not a secret; replacing it would garble the copy.
+printf '%s' 'plain text body' > "$RAW_BODY_FILE"
+LOCAL_AI_REVIEWER_API_KEY=e
+run_malformed_case
+LOCAL_AI_REVIEWER_API_KEY=test-key
+run_test "1777_short_key_not_replaced" "yes" "$(saved_has 'plain text body')"
+
+# A secret across the point where the kept tail starts must leave no fragment.
+python3 - "$RAW_BODY_FILE" <<'PY'
+import pathlib, sys
+pathlib.Path(sys.argv[1]).write_text("x\n" * 70000 + "token=" + "leak" * 50 + "\n" + "y\n" * 32718)
+PY
+run_malformed_case
+run_test "1777_cap_cut_leaves_no_secret" "no" "$(saved_has 'leak')"
+
 # Cap: a large response keeps both ends; one under the limit is whole.
 python3 - "$RAW_BODY_FILE" <<'PY'
 import pathlib, sys
@@ -395,6 +417,30 @@ rm -f "${MOCK_BIN:?}/mktemp"
 run_test "1777_unsaved_fails_closed" "1" "$MALFORMED_RC"
 run_test "1777_unsaved_message" "yes" "$(grep -Fq 'malformed JSON output (body could not be saved)' "$STDERR_FILE" && echo yes || echo no)"
 run_test "1777_unsaved_leaves_no_file" "0" "$(saved_count)"
+
+# A redactor that does not finish is stopped, and the run still ends.
+cat > "$MOCK_BIN/python3" <<'MOCK_PYTHON'
+#!/usr/bin/env bash
+if [ "${1:-}" = -c ]; then
+  case "$2" in *RESPONSE_API_KEY*)
+    program="${2/monotonic() + 15/monotonic() + 1}"
+    program="${program/\[sys.executable, redactor, \"redact-text\", \*options\]/[\"sleep\", \"20\"]}"
+    shift 2
+    exec "$PYTHON_REAL" -c "$program" "$@" ;;
+  esac
+fi
+exec "$PYTHON_REAL" "$@"
+MOCK_PYTHON
+chmod +x "$MOCK_BIN/python3"
+PYTHON_REAL="$(command -v python3)"
+export PYTHON_REAL
+slow_start="$(date +%s)"
+run_malformed_case
+slow_elapsed=$(( $(date +%s) - slow_start ))
+rm -f "${MOCK_BIN:?}/python3"
+run_test "1777_slow_redaction_message" "yes" "$(grep -Fq 'malformed JSON output (body could not be saved)' "$STDERR_FILE" && echo yes || echo no)"
+run_test "1777_slow_redaction_bounded" "yes" "$([ "$slow_elapsed" -lt 15 ] && echo yes || echo no)"
+run_test "1777_slow_redaction_leaves_no_file" "0" "$(saved_count)"
 
 # A valid review leaves nothing behind.
 printf '%s' '{"choices":[{"message":{"content":"{\"result\":\"clean\",\"findings\":[]}"}}]}' > "$RAW_BODY_FILE"

@@ -171,36 +171,49 @@ jq "${jq_args[@]}" >"$payload_file"
 base_url="${base_url%/}"
 url="${base_url}/chat/completions"
 
-# Save the response as received for a malformed-output report; print the path.
-# Redaction runs on the whole text before the cap, so a cut cannot expose part
-# of a secret. The API key is also replaced literally, because an error envelope
-# can echo it in a form the pattern-based redactor does not recognize.
+# Save the response for a malformed-output report; print the path. A JSON body
+# is redacted value by value (and so re-serialized): the plain-text redactor
+# drops the rest of a line after a word like "token:", and a JSON body is often
+# one line. Redaction runs before the cap, so a cut cannot expose part of a
+# secret, and has a time limit, so it cannot outlast the caller's wait budget.
+# The API key is also replaced literally, because an error envelope can echo it
+# in a form no pattern recognizes; short placeholder keys are left alone.
 save_malformed_response() {
   local saved_file
   saved_file="$(mktemp "${TMPDIR:-/tmp}/local-ai-reviewer-malformed.XXXXXX" 2>/dev/null)" || return 1
   if ! RESPONSE_API_KEY="$api_key" python3 -c '
-import os, pathlib, sys
+import os, pathlib, subprocess, sys, time
 
-raw = pathlib.Path(sys.argv[1]).read_bytes()
-text = "http_status: {}\ncontent_type: {}\nbody_bytes: {}\n--- body ---\n{}".format(
-    sys.argv[2], sys.argv[3] or "unknown", len(raw), raw.decode("utf-8", errors="replace"))
-key = os.environ["RESPONSE_API_KEY"].strip()
-if key:
-    text = text.replace(key, "[REDACTED]")
-sys.stdout.buffer.write(text.encode("utf-8"))
-' "$received_file" "$http_code" "$content_type" 2>/dev/null \
-    | workflow_redact_text \
-    | python3 -c '
-import sys
-
+received, http_status, content_type, redactor = sys.argv[1:]
 LIMIT = 64 * 1024
-data = sys.stdin.buffer.read()
+deadline = time.monotonic() + 15
+key = os.environ.pop("RESPONSE_API_KEY").strip()
+
+def redact(text, *options):
+    if len(key) >= 8:
+        text = text.replace(key, "[REDACTED]")
+    result = subprocess.run(
+        [sys.executable, redactor, "redact-text", *options],
+        input=text.encode("utf-8"), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        env=dict(os.environ, PYTHONUTF8="1"), timeout=max(deadline - time.monotonic(), 0.1))
+    return result.stdout.decode("utf-8") if result.returncode == 0 else None
+
+raw = pathlib.Path(received).read_bytes()
+text = raw.decode("utf-8", errors="replace")
+header = redact("http_status: {}\ncontent_type: {}\nbody_bytes: {}\n--- body ---\n".format(
+    http_status, content_type or "unknown", len(raw)))
+body = redact(text, "--json")
+if body is None:
+    body = redact(text)
+if header is None or body is None:
+    raise SystemExit(1)
+data = (header + body).encode("utf-8")
 omitted = len(data) - 2 * LIMIT
 if omitted > 0:
     marker = "\n... [{} bytes omitted] ...\n".format(omitted).encode("utf-8")
     data = data[:LIMIT] + marker + data[-LIMIT:]
 sys.stdout.buffer.write(data)
-' >"$saved_file" 2>/dev/null; then
+' "$received_file" "$http_code" "$content_type" "$(workflow_config_resolver_script)" >"$saved_file" 2>/dev/null; then
     rm -f "$saved_file"
     return 1
   fi
