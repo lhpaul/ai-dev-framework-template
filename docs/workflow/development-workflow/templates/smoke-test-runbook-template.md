@@ -102,11 +102,23 @@ No screens affected — no declared-state steps.
 | --- | --- | --- |
 | `[viewport_id]` | `[width] × [height]` | `[design root][mockup]/index.html#screen=[screen_id]&state=[state_id]&viewport=[viewport_id]&chrome=off` |
 
+<!-- Keep only the lines this step needs (Protocol 02 Step 4, "Declared-state
+steps (opted-in repositories)", item 1). Name a test user or a secret, never its
+value. -->
+
+- **Route**: `[/route]`
+- **Application**: [name]
+- **How to reach it**: [test data, test user by name, actions or simulated answer]
+- **Visible sign**: [what shows that the state was reached]
+- **Leave out**: `[CSS selector]` — [reason]
+- **Not a web application**: [what it is]
+
 1. Open each mockup address and confirm the state is reached (Protocol 04 §3b).
-2. Open the implementation at `[route]` at the same size, and bring it to the
-   declared state: `[how to reach the state]`.
-3. Compare by eye and record PASS, FAIL or BLOCKED per viewport, following
-   Protocol 04 §3b.
+2. Open the implementation at the step's `Route`, or at the manifest's route
+   when the step has none, at the same size. Follow `How to reach it` and
+   nothing else, and confirm the `Visible sign`.
+3. Run the conformance check, then compare by eye, and record the result per
+   viewport, following Protocol 04 §3b.
 
 **Expected result**: [The declaration's "What changes" note]
 

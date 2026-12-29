@@ -1589,6 +1589,45 @@ in the plan's development folder; a plan without one is a refactor plan.
   `tests/test-design-reference-surface-parity.sh` (spec and plan writer
   surfaces).
 
+### `mockup-conformance.sh`
+
+Compares the running implementation with the mockup states an item declares
+(#2216), against the contract in
+[Implementation conformance](../../docs/workflow/development-workflow/mockup-framework.md#implementation-conformance),
+which holds the request, the outcomes the actor records and the result table.
+The Bash entry point validates arguments, reads the opt-in with
+`workflow_design_opt_in` and runs the standard-library module
+`mockup-conformance.py` as `python3 -I -B`. The browser reader
+`mockup-conformance-read.mjs` only reads two pages the actor opened, through a
+developer-tools session such as Playwright's `context.newCDPSession(page)`; it
+imports no package and changes neither page.
+
+<!-- workflow-shell-contract: bash -->
+```bash
+bash scripts/development-workflow/mockup-conformance.sh prepare --request <file> --repo-root <artifact root> --out <new folder>
+# Open the pages of each pending case, call readCase and write its outcome file.
+bash scripts/development-workflow/mockup-conformance.sh report --out <folder>
+```
+
+| Subcommand | Keys, in order |
+| --- | --- |
+| `prepare` | `CONFORMANCE_RUN` (`not_run` / `ready` / `stopped`); for `not_run` `CONFORMANCE_REASON`, and nothing is written; otherwise `CONFORMANCE_PROBLEM` (repeated), `CASE_COUNT`, then per case `CASE_<n>_FILE`, `CASE_<n>_DECLARATION`, `CASE_<n>_VIEWPORT`, `CASE_<n>_STATUS` (`Pending` or a result label) and, when decided, `CASE_<n>_REASON` |
+| `report` | `CONFORMANCE_RUN` (`completed` / `stopped`), `CONFORMANCE_PROBLEM` (repeated), `CASE_COUNT`, then per case `CASE_<n>_DECLARATION`, `_VIEWPORT`, `_RESULT` (`conforms` / `finding` / `skipped` / `stopped` / `not_applicable`), `_RESULT_LABEL`, `_ROW`, `_REASON`, `_ACTION`, `_FINDING`, `_OBSERVATION` and `_LEFT_OUT` (each repeated), `_MOCKUP_CAPTURE`, `_IMPLEMENTATION_CAPTURE`; `TOTAL_<RESULT>` per result, `IMPLEMENTATION_COMMIT`, `DESIGN_COMMIT`, `APPLICATION_<n>`, and the Markdown between `REPORT_BEGIN` and `REPORT_END` |
+
+- Exit `0`: the check does not run, or every result is Conforms or Not
+  applicable; for `prepare`, the cases are written. Exit `1`: a result is
+  Finding, Skipped or Stopped; for `prepare`, the whole run is Stopped. Exit
+  `2`: a caller or environment error with stderr only and empty stdout, for
+  example an invalid request, a folder in use, uncommitted changes in the
+  design tree, the runbook or the configuration, or an ignored file among the
+  mockups, the tokens and the runbook. A stage reads exit `2` as a check that could not complete, never as a pass.
+- `--out` holds `run.json`, `cases/`, `readings/`, `outcomes/`, `captures/` and
+  `results.json`, which keeps every value found. Nothing is written elsewhere.
+- Suites: `tests/test-mockup-conformance.sh` (cases, results and report,
+  without a browser) and `tests/test-mockup-conformance-browser.sh` (the
+  reader and the whole flow in headless Chrome), with the fixture application
+  and the browser driver in `tests/fixtures/mockup-conformance/`.
+
 ### `design-adoption.sh`
 
 Compares an existing repository with the HTML Mockup Framework and, once a

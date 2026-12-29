@@ -502,9 +502,24 @@ is not opted in, nothing here applies.
    plan's Design Mapping (the spec's declarations, or a refactor plan's own),
    write one runbook step in the template's
    `### Declared states (opted-in repositories only)` section. The step names
-   the mockup, the screen id and the state id (or whole screen), how to reach
-   the same screen and state in the implementation, and the expected result:
-   the declaration's "What changes" note.
+   the mockup, the screen id and the state id (or whole screen), the lines
+   below, and the expected result: the declaration's "What changes" note. The
+   lines say how someone who has never seen the application reaches the state,
+   and the conformance check reads them
+   ([Implementation conformance](../mockup-framework.md#implementation-conformance));
+   nothing else does.
+
+   | Line | Needed |
+   | --- | --- |
+   | `Route` | When the manifest's `route` does not open as written: it is absent, does not start with one `/`, or has a variable part such as `:id`, `[id]` or `{id}` |
+   | `Application` | When the item touches more than one |
+   | `How to reach it` | Always for a state that is not the screen's initial one in the manifest, even when the route opens on it. For a whole screen or the initial state, only when opening the route is not enough. Test data, the test user by name, actions, or a simulated answer the project's tests already support |
+   | `Visible sign` | Whenever `How to reach it` is given: what shows that the state was reached |
+   | `Leave out` | Optional: a CSS selector and the reason. Never a part the declaration says changes |
+   | `Not a web application` | When the implementation is not one |
+
+   Name a test user or a secret by reference, never its password or value. A
+   step that lacks a line it needs is Stopped when the check runs.
 2. **One mockup address per declared viewport.** Read `viewports` (id, width,
    height) and `frame` from the mockup's `mockup-manifest.js` under the design
    root. Give one address for every declared viewport, in the canonical form

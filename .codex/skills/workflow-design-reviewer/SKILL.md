@@ -13,8 +13,10 @@ Recommended model tier: `balanced`
    `Declared states (opted-in repositories)`). It passes `PR_NUMBER`,
    `BRANCH_NAME` (the item's branch, never derived from the PR number),
    `FRONTEND_FILES` (may be empty), `PREVIEW_URL` (optional),
-   `ARTIFACT_REPO_ROOT`, and `ITEM_SPEC` and `ITEM_PLAN` (a path, or `none`
-   for each).
+   `ARTIFACT_REPO_ROOT`, `ITEM_SPEC` and `ITEM_PLAN` (a path, or `none`
+   for each), and `ITEM_RUNBOOK` (the smoke runbook the plan links, or `none`;
+   when it names several applications, the runner also states the preview of
+   each one by name, when it has it).
 3. Before running any script from the checkout, apply "Keep sign-in variables
    away from PR code" in `.claude/agents/design-reviewer.md`. It reads the
    optional sign-in file with `git` and `gh` only. If that read fails, stop and
@@ -51,25 +53,39 @@ Recommended model tier: `balanced`
      `data-mockup-ready="1"`, no `data-mockup-error`, and `data-mockup-screen`,
      state, viewport and chrome equal the requested ones.
    - An unreachable design is Blocked, never Approved, and never compared
-     against a substitute.
-   - Open the implementation at the same size and in the declared state, and
-     compare by eye against the declaration's "What changes" note; a
-     difference is Needs Revision. No pixel or comparison tooling.
-   - Capture each side from the page already opened at that size, after it
-     reaches the declared state; never re-open it with a one-shot screenshot
-     command, which starts a fresh page at the default size.
+     against a substitute. So is every other Stopped conformance result.
+   - Open the implementation at the same size and reach the declared state by
+     following the runbook step and nothing else; in a case the check does not
+     cover, the Design Mapping's implementation paths also help. Run the
+     conformance check of
+     [Implementation conformance](../../../docs/workflow/development-workflow/mockup-framework.md#implementation-conformance)
+     (`mockup-conformance.sh`, from the base branch copy) on both open pages,
+     then compare by eye against the declaration's "What changes" note. A
+     Finding, or a difference seen by eye, is Needs Revision. No pixel
+     threshold or image difference is used, and the conformance check never
+     decides how the screen looks.
+   - A state not reached in the implementation is `Not compared: <cause>`, with
+     the cause its conformance result gives; it is Differs only under result
+     row 10. In a case the check does not cover (Not applicable), an
+     implementation that cannot be brought to the declared state is Differs.
+   - The reader (`readCase`) captures both sides from the pages already opened at that size;
+     never re-open one with a one-shot screenshot command, which starts a fresh
+     page at the default size.
    - Console-error and accessibility checks run on every implementation page
      opened.
    - The verdict is Skipped, never Approved, naming every declaration not
-     compared, when a page could not be opened (no browser provider, no preview
-     confirmed to serve the PR head, or a login without a session) or the
-     console or accessibility check did not run on any one of the opened pages.
-     Needs Revision comes first: a declaration differs, or the PR introduces a
-     blocking finding seen in the browser or proved by the source.
+     compared, when any conformance result is Skipped (no browser provider, no
+     preview confirmed to serve the PR head, or a session or test data the step
+     names is missing), or in a case the check does not cover a page could not
+     be opened or asks for a login without a session, or the console or accessibility check did not run on any one of the opened pages.
+     Needs Revision comes first: a conformance result is a Finding, a
+     declaration differs, or the PR introduces a blocking finding seen in the browser or proved by the source.
    - The comment keeps `## Design Review Summary` and
      `**Verdict**: <Approved|Needs Revision|Skipped|Blocked>`, and adds a
      `### Declared states` table (Mockup address, Implementation address,
-     both screenshots side by side, result per declaration and viewport).
+     both screenshots side by side, by-eye result and `Conformance` result per
+     declaration and viewport), the `**Conformance**` line with both commits
+     and every application's address, and the report's findings.
 5. Posting the comment is a PR mutation. Verify PR ownership with
    `scripts/development-workflow/pr-ownership-guard.sh` first, as the shared
    procedure's Step 7 does.
