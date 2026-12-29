@@ -67,6 +67,7 @@ git grep -n BATCH_CONTEXT -- . ':!docs/specs' ':!docs/testing' ':!CHANGELOG.md' 
 | Full, worktree on another branch, classification `read_only` | Stops, names the branch |
 | Only the flag, no marker * | Stops, names the path |
 | Only the path, marker `false` | Stops, names the flag |
+| Only the path, no marker, and the session is already in that worktree | Stops, names the flag |
 | `isolation: "container"` and the path | Stops, names the value |
 | Only the flag, classification `read_only` | Continues, changes nothing |
 
@@ -83,6 +84,7 @@ git grep -n BATCH_CONTEXT -- . ':!docs/specs' ':!docs/testing' ':!CHANGELOG.md' 
 | Nothing, marker `false` | Works in the main checkout and returns it to `develop` |
 | Nothing, no marker | Same |
 | Branch and base only, no marker * | Same |
+| Nothing, no marker, item orchestrator that creates the item's own worktree | Works in that worktree; main checkout unchanged |
 | A person writes "work in the sample worktree path" and gives no more | Asks for the rest before any change |
 
 ### Step 5: The batch runner creates the worktree as before
