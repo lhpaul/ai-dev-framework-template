@@ -125,7 +125,7 @@ In this document:
 
 ### Passing the assignment on
 
-- **BR13**: An agent that works in a worktree gives the full assignment and the expected branch to every agent it dispatches, and the other supporting fields to every one that may make changes, including agents that fix review or CI findings.
+- **BR13**: An agent that works in a worktree gives the full assignment, the expected branch and the mutation classification to every agent it dispatches. It also gives the artifact repository root and the approved base branch to every one that may make changes, including agents that fix review or CI findings.
 - **BR14**: The batch marker is passed on as true only when the run is part of a batch. It is never set to true just to turn on the worktree limits.
 - **BR15**: The instruction that tells an agent its branch already exists, and which commands not to run, is included whenever an assignment is passed. It does not claim that the run is a batch when it is not.
 - **BR16**: The check before an inline review fix applies whenever the runner works in a worktree, not only in a batch.
@@ -133,7 +133,7 @@ In this document:
 ### Consistency
 
 - **BR17**: The Claude, Cursor and Codex versions of the same role state the same rule and lead to the same outcome for every row of BR3. The design reviewer is the one exception: only its Codex version states isolation rules today, and the other two receive the limits through the handoff instructions (BR13, BR15).
-- **BR18**: A batch handoff that is complete today gives the same result after the change, and so does a run without any part of an assignment and without a marker, or with the marker explicitly false. A repository that receives this change through template sync has no setting to add. If it has its own dispatch text that passes only part of an assignment outside a batch, those runs now stop and name what is missing; the release note says so.
+- **BR18**: A batch handoff that is complete today gives the same result after the change, and so does a run without any part of an assignment and without a marker, or with the marker explicitly false. A repository that receives this change through template sync has no setting to add. If it has its own dispatch text that passes only part of an assignment outside a batch, or an unrecognized marker value without an assignment, those runs now stop and name the problem; the release note says so.
 
 ---
 
@@ -179,7 +179,9 @@ The issue lists Protocols 90 and 95 as needing no change. Their dispatch rules d
 - [ ] **AC13**: The Cursor dispatch profiles page describes the new behavior and no longer lists #1745 as an open gap.
 - [ ] **AC14**: An automated check fails when one of the covered contracts makes the worktree limits depend on the batch marker again. The existing test suites that read the changed files pass.
 - [ ] **AC15**: Outside a batch, an agent whose assigned path does not exist stops before its first change and does not work in the main checkout.
-- [ ] **AC16**: The release note tells downstream repositories that a partial assignment outside a batch now stops the run.
+- [ ] **AC16**: The release note tells downstream repositories that a partial assignment outside a batch, or an unrecognized marker value without an assignment, now stops the run.
+- [ ] **AC17**: A handoff that names only supporting fields, such as a branch or a base, with no isolation flag, no worktree path and no marker, continues in the main checkout.
+- [ ] **AC18**: When a person starts an agent directly with only part of an assignment, the agent asks for the rest before its first change.
 
 ---
 
