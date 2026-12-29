@@ -1752,8 +1752,8 @@ class Composed(unittest.TestCase):
             self.assertNotIn('working tree is clean',message)
         with self.subTest(case='the printed command frees the base'):
             printed = message.split('`')[1]
-            self.assertTrue(printed.endswith(' checkout --detach'),printed)
-            self.command(['bash','-c',printed])
+            self.assertEqual(printed,'git checkout --detach')
+            subprocess.run(['bash','-c',printed],cwd=holder,check=True,capture_output=True)
             self.command(['git','checkout','-q','develop'])
             self.command(['git','checkout','-q','feature/12-item'])
         with self.subTest(case='another worktree holds the base mid-rebase'):

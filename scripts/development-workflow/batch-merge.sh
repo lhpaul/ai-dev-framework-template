@@ -1370,12 +1370,13 @@ PYEOF
 # detached (#2241).
 describe_base_checkout_failure() {
   local base="$1" git_error="$2"
-  local current_root worktrees holder holder_root quoted_holder diagnostic
+  local current_root worktrees holder holder_root diagnostic
   current_root="$(git rev-parse --show-toplevel 2>/dev/null)" || current_root=""
   worktrees="$(git worktree list --porcelain 2>/dev/null)" || worktrees=""
-  holder="$(awk -v branch="branch refs/heads/$base" -v current="$current_root" '
+  # Pass the path through the environment: awk -v would interpret backslashes.
+  holder="$(CURRENT_ROOT="$current_root" awk -v branch="branch refs/heads/$base" '
     /^worktree / { wt = substr($0, 10) }
-    $0 == branch && wt != current && holder == "" { holder = wt }
+    $0 == branch && wt != ENVIRON["CURRENT_ROOT"] && holder == "" { holder = wt }
     END { print holder }
   ' <<< "$worktrees")"
   diagnostic="$(printf '%s' "$git_error" | workflow_redact_text)" || diagnostic="[diagnostic sanitization failed]"
@@ -1385,20 +1386,18 @@ describe_base_checkout_failure() {
       "$base" "${diagnostic:-no reason}"
     return 0
   fi
-  # Print `git -C` only when git resolves that path to the same worktree. In a
-  # damaged one it would act on an enclosing repository, such as the main
-  # checkout around .claude/worktrees/.
+  # Suggest the detach only when git resolves that path to the same worktree. In
+  # a damaged one it would act on an enclosing repository, such as the main
+  # checkout around .claude/worktrees/. The command carries no path, so no
+  # quoting or ERROR_MESSAGE escaping can change what it does.
   holder_root="$(git -C "$holder" rev-parse --show-toplevel 2>/dev/null)" || holder_root=""
   if [ "$holder_root" != "$holder" ]; then
     printf "Could not check out '%s' — another worktree has it checked out: %s. If that worktree no longer exists, free the branch with: \`git worktree prune\`. git reported: %s" \
       "$base" "$holder" "${diagnostic:-no reason}"
     return 0
   fi
-  # Quote the path without backslashes: ERROR_MESSAGE escapes them, which would
-  # break a copied command.
-  quoted_holder="'$(printf '%s' "$holder" | sed "s/'/'\"'\"'/g")'"
-  printf "Could not check out '%s' — another worktree has it checked out: %s. Free it with: \`git -C %s checkout --detach\`. git reported: %s" \
-    "$base" "$holder" "$quoted_holder" "${diagnostic:-no reason}"
+  printf "Could not check out '%s' — another worktree has it checked out: %s. To free the branch, run this in that worktree: \`git checkout --detach\`. git reported: %s" \
+    "$base" "$holder" "${diagnostic:-no reason}"
 }
 
 cmd_merge() {
