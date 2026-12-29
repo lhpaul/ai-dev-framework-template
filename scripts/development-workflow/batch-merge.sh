@@ -1385,8 +1385,10 @@ describe_base_checkout_failure() {
       "$base" "${diagnostic:-no reason}"
     return 0
   fi
-  if [ ! -d "$holder" ]; then
-    printf "Could not check out '%s' — a worktree whose directory is missing still holds it: %s. Free it with: \`git worktree prune\`. git reported: %s" \
+  # Without its .git file, `git -C` would act on an enclosing repository, such as
+  # the main checkout around .claude/worktrees/.
+  if [ ! -e "$holder/.git" ]; then
+    printf "Could not check out '%s' — a worktree that no longer exists still holds it: %s. Free it with: \`git worktree prune\`. git reported: %s" \
       "$base" "$holder" "${diagnostic:-no reason}"
     return 0
   fi
@@ -1540,10 +1542,16 @@ cmd_merge() {
   fi
 
   # Ensure local TARGET_BASE is current
-  local checkout_error
-  if ! checkout_error="$(git checkout "$TARGET_BASE" 2>&1 >/dev/null)"; then
+  # A file, not a command substitution: a background process started by a
+  # post-checkout hook would keep the pipe open and stall the merge.
+  local checkout_log checkout_error
+  checkout_log="$(mktemp)" || merge_die "Could not create a temporary file for the base checkout"
+  if ! git checkout "$TARGET_BASE" >/dev/null 2>"$checkout_log"; then
+    checkout_error="$(cat "$checkout_log")" || checkout_error=""
+    rm -f "$checkout_log"
     merge_die "$(describe_base_checkout_failure "$TARGET_BASE" "$checkout_error")"
   fi
+  rm -f "$checkout_log"
   if ! git pull --ff-only origin "$TARGET_BASE" >/dev/null 2>&1; then
     echo "ff-pull failed on first attempt; retrying after 2s (transient stale-ref recovery)..." >&2
     sleep 2

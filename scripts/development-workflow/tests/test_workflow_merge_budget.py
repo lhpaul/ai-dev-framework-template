@@ -1772,10 +1772,22 @@ class Composed(unittest.TestCase):
             session = self.begin()
             holder.rename(self.root/'2241-moved-away')
             message = self.failed_base_checkout('--merge-session',session)
-            self.assertIn(f'a worktree whose directory is missing still holds it: {holder}.',message)
+            self.assertIn(f'a worktree that no longer exists still holds it: {holder}.',message)
             printed = message.split('`')[1]
             self.assertEqual(printed,'git worktree prune')
             self.command(['bash','-c',printed])
+            self.command(['git','checkout','-q','develop'])
+            self.command(['git','checkout','-q','feature/12-item'])
+        with self.subTest(case='a nested holder lost its .git file'):
+            nested = self.repo/'.claude/worktrees/2241-nested'
+            self.command(['git','worktree','add','-q',str(nested),'develop'])
+            session = self.begin()
+            (nested/'.git').unlink()
+            message = self.failed_base_checkout('--merge-session',session)
+            self.assertIn(f'a worktree that no longer exists still holds it: {nested}.',message)
+            self.assertNotIn('checkout --detach',message)
+            self.command(['bash','-c',message.split('`')[1]])
+            self.assertEqual(self.command(['git','branch','--show-current']).stdout.strip(),'feature/12-item')
             self.command(['git','checkout','-q','develop'])
             self.command(['git','checkout','-q','feature/12-item'])
         with self.subTest(case='local changes block the checkout'):
