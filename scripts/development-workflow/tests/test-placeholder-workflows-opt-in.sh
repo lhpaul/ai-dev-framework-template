@@ -47,6 +47,8 @@ assert_not_contains() {
 # Defined outside the template guard below: test-consumer-tree-test-gating.sh
 # finds that guard's `fi` by counting lines that start with `if`, Python's too.
 check_regression_concurrency() {
+  python3 -c 'import yaml' 2>/dev/null \
+    || fail "PyYAML is required to read the regression workflow (python3 -m pip install pyyaml)"
   python3 - "$1" <<'PY'
 import re
 import sys
@@ -85,6 +87,8 @@ def evaluate(expression, context):
             parts.append(repr(match["str"][1:-1].replace("''", "'")))
         elif match["op"]:
             parts.append(OPS.get(match["op"], match["op"]))
+        elif match["name"].lower() in ("true", "false", "null"):
+            raise ValueError(f"unsupported literal: {match['name']}")
         elif match["name"] == "format":
             parts.append("format_")
         else:
