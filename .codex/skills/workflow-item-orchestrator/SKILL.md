@@ -38,15 +38,15 @@ Recommended model tier: `balanced`
 5. Treat the protocol as canonical. Use the matching workflow skill for the next stage when your runner supports skill-to-skill handoff; otherwise continue in the current session by following the referenced stage protocol directly.
 6. Stay scoped to one workflow item. If the request is portfolio-wide, route back to `workflow-orchestrator`.
 7. **Checkpoint-resume gate**: When resuming after a human-checkpoint pause from a prior worktree-isolated run, run Protocol 91's `checkpoint-resume-gate.sh` before any mutation with explicit item, expected branch, expected worktree, main repo root, and checkpoint state. Continue only on `RESULT=continue`; stop on `RESULT=checkpoint_pending` or `RESULT=stop` and report the gate's recovery fields. Isolation verification does not satisfy or waive checkpoint state, and a main-clone resume must not change directories.
-8. **Pre-mutation isolation self-check (BATCH_CONTEXT=true only)**: Before the first file edit, branch-changing command, commit, push, PR mutation, tracker mutation, or stage-agent handoff, verify the handoff's expected worktree path, expected branch, artifact repo root, mutation classification, and `isolation: "worktree"` are present; ensure `pwd -P` equals the expected worktree path or begins with the expected worktree path followed by `/` and compare only the expected branch to `git rev-parse --abbrev-ref HEAD`. Stop before mutation on missing metadata, wrong CWD, main-repo CWD, or wrong branch. If mutation may already have occurred outside the assigned worktree, escalate for human inspection instead of resetting, restoring, stashing, committing, or deleting suspect changes.
-9. **Stage-agent handoff branch-skip requirement (BATCH_CONTEXT=true only)**: When `BATCH_CONTEXT=true`, every stage-agent handoff must include: (a) the literal resolved `<worktree-path>` value, (b) expected branch, artifact repo root, approved base branch, mutation classification, and `isolation: "worktree"` when the stage agent may mutate artifacts, (c) the explicit instruction "BATCH_CONTEXT=true — do NOT run `git checkout develop`, `git checkout -b`, `git switch`, `git reset`, or `git restore` from the main repo root. Confirm `pwd -P` equals `<worktree-path>` or begins with `<worktree-path>/` before any git state-changing command.", and (d) the checkpoint instruction "For substantial or multi-part mutating item work, commit each completed logical sub-part as soon as it is coherent so agent death or compaction can resume from a recoverable checkpoint. Do not intentionally batch all completed sub-parts into one end-of-run commit. Single-step work with no meaningful completed intermediate checkpoint may use one final commit. Never commit incomplete, broken, or unverified work solely to create a checkpoint." Omitting required metadata or instructions causes the stage subagent to run Protocol 03's branching steps from the main repo root, leaking a branch-switch into the main working tree.
+8. Follow the worktree assignment rule at the end of this file before the first mutation. In a batch, this runner creates the assigned worktree when it does not exist yet; follow the runner rule of Protocol 91 "Worktree assignment".
+9. **Stage-agent handoff branch-skip requirement (when you work in a worktree)**: When you work in a worktree, in a batch or not, give every agent you dispatch `isolation: "worktree"`, the resolved absolute worktree path, the expected branch and the mutation classification. Give the artifact repo root and the approved base branch too to every agent that may make changes, fixers included. Pass `BATCH_CONTEXT=true` only when this run is part of a batch; never set it to turn on the worktree limits. Every handoff must also include: (a) the literal resolved `<worktree-path>` value, (b) the supporting fields named above, (c) the explicit instruction "Your worktree `<worktree-path>` is already on branch `<branch>`. Do NOT run `git checkout develop`, `git checkout -b`, `git switch`, `git reset`, or `git restore` from the main repo root. Confirm `pwd -P` equals `<worktree-path>` or begins with `<worktree-path>/` before any git state-changing command.", and (d) the checkpoint instruction "For substantial or multi-part mutating item work, commit each completed logical sub-part as soon as it is coherent so agent death or compaction can resume from a recoverable checkpoint. Do not intentionally batch all completed sub-parts into one end-of-run commit. Single-step work with no meaningful completed intermediate checkpoint may use one final commit. Never commit incomplete, broken, or unverified work solely to create a checkpoint." Omitting required metadata or instructions causes the stage subagent to run Protocol 03's branching steps from the main repo root, leaking a branch-switch into the main working tree.
 10. For substantial or multi-part mutating stage work, instruct the stage agent
     to commit immediately after each completed logical sub-part, avoid batching
     all completed sub-parts into one end-of-run commit, and never commit
     incomplete, failing, or incoherent edits only to satisfy this requirement.
-11. **Main-tree return rule (BATCH_CONTEXT=false / no worktree isolation)**: When dispatched WITHOUT worktree isolation (`BATCH_CONTEXT` is `false` or absent), this skill runs in the main working tree. Before emitting the Work Item Runner Summary and returning, switch the main working tree back to the integration branch (`git switch develop`, or whichever branch `integration_branch` specifies in `.ai-dev-workflow.yaml`). Verify with `git rev-parse --abbrev-ref HEAD`. If uncommitted changes block the switch, commit or stash first. Omitting this return step causes Protocol 90 Step 5.2 to fire "wrong branch + clean" auto-correct on every subsequent item.
+11. **Main-tree return rule (only when you have no worktree assignment)**: When you have no worktree assignment, this skill runs in the main working tree. Before emitting the Work Item Runner Summary and returning, switch the main working tree back to the integration branch (`git switch develop`, or whichever branch `integration_branch` specifies in `.ai-dev-workflow.yaml`). Verify with `git rev-parse --abbrev-ref HEAD`. If uncommitted changes block the switch, commit or stash first. Omitting this return step causes Protocol 90 Step 5.2 to fire "wrong branch + clean" auto-correct on every subsequent item.
 12. Before implementation mutation in `workflow_hub`, state the selected product repository, local path or remote identity, artifact owner, mutation target, routing outcome, and routing fingerprint. Continue only when `ROUTING_CONTINUE_ALLOWED=true`. `hub_only` with `ROUTING_ARTIFACT_OWNER=hub_repository` routes to the hub with no selected product repository; `product_owned` requires exactly one selected product repository. Stop before file edits, branch creation, commits, or implementation PR creation when product repository context is missing, ambiguous, or selects multiple product repositories. Specs and plans remain hub-owned unless a later protocol says otherwise.
-13. Before dispatching a stage path that may create a branch or open a PR, pass the expected branch, expected worktree when known, approved base, and artifact-owning repo root. For `workflow_hub` implementation handoffs, also pass `ROUTING_CONTINUE_ALLOWED`, `ROUTING_OUTCOME_CODE`, `ROUTING_ARTIFACT_OWNER`, `ROUTING_SELECTED_PRODUCT_REPO_KEY`, and `ROUTING_FINGERPRINT`, or explicitly require the implementer to run a fresh classifier before mutation. Run `run-nested-artifact-guard.sh --mode <pre-create|pre-pr> --issue <number> --expected-branch <branch> --approved-base <branch> --repo-root "$ARTIFACT_REPO_ROOT"` before mutation and stop on `missing_base`, `blocked_duplicate`, `wrong_base`, or `scan_failed`.
+13. Before dispatching a stage path that may create a branch or open a PR, pass the expected branch, the full worktree assignment when you work in a worktree, approved base, and artifact-owning repo root. For `workflow_hub` implementation handoffs, also pass `ROUTING_CONTINUE_ALLOWED`, `ROUTING_OUTCOME_CODE`, `ROUTING_ARTIFACT_OWNER`, `ROUTING_SELECTED_PRODUCT_REPO_KEY`, and `ROUTING_FINGERPRINT`, or explicitly require the implementer to run a fresh classifier before mutation. Run `run-nested-artifact-guard.sh --mode <pre-create|pre-pr> --issue <number> --expected-branch <branch> --approved-base <branch> --repo-root "$ARTIFACT_REPO_ROOT"` before mutation and stop on `missing_base`, `blocked_duplicate`, `wrong_base`, or `scan_failed`.
 14. After candidate discovery and a clean nested-artifact guard, run `validate-branch-reuse.sh` with the issue, exact expected branch, approved base, and artifact repo root. A matching item number is not sufficient: only `compatible` may resume through `workflow-next-action.sh`, while `no_existing_branch` follows the fresh path. Stop before mutation on `incompatible` or `verification_blocked`, report their distinct evidence and human action, and never delete, reset, rebase, check out, or force-push the branch automatically. Treat tracking divergence as diagnostic only. If a published workflow PR branch update would require a destructive push, stop before mutation and route the exact operation through `scripts/development-workflow/workflow-branch-push-guard.sh`; in `workflow_hub`, resolve the helper from `WORKFLOW_TOOL_ROOT` and pass the pushed checkout as `--repo-root "$ARTIFACT_REPO_ROOT"`.
 15. For any plan-writing handoff, pass the exact current invocation item list
     (the single item for `/run-item`, or the current-batch item list for
@@ -160,3 +160,56 @@ truth" section.
 
 
 **Stage-role access denial**: Apply Protocol 91’s stage-role denial report and receiver contract. A reached role’s tool/path denial stops the item; preserve the same owning role and do not use the Work Item Runner inline fallback.
+
+<!-- worktree-assignment:start -->
+**Worktree assignment (read first)**: the worktree assignment decides where you
+work. `BATCH_CONTEXT` does not. You have an assignment when the handoff carries
+both `isolation: "worktree"` and the worktree path. Before the first file edit,
+branch-changing command, commit, push, PR mutation, tracker mutation or handoff
+to another agent, find the row for what the handoff carries:
+
+| `isolation` and worktree path | `BATCH_CONTEXT` | What to do |
+| --- | --- | --- |
+| `isolation: "worktree"` and the path | Any value, or absent | Work in the worktree: pass the self-check, then keep the worktree limits |
+| Only one of the two, or any other `isolation` value | Any value, or absent | Incomplete assignment: stop and report |
+| Neither | `true` | Batch run without an assignment: stop and report |
+| Neither | `false` | The dispatcher said this is not a batch run: work in the main checkout |
+| Neither | Absent | Nothing was said about a batch: work in the main checkout |
+| Neither | Any other value | Unclear handoff: stop and report |
+
+An empty value counts as missing. A branch or a base alone is not an assignment.
+
+If your row says to work in the main checkout but you created or entered the
+item's own worktree yourself, you have an assignment with the values of that
+worktree: set the supporting fields yourself, including the mutation
+classification, and follow the first row. This never completes a partial handoff
+and never changes a row that says to stop.
+
+**Self-check**: the expected branch, artifact repo root, approved base branch
+and mutation classification are present; the worktree path is absolute; `pwd -P`
+equals the worktree path or begins with it followed by `/`; and
+`git rev-parse --abbrev-ref HEAD` is the expected branch. `BATCH_CONTEXT` is
+exempt from this list: it does not decide where you work, so its absence never
+stops an agent that has a complete assignment. If any part fails, stop before
+any change. If the worktree does not exist, stop and do not use the main
+checkout instead; only the item runner of a batch creates it, as Protocol 91
+Step 3 says. If something may already have changed outside the worktree,
+escalate for human inspection and repair nothing.
+
+**Worktree limits**: never run `git checkout`, `git switch`, `git reset` or
+`git restore` against the main checkout. Skip the branching steps of the stage
+protocol: the worktree is already on the expected branch. Every `Write` and
+`Edit` path begins with the worktree path followed by `/`.
+
+**Stop and report**: use `unclear_requirements`. Name the item, each missing,
+unrecognized or mismatched value, and what the dispatcher must correct before
+sending the handoff again. When a person started you directly, ask them for the
+missing values.
+
+**Read-only agents**: when the handoff classifies you as `read_only`, a "stop
+and report" row or a missing self-check field does not stop you; continue
+without changing anything. With an assignment and the wrong directory or branch,
+read only through the worktree path and report the mismatch. Stop if that path
+does not exist or holds another branch. Without a classification, act as an
+agent that may make changes.
+<!-- worktree-assignment:end -->
