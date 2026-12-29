@@ -1365,8 +1365,9 @@ PYEOF
 
 # Explain why `git checkout <base>` failed. Git refuses a branch that another
 # worktree holds even when this working tree is clean, so name that worktree and
-# how to free the branch. Every other failure keeps the generic hint. Git's own
-# reason is always included, so no cause is hidden (#2241).
+# how to free the branch. Any other failure leads with git's own reason, which
+# also covers a worktree that holds the branch mid-rebase: git lists that one as
+# detached (#2241).
 describe_base_checkout_failure() {
   local base="$1" git_error="$2"
   local current_root worktrees holder quoted_holder diagnostic
@@ -1380,8 +1381,13 @@ describe_base_checkout_failure() {
   diagnostic="$(printf '%s' "$git_error" | workflow_redact_text)" || diagnostic="[diagnostic sanitization failed]"
 
   if [ -z "$holder" ]; then
-    printf "Could not check out '%s' — ensure the working tree is clean and the branch exists locally. git reported: %s" \
+    printf "Could not check out '%s' — git reported: %s. If that does not name the cause, ensure the working tree is clean and the branch exists locally" \
       "$base" "${diagnostic:-no reason}"
+    return 0
+  fi
+  if [ ! -d "$holder" ]; then
+    printf "Could not check out '%s' — a worktree whose directory is missing still holds it: %s. Free it with: \`git worktree prune\`. git reported: %s" \
+      "$base" "$holder" "${diagnostic:-no reason}"
     return 0
   fi
   # Quote the path without backslashes: ERROR_MESSAGE escapes them, which would

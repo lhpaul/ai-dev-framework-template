@@ -1729,9 +1729,9 @@ class Composed(unittest.TestCase):
         self.assertEqual([steps[key]['status'] for key in ('local_merge','base_push','merge_api')],['completed']*3)
         self.assertEqual(json.loads(self.fixture.read_text())['events'].count(['pr','merge']),1)
 
-    def failed_base_checkout(self):
+    def failed_base_checkout(self, *options):
         """Run a merge that cannot check out the base and return its ERROR_MESSAGE."""
-        result = subprocess.run(['bash',str(self.scripts/'batch-merge.sh'),'merge','--pr','12',
+        result = subprocess.run(['bash',str(self.scripts/'batch-merge.sh'),*options,'merge','--pr','12',
                                  '--expected-head-sha',self.head,'--base','develop'],
                                 cwd=self.repo,env=self.env,text=True,capture_output=True)
         self.assertNotEqual(result.returncode,0)
@@ -1742,24 +1742,46 @@ class Composed(unittest.TestCase):
         return messages[0]
 
     def test_actual_base_checkout_failure_names_its_real_cause(self):
-        hint = 'ensure the working tree is clean'
+        blames_tree = 'develop\' — ensure the working tree is clean'
         holder = self.root/"2241 operator's base holder"
         with self.subTest(case='another worktree holds the base'):
             self.command(['git','worktree','add','-q',str(holder),'develop'])
             message = self.failed_base_checkout()
             self.assertIn(f'another worktree has it checked out: {holder}.',message)
             self.assertIn('git reported: fatal:',message)
-            self.assertNotIn(hint,message)
+            self.assertNotIn('working tree is clean',message)
         with self.subTest(case='the printed command frees the base'):
             printed = message.split('`')[1]
             self.assertTrue(printed.endswith(' checkout --detach'),printed)
             self.command(['bash','-c',printed])
             self.command(['git','checkout','-q','develop'])
             self.command(['git','checkout','-q','feature/12-item'])
+        with self.subTest(case='another worktree holds the base mid-rebase'):
+            self.command(['git','-C',str(holder),'checkout','-q','develop'])
+            self.command(['git','-C',str(holder),'commit','-q','--allow-empty','-m','fixture rebase stop'])
+            stopped = subprocess.run(['git','-C',str(holder),'rebase','-q','--exec','false','HEAD^'],
+                                     text=True,capture_output=True)
+            self.assertNotEqual(stopped.returncode,0)
+            message = self.failed_base_checkout()
+            self.assertIn('develop\' — git reported: fatal:',message)
+            self.assertIn(str(holder),message)
+            self.assertNotIn(blames_tree,message)
+            self.command(['git','-C',str(holder),'rebase','--abort'])
+            self.command(['git','-C',str(holder),'reset','-q','--hard','origin/develop'])  # Disposable fixture.
+        with self.subTest(case='the holding directory disappears after admission'):
+            session = self.begin()
+            holder.rename(self.root/'2241-moved-away')
+            message = self.failed_base_checkout('--merge-session',session)
+            self.assertIn(f'a worktree whose directory is missing still holds it: {holder}.',message)
+            printed = message.split('`')[1]
+            self.assertEqual(printed,'git worktree prune')
+            self.command(['bash','-c',printed])
+            self.command(['git','checkout','-q','develop'])
+            self.command(['git','checkout','-q','feature/12-item'])
         with self.subTest(case='local changes block the checkout'):
             (self.repo/'feature.txt').write_text('local change\n')
             message = self.failed_base_checkout()
-            self.assertIn(hint,message)
+            self.assertIn('ensure the working tree is clean',message)
             self.assertIn('would be overwritten by checkout',message)
             self.assertNotIn('worktree has it checked out',message)
 
