@@ -477,10 +477,10 @@ configured local review after infrastructure repair or publication of relevant
 proof for recorded findings. A recorded `local_finding_unconfirmed` escalation
 (written by copies of the loop that run a local-blocker confirmation pass the
 finding did not survive; this loop does not emit it) does not block the retry.
-Neither does an escalation `local-ai-reviewer` recorded before it gave a verdict
+Neither does an escalation `local-ai-reviewer` recorded without giving a verdict
 (#2107), such as `base_branch_unavailable`, `diff_unavailable`, `head_mismatch`,
-`missing_credentials` or `quota_exhausted`. An unrecognized reason still blocks
-it.
+`missing_credentials`, `quota_exhausted` or `evidence_context_unavailable`. An
+unrecognized reason still blocks it.
 It never supplies a clean verdict itself.
 
 Each explicit retry reserves `local_review_retry_attempt: {id, head_sha, run_id}`

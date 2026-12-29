@@ -1990,21 +1990,43 @@ reviewer_loop_second_local_pass_before_ready_gate 1693 && _st=0 || _st=$?
 run_test "2107_base_branch_unavailable_retry_proceeds" "0" "$_st"
 run_test "2107_base_branch_unavailable_retry_dispatches" "1" "$local_second_pass"
 run_test "2107_base_branch_unavailable_retry_reason" "explicit_retry" "$local_second_pass_reason"
-# Every no-verdict escalation local-ai-reviewer.sh can print is admitted, so a
-# reason added there without updating the guard fails here.
+# Every no-verdict escalation local-ai-reviewer.sh can report is admitted, so a
+# reason added there without updating the guard fails here. The script reports
+# them in two forms: a literal print_result call, and a result=escalate
+# assignment followed by its reason= assignment.
 retry_local_review_head="$_1656_guard_head"
-_2107_reasons="$(sed -n -E 's/^[[:space:]]*print_result escalate 0 0 0 ([a-z_]+).*/\1/p' \
-  "$REPO_ROOT/scripts/development-workflow/local-ai-reviewer.sh" | sort -u)"
-_2107_blocked=""
-_2107_count=0
-for _2107_reason in $_2107_reasons; do
-  _2107_count=$((_2107_count + 1))
-  reviewer_loop_local_retry_allowed \
-    "$(printf '%s' "$_2107_history" | jq --arg r "$_2107_reason" '.entries[0].reason=$r')" \
-    "$_1656_guard_head" || _2107_blocked="${_2107_blocked}${_2107_reason} "
+_2107_reasons() { # <reviewer script>
+  awk '
+    $1 == "print_result" && $2 == "escalate" { print $6 }
+    prev == "result=escalate" && $1 ~ /^reason=/ { sub(/^reason=/, "", $1); print $1 }
+    { prev = $1 }
+  ' "$1" | sort -u
+}
+_2107_blocked() { # <reviewer script>: reasons the guard refuses, one per line
+  local reason
+  for reason in $(_2107_reasons "$1"); do
+    reviewer_loop_local_retry_allowed \
+      "$(printf '%s' "$_2107_history" | jq --arg r "$reason" '.entries[0].reason=$r')" \
+      "$_1656_guard_head" || printf '%s\n' "$reason"
+  done
+}
+_2107_script="$REPO_ROOT/scripts/development-workflow/local-ai-reviewer.sh"
+_2107_found="$(_2107_reasons "$_2107_script")"
+for _2107_reason in base_branch_unavailable quota_exhausted evidence_context_unavailable; do
+  run_test "2107_reason_found_${_2107_reason}" "1" "$(grep -cFx "$_2107_reason" <<<"$_2107_found")"
 done
-run_test "2107_reviewer_reasons_found" "1" "$([ "$_2107_count" -ge 13 ] && echo 1 || echo "0 ($_2107_count)")"
-run_test "2107_all_no_verdict_reasons_admitted" "" "$_2107_blocked"
+run_test "2107_all_no_verdict_reasons_admitted" "" "$(_2107_blocked "$_2107_script")"
+# Planted-violation proof of that comparison: the shipped script plus one new
+# reason in each form is reported, and nothing else is.
+_2107_planted_script="$(mktemp)"
+{
+  cat "$_2107_script"
+  printf '  print_result escalate 0 0 0 planted_literal planted_literal\n'
+  printf '      result=escalate\n      reason=planted_assigned\n'
+} >"$_2107_planted_script"
+run_test "2107_drift_plant_reported" "planted_assigned planted_literal" \
+  "$(_2107_blocked "$_2107_planted_script" | paste -s -d ' ' -)"
+rm -f "$_2107_planted_script"
 # Reasons that may carry a verdict, or no reason at all, still refuse.
 for _2107_reason in synthetic_other local_ai_review_findings ""; do
   reviewer_loop_local_retry_allowed \
@@ -2028,9 +2050,9 @@ run_test "2107_plant_rejected" "1" "$_st"
 _2107_planted_guard "$(printf '%s' "$_2107_history" | jq '.entries[0].reason="diff_unavailable"')" \
   "$_1656_guard_head" && _st=0 || _st=1
 run_test "2107_plant_still_valid_guard" "0" "$_st"
-unset -f _2107_planted_guard
+unset -f _2107_planted_guard _2107_reasons _2107_blocked
 retry_local_review_head=""
-unset _2107_history _2107_reasons _2107_reason _2107_blocked _2107_count _2107_planted_fn
+unset _2107_history _2107_reason _2107_found _2107_script _2107_planted_script _2107_planted_fn
 
 # #2153: when the draft dispatch already re-ran the local reviewer and the round
 # holds a clean evaluation of the current head, the explicit retry is consumed

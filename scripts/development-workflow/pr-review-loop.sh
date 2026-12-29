@@ -11901,7 +11901,8 @@ reviewer_loop_insert_local_findings() {
 # CLI, unusable verdict, failed run); the second-pass gate forwards it as the
 # aggregate reason, so it qualifies like local_pass_unavailable. So does every
 # other escalation local-ai-reviewer.sh reports without a verdict (#2107): GitHub
-# or checkout state it could not resolve, missing setup, or a provider failure.
+# or checkout state it could not resolve, missing setup, a provider failure, or
+# review evidence it could not read back (that answer is discarded).
 # Keep the list in step with that script; the staged-gates suite compares them.
 # Any other reason may carry a reviewer verdict and stays blocked.
 reviewer_loop_local_retry_allowed() {
@@ -11936,14 +11937,15 @@ reviewer_loop_local_retry_allowed() {
             # #2251: a finding the confirmation pass could not reproduce is
             # not a confirmed verdict, so a retry discards nothing.
             .reason == "local_finding_unconfirmed" or
-            # #2107: failures recorded before the reviewer gave a verdict.
+            # #2107: failures recorded without a reviewer verdict.
             (.reason as $reason
              | any(("base_branch_unavailable", "head_sha_unavailable",
                     "diff_unavailable", "head_mismatch",
                     "invalid_repo_root", "repo_root_mismatch",
                     "invalid_backend", "missing_command",
                     "review_contract_missing", "missing_model_access",
-                    "missing_credentials", "quota_exhausted"); . == $reason))))))
+                    "missing_credentials", "quota_exhausted",
+                    "evidence_context_unavailable"); . == $reason))))))
   ' >/dev/null 2>&1
 }
 
