@@ -1251,13 +1251,19 @@ def resolve_release_tag_identity(version_arg, current_ref, remote_tags):
     return "ok", spellings[0]
 
 
-def _boundary_unavailable_fetch_instruction(detail):
+def _boundary_unavailable_fetch_instruction(detail, shallow=False):
     print(detail, file=sys.stderr)
-    print(
-        "Fetch preceding release tags into this checkout "
-        "(git fetch --tags origin) and rerun.",
-        file=sys.stderr,
-    )
+    if shallow:
+        # Fetching tags leaves the clone shallow, so it cannot fix this (#2051).
+        remedy = (
+            "Unshallow this checkout (git fetch --unshallow origin) and rerun."
+        )
+    else:
+        remedy = (
+            "Fetch preceding release tags into this checkout "
+            "(git fetch --tags origin) and rerun."
+        )
+    print(remedy, file=sys.stderr)
 
 
 def resolve_previous_boundary(current_version, current_ref):
@@ -1278,7 +1284,8 @@ def resolve_previous_boundary(current_version, current_ref):
     if shallow.returncode == 0 and shallow.stdout.strip() == "true":
         _boundary_unavailable_fetch_instruction(
             "PREVIOUS_RELEASE_BOUNDARY: shallow clone cannot verify the "
-            "preceding release tag commit."
+            "preceding release tag commit.",
+            shallow=True,
         )
         return "unavailable", None
 
@@ -1802,7 +1809,11 @@ PY
         ;;
       previous_release_boundary_unavailable)
         cleanup_log "RELEASE_SCOPE_INCOMPLETE reason=previous_release_boundary_unavailable"
-        cleanup_log "Fetch preceding release tags into this checkout (git fetch --tags origin) and rerun."
+        if [ "$(git -C "$git_root" rev-parse --is-shallow-repository 2>/dev/null || true)" = "true" ]; then
+          cleanup_log "Unshallow this checkout (git fetch --unshallow origin) and rerun."
+        else
+          cleanup_log "Fetch preceding release tags into this checkout (git fetch --tags origin) and rerun."
+        fi
         ;;
       ambiguous_release_tag_namespace)
         cleanup_log "RELEASE_SCOPE_INCOMPLETE reason=ambiguous_release_tag_namespace"
