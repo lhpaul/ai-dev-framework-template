@@ -92,8 +92,9 @@ An empty value counts as missing. A branch or a base alone is not an assignment.
 
 If your row says to work in the main checkout but you created or entered the
 item's own worktree yourself, you have an assignment with the values of that
-worktree: follow the first row. This never completes a partial handoff and never
-changes a row that says to stop.
+worktree: set the supporting fields yourself, including the mutation
+classification, and follow the first row. This never completes a partial handoff
+and never changes a row that says to stop.
 
 **Self-check**: the expected branch, artifact repo root, approved base branch
 and mutation classification are present; the worktree path is absolute; `pwd -P`
@@ -139,11 +140,11 @@ It replaces the quoted instruction that starts with "BATCH_CONTEXT=true — the 
 
 ### The short form for default prompts
 
-> The worktree assignment decides where you work, not BATCH_CONTEXT. With isolation: "worktree" and the worktree path, in a batch or not, pass the isolation self-check before any change: expected branch, artifact repo root, approved base branch and mutation classification present, pwd -P equal to the worktree path or inside it, and HEAD on the expected branch. BATCH_CONTEXT is exempt from that list because it does not decide where you work. Then write only inside the worktree. Stop before any change when the self-check fails, when only one of the two values is present, when isolation has another value, or when neither is present and BATCH_CONTEXT is true or unrecognized. Name each missing or mismatched value in the stop report. If something may already have changed outside the worktree, escalate for human inspection. When neither is present, an explicit BATCH_CONTEXT=false says this is not a batch run and an absent one says nothing about a batch; in both cases work in the main checkout. A read-only agent continues without changing anything where these rules stop others, except that it stops when the assigned worktree does not exist or holds another branch.
+> The worktree assignment decides where you work, not BATCH_CONTEXT. With isolation: "worktree" and the worktree path, in a batch or not, pass the isolation self-check before any change: expected branch, artifact repo root, approved base branch and mutation classification present, the worktree path absolute, pwd -P equal to the worktree path or inside it, and HEAD on the expected branch. BATCH_CONTEXT is exempt from that list because it does not decide where you work. Then write only inside the worktree. Stop before any change when the self-check fails, when only one of the two values is present, when isolation has another value, or when neither is present and BATCH_CONTEXT is true or unrecognized. Name each missing or mismatched value in the stop report. If something may already have changed outside the worktree, escalate for human inspection. When neither is present, an explicit BATCH_CONTEXT=false says this is not a batch run and an absent one says nothing about a batch; in both cases work in the main checkout. A read-only agent continues without changing anything where these rules stop others, except that it stops when the assigned worktree does not exist or holds another branch.
 
 The prompt of `workflow-item-orchestrator` adds these two sentences after it:
 
-> In a batch, if the assigned worktree does not exist yet, first check that its path is absolute and that every supporting field is present, then create it as Protocol 91 Step 3 says, then check the directory and the branch. When these rules send you to the main checkout but you created or entered the item's own worktree yourself, follow the worktree rules with the values of that worktree.
+> In a batch, if the assigned worktree does not exist yet, first check that its path is absolute and that every supporting field is present, then create it as Protocol 91 Step 3 says, then check the directory and the branch. When these rules send you to the main checkout but you created or entered the item's own worktree yourself, set the supporting fields yourself and follow the worktree rules with the values of that worktree.
 
 ### What changes for each kind of handoff
 
@@ -254,7 +255,7 @@ They are batch-specific behavior (BR10) and do not change.
 | --- | --- | --- |
 | T1 | Each file that carries the block has exactly one, equal to Protocol 91's after joining white space | AC1, AC11 |
 | T2 | The table in Protocol 91's block has the six rows of BR3, with the expected outcome for each | AC1, AC2, AC4, AC5 |
-| T3 | The block names every supporting field, the marker exemption with its reason, the missing worktree case, the read-only rule, and the rule for a worktree the agent entered by itself with its limit. The self-check lists in Protocols 03, 90, 91 and 93 and the short form state the exemption with its reason | AC3, AC6, AC15 |
+| T3 | The block and the short form each name every supporting field and require an absolute worktree path. The block names the marker exemption with its reason, the missing worktree case, the read-only rule, and the rule for a worktree the agent entered by itself with its limit. The self-check lists in Protocols 03, 90, 91 and 93 and the short form state the exemption with its reason | AC3, AC6, AC15 |
 | T4 | The suite holds the list of files expected to carry each text. The handoff sentence and the branch-skip instruction are in Protocols 91 (both handoffs) and 93, the three item orchestrators, the three reviewer loops and the two prompts. The short form is in its four prompts, and the two extra sentences in the item orchestrator's. The three item orchestrators refer to the runner rule | AC8, AC11, AC12 |
 | T5 | In the covered files, every line outside the block that names `BATCH_CONTEXT` matches an entry of a list in the suite: file, a text in the line, times the marker appears, and reason. An entry that matches no line fails too | AC10, AC14 |
 | T6 | No sentence that names `BATCH_CONTEXT`, the marker, a worktree or isolation groups the two states ("`false` or absent", either order, with or without backquotes, also across a line break). Protocol 91 uses the same words about a CodeRabbit setting (2413, 2433), and those must pass | AC5 |
@@ -286,6 +287,7 @@ The suite copies the covered files to a temporary folder, changes one input, run
 | States in two table rows | The block itself | Pass |
 | Same words about another setting | The CodeRabbit sentences of Protocol 91 | Pass |
 | Limit gone | "This never completes a partial handoff…" removed from every copy of the block | T3 fails |
+| Absolute path not required | "the worktree path is absolute" removed from every copy of the block; "the worktree path absolute" removed from the short form in all four prompts | T3 fails in both cases |
 | Supporting field gone | The approved base removed from every copy of the block | T3 fails |
 | Exemption gone outside the block | Protocol 93's inline step | T3 fails |
 | Handoff text gone | The handoff sentence removed from one reviewer loop; the branch-skip instruction removed from another | T4 fails |
@@ -352,6 +354,8 @@ None. The suite makes its own copies.
 | An edit changes batch behavior by accident | Low | High | T5 pins every marker use that stays; runbook step 5 walks the batch cases |
 | The block makes agent files longer | High | Low | It replaces existing text. One wording is cheaper to keep right than many |
 | #1451, #2351 or #2216 (PR #2388) changes the same files first | Low | Low | The first two wait for this item. After any base merge, repeat S1 and run the new suite |
+
+**Rollback**: revert the implementation pull request and add a release note. The change is text and one test suite, with no data or state to restore. Downstream repositories get the earlier text with their next template sync.
 
 ---
 
