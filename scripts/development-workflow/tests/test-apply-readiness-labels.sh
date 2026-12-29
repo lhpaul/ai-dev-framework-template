@@ -2196,21 +2196,32 @@ unset _2344_marker _2344_saved_pr _2344_case _2344_result _2344_count _2344_live
 MOCK_HEAD_CONFIG="$_pr_agent_platform_yaml"
 MOCK_BASE_CONFIG="$_pr_agent_platform_yaml"
 _2061_request=$'## PR Reviewer Guide\ncommit: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n**Ticket compliance analysis**\n**[42](url) - PR Code Verified**\nCompliant requirements:\n- Code checked.\nRequires further human verification:\n- Verify the synthetic regression proof.\n### Recommended focus areas for review\n**No major issues detected**\n'
-for _2061_case in verified unverified edited forged security outside missing; do
+for _2061_case in verified unverified edited forged security outside missing \
+    deleted writer wrong_head wrong_request bookkeeping inherited_claim malformed; do
   _2061_body="$_2061_request"
   [ "$_2061_case" != security ] || _2061_body="${_2061_body/No major issues detected/Security Concern}"
   [ "$_2061_case" != outside ] || _2061_body="${_2061_body}"$'### Verification: pending\n'
+  [ "$_2061_case" != malformed ] || _2061_body="${_2061_body/PR Code Verified/Unknown status}"
   _2061_comments="$(jq -cn --arg body "$_2061_body" '[{id:10,user:{login:"github-actions[bot]"},created_at:"2026-01-09T00:00:00Z",updated_at:"2026-01-09T00:00:00Z",body:$body},{id:20,user:{login:"synthetic-author"},created_at:"2026-01-09T00:00:00Z",updated_at:"2026-01-09T00:00:00Z",body:"Synthetic planted violation fails, removal passes"}]')"
   _2061_hash="$(jq -cn --arg head "$HEAD" --argjson comments "$_2061_comments" '{repository:"acme/widgets",pr_number:42,head_sha:$head,body:"",comments:$comments,available:true}' |
     python3 "$REPO_ROOT/scripts/development-workflow/review-evidence-context.py" snapshot --input - | jq -r .snapshot_sha256)"
   _2061_status=verified
   [ "$_2061_case" != unverified ] || _2061_status=unverified
   _2061_payload="$(jq -cn --arg head "$HEAD" --arg hash "$_2061_hash" --arg status "$_2061_status" '{schema:"reviewer_loop_history.v1",entries:[{reviewed_heads:[{platform:"pr-agent",reviewed_head:$head}],platform_results:[{platform:"pr-agent",result:"clean",evidence_verifier:"local-ai-reviewer",evidence_verification:{schema:"review_evidence_verification.v1",status:$status,request_id:10,snapshot_sha256:$hash,sources:["comment:20"]}}]}]}')"
+  case "$_2061_case" in
+    wrong_head) _2061_payload="$(jq -c '.entries[0].reviewed_heads[0].reviewed_head = ("b" * 40)' <<<"$_2061_payload")" ;;
+    wrong_request) _2061_payload="$(jq -c '.entries[0].platform_results[0].evidence_verification.request_id = 11' <<<"$_2061_payload")" ;;
+    bookkeeping) _2061_payload="$(jq -c '.entries[0].platform_results[0].evidence_verification.sources = ["comment:30"]' <<<"$_2061_payload")" ;;
+    inherited_claim) _2061_payload="$(jq -c '.entries += [{platform_results:[],result:"clean"}]' <<<"$_2061_payload")" ;;
+  esac
   _2061_summary="$(printf '### Automated Reviewer Loop Summary\n*Posted automatically by `pr-review-loop.sh`.*\n<!-- reviewer-loop-history:v1 -->\n```json\n%s\n```\n' "$_2061_payload")"
   _2061_login=loop-runner
-  [ "$_2061_case" != forged ] || _2061_login=outsider
+  case "$_2061_case" in forged|writer) _2061_login=outsider ;; esac
+  MOCK_PERMS=''
+  [ "$_2061_case" != writer ] || MOCK_PERMS='outsider=write'
   MOCK_ISSUE_COMMENTS="$(jq -cn --argjson comments "$_2061_comments" --argjson summary "$(_ledger_comment "$_2061_login" NONE 30 "$_2061_summary")" '$comments + $summary')"
   [ "$_2061_case" != edited ] || MOCK_ISSUE_COMMENTS="$(printf '%s' "$MOCK_ISSUE_COMMENTS" | jq '.[1].body += " amended"')"
+  [ "$_2061_case" != deleted ] || MOCK_ISSUE_COMMENTS="$(printf '%s' "$MOCK_ISSUE_COMMENTS" | jq 'map(select(.id != 20))')"
   if [ "$_2061_case" = missing ]; then
     MOCK_ISSUE_COMMENTS="$_2061_comments"
     run_test "2064_missing_input_has_no_ledger" 0 \
@@ -2222,7 +2233,7 @@ for _2061_case in verified unverified edited forged security outside missing; do
     run_test "2064_missing_fresh_comment_read" observed \
       "$(if grep -Fq 'issues/42/comments' "$_CALL_LOG"; then printf observed; else printf absent; fi)"
   fi
-  if [ "$_2061_case" != security ] && [ "$_2061_case" != outside ]; then
+  if [ "$_2061_case" != security ] && [ "$_2061_case" != outside ] && [ "$_2061_case" != malformed ]; then
     run_test "2064_${_2061_case}_ticket_labels" labeled "$(field "$result" RESULT)"
   else
     run_test "2061_${_2061_case}_proof_refuses_label" 0 "$(grep -c 'add-label ready-for-human-review' "$_LABEL_LOG" || true)"

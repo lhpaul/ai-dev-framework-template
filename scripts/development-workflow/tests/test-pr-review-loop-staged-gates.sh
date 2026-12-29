@@ -1308,13 +1308,6 @@ run_test "1656_s6f_replacement_keeps_clean_peer" "clean|" \
   "$(expensive_gate_lookup_peer_evidence local-ai-reviewer)"
 unset _1656_stale_head _1656_fresh_head platform_reviewed_heads platform_result_records _sl_clean_out loop_head_sha total_comment_count total_blocking_count total_suggestion_count platform_peer_evidence aggregate_blocking_paths aggregate_blocking_findings compare_mode compare_verdicts platform_blocking_outputs reviewer_failed_required
 
-_1656_failed_hist="$(jq -nc --arg head "$_1656_head" '{
-  schema: "reviewer_loop_history.v1",
-  entries: [{iteration: 1, local_second_pass_failed_head: $head, result: "escalate", reason: "local_pass_unavailable"}]
-}')"
-run_test "1656_s8c_failed_head_count" "1" \
-  "$(reviewer_loop_local_second_pass_failed_for_head "$_1656_failed_hist" "$_1656_head")"
-
 run_test "1656_s7_gate_needs_fixes" "needs_fixes" \
   "$(reviewer_loop_second_local_pass_gate_result needs_fixes blocking | cut -f1)"
 run_test "1656_s7_gate_needs_fixes_reason" "blocking" \
@@ -1623,7 +1616,7 @@ run_test "2045_retry_dispatches" "1" "$local_second_pass"
 run_test "2045_retry_consumed" "" "$retry_local_review_head"
 run_test "2045_retry_audit_head" "$_1656_guard_head" "$local_review_retry_head_record"
 run_test "2045_retry_does_not_erase_failure" "1" \
-  "$(reviewer_loop_local_second_pass_failed_for_head "$_1656_guard_hist_payload" "$_1656_guard_head")"
+  "$(printf '%s' "$_1656_guard_hist_payload" | jq --arg head "$_1656_guard_head" '[.entries[] | select(.local_second_pass_failed_head == $head)] | length')"
 
 # A local reviewer infrastructure failure forwarded as REASON=malformed_output
 # (missing CLI, unusable verdict) qualifies for the explicit retry like
@@ -1664,7 +1657,7 @@ reviewer_loop_second_local_pass_before_ready_gate 1693 && _st=0 || _st=$?
 run_test "2061_same_sha_findings_retry_fresh_review" 0 "$_st"
 run_test "2061_same_sha_findings_retry_dispatches" 1 "$local_second_pass"
 run_test "2061_same_sha_findings_retry_preserves_history" 1 \
-  "$(reviewer_loop_local_second_pass_failed_for_head "$_1656_guard_hist_payload" "$_1656_guard_head")"
+  "$(printf '%s' "$_1656_guard_hist_payload" | jq --arg head "$_1656_guard_head" '[.entries[] | select(.local_second_pass_failed_head == $head)] | length')"
 
 # The consumed authorization cannot be reused, even within the same process.
 platform_result_records=()
@@ -2159,7 +2152,7 @@ if declare -F gh >/dev/null 2>&1; then
   unset -f gh
 fi
 
-unset _1656_head _1656_ancestor _1656_unrelated _1656_cfg _1656_failed_hist
+unset _1656_head _1656_ancestor _1656_unrelated _1656_cfg
 unset repo_review_platforms platforms
 unset -f _1656_hist_clean_same _1656_hist_clean_ancestor _1656_hist_needs_fixes _1656_hist_no_local 2>/dev/null || true
 
@@ -2561,14 +2554,25 @@ run_test "2238_history_with_proof_same_decisions" "$(_2238_decisions "$_2238_pla
 run_test "2238_history_with_proof_counts_and_reuse" \
   "1 1 available,1 0 available,clean_current,clean_current,not_required" \
   "$(_2238_decisions "$_2238_with_proof" | paste -sd, -)"
-# The next entry leaves the earlier ones as they were written.
+# The next entry reuses the recorded result, leaves the earlier entries as they
+# were written and carries no proof (BR9).
 _1692_reset_processing_globals
+stage_skip_history_payload="$_2238_with_proof"
+_2238_skip="$(reviewer_loop_stage_skip_output "$_1692_head" pr-agent)"
+run_test "2238_removed_reuse_prints_no_proof" 0 "$(grep -c '^EVIDENCE_VERIFI' <<<"$_2238_skip" || true)"
+reviewer_loop_process_platform_output pr-agent 1 "$_2238_skip" 0 1 >/dev/null 2>&1
+# shellcheck disable=SC2034  # read by functions sourced from pr-review-loop.sh
+platform_results_json="$(printf '%s\n' "${platform_result_records[@]}" | jq -sc .)"
 _2238_next="$(reviewer_loop_history_payload_from_existing "$(_2238_body "$_2238_with_proof")" clean "" pr-agent 0 0)"
 run_test "2238_history_earlier_entries_unchanged" "$(printf '%s' "$_2238_with_proof" | jq -cS .entries)" \
   "$(printf '%s' "$_2238_next" | jq -cS '.entries[:3]')"
 run_test "2238_history_next_entry_appended" 4 "$(printf '%s' "$_2238_next" | jq '.entries | length')"
+run_test "2238_history_next_entry_keeps_snapshot" synthetic-current \
+  "$(printf '%s' "$_2238_next" | jq -r '.entries[3].platform_results[0].evidence_snapshot_sha256')"
+run_test "2238_removed_history_next_entry_has_no_proof" false \
+  "$(printf '%s' "$_2238_next" | jq '.entries[3] | tostring | test("evidence_verif")')"
 unset -f _2238_decisions _2238_body
-unset _2238_plain _2238_next
+unset _2238_plain _2238_with_proof _2238_next _2238_skip platform_results_json
 run_test "2061_replayed_snapshot_persists" synthetic-current \
   "$(printf '%s' "$_1692_composed" | jq -r '.entries[-1].platform_results[] | select(.platform=="local-ai-reviewer") | .evidence_snapshot_sha256')"
 # #2103: both fresh recording and current-head reuse must carry the original
@@ -2589,9 +2593,6 @@ run_test "2103_reused_manifest_recorded" "$_2103_manifest" \
   "$(printf '%s' "${platform_result_records[0]}" | jq -c .evidence_manifest)"
 unset _2103_manifest _2103_skip
 _1692_reset_processing_globals
-local_second_pass_failed_head_record=""
-reviewer_loop_process_platform_output pr-agent 1 "$(printf 'RESULT=needs_fixes\nREASON=proof_pending\nEVIDENCE_REVIEW_FAILED_HEAD=%s\nREVIEWED_HEAD=%s\n' "$_1692_head" "$_1692_head")" 1 1 >/dev/null 2>&1
-run_test "2061_targeted_finding_records_failed_head" "$_1692_head" "$local_second_pass_failed_head_record"
 
 unset _1692_composed _1692_local_ai_keys _1692_skip_out _1692_mixed _1692_regressed
 unset platforms repo_review_platforms

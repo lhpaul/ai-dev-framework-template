@@ -1973,10 +1973,6 @@ case "$*" in
       printf '[]\n'
       exit 0
     fi
-    if [ -n "${PR_AGENT_FIXTURE_LEDGER_FILE:-}" ]; then
-      jq -c --arg args "$*" 'if ($args | contains("--slurp")) then [.] else . end' "$PR_AGENT_FIXTURE_LEDGER_FILE"
-      exit 0
-    fi
     jq -nc --arg body "$PR_AGENT_FIXTURE_BODY" --arg args "$*" '[{id:10,user:{login:"github-actions[bot]"},created_at:"2020-01-01T00:00:02Z",updated_at:"2020-01-01T00:00:02Z",body:$body}] | if ($args | contains("--slurp")) then [.] else . end' ;;
   *)
     : >"${0%/*}/unexpected-call"
@@ -2638,10 +2634,9 @@ fixture_test_1946 format_fragmented_value_required_full escalate "${_fixture_tic
 fixture_test_1946 format_fragmented_value_required_partial escalate "${_fixture_ticket_1946/Fully compliant/Partially compliant}"$'<strong>Verification status</strong>: <span>Req</span><em>uired</em>\n'
 fixture_test_1946 format_fragmented_value_unknown_full escalate "${_fixture_ticket_1946}"$'<strong>Verification status</strong>: <span>Unk</span><em>nown</em>\n'
 fixture_test_1946 format_fragmented_value_unknown_partial escalate "${_fixture_ticket_1946/Fully compliant/Partially compliant}"$'<strong>Verification status</strong>: <span>Unk</span><em>nown</em>\n'
-# #2064 supersedes #2061 ticket-only dispatch: the real handler must not
-# demand proof or a targeted verification review for informational tickets.
-# Snapshot/proof validators remain independently tested. This synthetic local
-# reviewer must not dispatch for a ticket-only request, regardless of its result.
+# #2064: a ticket-only verification request is informational. The real handler
+# must not dispatch this synthetic local reviewer for it, even when a failed
+# local review is recorded on the head.
 _2061_request=$'**Ticket compliance analysis**\n**[42](url) - PR Code Verified**\nCompliant requirements:\n- Code checked.\nRequires further human verification:\n- Verify the synthetic body proof.\n### Recommended focus areas for review\n**No major issues detected**\n'
 # shellcheck disable=SC2034 # Read by the sourced production handler.
 repo_review_platforms=(local-ai-reviewer pr-agent)
@@ -2650,16 +2645,10 @@ reviewer_loop_prior_history_payload_from_pr() {
 }
 run_local_ai_reviewer_review() {
   printf 'dispatch\n' >>"$_fixture_dir_1946/dispatch"
-  local context hash proof
-  context="$(mktemp)"
-  workflow_collect_review_evidence owner/repo 42 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "$context" || return 2
-  hash="$(jq -r .snapshot_sha256 "$context")"
-  rm -f "$context"
-  proof="$(jq -cn --arg hash "$hash" --arg status "${_2061_proof_status:-verified}" '{schema:"review_evidence_verification.v1",snapshot_sha256:$hash,request_id:10,status:$status,sources:["body"]}')"
-  printf 'RESULT=%s\nREVIEWED_HEAD=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nEVIDENCE_VERIFICATION_JSON=%s\n' "${_2061_local_result:-clean}" "$proof"
-  [ "${_2061_local_result:-clean}" = clean ]
+  printf 'RESULT=needs_fixes\nREVIEWED_HEAD=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n'
+  return 1
 }
-# Exercise the actual handler -> platform processor -> persisted proof boundary.
+# Exercise the actual handler -> platform processor -> persisted record boundary.
 # shellcheck disable=SC2034 # Production processor consumes the initialized globals.
 _2061_platform_entry() (
   loop_head_sha=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
@@ -2706,50 +2695,32 @@ _2061_platform_entry() (
 
 )
 # shellcheck disable=SC2034 # Synthetic retry globals are read by the sourced handler.
-for _2061_case in verified polled unverified code drift waiting skipped no_retry retry; do
+for _2061_case in immediate polled no_retry retry; do
   : >"$_fixture_dir_1946/dispatch"
   _2061_prior='{"schema":"reviewer_loop_history.v1","entries":[]}'
-  _2061_proof_status=verified
-  _2061_local_result=clean
   local_review_retry_head_record=""
   _2061_poll_marker=""
-  _2061_expected=clean
-  _2061_expected_dispatch=0
   case "$_2061_case" in
     polled) _2061_poll_marker="$_fixture_dir_1946/poll-once" ;;
-    unverified) _2061_proof_status=unverified ;;
-    code) _2061_local_result=needs_fixes ;;
-    drift) _2061_local_result=needs_rerun ;;
-    waiting) _2061_local_result=waiting_on_reviewer ;;
-    skipped) _2061_local_result=skipped ;;
     no_retry|retry)
       _2061_prior='{"schema":"reviewer_loop_history.v1","entries":[{"result":"needs_fixes","local_second_pass_failed_head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}'
       [ "$_2061_case" != retry ] || local_review_retry_head_record=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ;;
   esac
   _2061_output="$(PATH="$_fixture_dir_1946:$PATH" PR_AGENT_FIXTURE_POLL_MARKER="$_2061_poll_marker" PR_AGENT_FIXTURE_BODY="${_fixture_header_1946}${_2061_request}" \
     run_pr_agent_review 42 feature/42-test 1 0 || true)"
-  if ! grep -Fxq "RESULT=$_2061_expected" <<<"$_2061_output"; then
-    printf '%s\n' "$_2061_output" >&2
-  fi
-  run_test "2061_targeted_${_2061_case}_verdict" "RESULT=$_2061_expected" "$(printf '%s\n' "$_2061_output" | grep '^RESULT=')"
-  run_test "2061_targeted_${_2061_case}_dispatch" "$_2061_expected_dispatch" "$(wc -l <"$_fixture_dir_1946/dispatch" | tr -d ' ')"
-  if [ "$_2061_expected" = clean ]; then
-    run_test "2061_targeted_${_2061_case}_emits_reviewed_head" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
-      "$(kv_value_default REVIEWED_HEAD "$_2061_output" missing)"
-  fi
-  if [ "$_2061_case" = verified ] || [ "$_2061_case" = polled ]; then
+  run_test "2061_targeted_${_2061_case}_verdict" RESULT=clean "$(printf '%s\n' "$_2061_output" | grep '^RESULT=')"
+  run_test "2061_targeted_${_2061_case}_dispatch" 0 "$(wc -l <"$_fixture_dir_1946/dispatch" | tr -d ' ')"
+  run_test "2061_targeted_${_2061_case}_emits_reviewed_head" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
+    "$(kv_value_default REVIEWED_HEAD "$_2061_output" missing)"
+  if [ "$_2061_case" = immediate ] || [ "$_2061_case" = polled ]; then
     _2061_entry="$( _2061_platform_entry "$_2061_output" )"
     run_test "2061_${_2061_case}_processor_persists_actual_head" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
       "$(printf '%s' "$_2061_entry" | jq -r '.reviewed_heads[] | select(.platform=="pr-agent") | .reviewed_head')"
     run_test "2064_${_2061_case}_normal_peer_dispatch" dispatch \
       "$(printf '%s' "$_2061_entry" | jq -r .peer_dispatch_action)"
-    _2061_history="$(printf '%s' "$_2061_entry" | jq -c '{schema:"reviewer_loop_history.v1",entries:[.]}')"
-    _2061_ledger_body="$(printf '### Automated Reviewer Loop Summary\n*Posted automatically by `pr-review-loop.sh`.*\n<!-- reviewer-loop-history:v1 -->\n```json\n%s\n```\n' "$_2061_history")"
-    jq -cn --arg body "${_fixture_header_1946}${_2061_request}" --arg summary "$_2061_ledger_body" \
-      '[{id:10,user:{login:"github-actions[bot]"},created_at:"2020-01-01T00:00:02Z",updated_at:"2020-01-01T00:00:02Z",body:$body},{id:30,user:{login:"loop-runner"},created_at:"2020-01-01T00:00:03Z",updated_at:"2020-01-01T00:00:03Z",body:$summary}]' >"$_fixture_dir_1946/actual-ledger.json"
-    _2061_ready_verdict="$(PATH="$_fixture_dir_1946:$PATH" PR_AGENT_FIXTURE_LEDGER_FILE="$_fixture_dir_1946/actual-ledger.json" \
-      workflow_pr_agent_evidence_verdict owner/repo 42 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 10 "${_fixture_header_1946}${_2061_request}")"
-    run_test "2061_${_2061_case}_actual_ledger_allows_readiness" clean "$_2061_ready_verdict"
+    _2061_ready_verdict="$(printf '%s' "${_fixture_header_1946}${_2061_request}" |
+      bash "$REPO_ROOT/scripts/development-workflow/apply-readiness-labels.sh" --inspect-pr-agent | jq -r .verdict)"
+    run_test "2061_${_2061_case}_readiness_verdict" clean "$_2061_ready_verdict"
   fi
   if [ "$_2061_case" = polled ]; then
     run_test "2061_polled_phase_posts_request" 1 "$(grep -c '^PR_AGENT_TRIGGER_COMMENT=' <<<"$_2061_output")"
@@ -2757,52 +2728,8 @@ for _2061_case in verified polled unverified code drift waiting skipped no_retry
 
 done
 unset -f _2061_platform_entry
-unset _2061_entry _2061_history _2061_ledger_body _2061_ready_verdict _2061_poll_marker
-unset _2061_request _2061_case _2061_prior _2061_output _2061_local_result _2061_proof_status _2061_expected _2061_expected_dispatch
-# #2116: the latent PR-Agent verification path (unreachable while
-# --inspect-pr-agent reports verification_only=false since #2069) must name
-# its dead end distinctly, with a HUMAN_ACTION, instead of reusing
-# pr_agent_ambiguous_review. The verdict helper is stubbed to reach it.
-eval "_2116_saved_verdict_fn() $(declare -f workflow_pr_agent_evidence_verdict | tail -n +2)"
-workflow_pr_agent_evidence_verdict() { printf 'verification_pending'; }
-_2116_request=$'### Recommended focus areas for review\n**No major issues detected**\n'
-_2116_failed_prior='{"schema":"reviewer_loop_history.v1","entries":[{"result":"needs_fixes","local_second_pass_failed_head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}'
-for _2116_case in disabled failed_on_head not_configured; do
-  : >"$_fixture_dir_1946/dispatch"
-  _2061_prior='{"schema":"reviewer_loop_history.v1","entries":[]}'
-  _2061_local_result=clean
-  # shellcheck disable=SC2034 # Read by the sourced production handler.
-  local_review_retry_head_record=""
-  # shellcheck disable=SC2034 # Read by the sourced production handler.
-  repo_review_platforms=(local-ai-reviewer pr-agent)
-  # shellcheck disable=SC2034 # repo_review_platforms is read by the sourced production handler.
-  case "$_2116_case" in
-    disabled) _2061_local_result=skipped ;;
-    failed_on_head) _2061_prior="$_2116_failed_prior" ;;
-    not_configured) repo_review_platforms=(pr-agent) ;;
-  esac
-  _2116_output="$(PATH="$_fixture_dir_1946:$PATH" PR_AGENT_FIXTURE_POLL_MARKER="" PR_AGENT_FIXTURE_BODY="${_fixture_header_1946}${_2116_request}" \
-    run_pr_agent_review 42 feature/42-test 1 0 2>/dev/null || true)"
-  run_test "2116_verification_${_2116_case}_escalates" "RESULT=escalate" "$(printf '%s\n' "$_2116_output" | grep '^RESULT=')"
-  run_test "2116_verification_${_2116_case}_distinct_reason" "pr_agent_verification_requires_local_reviewer" \
-    "$(kv_value_default REASON "$_2116_output" missing)"
-  run_test "2116_verification_${_2116_case}_not_ambiguous" 0 "$(grep -c '^REASON=pr_agent_ambiguous_review$' <<<"$_2116_output" || true)"
-  run_test "2116_verification_${_2116_case}_human_action" present \
-    "$(if grep -Fq -- '--retry-local-review-head aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' <<<"$(kv_value_default HUMAN_ACTION "$_2116_output" "")"; then printf present; else printf absent; fi)"
-  run_test "2116_verification_${_2116_case}_override_not_acknowledgment" present \
-    "$(if grep -Fq 'does not acknowledge PR-Agent verification' <<<"$(kv_value_default HUMAN_ACTION "$_2116_output" "")"; then printf present; else printf absent; fi)"
-done
-# Control: the same stub with a working local reviewer still verifies clean.
-_2061_prior='{"schema":"reviewer_loop_history.v1","entries":[]}'
-_2061_local_result=needs_fixes
-# shellcheck disable=SC2034 # Read by the sourced production handler.
-repo_review_platforms=(local-ai-reviewer pr-agent)
-_2116_output="$(PATH="$_fixture_dir_1946:$PATH" PR_AGENT_FIXTURE_POLL_MARKER="" PR_AGENT_FIXTURE_BODY="${_fixture_header_1946}${_2116_request}" \
-  run_pr_agent_review 42 feature/42-test 1 0 2>/dev/null || true)"
-run_test "2116_verification_local_findings_stay_needs_fixes" "RESULT=needs_fixes" "$(printf '%s\n' "$_2116_output" | grep '^RESULT=')"
-eval "workflow_pr_agent_evidence_verdict() $(declare -f _2116_saved_verdict_fn | tail -n +2)"
-unset -f _2116_saved_verdict_fn
-unset _2116_request _2116_failed_prior _2116_case _2116_output
+unset _2061_entry _2061_ready_verdict _2061_poll_marker
+unset _2061_request _2061_case _2061_prior _2061_output
 # #2238 (AC5): outcome of a clean, a blocking and an ambiguous review, and of a
 # verification request outside the ticket analysis, found at once or by waiting.
 # Each case prints result|reason|exit status|printed snapshots.

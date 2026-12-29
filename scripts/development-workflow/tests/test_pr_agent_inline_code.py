@@ -83,8 +83,7 @@ class FindingMetadataTests(unittest.TestCase):
         body = self.annotated()
         self.assertEqual('clean', self.consumer(body))
         self.assertEqual('Possible Issue\nPossible Issue', self.consumer(body, '--pr-agent-focus-labels'))
-        self.assertEqual({'verdict': 'clean', 'verification_only': False},
-                         json.loads(self.consumer(body, '--inspect-pr-agent')))
+        self.assertEqual('clean', json.loads(self.consumer(body, '--inspect-pr-agent'))['verdict'])
         self.assertIn('>Retry Loop</strong>', body)
         self.assertIn('>Unbounded Read</strong>', body)
         self.assertEqual(2, body.count('const example = 1;'))
@@ -689,32 +688,32 @@ def emit_records():
     for text in (TEXT, 'Consider `helper()` here.', 'Inspect ``f("</node>")`` and ``helper()``.',
                  'Inspect `` `f("</node>")` `` and `source.startswith("``", end)`.'):
         for mode in ('fresh', 'edit', 'persistent'):
-            records.append(dict(publication(text, mode=mode), name=mode + text, verdict='clean', verification_only=False,
+            records.append(dict(publication(text, mode=mode), name=mode + text, verdict='clean',
                                 focus='Possible Issue', d15=True))
-    for name, header, security, verdict, verification in (
-            ('security', 'Possible Issue', 'Yes', 'escalate', False),
-            ('verification', 'Possible Issue', 'No', 'clean', False),
-            ('hard-focus', 'Must fix', 'No', 'escalate', False)):
+    for name, header, security, verdict in (
+            ('security', 'Possible Issue', 'Yes', 'escalate'),
+            ('verification', 'Possible Issue', 'No', 'clean'),
+            ('hard-focus', 'Must fix', 'No', 'escalate')):
         extra = {}
         if name == 'verification':
             extra['ticket_compliance_check'] = [{
                 'ticket_url': 'https://example.invalid/issues/fabricated',
                 'requires_further_human_verification': '- Confirm the fabricated acceptance scenario.'}]
         record = publication(header=header, security=security, extra_review=extra)
-        records.append(dict(record, name=name, verdict=verdict, verification_only=verification,
+        records.append(dict(record, name=name, verdict=verdict,
                             focus='' if name == 'hard-focus' else header, d15=True))
         if name == 'verification':
             for suffix in ('\n### Verification status: pending\n',
                            '\n### Requires further human verification\n- Confirm code evidence.\n'):
                 records.append({'name': 'independent-verification-' + suffix,
                                 'body': record['body'] + suffix, 'verdict': 'escalate',
-                                'verification_only': False, 'd15': False})
+                                'd15': False})
     for text in ('<details><summary>Example `cross </summary> boundary`</details>',
                  TEXT + '<details><summary>Example `cross </summary> boundary`</details>'):
         records.append({'name': 'renderer-source-negative', 'body': reviewer.convert_to_markdown_v2(data(text)),
-                        'verdict': 'escalate', 'verification_only': False, 'd15': False})
+                        'verdict': 'escalate', 'd15': False})
     records.append({'name': 'composed-negative', 'body': '## PR Reviewer Guide 🔍\n<table><tr><td><details><summary>Example `cross </summary> boundary`</details></td></tr></table>',
-                    'verdict': 'escalate', 'verification_only': False, 'd15': False})
+                    'verdict': 'escalate', 'd15': False})
     for text in ('<details><summary>Example ``cross </summary> boundary``</details>',
                  '``f("</node>")`` <div>later</div>', '``unclosed', '``x`', '`x``',
                  '``x```', '``two\nlines``', '\\``escaped``', '``trailing\\``',
@@ -722,10 +721,10 @@ def emit_records():
         copied = runtime.normalize_review_render_data(data(text))
         assert copied['review']['key_issues_to_review'][0]['issue_content'] == text
         records.append({'name': 'double-renderer-negative', 'body': reviewer.convert_to_markdown_v2(data(text)),
-                        'verdict': 'escalate', 'verification_only': False, 'd15': False})
+                        'verdict': 'escalate', 'd15': False})
     records.append({'name': 'double-quoted-verdict-negative',
                     'body': '## PR Reviewer Guide 🔍\n\n``No major issues detected``',
-                    'verdict': 'escalate', 'verification_only': False, 'd15': False})
+                    'verdict': 'escalate', 'd15': False})
     print(json.dumps(records))
 
 
@@ -749,26 +748,26 @@ def emit_bootstrap_records():
             assert str(error) == 'unsupported inline delimiter'
         else:
             raise AssertionError('predecessor unexpectedly accepts the bootstrap fixture')
-        records.append(dict(record, name='bootstrap-' + mode, verdict='clean', verification_only=False,
+        records.append(dict(record, name='bootstrap-' + mode, verdict='clean',
                             focus='Possible Issue', d15=True))
-    for name, header, security, verdict, verification in (
-            ('security', 'Possible Issue', 'Yes', 'needs_fixes', False),
-            ('verification', 'Possible Issue', 'No', 'clean', False),
-            ('hard-focus', 'Must fix', 'No', 'needs_fixes', False)):
+    for name, header, security, verdict in (
+            ('security', 'Possible Issue', 'Yes', 'needs_fixes'),
+            ('verification', 'Possible Issue', 'No', 'clean'),
+            ('hard-focus', 'Must fix', 'No', 'needs_fixes')):
         extra = {}
         if name == 'verification':
             extra['ticket_compliance_check'] = [{
                 'ticket_url': 'https://example.invalid/issues/fabricated',
                 'requires_further_human_verification': '- Confirm the fabricated acceptance scenario.'}]
         record = publication(text, header=header, security=security, extra_review=extra)
-        records.append(dict(record, name='bootstrap-' + name, verdict=verdict, verification_only=verification,
+        records.append(dict(record, name='bootstrap-' + name, verdict=verdict,
                             focus=header, d15=True))
         if name == 'verification':
             for suffix in ('\n### Verification status: pending\n',
                            '\n### Requires further human verification\n- Confirm code evidence.\n'):
                 records.append({'name': 'bootstrap-independent-verification-' + suffix,
                                 'body': record['body'] + suffix, 'verdict': 'escalate',
-                                'verification_only': False, 'd15': False})
+                                'd15': False})
     import pr_agent.tools.pr_reviewer as reviewer
     import pr_agent.algo.review_finding_state as state_api
     history = snapshot(text)
@@ -780,8 +779,7 @@ def emit_bootstrap_records():
     history_readback = instance.pr.get_issue_comment(response.id).body
     assert state_api.parse_review_state(history_readback).state == history
     records.append({'name': 'bootstrap-resolved-history', 'body': history_readback, 'head': 'a' * 40,
-                    'creates': 1, 'readbacks': 2, 'verdict': 'clean', 'verification_only': False,
-                    'focus': 'Possible Issue', 'd15': True})
+                    'creates': 1, 'readbacks': 2, 'verdict': 'clean', 'focus': 'Possible Issue', 'd15': True})
     # Existing publication identity failures stay pre-create failures in the old runtime.
     instance = provider()
     instance.last_commit_id.sha = None
@@ -794,11 +792,11 @@ def emit_bootstrap_records():
     # The predecessor body stays immutable; mixed-width code remains unsupported.
     mixed = publication('Inspect `` `widget` `` and ``a <node> b``.')
     records.append(dict(mixed, name='bootstrap-mixed-width-negative', verdict='escalate',
-                        verification_only=False, d15=True))
+                        d15=True))
     # Do not allow an old-producer cross-boundary span merely because doubles are recognized.
     negative = '<details><summary>Example ``cross </summary> boundary``</details>'
     records.append({'name': 'bootstrap-structural-negative', 'body': reviewer.convert_to_markdown_v2(data(negative)),
-                    'verdict': 'escalate', 'verification_only': False, 'd15': False})
+                    'verdict': 'escalate', 'd15': False})
     # Old publication fitting diagnostics are not a successful bootstrap result.
     generated = reviewer.append_review_state(reviewer.convert_to_markdown_v2(data(text * 100)), snapshot(text * 100))
     instance = provider()
@@ -807,7 +805,7 @@ def emit_bootstrap_records():
     diagnostic = instance.pr.get_issue_comment(response.id).body
     assert len(diagnostic) <= 1500 and 'verification' in diagnostic.lower()
     records.append({'name': 'bootstrap-limit-diagnostic', 'body': diagnostic,
-                    'verdict': 'escalate', 'verification_only': False, 'd15': False})
+                    'verdict': 'escalate', 'd15': False})
     print(json.dumps(records))
 
 

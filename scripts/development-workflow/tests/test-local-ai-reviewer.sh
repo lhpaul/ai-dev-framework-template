@@ -2660,6 +2660,20 @@ for MOCK_EVIDENCE_CODE in 0 1; do
 done
 unset MOCK_EVIDENCE_CODE
 export MOCK_EVIDENCE_PROOF_MODE=missing
+# #2238 (AC8): a verification request set by hand has no effect.
+export LOCAL_AI_REVIEWER_EVIDENCE_FILE="$EVIDENCE_FILE"
+run_reviewer "$MOCK_BIN:$PATH" --repo-root "$VALID_REPO_ROOT"
+_2238_context="$(jq -S . "$MOCK_CONTEXT_CAPTURE")"
+export LOCAL_AI_REVIEWER_VERIFICATION_REQUEST_ID=10
+run_reviewer "$MOCK_BIN:$PATH" --repo-root "$VALID_REPO_ROOT"
+run_test "2238_removed_request_by_hand_result" "RESULT=clean||0|COMMENT_COUNT=0|BLOCKING_COUNT=0|SUGGESTION_COUNT=0" "$(_2238_outcome)"
+run_test "2238_removed_request_by_hand_same_context" yes \
+  "$([ "$_2238_context" = "$(jq -S . "$MOCK_CONTEXT_CAPTURE")" ] && echo yes || echo no)"
+run_test "2238_removed_request_not_in_context" false "$(jq 'has("verification_request_id")' "$MOCK_CONTEXT_CAPTURE")"
+run_test "2238_removed_proof_line_not_printed" "" "$(line_for EVIDENCE_VERIFICATION_JSON)"
+run_test "2238_removed_proof_not_in_evidence_file" false "$(jq 'has("evidence_verification")' "$EVIDENCE_FILE")"
+unset LOCAL_AI_REVIEWER_VERIFICATION_REQUEST_ID LOCAL_AI_REVIEWER_EVIDENCE_FILE _2238_context
+unset -f _2238_outcome
 export MOCK_EVIDENCE_DRIFT=1
 run_reviewer "$MOCK_BIN:$PATH" --repo-root "$VALID_REPO_ROOT"
 run_test "2061_evidence_changed_review_pending" RESULT=needs_rerun "$(line_for RESULT)"
