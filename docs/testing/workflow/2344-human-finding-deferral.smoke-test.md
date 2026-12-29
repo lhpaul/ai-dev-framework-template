@@ -130,8 +130,8 @@ bash scripts/development-workflow/tests/test-local-ai-reviewer.sh
 
 **Expected result**: posting, editing and deleting a deferral keep the evidence
 fingerprint, also with text after the marker. Feedback behind a malformed or
-unauthorized marker stays evidence. The entry added by the framework is marked as such, and a finding
-cannot forge its origin.
+unauthorized marker stays evidence. A finding cannot forge its origin; the
+framework adds no entry today (#2238 removed the only one).
 
 ### Step 8: Readiness labels
 

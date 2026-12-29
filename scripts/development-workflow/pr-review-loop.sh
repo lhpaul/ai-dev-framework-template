@@ -984,11 +984,6 @@ Outputs stable key=value lines including:
     and the findings it listed; when they differ nothing can be deferred.
     BLOCKING_<n>_ORIGIN=framework marks an entry the framework added, which
     cannot be deferred either.
-  PR-Agent verification that needs local-ai-reviewer but cannot get it (not
-    configured, disabled, failed on the head without an explicit retry):
-    RESULT=escalate REASON=pr_agent_verification_requires_local_reviewer
-    HUMAN_ACTION=<what to do> (a human override does not acknowledge PR-Agent
-    verification items)
   POST_CLEAN_RECHECK=0|1 (1 when the post-clean settle-and-recheck ran)
   POST_CLEAN_RECHECK_SKIP_REASON=<reason> (present only when POST_CLEAN_RECHECK=0: not_clean,
     compare_mode, skip_env, no_thread_posting_platforms, or no_pr_number — so a caller can tell
@@ -5278,7 +5273,6 @@ run_local_ai_reviewer_review() {
 
   print_kv EVIDENCE_SNAPSHOT_SHA256 "$(kv_value_default EVIDENCE_SNAPSHOT_SHA256 "$script_output" "")"
   print_kv EVIDENCE_MANIFEST_JSON "$(kv_value_default EVIDENCE_MANIFEST_JSON "$script_output" "{}")"
-  print_kv EVIDENCE_VERIFICATION_JSON "$(kv_value_default EVIDENCE_VERIFICATION_JSON "$script_output" "{}")"
   blocking_count="$(kv_value_default BLOCKING_COUNT "$script_output" 0)"
   suggestion_count="$(kv_value_default SUGGESTION_COUNT "$script_output" 0)"
   comment_count="$(kv_value_default COMMENT_COUNT "$script_output" 0)"
@@ -6090,7 +6084,6 @@ run_pr_agent_review() {
   # _pr_agent_bound_summary sets these for the poll that found a bound summary.
   local pr_agent_bound_body=""
   local pr_agent_bound_url=""
-  local pr_agent_bound_id=""
   # The PR's issue comments as read by the current _pr_agent_bound_summary
   # call; rule (b) condition 4 reads the /review comments from it.
   local pr_agent_issue_comments_json=""
@@ -6201,7 +6194,6 @@ run_pr_agent_review() {
 
     pr_agent_bound_body=""
     pr_agent_bound_url=""
-    pr_agent_bound_id=""
     pr_agent_issue_comments_json=""
     if ! pr_agent_issue_comments_json="$(gh api "repos/$repo/issues/$pr_number/comments" --paginate 2>/dev/null \
         | jq -cs 'add // [] | if type == "array" then . else error("not an array") end' 2>/dev/null)" \
@@ -6219,7 +6211,6 @@ run_pr_agent_review() {
         | sort_by(.updated_at // .created_at // "") | last // empty' 2>/dev/null)" || match=""
     if [ -n "$match" ]; then
       pr_agent_bound_body="$(printf '%s' "$match" | jq -r '.body // ""')"
-      pr_agent_bound_id="$(printf '%s' "$match" | jq -r '.id // ""')"
       pr_agent_bound_url="$(printf '%s' "$match" | jq -r '.html_url // ""')"
       return 0
     fi
@@ -6235,7 +6226,6 @@ run_pr_agent_review() {
           '[ .[] | select(((.id // "") | tostring) == $id) ] | first // empty' 2>/dev/null)" || match=""
         [ -n "$match" ] || continue
         pr_agent_bound_body="$(printf '%s' "$match" | jq -r '.body // ""')"
-        pr_agent_bound_id="$(printf '%s' "$match" | jq -r '.id // ""')"
         pr_agent_bound_url="$(printf '%s' "$match" | jq -r '.html_url // ""')"
         workflow_diagnostic "INFO: run_pr_agent_review: first summary ${cand_id} is bound to $head_sha by its PR-Agent review run (D15 rule b)" >&2
         return 0
@@ -6484,109 +6474,17 @@ _EXTRACT_POSSIBLE_ISSUE_LABELS_
     return 0
   }
 
-  # #2116: PR-Agent verification needs a local-ai-reviewer pass and cannot get
-  # one. Named distinctly from pr_agent_ambiguous_review, which means PR-Agent
-  # output could not be classified.
-  _pr_agent_verification_dead_end() {
-    local state="$1"
-    print_kv VERDICT escalate
-    print_kv VERDICT_REASON pr_agent_verification_requires_local_reviewer
-    print_kv VERIFICATION_LOCAL_REVIEWER_STATE "$state"
-    print_kv HUMAN_ACTION "PR-Agent verification on head ${head_sha} needs a local-ai-reviewer pass (${state}). Configure or enable local-ai-reviewer and re-run the loop; after a failed local review on this head, re-run with --retry-local-review-head ${head_sha}; or resolve the PR-Agent verification items yourself. A reviewer-loop-human-override marker does not acknowledge PR-Agent verification."
-  }
-
   _pr_agent_classify() {
-    local verdict output status=0 prior tmp proof normalized previous_local raw_local
-    verdict="$(workflow_pr_agent_evidence_verdict "$repo" "$pr_number" "$head_sha" "$pr_agent_bound_id" "$1")"
+    local verdict tmp
+    verdict="$(workflow_pr_agent_evidence_verdict "$1")"
     if [ "$verdict" = clean ]; then
       tmp="$(mktemp)" || { print_kv VERDICT escalate; return; }
       if workflow_collect_review_evidence "$repo" "$pr_number" "$head_sha" "$tmp"; then
         print_kv EVIDENCE_SNAPSHOT_SHA256 "$(jq -r .snapshot_sha256 "$tmp")"
-        if proof="$(workflow_review_evidence_ledger_proof "$repo" "$pr_number" "$head_sha" "$pr_agent_bound_id" "$tmp")"; then
-          print_kv EVIDENCE_VERIFICATION_JSON "$(printf '%s' "$proof" | jq -c .evidence_verification)"
-          print_kv EVIDENCE_VERIFIER local-ai-reviewer
-        elif [ "$(printf '%s' "$1" | bash "$SCRIPT_DIR/apply-readiness-labels.sh" --inspect-pr-agent | jq -r .verification_only)" = true ]; then
-          verdict=verification_pending
-        fi
-      elif [ "$(printf '%s' "$1" | bash "$SCRIPT_DIR/apply-readiness-labels.sh" --inspect-pr-agent | jq -r .verification_only)" = true ]; then
-        verdict=verification_pending
       fi
       rm -f "$tmp"
     fi
-    if [ "$verdict" = verification_pending ]; then
-      local configured_local
-      configured_local="$(reviewer_loop_repo_configured_platforms)" || configured_local=""
-      if ! grep -Fxq local-ai-reviewer <<<"$configured_local"; then
-        _pr_agent_verification_dead_end not_configured; return
-      fi
-      prior="$(reviewer_loop_prior_history_payload_from_pr "$pr_number")"
-      if ! printf '%s' "$prior" | jq -e '(.history_status // "available") == "available" and (.entries | type) == "array"' >/dev/null 2>&1; then
-        print_kv VERDICT escalate; return
-      fi
-      # Existing failed-head refusal still requires the explicit bounded retry.
-      previous_local="$(reviewer_loop_local_latest_verdict "$prior" local-ai-reviewer)"
-      if [ "$(reviewer_loop_local_second_pass_failed_for_head "$prior" "$head_sha")" -gt 0 ] ||
-          printf '%s' "$previous_local" | jq -e --arg head "$head_sha" \
-            '.head_sha == $head and (.outcome == "needs_fixes" or .outcome == "needs_rerun" or
-              (.outcome == "clean" and .deferral_dependent == true))' >/dev/null 2>&1; then
-        if [ "${local_review_retry_head_record:-}" != "$head_sha" ]; then
-          _pr_agent_verification_dead_end failed_on_head; return
-        fi
-      fi
-      local evidence_wait evidence_poll _evidence_budget_details
-      read -r evidence_wait _evidence_budget_details < <(reviewer_wait_budget_for_platform local-ai-reviewer)
-      evidence_poll="$(reviewer_poll_interval_resolve local-ai-reviewer "$evidence_wait")"
-      output="$(LOCAL_AI_REVIEWER_VERIFICATION_REQUEST_ID="$pr_agent_bound_id" LOCAL_AI_REVIEWER_REQUIRE_EVIDENCE=1 \
-        run_local_ai_reviewer_review "$pr_number" "$branch_name" "$evidence_poll" "$evidence_wait")" || status=$?
-      verdict="$(kv_value_default RESULT "$output" escalate)"
-      raw_local="$verdict"
-      if [ "$raw_local" = skipped ]; then
-        _pr_agent_verification_dead_end "skipped:$(kv_value_default REASON "$output" unknown)"; return
-      fi
-      if [ "$status" -ne 0 ] && [ "$verdict" = clean ]; then verdict=escalate; fi
-      case "$verdict" in
-        clean|needs_fixes|needs_rerun|waiting_on_reviewer|escalate) ;;
-        *) verdict=escalate ;;
-      esac
-      case "$verdict" in
-        needs_fixes|needs_rerun) print_kv EVIDENCE_REVIEW_FAILED_HEAD "$head_sha" ;;
-      esac
-      if [ "$status" -eq 0 ] && [ "$verdict" = clean ]; then
-        # Independently recheck currency after the targeted local assessment.
-        tmp="$(mktemp -d)" || { print_kv VERDICT escalate; return; }
-        proof="$(kv_value_default EVIDENCE_VERIFICATION_JSON "$output" "{}")"
-        normalized="$(jq -cn --arg head "$(kv_value_default REVIEWED_HEAD "$output" "")" \
-          --argjson proof "$proof" '{result:"clean",reviewed_head:$head,evidence_verification:$proof}')" || normalized='{}'
-        printf '%s' "$normalized" >"$tmp/result"
-        if workflow_collect_review_evidence "$repo" "$pr_number" "$head_sha" "$tmp/context" &&
-            python3 "$SCRIPT_DIR/review-evidence-context.py" verify --context "$tmp/context" \
-              --result "$tmp/result" --request-id "$pr_agent_bound_id" >"$tmp/check" &&
-            jq -e '.verified == true' "$tmp/check" >/dev/null; then
-          print_kv EVIDENCE_VERIFICATION_JSON "$proof"
-          print_kv EVIDENCE_SNAPSHOT_SHA256 "$(jq -r .snapshot_sha256 "$tmp/context")"
-          print_kv EVIDENCE_VERIFIER local-ai-reviewer
-        else verdict=escalate; fi
-        rm -rf "$tmp"
-      fi
-    fi
     print_kv VERDICT "$verdict"
-  }
-
-  # The targeted local pass can finish without a verdict or detect drift.
-  # Preserve those outcomes; neither means to submit another PR-Agent review.
-  _pr_agent_local_pending() {
-    if [ "$verdict" = waiting_on_reviewer ]; then
-      print_no_verdict_yet local-ai-reviewer stopped_at_budget "$head_sha" ""
-    else
-      print_kv RESULT needs_rerun
-      print_kv REASON evidence_changed_during_review
-    fi
-    print_kv PLATFORM "$platform"
-    print_kv PR_NUMBER "$pr_number"
-    print_kv BRANCH "$branch_name"
-    print_kv COMMENT_COUNT 0
-    print_kv BLOCKING_COUNT 0
-    print_kv SUGGESTION_COUNT 0
   }
 
   # --- Phase 1: Check for an existing PR-Agent summary comment on this HEAD ---
@@ -6596,14 +6494,12 @@ _EXTRACT_POSSIBLE_ISSUE_LABELS_
   if _pr_agent_bound_summary phase1; then
     comment_body="$pr_agent_bound_body"
   fi
-  local verdict classified _pr_agent_human_action=""
+  local verdict classified
   classified="$(_pr_agent_classify "$comment_body")"
   verdict="$(kv_value_default VERDICT "$classified" escalate)"
   printf '%s\n' "$classified" | sed -n '/^EVIDENCE_/p'
 
   case "$verdict" in
-    needs_rerun) _pr_agent_local_pending; return 3 ;;
-    waiting_on_reviewer) _pr_agent_local_pending; return 4 ;;
     clean)
       local _advisory_labels _comment_url _advisory_entry _eval_status
       _advisory_labels="$(_pr_agent_extract_advisory_labels "$comment_body")"
@@ -6659,9 +6555,7 @@ _EXTRACT_POSSIBLE_ISSUE_LABELS_
       ;;
     escalate)
       print_kv RESULT escalate
-      print_kv REASON "$(kv_value_default VERDICT_REASON "$classified" pr_agent_ambiguous_review)"
-      _pr_agent_human_action="$(kv_value_default HUMAN_ACTION "$classified" "")"
-      [ -z "$_pr_agent_human_action" ] || print_kv HUMAN_ACTION "$_pr_agent_human_action"
+      print_kv REASON pr_agent_ambiguous_review
       print_kv PLATFORM "$platform"
       print_kv PR_NUMBER "$pr_number"
       print_kv BRANCH "$branch_name"
@@ -6754,8 +6648,6 @@ _EXTRACT_POSSIBLE_ISSUE_LABELS_
 
   # --- Phase 3: Classify the comment body ---
   case "$verdict" in
-    needs_rerun) _pr_agent_local_pending; return 3 ;;
-    waiting_on_reviewer) _pr_agent_local_pending; return 4 ;;
     clean)
       local _advisory_labels _comment_url _advisory_entry _eval_status
       _advisory_labels="$(_pr_agent_extract_advisory_labels "$comment_body")"
@@ -6811,9 +6703,7 @@ _EXTRACT_POSSIBLE_ISSUE_LABELS_
       ;;
     *)
       print_kv RESULT escalate
-      print_kv REASON "$(kv_value_default VERDICT_REASON "$classified" pr_agent_ambiguous_review)"
-      _pr_agent_human_action="$(kv_value_default HUMAN_ACTION "$classified" "")"
-      [ -z "$_pr_agent_human_action" ] || print_kv HUMAN_ACTION "$_pr_agent_human_action"
+      print_kv REASON pr_agent_ambiguous_review
       print_kv PLATFORM "$platform"
       print_kv PR_NUMBER "$pr_number"
       print_kv BRANCH "$branch_name"
@@ -11596,16 +11486,6 @@ reviewer_loop_prior_history_payload_from_pr() {
   printf '%s\n' '{"schema":"reviewer_loop_history.v1","entries":[]}'
 }
 
-# reviewer_loop_local_second_pass_failed_for_head <history_payload> <head_sha>
-reviewer_loop_local_second_pass_failed_for_head() {
-  local payload="${1:-}" head="${2:-}"
-  printf '%s' "$payload" | jq -r --arg head "$head" '
-    [(.entries // [])[]
-      | select((.local_second_pass_failed_head // "") == $head)
-    ] | length
-  '
-}
-
 # reviewer_loop_local_failed_head_decision <history_payload> <head_sha> <current_evidence_sha>
 #
 # #1853: decides whether failed local reviews recorded for <head_sha> still
@@ -11830,7 +11710,6 @@ reviewer_loop_local_deferral_reuse_output() {
   metadata="$(printf '%s' "$state_json" | jq -c .record)"
   print_kv EVIDENCE_SNAPSHOT_SHA256 "$(printf '%s' "$metadata" | jq -r '.evidence_snapshot_sha256 // ""')"
   print_kv EVIDENCE_MANIFEST_JSON "$(printf '%s' "$metadata" | jq -c '.evidence_manifest // {}')"
-  print_kv EVIDENCE_VERIFICATION_JSON "$(printf '%s' "$metadata" | jq -c '.evidence_verification // {}')"
   print_kv REVIEWED_HEAD "$loop_head_sha"
 }
 
@@ -12183,9 +12062,8 @@ reviewer_loop_platform_clean_for_head() {
         [.comments[]?.body // "", .body // ""] |
         any(.[]; test("Requires\\s+further\\s+human\\s+verification|PR Code Verified"; "i"))
       ' "$context" >/dev/null 2>&1; then
-      # This only withholds replay. The normal handler authenticates the
-      # selected request and rechecks current trusted proof through the shared
-      # predicate; a cached fingerprint alone grants no verification authority.
+      # This only withholds replay: a recorded clean result is not reused when
+      # either phrase is present, so the review is classified again.
       rm -f "$context"; printf 'no_evidence\n'; return 0
     fi
     rm -f "$context"
@@ -12404,7 +12282,7 @@ reviewer_loop_stage_skip_resolve() {
 reviewer_loop_platform_evidence_metadata() {
   printf '%s' "$1" | jq -c --arg platform "$2" '
     [.entries[]? | .platform_results[]? | select(.platform == $platform)] | last // {} |
-    {evidence_snapshot_sha256, evidence_manifest, evidence_verification, evidence_verifier} |
+    {evidence_snapshot_sha256, evidence_manifest} |
     with_entries(select(.value != null))'
 }
 
@@ -12414,8 +12292,6 @@ reviewer_loop_stage_skip_output() {
     metadata="$(reviewer_loop_platform_evidence_metadata "$stage_skip_history_payload" "$2")"
     print_kv EVIDENCE_SNAPSHOT_SHA256 "$(printf '%s' "$metadata" | jq -r '.evidence_snapshot_sha256 // ""')"
     print_kv EVIDENCE_MANIFEST_JSON "$(printf '%s' "$metadata" | jq -c '.evidence_manifest // {}')"
-    print_kv EVIDENCE_VERIFICATION_JSON "$(printf '%s' "$metadata" | jq -c '.evidence_verification // {}')"
-    print_kv EVIDENCE_VERIFIER "$(printf '%s' "$metadata" | jq -r '.evidence_verifier // ""')"
   fi
   printf 'RESULT=clean\nREASON=%s\nDISPLAY_RESULT=clean (already clean on head)\nSTAGE_SKIP=1\nSTAGE_SKIP_REASON=%s\nREVIEWED_HEAD=%s\nCOMMENT_COUNT=0\nBLOCKING_COUNT=0\nSUGGESTION_COUNT=0\n' \
     "$REVIEWER_LOOP_STAGE_SKIP_REASON" "$REVIEWER_LOOP_STAGE_SKIP_REASON" "$head"
@@ -12784,9 +12660,9 @@ reviewer_loop_process_platform_output() {
   # #1789 (plan D12): budget, request, and latency for this outcome (or the
   # #1692 reused marker), printed and carried into the ledger record.
   reviewer_loop_record_platform_timing "$platform_name" "$platform_index" "$platform_output" "$platform_result" "$platform_reason"
-  local proof_extra proof_timing human_override_json='{}'
-  proof_timing="$reviewer_loop_last_timing_json"
-  [ -n "$proof_timing" ] || proof_timing='{}'
+  local record_extra record_timing human_override_json='{}'
+  record_timing="$reviewer_loop_last_timing_json"
+  [ -n "$record_timing" ] || record_timing='{}'
   # #2116: the human override (who, head, reason, comment) travels with the
   # platform record into the ledger and the summary comment.
   if [ "$platform_name" = local-ai-reviewer ] && [ "$platform_result" = skipped ] &&
@@ -12808,22 +12684,14 @@ reviewer_loop_process_platform_output() {
           deferral_extra='{}' ;;
     esac
   fi
-  proof_extra="$(jq -cn --argjson timing "$proof_timing" --argjson deferral "$deferral_extra" \
-    --arg verifier "$(kv_value_default EVIDENCE_VERIFIER "$platform_output" "")" \
+  record_extra="$(jq -cn --argjson timing "$record_timing" --argjson deferral "$deferral_extra" \
     --arg hash "$(kv_value_default EVIDENCE_SNAPSHOT_SHA256 "$platform_output" "")" \
     --argjson manifest "$(kv_value_default EVIDENCE_MANIFEST_JSON "$platform_output" "{}")" \
-    --argjson proof "$(kv_value_default EVIDENCE_VERIFICATION_JSON "$platform_output" "{}")" \
     --argjson override "$human_override_json" \
-    '$timing + $deferral + (if $verifier != "" then {evidence_verifier:$verifier} else {} end) + (if $hash != "" then {evidence_snapshot_sha256:$hash} else {} end) +
+    '$timing + $deferral + (if $hash != "" then {evidence_snapshot_sha256:$hash} else {} end) +
      (if $manifest != {} then {evidence_manifest:$manifest} else {} end) +
-     (if $proof != {} then {evidence_verification:$proof} else {} end) +
-     (if $override != {} then {human_override:$override} else {} end)')" || proof_extra="$reviewer_loop_last_timing_json"
-  platform_result_records+=("$(reviewer_loop_platform_result_record_json "$platform_name" "$platform_result" "$platform_reason" "$(kv_value_default NO_VERDICT_YET "$platform_output" 0)" "$proof_extra")")
-  if [ "$platform_name" = pr-agent ] &&
-      [ "$(kv_value_default EVIDENCE_REVIEW_FAILED_HEAD "$platform_output" "")" = "${loop_head_sha:-}" ] &&
-      { [ "$platform_result" = needs_fixes ] || [ "$platform_result" = needs_rerun ]; }; then
-    reviewer_loop_record_local_failed_head needs_fixes "$(kv_value_default EVIDENCE_SNAPSHOT_SHA256 "$platform_output" "")"
-  fi
+     (if $override != {} then {human_override:$override} else {} end)')" || record_extra="$reviewer_loop_last_timing_json"
+  platform_result_records+=("$(reviewer_loop_platform_result_record_json "$platform_name" "$platform_result" "$platform_reason" "$(kv_value_default NO_VERDICT_YET "$platform_output" 0)" "$record_extra")")
   platform_blocking_outputs+=("${platform_name}"$'\036'"${platform_output}")
 
   _policy_status_available="$(kv_value_default POLICY_STATUS_AVAILABLE "$platform_output" 0)"

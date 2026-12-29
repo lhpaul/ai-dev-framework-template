@@ -506,8 +506,8 @@ Free text may follow on later lines. The override is valid only when all of
 these hold when the loop or readiness reads it:
 
 - `platform` is `local-ai-reviewer`. No other platform can be overridden, and
-  the marker never acknowledges PR-Agent verification items or a PR-Agent
-  `escalate` verdict.
+  the marker never acknowledges a PR-Agent `escalate` verdict, including one
+  caused by a verification request.
 - `head` equals the current PR head. A new push re-arms the reviewer, because
   the old marker names another head.
 - `reason` is a non-empty string. An optional `by` field must equal the
@@ -546,15 +546,6 @@ The expensive-reviewer gate (`expensive_reviewer_gate`) treats a current-head
 `skipped` / `human_override` record for `local-ai-reviewer` as a clean local
 verdict, and accepts it as peer evidence only for that platform. Other skip
 reasons and other platforms are refused as before (#2166).
-
-If PR-Agent verification needs a local-ai-reviewer pass and cannot get one,
-because the reviewer is not configured, is disabled, or already failed on the
-head without `--retry-local-review-head`, the PR-Agent platform escalates
-with `REASON=pr_agent_verification_requires_local_reviewer` and a
-`HUMAN_ACTION` line, not `pr_agent_ambiguous_review` (which means PR-Agent
-output could not be classified). This path is latent while
-`apply-readiness-labels.sh --inspect-pr-agent` reports
-`verification_only: false` (since #2069), and the override does not satisfy it.
 
 ### Human waiver of a codex-github reviewer that never ran (#2276)
 
@@ -695,9 +686,8 @@ When several valid deferrals name one finding, the newest wins. If the newest is
 not valid, an older valid one still counts. When comments, permissions or the
 head timeline cannot be read, no deferral applies.
 
-**Findings that cannot be deferred.** The entry the framework adds when
-verification evidence is missing, an entry without text or with an unknown
-origin, a finding with the same identifier as another one, and every finding of a verdict whose list does not match its own count.
+**Findings that cannot be deferred.** An entry added by the framework, an entry
+without text or with an unknown origin, a finding with the same identifier as another one, and every finding of a verdict whose list does not match its own count.
 
 **Decision matrix.** The first row that fits decides:
 
@@ -774,38 +764,29 @@ because of deferrals as an ordinary clean one. Before reverting this feature:
 ### Published evidence and verification
 
 The local reviewer receives the complete PR body and every issue-comment page
-as untrusted review context, including prior review history. Missing proof stays
-pending until the reviewer inspects it. Publishing a comment, an unrelated clean
-review, or requesting a retry cannot resolve a finding.
+as untrusted review context, including prior review history. Missing evidence
+stays pending until the reviewer inspects it. Publishing a comment, an unrelated
+clean review, or requesting a retry cannot resolve a finding.
 
-`review-evidence-context.py` defines the shared snapshot and explicit-proof
-predicate used by the loop and readiness. Relevant body/comment edits, deletion,
-request changes and head changes invalidate evidence-dependent replay. Exact
-workflow bookkeeping headings are excluded from the fingerprint to avoid a
-summary invalidating itself; those comments cannot be proof sources. A human
-deferral comment (#2344) is excluded in the same way, because it is a decision
-about a finding and not proof. API or pagination failure leaves context
-unavailable.
+`review-evidence-context.py` defines the snapshot that the loop and readiness
+share. Relevant body/comment edits, deletion and head changes invalidate
+evidence-dependent replay. Exact workflow bookkeeping headings are excluded from
+the fingerprint to avoid a summary invalidating itself. A human deferral comment
+(#2344) is excluded in the same way, because it is a decision about a finding
+and not evidence. API or pagination failure leaves context unavailable.
 
 Ticket-analysis exception (#2064, #2154): recognized, structurally valid
 PR-Agent ticket analysis (Fully compliant, Partially compliant, Not compliant,
-PR Code Verified) is informational. A verification request confined to that
-validated section needs no local ticket proof and does not require a
-`review_evidence_verification.v1` record; `apply-readiness-labels.sh
---inspect-pr-agent` reports `verification_only: false` for it, as
+PR Code Verified) is informational, and so is a verification request confined to
+that validated section, as
 [`integrations/pr-agent.md`](../integrations/pr-agent.md) describes. Unknown
 status, malformed, duplicate, empty or truncated ticket analysis still
 escalates as `pr_agent_ambiguous_review`; the exception never certifies that an
 epic is complete.
 
-For any other PR-Agent verification request, the configured local reviewer must
-verify every requested item against eligible body/comment sources. Its clean
-ordinary/strict review and `review_evidence_verification.v1` proof must match
-the repository/PR/head snapshot and selected authenticated request. Only
-compact proof metadata is persisted in the existing trusted reviewer-loop
-ledger. Readiness independently checks current context and trusted author/write
-permission. Independent code/security findings, human decisions, malformed or
-unknown statuses remain blocking, as do verification requests, unavailable or
+Any other PR-Agent verification request escalates to a human as
+`pr_agent_ambiguous_review`. Independent code/security findings, human
+decisions, malformed or unknown statuses remain blocking, as does unavailable or
 malformed evidence outside the validated ticket-analysis section.
 
 **Scope note**: This pre-flight checks `review.on_draft.github` and
@@ -2283,7 +2264,7 @@ Follow the "PR feedback tracking and comments" subsection of Step 7 in `91-orche
   page for the full escalation report — this reply-level declaration is never
   a lighter substitute for that full report.
 - When the loop terminates with `clean`, `needs_fixes`, or `escalate`, **`pr-review-loop.sh` automatically creates a new cumulative "Automated Reviewer Loop Summary" comment** — you do not need to post it manually for those exits. On `needs_fixes`, the new summary includes the active findings while all earlier comments remain unchanged. The script-posted comment satisfies the Step 8c `hasReviewSummary` check.
-- **Immutable cumulative persistence (#2061):** normal, release-guard and explicit retry-reservation summaries create new comments only, with independent exact-body readback. Read all comment pages, recognize only an opening summary heading plus the script footer (quoted markers are not summaries), and reconcile every history block before counting or appending. Preserve original entry objects and their maximum multiplicity across cumulative snapshots; copied prefixes must not multiply cycles. Historical qualifying `(head_sha, result)` deduplication remains unchanged. Each distinct retry UUID is spent once even when reservation/completion appears in several snapshots; conflicting UUID bindings remain unavailable. Any malformed or unavailable history block makes accounting unavailable, without dropping valid earlier entries or falling back to zero. A failed or uncertain write/readback stops dispatch/readiness and is never automatically retried. A later read reconciles any remotely persisted uncertain reservation before another attempt. Reconciled historical objects provide accounting evidence, not new review authority: explicit verification must be present in the latest trusted summary's newly appended entry; copying an older claim never promotes its trust. History never loses entries to the service limit, 262,144 bytes per comment (#2156): the block is compact JSON, and when the summary would pass 200,000 bytes the new comment carries only the newest entries that fit, plus every entry about the current head. Older entries stay in the earlier summary comments, where reconciliation reads them, so cycle counts do not change. Such a block records the full count in `history_entry_total`; if fewer entries can be reconciled, because an earlier summary comment was deleted, accounting is unavailable. Do not delete earlier summary comments. The texts of `local-ai-reviewer` findings are added last and are shortened when needed to keep the whole comment under 250,000 bytes. If the entries that must stay together still leave no room under these limits, the write fails and the loop stops as above.
+- **Immutable cumulative persistence (#2061):** normal, release-guard and explicit retry-reservation summaries create new comments only, with independent exact-body readback. Read all comment pages, recognize only an opening summary heading plus the script footer (quoted markers are not summaries), and reconcile every history block before counting or appending. Preserve original entry objects and their maximum multiplicity across cumulative snapshots; copied prefixes must not multiply cycles. Historical qualifying `(head_sha, result)` deduplication remains unchanged. Each distinct retry UUID is spent once even when reservation/completion appears in several snapshots; conflicting UUID bindings remain unavailable. Any malformed or unavailable history block makes accounting unavailable, without dropping valid earlier entries or falling back to zero. A failed or uncertain write/readback stops dispatch/readiness and is never automatically retried. A later read reconciles any remotely persisted uncertain reservation before another attempt. Reconciled historical objects provide accounting evidence, not new review authority. History never loses entries to the service limit, 262,144 bytes per comment (#2156): the block is compact JSON, and when the summary would pass 200,000 bytes the new comment carries only the newest entries that fit, plus every entry about the current head. Older entries stay in the earlier summary comments, where reconciliation reads them, so cycle counts do not change. Such a block records the full count in `history_entry_total`; if fewer entries can be reconciled, because an earlier summary comment was deleted, accounting is unavailable. Do not delete earlier summary comments. The texts of `local-ai-reviewer` findings are added last and are shortened when needed to keep the whole comment under 250,000 bytes. If the entries that must stay together still leave no room under these limits, the write fails and the loop stops as above.
 - If the result is `skipped` (no platforms configured), do not post a summary comment.
 
 ### Review comments audit (post-clean gate)

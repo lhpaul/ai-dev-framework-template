@@ -20,9 +20,7 @@
 #
 # Every case is synthetic: a fake gh on PATH serves fabricated comments and
 # permissions. Readiness and completion-check cases live in
-# test-apply-readiness-labels.sh and test-item-completion-self-check.sh; the
-# PR-Agent verification dead end lives in
-# test-pr-review-loop-pr-agent-coderabbit.sh next to its fixtures.
+# test-apply-readiness-labels.sh and test-item-completion-self-check.sh.
 #
 # Usage: bash scripts/development-workflow/tests/test-pr-review-loop-human-override.sh [--area <name>]... [--list-areas]
 #

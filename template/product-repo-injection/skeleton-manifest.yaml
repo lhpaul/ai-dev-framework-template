@@ -64,7 +64,7 @@ entries:
     path: scripts/development-workflow/review-evidence-context.py
     mode_scope: product_repo_injection
     required_for_product_repo: true
-    note: full PR evidence identity and explicit current verification used by review and readiness
+    note: full PR evidence identity used by review and readiness
   - group: immutable cumulative reviewer history
     path: scripts/development-workflow/reviewer-loop-history.py
     mode_scope: product_repo_injection

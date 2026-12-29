@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Synthetic behavioral tests for evidence identity and proof binding."""
+"""Synthetic behavioral tests for evidence identity and PR-Agent classification."""
 import copy
 import importlib.util
 import json
@@ -24,16 +24,27 @@ class EvidenceTests(unittest.TestCase):
                         {"id": 20, "body": "Synthetic planted violation fails; removal passes",
                          "updated_at": "2026-01-01T00:00:00Z"}]}
         self.context = evidence.snapshot(self.raw)
-        self.result = {"result": "clean", "reviewed_head": "a" * 40,
-                       "evidence_verification": {"schema": evidence.PROOF_SCHEMA,
-                           "snapshot_sha256": self.context["snapshot_sha256"],
-                           "request_id": 10, "status": "verified", "sources": ["comment:20"]}}
 
-    def test_explicit_current_proof_can_verify_comment_or_body(self):
-        for sources in (["body"], ["comment:20"], ["body", "comment:20"]):
-            with self.subTest(sources=sources):
-                self.result["evidence_verification"]["sources"] = sources
-                self.assertTrue(evidence.verify(self.context, self.result, 10)["verified"])
+    def test_2238_removed_inspection_prints_only_the_verdict(self):
+        classifier = Path(__file__).resolve().parents[1] / "apply-readiness-labels.sh"
+        output = subprocess.run(["bash", str(classifier), "--inspect-pr-agent"],
+            input="### No major issues detected\n", capture_output=True, text=True, check=True)
+        self.assertEqual(json.loads(output.stdout), {"verdict": "clean"})
+
+    def test_2238_removed_verdict_function_needs_only_the_body(self):
+        library = Path(__file__).resolve().parents[1] / "workflow-lib.sh"
+        for body, expected in (("### No major issues detected\n", "clean"),
+                               ("### Verification status: pending\n", "escalate")):
+            with self.subTest(expected=expected):
+                output = subprocess.run(["bash", "-c", 'source "$1"; workflow_pr_agent_evidence_verdict "$2"',
+                    "synthetic-verdict", str(library), body], capture_output=True, text=True)
+                self.assertEqual((output.returncode, output.stdout), (0, expected), output.stderr)
+
+    def test_2238_removed_verify_command(self):
+        helper = Path(__file__).resolve().parents[1] / "review-evidence-context.py"
+        output = subprocess.run(["python3", str(helper), "verify"], capture_output=True, text=True)
+        self.assertEqual(output.returncode, 2)
+        self.assertIn("invalid choice", output.stderr)
 
     def test_verification_inspection_never_relaxes_other_blockers(self):
         classifier = Path(__file__).resolve().parents[1] / "apply-readiness-labels.sh"
@@ -57,7 +68,6 @@ class EvidenceTests(unittest.TestCase):
                 output = subprocess.run(["bash", str(classifier), "--inspect-pr-agent"],
                     input=body, capture_output=True, text=True, check=True)
                 inspection = json.loads(output.stdout)
-                self.assertFalse(inspection["verification_only"])
                 self.assertEqual(inspection["verdict"], expected)
 
     def test_ticket_mask_refuses_same_line_independent_html_headings(self):
@@ -75,13 +85,11 @@ class EvidenceTests(unittest.TestCase):
                     body = ticket + "<" + opening + ">" + heading + "</" + closing + "><p>" + value + "</p>"
                     output = subprocess.run(["bash", str(classifier), "--inspect-pr-agent"],
                         input=body, capture_output=True, text=True, check=True)
-                    self.assertEqual(json.loads(output.stdout),
-                                     {"verdict": "escalate", "verification_only": False})
+                    self.assertEqual(json.loads(output.stdout)["verdict"], "escalate")
         formatted = ticket.replace("Implemented.", "<strong>Implemented</strong> with <em>ordinary</em> <span>formatting</span>.")
         output = subprocess.run(["bash", str(classifier), "--inspect-pr-agent"],
             input=formatted, capture_output=True, text=True, check=True)
-        self.assertEqual(json.loads(output.stdout),
-                         {"verdict": "clean", "verification_only": False})
+        self.assertEqual(json.loads(output.stdout)["verdict"], "clean")
 
     def test_ticket_mask_refuses_partial_html_control_labels(self):
         classifier = Path(__file__).resolve().parents[1] / "apply-readiness-labels.sh"
@@ -103,8 +111,7 @@ class EvidenceTests(unittest.TestCase):
                 with self.subTest(tag=tag, control=control):
                     output = subprocess.run(["bash", str(classifier), "--inspect-pr-agent"],
                         input=ticket + control, capture_output=True, text=True, check=True)
-                    self.assertEqual(json.loads(output.stdout),
-                                     {"verdict": "escalate", "verification_only": False})
+                    self.assertEqual(json.loads(output.stdout)["verdict"], "escalate")
             for prose in (f"The <{tag}>ordinary</{tag}> requirement is implemented.",
                           f"The parser keeps Verification status <{tag}>unchanged</{tag}>.",
                           f"<strong>Nested <{tag}>ordinary</{tag}> prose</strong> stays readable.",
@@ -113,8 +120,7 @@ class EvidenceTests(unittest.TestCase):
                 with self.subTest(tag=tag, prose=prose):
                     output = subprocess.run(["bash", str(classifier), "--inspect-pr-agent"],
                         input=ticket + prose, capture_output=True, text=True, check=True)
-                    self.assertEqual(json.loads(output.stdout),
-                                     {"verdict": "clean", "verification_only": False})
+                    self.assertEqual(json.loads(output.stdout)["verdict"], "clean")
 
     def test_ticket_mask_preserves_unicode_control_whitespace_offsets(self):
         classifier = Path(__file__).resolve().parents[1] / "apply-readiness-labels.sh"
@@ -140,8 +146,7 @@ class EvidenceTests(unittest.TestCase):
                     with self.subTest(separator=separator, tag=tag, control=control):
                         output = subprocess.run(["bash", str(classifier), "--inspect-pr-agent"],
                             input=ticket + control, capture_output=True, text=True, check=True)
-                        self.assertEqual(json.loads(output.stdout),
-                                         {"verdict": "escalate", "verification_only": False})
+                        self.assertEqual(json.loads(output.stdout)["verdict"], "escalate")
             for prose in (f"Support Security{separator}concerns <em>values</em>.",
                           f"Support Recommended{separator}focus areas for review <em>values</em>.",
                           f"Support Key{separator}issues to review <em>values</em>.",
@@ -150,8 +155,7 @@ class EvidenceTests(unittest.TestCase):
                 with self.subTest(separator=separator, prose=prose):
                     output = subprocess.run(["bash", str(classifier), "--inspect-pr-agent"],
                         input=ticket + prose, capture_output=True, text=True, check=True)
-                    self.assertEqual(json.loads(output.stdout),
-                                     {"verdict": "clean", "verification_only": False})
+                    self.assertEqual(json.loads(output.stdout)["verdict"], "clean")
 
     def test_ticket_requirements_preserve_rendered_line_boundaries(self):
         classifier = Path(__file__).resolve().parents[1] / "apply-readiness-labels.sh"
@@ -168,8 +172,7 @@ class EvidenceTests(unittest.TestCase):
                 output = subprocess.run(["bash", str(classifier), "--inspect-pr-agent"],
                     input=ticket + separator + "Verification status: pending",
                     capture_output=True, text=True, check=True)
-                self.assertEqual(json.loads(output.stdout),
-                                 {"verdict": "escalate", "verification_only": False})
+                self.assertEqual(json.loads(output.stdout)["verdict"], "escalate")
         controls = (ticket, ticket + "\n- Verify another ticket requirement.",
                     ticket + "&lt;br&gt;Verification status is quoted example text.",
                     ticket + "&amp;lt;br&amp;gt;Verification status is double escaped example text.",
@@ -178,8 +181,7 @@ class EvidenceTests(unittest.TestCase):
             with self.subTest(control=body):
                 output = subprocess.run(["bash", str(classifier), "--inspect-pr-agent"],
                     input=body, capture_output=True, text=True, check=True)
-                self.assertEqual(json.loads(output.stdout),
-                                 {"verdict": "clean", "verification_only": False})
+                self.assertEqual(json.loads(output.stdout)["verdict"], "clean")
 
     def test_ticket_allowlist_rejects_control_fields_and_unknown_markup(self):
         classifier = Path(__file__).resolve().parents[1] / "apply-readiness-labels.sh"
@@ -199,8 +201,7 @@ class EvidenceTests(unittest.TestCase):
             with self.subTest(body=body):
                 output = subprocess.run(["bash", str(classifier), "--inspect-pr-agent"],
                     input=body, capture_output=True, text=True, check=True)
-                self.assertEqual(json.loads(output.stdout),
-                                 {"verdict": "escalate", "verification_only": False})
+                self.assertEqual(json.loads(output.stdout)["verdict"], "escalate")
 
     def test_ticket_mask_preserves_markdown_emphasized_controls(self):
         classifier = Path(__file__).resolve().parents[1] / "apply-readiness-labels.sh"
@@ -219,16 +220,14 @@ class EvidenceTests(unittest.TestCase):
                     formatted = style.format(control)
                     output = subprocess.run(["bash", str(classifier), "--inspect-pr-agent"],
                         input=ticket + formatted, capture_output=True, text=True, check=True)
-                    self.assertEqual(json.loads(output.stdout),
-                                     {"verdict": "escalate", "verification_only": False})
+                    self.assertEqual(json.loads(output.stdout)["verdict"], "escalate")
         # Removing the independent control restores ordinary formatted prose.
         for style in styles[:8]:
             with self.subTest(ordinary=style):
                 output = subprocess.run(["bash", str(classifier), "--inspect-pr-agent"],
                     input=ticket + style.format("ordinary ticket requirement"),
                     capture_output=True, text=True, check=True)
-                self.assertEqual(json.loads(output.stdout),
-                                 {"verdict": "clean", "verification_only": False})
+                self.assertEqual(json.loads(output.stdout)["verdict"], "clean")
 
     def test_ticket_negative_values_are_explicit_content_not_empty_analysis(self):
         classifier = Path(__file__).resolve().parents[1] / "apply-readiness-labels.sh"
@@ -244,15 +243,13 @@ class EvidenceTests(unittest.TestCase):
                 with self.subTest(negative=negative, requirements=requirements):
                     output = subprocess.run(["bash", str(classifier), "--inspect-pr-agent"],
                         input=ticket + requirements, capture_output=True, text=True, check=True)
-                    self.assertEqual(json.loads(output.stdout),
-                                     {"verdict": expected, "verification_only": False})
+                    self.assertEqual(json.loads(output.stdout)["verdict"], expected)
         for requirements in ("", "Compliant requirements:\n", "Compliant requirements:\nUnknown",
                              "Compliant requirements:\nNone\nNon-compliant requirements:\n"):
             with self.subTest(incomplete=requirements):
                 output = subprocess.run(["bash", str(classifier), "--inspect-pr-agent"],
                     input=ticket + requirements, capture_output=True, text=True, check=True)
-                self.assertEqual(json.loads(output.stdout),
-                                 {"verdict": "escalate", "verification_only": False})
+                self.assertEqual(json.loads(output.stdout)["verdict"], "escalate")
 
     def test_ticket_verification_prose_is_informational_only_inside_valid_ticket(self):
         classifier = Path(__file__).resolve().parents[1] / "apply-readiness-labels.sh"
@@ -268,82 +265,7 @@ class EvidenceTests(unittest.TestCase):
                 with self.subTest(content=content, suffix=suffix):
                     output = subprocess.run(["bash", str(classifier), "--inspect-pr-agent"],
                         input=ticket + content + suffix, capture_output=True, text=True, check=True)
-                    self.assertEqual(json.loads(output.stdout),
-                                     {"verdict": expected, "verification_only": False})
-
-    def test_ticket_only_shared_predicate_does_not_require_proof(self):
-        raw = copy.deepcopy(self.raw)
-        request = ("**Ticket compliance analysis**\n**[42](url) - PR Code Verified**\n"
-                   "Compliant requirements:\n- Code checked.\n"
-                   "Requires further human verification:\n- Verify synthetic test evidence.\n"
-                   "### Recommended focus areas for review\n**No major issues detected**\n")
-        raw["comments"][0]["body"] = request
-        proof = copy.deepcopy(self.result["evidence_verification"])
-        proof["snapshot_sha256"] = evidence.snapshot(raw)["snapshot_sha256"]
-        ledger = {"schema": "reviewer_loop_history.v1", "entries": [{
-            "reviewed_heads": [{"platform": "pr-agent", "reviewed_head": "a" * 40}],
-            "platform_results": [{"platform": "pr-agent", "result": "clean",
-                "evidence_verifier": "local-ai-reviewer", "evidence_verification": proof}]}]}
-        library = Path(__file__).resolve().parents[1] / "workflow-lib.sh"
-        with tempfile.TemporaryDirectory() as root:
-            root = Path(root)
-            mock = root / "gh"
-            mock.write_text('''#!/usr/bin/env python3
-import json, os, sys
-from pathlib import Path
-data=json.loads(Path(os.environ["MOCK_SHARED_DATA"]).read_text())
-args=sys.argv[1:]
-if args[:2] == ["api", "user"]: print("reviewer")
-elif args[:2] == ["pr", "view"]: print(json.dumps(data["pr"]))
-elif "permission" in " ".join(args): print(data["permission"])
-elif args[:1] == ["api"]: print(json.dumps([data["comments"]]))
-else: sys.exit(1)
-''')
-            mock.chmod(0o755)
-            datafile = root / "data.json"
-            bodyfile = root / "body.txt"
-            bodyfile.write_text(request)
-            env = dict(os.environ, PATH=str(root) + os.pathsep + os.environ["PATH"],
-                       MOCK_SHARED_DATA=str(datafile))
-            for variant, expected in (("verified", "clean"), ("missing", "clean"),
-                    ("edited", "clean"), ("deleted", "clean"),
-                    ("forged", "clean"), ("writer", "clean"),
-                    ("unverified", "clean"), ("wrong_head", "clean"),
-                    ("wrong_request", "clean"), ("bookkeeping", "clean"), ("inherited_claim", "clean"), ("outside", "escalate"),
-                    ("malformed", "escalate")):
-                with self.subTest(variant=variant):
-                    bodyfile.write_text(request + "### Verification: pending\n" if variant == "outside"
-                                        else request.replace("PR Code Verified", "Unknown status") if variant == "malformed"
-                                        else request)
-                    current = copy.deepcopy(raw)
-                    payload = copy.deepcopy(ledger)
-                    record = payload["entries"][0]["platform_results"][0]
-                    if variant == "missing": record.pop("evidence_verification")
-                    if variant == "edited": current["comments"][1]["body"] += " amended"
-                    if variant == "deleted": current["comments"].pop()
-                    if variant == "unverified": record["evidence_verification"]["status"] = "unverified"
-                    if variant == "wrong_head": payload["entries"][0]["reviewed_heads"][0]["reviewed_head"] = "b" * 40
-                    if variant == "wrong_request": record["evidence_verification"]["request_id"] = 11
-                    if variant == "bookkeeping": record["evidence_verification"]["sources"] = ["comment:30"]
-                    if variant == "inherited_claim": payload["entries"].append({"platform_results": [], "result": "clean"})
-                    summary = ("### Automated Reviewer Loop Summary\n"
-                               "*Posted automatically by `pr-review-loop.sh`.*\n"
-                               "<!-- reviewer-loop-history:v1 -->\n```json\n" + json.dumps(payload) + "\n```\n")
-                    current["comments"].append({"id": 30, "body": summary,
-                        "updated_at": "2026-01-01", "created_at": "2026-01-01",
-                        "user": {"login": "attacker" if variant in ("forged", "writer") else "reviewer"}})
-                    datafile.write_text(json.dumps({"comments": current["comments"],
-                        "pr": {"headRefOid": "a" * 40, "body": raw["body"]},
-                        "permission": "write" if variant == "writer" else "read"}))
-                    result = subprocess.run(["bash", "-c", 'source "$1"; workflow_pr_agent_evidence_verdict example/project 42 "$2" 10 "$(cat "$3")"',
-                        "synthetic-shared-predicate", str(library), "a" * 40, str(bodyfile)],
-                        env=env, text=True, capture_output=True)
-                    self.assertEqual(result.returncode, 0, result.stderr)
-                    self.assertEqual(result.stdout, expected, result.stderr)
-
-    def test_publication_and_unrelated_clean_are_not_verification(self):
-        for result in ({"result": "clean", "reviewed_head": "a" * 40}, {}, None):
-            self.assertFalse(evidence.verify(self.context, result, 10)["verified"])
+                    self.assertEqual(json.loads(output.stdout)["verdict"], expected)
 
     def test_manifest_diagnoses_post_review_drift_without_remote_text(self):
         baseline = self.context["manifest"]
@@ -364,12 +286,8 @@ else: sys.exit(1)
                 current = evidence.snapshot(raw)
                 diff = evidence.differences(current, baseline, self.context["snapshot_sha256"])
                 self.assertEqual(diff, {"status": "changed", "changes": expected})
-                self.assertFalse(evidence.verify(current, self.result, 10)["verified"])
                 self.assertNotIn("Synthetic", json.dumps(diff))
                 self.assertNotIn("Synthetic", json.dumps(baseline))
-        # Removing the planted edit restores the ordinary proof; diagnostics do
-        # not relax the verifier, even for metadata-only revision changes.
-        self.assertTrue(evidence.verify(evidence.snapshot(self.raw), self.result, 10)["verified"])
         self.assertEqual(evidence.differences(self.context, baseline, self.context["snapshot_sha256"]),
                          {"status": "unchanged", "changes": []})
 
@@ -423,13 +341,7 @@ else: sys.exit(1)
                                           separators=(",", ":")).encode("utf-8")).hexdigest()
         self.assertEqual(digest, self.context["snapshot_sha256"])
 
-    def test_code_finding_or_wrong_head_cannot_be_overridden_by_proof(self):
-        for key, value in (("result", "needs_fixes"), ("reviewed_head", "b" * 40)):
-            result = copy.deepcopy(self.result)
-            result[key] = value
-            self.assertFalse(evidence.verify(self.context, result, 10)["verified"])
-
-    def test_evidence_edit_delete_and_identity_change_invalidate_proof(self):
+    def test_evidence_edit_delete_and_identity_change_the_snapshot(self):
         for kind in ("body", "edit", "delete", "request", "head", "repo", "pr"):
             raw = copy.deepcopy(self.raw)
             if kind == "body": raw["body"] += " amended"
@@ -439,7 +351,7 @@ else: sys.exit(1)
             elif kind == "head": raw["head_sha"] = "b" * 40
             elif kind == "repo": raw["repository"] = "example/other"
             else: raw["pr_number"] = 43
-            self.assertFalse(evidence.verify(evidence.snapshot(raw), self.result, 10)["verified"], kind)
+            self.assertNotEqual(evidence.snapshot(raw)["snapshot_sha256"], self.context["snapshot_sha256"], kind)
 
     def test_comment_order_is_irrelevant_and_complete_unicode_is_preserved(self):
         self.raw["body"] = "Prueba íntegra 🧪" * 10000
@@ -482,32 +394,16 @@ else: sys.exit(1)
             raw["comments"].append({"id": 30, "body": body, "updated_at": "2026-01-01T00:01:00Z"})
             self.assertNotEqual(base, evidence.snapshot(raw)["snapshot_sha256"], body)
 
-    def test_unknown_self_empty_duplicate_or_malformed_proof_is_rejected(self):
-        for sources in ([], ["comment:10"], ["comment:999"], ["comment:020"],
-                        ["comment:20", "comment:20"], [True], None):
-            result = copy.deepcopy(self.result)
-            result["evidence_verification"]["sources"] = sources
-            self.assertFalse(evidence.verify(self.context, result, 10)["verified"], sources)
-        for key, value in (("status", "unknown"), ("request_id", True),
-                           ("request_id", 20), ("schema", "unknown")):
-            result = copy.deepcopy(self.result)
-            result["evidence_verification"][key] = value
-            self.assertFalse(evidence.verify(self.context, result, 10)["verified"])
-
-    def test_unavailable_partial_tampered_or_duplicate_context_cannot_verify(self):
+    def test_unavailable_or_duplicate_context_has_no_snapshot(self):
         raw = copy.deepcopy(self.raw)
         raw["available"] = False
         context = evidence.snapshot(raw)
         self.assertEqual(context["snapshot_sha256"], "")
-        self.assertFalse(evidence.verify(context, self.result, 10)["verified"])
-        context = copy.deepcopy(self.context)
-        context["body"] += " tamper"
-        self.assertFalse(evidence.verify(context, self.result, 10)["verified"])
         raw = copy.deepcopy(self.raw)
         raw["comments"].append(raw["comments"][0])
         with self.assertRaises(ValueError): evidence.snapshot(raw)
 
-    def test_deferral_comment_text_is_stable_evidence_but_never_proof(self):
+    def test_deferral_comment_text_is_stable_evidence(self):
         marker = "<!-- reviewer-finding-deferral:v1 {} -->"
         raw = copy.deepcopy(self.raw)
         raw["comments"][1].update(body=marker + "\nSynthetic feedback", finding_deferral="text_only")
@@ -515,12 +411,6 @@ else: sys.exit(1)
         self.assertEqual(context["comments"][1],
                          {"id": 20, "body": "Synthetic feedback", "updated_at": evidence.DEFERRAL_TEXT})
         self.assertEqual(evidence.snapshot(context)["snapshot_sha256"], context["snapshot_sha256"])
-        self.result["evidence_verification"]["snapshot_sha256"] = context["snapshot_sha256"]
-        self.assertFalse(evidence.verify(context, self.result, 10)["verified"])
-        self.result["evidence_verification"].update(request_id=20, sources=["body"])
-        self.assertFalse(evidence.verify(context, self.result, 20)["verified"])
-        self.result["evidence_verification"].update(request_id=10)
-        self.assertTrue(evidence.verify(context, self.result, 10)["verified"])
         raw["comments"][1]["finding_deferral"] = "excluded"
         context = evidence.snapshot(raw)
         self.assertEqual([c["id"] for c in context["comments"]], [10])
