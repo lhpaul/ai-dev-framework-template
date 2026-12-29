@@ -30,6 +30,7 @@
 #   T6  no isolation text groups the states false and absent
 #   T7  the main checkout return rule depends on the assignment
 #   T8  the inline fix steps, the self-check title and the Cursor page
+#   T9  the closing check of the main checkout runs only in a batch
 #
 # T5 and T6 read this template's exact wording and are skipped downstream.
 # SURFACE_ROOT points the checks at another checkout.
@@ -92,6 +93,8 @@ BRANCH_SKIP = '''Your worktree `<worktree-path>` is already on branch `<branch>`
 SHORT_FORM = '''The worktree assignment decides where you work, not BATCH_CONTEXT. An empty value counts as missing, and a branch or a base alone is not an assignment. With isolation: "worktree" and the worktree path, in a batch or not, pass the isolation self-check before any change: expected branch, artifact repo root, approved base branch and mutation classification present, the worktree path absolute, pwd -P equal to the worktree path or inside it, and HEAD on the expected branch. BATCH_CONTEXT is exempt from that list because it does not decide where you work. A worktree that does not exist fails the self-check; do not use the main checkout instead. Then write only inside the worktree, never run git checkout, git switch, git reset or git restore against the main checkout, and skip the branching steps of the stage protocol. Stop before any change when the self-check fails, when only one of the two values is present, when isolation has another value, or when neither is present and BATCH_CONTEXT is true or unrecognized. Stop with unclear_requirements and name the item, each missing, unrecognized or mismatched value, and what the dispatcher must correct; when a person started you directly, ask them for the missing values. If something may already have changed outside the worktree, escalate for human inspection and repair nothing. When neither is present, an explicit BATCH_CONTEXT=false says this is not a batch run and an absent one says nothing about a batch; in both cases work in the main checkout, unless you created or entered the item's own worktree yourself: then set the supporting fields yourself and follow the worktree rules with the values of that worktree. A read-only agent continues without changing anything where these rules stop others; with the wrong directory or branch it reads only through the worktree path and reports the mismatch, and it stops when the assigned worktree does not exist or holds another branch. Without a classification, act as an agent that may make changes.'''
 RUNNER_SENTENCE = '''In a batch, this runner creates the assigned worktree when it does not exist yet: first check that its path is absolute and that every supporting field is present, then create it as Protocol 91 Step 3 says, then check the directory and the branch.'''
 RUNNER_RULE_REFERENCE = 'follow the runner rule of Protocol 91 "Worktree assignment"'
+CLOSING_LIMIT = ('- **Closing check, only in a batch (`BATCH_CONTEXT=true`)**. Outside a batch, do not '
+                 'check, switch or correct the main checkout')
 LIST_EXEMPTION = ('`BATCH_CONTEXT` is exempt from this list: it does not decide where the agent works, '
                   'so its absence never stops an agent that has a complete assignment.')
 
@@ -167,6 +170,7 @@ LABEL = 'reminder on the regression label'
 STALE = 'check for a stale In Development status'
 CREATE = 'creates the worktree at the path the batch assigned'
 PERMISSION = 'optional permission check of a dispatched run'
+CLOSING = 'closing check of the main checkout, only in a batch'
 REDISPATCH = 'what a batch redispatch or a batch handoff carries'
 FLEET = 'retrospective and Fleet report'
 SHORT_REASON = 'short form: the marker does not decide'
@@ -194,6 +198,7 @@ MARKER_USES = [
      1, CREATE),
     (P91, 'for a mutating batch dispatch. If `BATCH_CONTEXT=true`,', 1, CREATE),
     (P91, '`BATCH_CONTEXT` is exempt from this list: it does not decide where the agent', 1, EXEMPT),
+    (P91, '- **Closing check, only in a batch (`BATCH_CONTEXT=true`)**', 1, CLOSING),
     (P91, '2. The assignment and its supporting fields. When you work in a worktree', 1, PASSING),
     (P91,
      '**Applies to**: Work Item Runner subagents dispatched as part of an explicit-list batch',
@@ -415,6 +420,15 @@ def run_checks(base, is_template):
            and not MARKER.search(title.group(0)),
            f'{P91}: the self-check title must name the worktree assignment, not the marker')
     expect('T8', '#1745' not in files[CURSOR_PAGE], f'{CURSOR_PAGE}: still lists #1745 as a gap')
+
+    # The step that can switch the main checkout. Its first line holds the limit.
+    closing = [(number, line) for number, line in enumerate(files[P91].splitlines(), 1)
+               if 'verify the main working tree is still on the expected integration branch' in line]
+    expect('T9', len(closing) == 1, f'{P91}: has the closing check {len(closing)} times, not 1')
+    for number, line in closing:
+        expect('T9', line.startswith(CLOSING_LIMIT),
+               f'{P91}:{number}: the closing check must run only in a batch and leave the main '
+               f'checkout alone outside one: {line.strip()[:110]}')
     return failures
 
 
@@ -552,6 +566,13 @@ case('return rule back on the marker', ['T5', 'T7'],
      ([DEVELOPER], swap('rule (only when you have no worktree assignment)', 'rule (BATCH_CONTEXT=false)')))
 case('inline step back on the marker', ['T5', 'T8'],
      ([P93], swap('1. If this runner works in a worktree, in a batch or not,', '1. If `BATCH_CONTEXT=true`,')))
+case('closing check without the batch limit', ['T5', 'T9'],
+     ([P91], swap('- **Closing check, only in a batch (`BATCH_CONTEXT=true`)**.', '- **Closing check**.')))
+case('closing check silent about runs outside a batch', ['T9'],
+     ([P91], swap('Outside a batch, do not check, switch or correct the main checkout: '
+                  'a person or another run may be using it.', '')))
+case('closing check gone', ['T5', 'T9'],
+     ([P91], drop_line('- **Closing check, only in a batch')))
 case('closed gap listed again', ['T8'], ([CURSOR_PAGE], append('- **#1745** is open.')))
 case('downstream repository with its own marker text', [],
      ([CONFIG], lambda text: re.sub(r'(?m)^(\s+is_template:\s*)true\b', r'\1false', text)),

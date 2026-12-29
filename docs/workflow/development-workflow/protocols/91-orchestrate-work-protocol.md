@@ -1646,7 +1646,7 @@ Apply this pattern whenever a stage agent, script, or implementation step needs 
   git -C /path/to/main-repo rev-parse --abbrev-ref HEAD
   ```
 
-- After the item reaches a terminal condition and **before** removing the worktree, verify the main working tree is still on the expected integration branch **and has no uncommitted modifications**. This check mirrors Protocol 90 Step 5.2 — use the same four-case handling described there. Resolve the expected branch from your workflow context (typically `develop` for this template, but use whatever `integration_branch` is configured for the repo):
+- **Closing check, only in a batch (`BATCH_CONTEXT=true`)**. Outside a batch, do not check, switch or correct the main checkout: a person or another run may be using it. In a batch, after the item reaches a terminal condition and **before** removing the worktree, verify the main working tree is still on the expected integration branch **and has no uncommitted modifications**. This check mirrors Protocol 90 Step 5.2 — use the same four-case handling described there. Resolve the expected branch from your workflow context (typically `develop` for this template, but use whatever `integration_branch` is configured for the repo):
 
   ```bash
   INTEGRATION_BRANCH="<integration-branch>"  # e.g., develop (or main in repos configured that way)
