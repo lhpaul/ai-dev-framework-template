@@ -1330,6 +1330,8 @@ Use the matching workflow agent / skill for the next stage when your runner supp
 
 ### Worktree isolation for batch dispatch
 
+The self-check, stage-agent handoff, worktree git discipline and Write/Edit path rules below apply to any run with a worktree assignment, in a batch or not.
+
 **When dispatched as part of an explicit-list batch** (`BATCH_CONTEXT=true` in the handoff metadata):
 
 1. If the handoff explicitly classifies the runner as `read_only`, do not create
