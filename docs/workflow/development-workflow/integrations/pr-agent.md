@@ -294,12 +294,12 @@ When `Recommended focus areas for review` is present but contains **only** expli
 **Ticket-analysis exception (#2064):** Recognized, structurally valid ticket
 analysis is informational, including Fully compliant, Partially compliant,
 Not compliant and PR Code Verified. Verification requests confined to that
-validated section need no matching ticket proof to permit normal reviewer
-progression. This exception supersedes #2061's ticket-only proof prerequisite;
-it does not certify that an epic is complete. Unknown status, malformed,
-duplicate, empty or truncated analysis still escalates. Verification, unavailable
-or malformed evidence, code/security findings and human blockers outside that
-section retain their existing gates. Reviewer scheduling, head binding, CI,
+validated section are informational too and permit normal reviewer progression.
+A verification request outside it escalates to a human as
+`pr_agent_ambiguous_review`. The exception does not certify that an epic is
+complete. Unknown status, malformed, duplicate, empty or truncated analysis
+still escalates. Unavailable or malformed evidence, code/security findings and
+human blockers outside that section retain their existing gates. Reviewer scheduling, head binding, CI,
 checkpoints and merge approval are unchanged.
 
 A known requirements heading may contain either requirement bullets or one

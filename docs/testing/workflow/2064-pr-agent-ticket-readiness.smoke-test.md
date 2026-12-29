@@ -4,6 +4,7 @@
 **Spec**: [Merged approved spec f62b494c](https://github.com/lhpaul/ai-dev-framework-template/blob/f62b494c54abca0d57cd3528e7d18fdf4bd3b6f5/docs/specs/developments/20261028174727_2064-pr-agent-ticket-readiness/1_2064-pr-agent-ticket-readiness_specs.md)
 **Created in**: Plan Ready stage
 **Updated in**: In Development; actual synthetic execution recorded below.
+#2238 removed the clauses about a ticket proof and the verification path.
 
 ## Prerequisites
 
@@ -19,7 +20,7 @@
 | Class | Synthetic values / location |
 | --- | --- |
 | Review | Existing PR-Agent table/Markdown fixture builders with populated ticket requirements; fake epic/context issue references. |
-| Head and proof | Head-bound mocked summary; valid ticket-only verification with no matching ticket proof. |
+| Head | Head-bound mocked summary; valid ticket-only verification. |
 | Independent blockers | Code Must Fix, outside verification, unavailable/malformed evidence, security and human blocker variants. |
 | Consumer TOML | Absent key/file, true, false, malformed and unreadable fixtures; sentinel credentials used only to prove non-disclosure. |
 
@@ -32,7 +33,7 @@
 1. Seed an existing downstream TOML with ticket analysis enabled or unspecified.
 2. Produce a current-head, structurally valid PR-Agent ticket analysis for fully,
    partially and non-compliant cases, plus PR Code Verified with ticket-only
-   verification lacking matched proof. Keep code reviewers and CI clean.
+   verification. Keep code reviewers and CI clean.
 3. Exercise actual loop classification, configured peer-reviewer dispatch and
    readiness CLI through the existing mocked drivers.
 
@@ -52,8 +53,8 @@ is needed. Ticket commentary remains visible; no epic completion is asserted.
 
 **Expected result**: Malformed output escalates. Each independent blocker keeps
 its existing blocking, pending or escalation result; readiness is refused.
-Escalation wins over needs-fixes when both apply. No ticket exception grants
-proof, resolves threads or clears human checkpoints.
+Escalation wins over needs-fixes when both apply. No ticket exception
+resolves threads or clears human checkpoints.
 
 ### Step 3: Ordinary sync diagnostic
 
@@ -95,8 +96,8 @@ branches. No merge or tracker update belongs to this runbook.
 
 - [ ] AC1: Clean ticket-only cases progress through peers and readiness.
 - [ ] AC2: Valid fully compliant, partially compliant, non-compliant and
-  ticket-only human-verification cases classify as clean, including ticket-only
-  requests without matching verified proof, when the remaining review is clean.
+  ticket-only human-verification cases classify as clean when the remaining
+  review is clean.
 - [ ] AC3: Malformed/unknown ticket output still escalates.
 - [ ] AC4: Outside evidence, code, security and human blockers retain refusal.
 - [ ] AC5: Sync warns safely and preserves project-owned TOML.
@@ -106,7 +107,7 @@ branches. No merge or tracker update belongs to this runbook.
 
 | Symptom | Check / response |
 | --- | --- |
-| Classifier clean but loop pending | Inspect shared inspection flags and proof branch in the synthetic case; preserve independent evidence refusals. |
+| Classifier clean but loop pending | Inspect the verdict of `--inspect-pr-agent` in the synthetic case; preserve independent evidence refusals. |
 | TOML warning absent | Confirm selected synthetic consumer root and boolean type; quoted false is not boolean false. |
 | Readiness refuses a clean synthetic case | Inspect the independent configured reviewer/CI/head/checkpoint gate; do not bypass it. |
 
@@ -141,8 +142,8 @@ case asserts absence before invocation, clears the prior result and verifies a
 fresh issue-comment read before checking the actual readiness result.
 
 **Separate AC2 check**: PASS. Full, partial, non-compliant and PR Code Verified
-cases exercise informational classification, including ticket-only verification
-without matching proof. The existing acquisition suite ran with
+cases exercise informational classification, including ticket-only verification.
+The existing acquisition suite ran with
 `bash scripts/development-workflow/tests/test-pr-review-loop-pr-agent-coderabbit.sh --area 1946`
 and reported 1230 passed, 0 failed. That earlier run overlapped focused prefix
 hardening edits; it is supplemental rather than an immutable-checkpoint proof.
@@ -193,7 +194,7 @@ may use `<br>` before the first ticket. HTML breaks inside or after a requiremen
 unknown markup, unconsumed text and independent control headings (including list
 or numbered prefixes) fail closed. This deliberately hardens earlier permissive
 embedded-break controls under Luis's latest authorization; ticket-only
-“Requires further human verification” remains informational without ticket proof.
+“Requires further human verification” remains informational.
 
 **AC1–AC4**: PASS. The following exact commands ran serially with sources and
 goldens frozen at the tested checkpoint:
@@ -212,8 +213,8 @@ goldens frozen at the tested checkpoint:
 | `bash scripts/development-workflow/tests/test-consumer-readiness-matrix-part-4.sh` | 483 passed, 0 failed |
 | `python3 scripts/development-workflow/tests/test_pr_agent_runtime.py` | 56 tests OK, 8 skipped |
 
-Separate AC2 controls include full/partial/non-compliance, PR Code Verified and
-missing ticket proof. AC4 regressions cover same-line HTML headings, empty blocks
+Separate AC2 controls include full/partial/non-compliance, and PR Code
+Verified. AC4 regressions cover same-line HTML headings, empty blocks
 and rendered separators, list/number verification and security headings, unknown
 markup and independent outside-section controls. Synthetic before/after fixtures
 show the formerly clean `<br>`/empty-`p` plus list/number pending-verification
