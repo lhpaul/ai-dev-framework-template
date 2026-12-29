@@ -403,6 +403,7 @@ What it does:
 - Lists active git worktrees
 - Lists directories under `docs/specs/developments/` if they exist
 - Lists open pull requests, labels, and check summaries when `gh` is available
+- With `--repo-root <path>`, inspects that repository and names the issue tracker provider from its config
 
 Use this when:
 
@@ -981,6 +982,7 @@ What it does:
 
 - Detects whether a branch still needs reviewer-gate work or PR readiness work
 - Detects whether a PR is waiting on fixes or on human review
+- With `--repo-root <path>`, classifies work in that repository and reads the item Type with its tracker config
 - For `--development`: derives workflow status from repo state (presence of implementation plan file, feature branch) so the **issue tracker remains the source of truth**; no `**Status**` line in the spec is required. Outputs `LINEAR_ISSUE` when the spec has `**Linear Issue**: <id>` (note the space after the colon) for orchestrator use. Runs `git fetch --prune origin` unless `WORKFLOW_SKIP_FETCH` is set (e.g. run one fetch before looping over many development folders); if fetch fails, a warning is printed to stderr and refs may be stale. Without an issue tracker, items that were merged and had their branch deleted can appear as Plan Ready; prefer filtering by tracker status when available. The `--development` branch-detection logic has no automated tests; edge cases (slugs with regex metacharacters, Linear-prefixed branch names) should be validated manually when changing that path.
 
 Use this when:
@@ -1006,6 +1008,7 @@ What it does:
 - Scans one or more development folders
 - Uses `workflow-next-action.sh --development` to derive the next deterministic action
 - Emits stable `key=value` records including `BATCH_HINT` and `PARALLEL_SAFE`
+- With `--repo-root <path>`, scans that repository and reads tracker Status and Type with its tracker config
 
 Use this when:
 

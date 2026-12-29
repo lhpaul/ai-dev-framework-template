@@ -13,6 +13,7 @@ Usage:
 
 Classifies development folders into batch-planning candidates for the batch
 orchestrator. Without --scan-snapshot, no paths means docs/specs/developments/*.
+--repo-root also selects the tracker config.
 Snapshot mode requires WORKFLOW_SCAN_INVOCATION_ID and matching repository,
 effective project owner/number and complete current records. It inspects only
 those records' local artifacts, never fetches or reads live tracker/PR evidence,
@@ -579,6 +580,8 @@ if [ -z "${WORKFLOW_SKIP_FETCH:-}" ]; then
   export WORKFLOW_SKIP_FETCH=1
 fi
 
+tracker_config_file="$(workflow_target_config_file "$repo_root")"
+
 for development_path in "${development_paths[@]}"; do
   if [ ! -d "$development_path" ]; then
     echo "Skipping missing development path: $development_path" >&2
@@ -603,7 +606,7 @@ for development_path in "${development_paths[@]}"; do
   # of a status string; we detect this and emit TRACKER_STATUS_DEFERRED so the
   # portfolio orchestrator can supply the Linear status from its own context.
   issue_number="$(extract_github_issue_number "$development_path")"
-  _project_number="${GITHUB_PROJECT_NUMBER:-$(workflow_issue_tracker_project_number)}"
+  _project_number="${GITHUB_PROJECT_NUMBER:-$(workflow_issue_tracker_project_number "$tracker_config_file")}"
   if [ -n "$_project_number" ] && [ -z "$issue_number" ]; then
     # GitHub Projects is configured but no issue number found — cannot cross-check
     # tracker.  Treat as Done/skip to avoid false Plan Ready noise from folders
@@ -628,7 +631,7 @@ for development_path in "${development_paths[@]}"; do
     echo
     continue
   fi
-  tracker_status="$(get_tracker_status_for_issue "$issue_number")"
+  tracker_status="$(get_tracker_status_for_issue "$issue_number" "$tracker_config_file")"
   # Detect the Linear deferred-read signal: filter it out and record that
   # the status read was deferred so the item block can emit
   # TRACKER_STATUS_DEFERRED, signalling the portfolio orchestrator to supply

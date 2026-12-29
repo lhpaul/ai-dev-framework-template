@@ -13,7 +13,8 @@ usage() {
 Usage: ./scripts/development-workflow/discover-workflow-state.sh [--repo <name>] [--repo-root <path>]
 
 Discovers workflow state. In workflow_hub mode, --repo selects the product
-repository used for implementation branch and PR inspection.
+repository used for implementation branch and PR inspection. --repo-root also
+selects the tracker config.
 EOF
 }
 
@@ -128,7 +129,7 @@ fi
 echo
 
 # Check if an issue tracker is configured and remind the caller
-tracker_provider="$(workflow_config_provider issue_tracker)"
+tracker_provider="$(workflow_issue_tracker_provider_raw "$(workflow_target_config_file "$repo_root")")"
 if [ -n "$tracker_provider" ] && [ "$tracker_provider" != "none" ]; then
   echo "== issue tracker =="
   echo "Provider: $tracker_provider (query the tracker for authoritative item status)"
