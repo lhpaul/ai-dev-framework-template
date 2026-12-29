@@ -1852,7 +1852,7 @@ _pr_agent_platform_yaml='review:
       - pr-agent'
 MOCK_HEAD_CONFIG="$_pr_agent_platform_yaml"
 MOCK_BASE_CONFIG="$_pr_agent_platform_yaml"
-MOCK_ISSUE_COMMENTS='[{"user":{"login":"github-actions[bot]"},"created_at":"2026-01-08T00:00:00Z","id":920,"body":"## PR Reviewer Guide\n\ncommit: '"$HEAD"'\nNo major issues detected"}]'
+MOCK_ISSUE_COMMENTS='[{"user":{"login":"github-actions[bot]"},"created_at":"2026-01-08T00:00:00Z","id":920,"body":"## PR Reviewer Guide\n\ncommit: '"$HEAD"'\n### No major issues detected"}]'
 result="$(run_helper_platform "$_codex_config")"
 run_test "pr_agent_clean_comment_labels_exit" "0" "${result%%|*}"
 # Round 25 (PRRT_kwDORWAxaM6m6_DC): an unrelated COMMENTED review by the
@@ -1864,9 +1864,16 @@ result="$(run_helper_platform "$_codex_config")"
 run_test "pr_agent_unrelated_shared_login_review_refuses_reason" "reviewer-check-absent" "$(field "$result" REASON)"
 # shellcheck disable=SC2034 # Assigned for functions in the sourced readiness fixture.
 MOCK_REVIEWS='[]'
-MOCK_ISSUE_COMMENTS='[{"user":{"login":"github-actions[bot]"},"created_at":"2026-01-08T00:00:00Z","id":920,"body":"## PR Reviewer Guide\n\ncommit: '"$HEAD"'\nNo major issues detected"}]'
+MOCK_ISSUE_COMMENTS='[{"user":{"login":"github-actions[bot]"},"created_at":"2026-01-08T00:00:00Z","id":920,"body":"## PR Reviewer Guide\n\ncommit: '"$HEAD"'\n### No major issues detected"}]'
 result="$(run_helper_platform "$_codex_config")"
 run_test "pr_agent_clean_comment_labels_result" "labeled" "$(field "$result" RESULT)"
+# #2239 planted violation: the same phrase as a bare prose line, in a review
+# with no findings section, is not a clean verdict and must not label.
+: > "$_LABEL_LOG"
+MOCK_ISSUE_COMMENTS='[{"user":{"login":"github-actions[bot]"},"created_at":"2026-01-08T00:00:00Z","id":920,"body":"## PR Reviewer Guide\n\ncommit: '"$HEAD"'\n\nThe finding contains an unmatched delimiter.\nNo major issues detected"}]'
+result="$(run_helper_platform "$_codex_config")"
+run_test "2239_pr_agent_prose_line_refuses_result" "refused" "$(field "$result" RESULT)"
+run_test "2239_pr_agent_prose_line_no_label" "0" "$(grep -c 'add-label ready-for-human-review' "$_LABEL_LOG" || true)"
 # Planted failing case 2: a hard-blocker focus label refuses.
 MOCK_ISSUE_COMMENTS='[{"user":{"login":"github-actions[bot]"},"created_at":"2026-01-08T00:00:00Z","id":921,"body":"## PR Reviewer Guide\n\ncommit: '"$HEAD"'\n### Recommended focus areas for review\n<tr><td><strong>Security Concern</strong></td></tr>"}]'
 result="$(run_helper_platform "$_codex_config")"
@@ -2138,26 +2145,83 @@ done
 MOCK_PERMS=''
 unset -f _2116_ledger _2116_marker
 unset _2116_case _2116_reason _2116_marker_head
+# #2344: a clean verdict that rests on a human deferral labels only while that
+# deferral is still valid. MOCK_ISSUE_COMMENTS is read again on every call.
+_2344_ledger() { # <result> <findings>
+  jq -cn --arg head "$HEAD" --arg result "$1" --argjson n "$2" --arg hash "$_ledger_evidence_hash" '
+    {schema:"reviewer_loop_history.v1",entries:[{iteration:4,updated_at:"2026-01-09T00:00:00Z",
+      reviewed_heads:[{platform:"local-ai-reviewer",reviewed_head:$head,state:"current"}],
+      platform_results:[{platform:"local-ai-reviewer",result:$result,raw_reason:"finding_deferral",evidence_snapshot_sha256:$hash,
+        blocking_findings:{reported:$n,listed:$n,items:[range(1; $n + 1) | {id:("lf-" + ("\(.)" * 16)),deferrable:true,why:""}]},
+        finding_deferrals:[{finding:"lf-1111111111111111",by:"maintainer",reason:"Tracked",follow_up:"#7",comment_id:950,
+          comment_url:"https://example.test/",created_at:"2026-01-09T00:00:01Z"}]}]}]}' |
+    { printf '### Automated Reviewer Loop Summary\n\n*Posted automatically by `pr-review-loop.sh`.*\n\n<!-- reviewer-loop-history:v1 -->\n```json\n'; cat; printf '\n```\n'; }
+}
+_2344_marker="$(jq -cn --arg head "$HEAD" '[{id:950,user:{login:"maintainer",type:"User"},author_association:"MEMBER",
+  created_at:"2026-01-09T00:00:01Z",updated_at:"2026-01-09T00:00:01Z",
+  body:("<!-- reviewer-finding-deferral:v1 " + ({platform:"local-ai-reviewer",head:$head,finding:"lf-1111111111111111",
+    follow_up:"#7",reason:"Tracked"} | tojson) + " -->")}]')"
+_2344_saved_pr="$MOCK_PR_JSON"
+for _2344_case in covered removed no_write unreadable one_of_two description_edited; do
+  MOCK_PERMS='maintainer=write'
+  MOCK_OCC_TIMELINE="$(jq -cn --arg head "$HEAD" '[{__typename:"PullRequestCommit",commit:{oid:$head}},{__typename:"IssueComment",databaseId:950}]')"
+  MOCK_OCC_TIMELINE_EXIT=0
+  MOCK_PR_JSON="$_2344_saved_pr"
+  _2344_result=clean _2344_count=1 _2344_live="$_2344_marker"
+  case "$_2344_case" in
+    removed) _2344_live='[]' ;;
+    no_write) MOCK_PERMS='maintainer=read' ;;
+    unreadable) MOCK_OCC_TIMELINE_EXIT=1 ;;
+    one_of_two) _2344_result=needs_fixes _2344_count=2 ;;
+    description_edited) MOCK_PR_JSON="$(jq '.body = "Edited after the verdict"' <<< "$_2344_saved_pr")" ;;
+  esac
+  MOCK_ISSUE_COMMENTS="$(jq -cn --argjson a "$(_ledger_comment loop-runner OWNER 951 "$(_2344_ledger "$_2344_result" "$_2344_count")")" \
+    --argjson b "$_2344_live" '$b + $a')"
+  export MOCK_OCC_TIMELINE MOCK_OCC_TIMELINE_EXIT
+  result="$(run_helper_platform "$_codex_config")"
+  if [ "$_2344_case" = covered ]; then
+    run_test "2344_readiness_covered_labels" labeled "$(field "$result" RESULT)"
+  else
+    run_test "2344_readiness_${_2344_case}_refuses" reviewer-evidence-unreadable "$(field "$result" REASON)"
+    run_test "2344_readiness_${_2344_case}_no_label" 0 "$(grep -c 'add-label ready-for-human-review' "$_LABEL_LOG" || true)"
+  fi
+done
+MOCK_PR_JSON="$_2344_saved_pr"
+MOCK_PERMS=''
+unset MOCK_OCC_TIMELINE MOCK_OCC_TIMELINE_EXIT
+unset -f _2344_ledger
+unset _2344_marker _2344_saved_pr _2344_case _2344_result _2344_count _2344_live
 # #2064: ticket-only commentary needs no matched proof. Independent security
 # and outside verification still refuse actual readiness labels.
 MOCK_HEAD_CONFIG="$_pr_agent_platform_yaml"
 MOCK_BASE_CONFIG="$_pr_agent_platform_yaml"
 _2061_request=$'## PR Reviewer Guide\ncommit: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n**Ticket compliance analysis**\n**[42](url) - PR Code Verified**\nCompliant requirements:\n- Code checked.\nRequires further human verification:\n- Verify the synthetic regression proof.\n### Recommended focus areas for review\n**No major issues detected**\n'
-for _2061_case in verified unverified edited forged security outside missing; do
+for _2061_case in verified unverified edited forged security outside missing \
+    deleted writer wrong_head wrong_request bookkeeping inherited_claim malformed; do
   _2061_body="$_2061_request"
   [ "$_2061_case" != security ] || _2061_body="${_2061_body/No major issues detected/Security Concern}"
   [ "$_2061_case" != outside ] || _2061_body="${_2061_body}"$'### Verification: pending\n'
+  [ "$_2061_case" != malformed ] || _2061_body="${_2061_body/PR Code Verified/Unknown status}"
   _2061_comments="$(jq -cn --arg body "$_2061_body" '[{id:10,user:{login:"github-actions[bot]"},created_at:"2026-01-09T00:00:00Z",updated_at:"2026-01-09T00:00:00Z",body:$body},{id:20,user:{login:"synthetic-author"},created_at:"2026-01-09T00:00:00Z",updated_at:"2026-01-09T00:00:00Z",body:"Synthetic planted violation fails, removal passes"}]')"
   _2061_hash="$(jq -cn --arg head "$HEAD" --argjson comments "$_2061_comments" '{repository:"acme/widgets",pr_number:42,head_sha:$head,body:"",comments:$comments,available:true}' |
     python3 "$REPO_ROOT/scripts/development-workflow/review-evidence-context.py" snapshot --input - | jq -r .snapshot_sha256)"
   _2061_status=verified
   [ "$_2061_case" != unverified ] || _2061_status=unverified
   _2061_payload="$(jq -cn --arg head "$HEAD" --arg hash "$_2061_hash" --arg status "$_2061_status" '{schema:"reviewer_loop_history.v1",entries:[{reviewed_heads:[{platform:"pr-agent",reviewed_head:$head}],platform_results:[{platform:"pr-agent",result:"clean",evidence_verifier:"local-ai-reviewer",evidence_verification:{schema:"review_evidence_verification.v1",status:$status,request_id:10,snapshot_sha256:$hash,sources:["comment:20"]}}]}]}')"
+  case "$_2061_case" in
+    wrong_head) _2061_payload="$(jq -c '.entries[0].reviewed_heads[0].reviewed_head = ("b" * 40)' <<<"$_2061_payload")" ;;
+    wrong_request) _2061_payload="$(jq -c '.entries[0].platform_results[0].evidence_verification.request_id = 11' <<<"$_2061_payload")" ;;
+    bookkeeping) _2061_payload="$(jq -c '.entries[0].platform_results[0].evidence_verification.sources = ["comment:30"]' <<<"$_2061_payload")" ;;
+    inherited_claim) _2061_payload="$(jq -c '.entries += [{platform_results:[],result:"clean"}]' <<<"$_2061_payload")" ;;
+  esac
   _2061_summary="$(printf '### Automated Reviewer Loop Summary\n*Posted automatically by `pr-review-loop.sh`.*\n<!-- reviewer-loop-history:v1 -->\n```json\n%s\n```\n' "$_2061_payload")"
   _2061_login=loop-runner
-  [ "$_2061_case" != forged ] || _2061_login=outsider
+  case "$_2061_case" in forged|writer) _2061_login=outsider ;; esac
+  MOCK_PERMS=''
+  [ "$_2061_case" != writer ] || MOCK_PERMS='outsider=write'
   MOCK_ISSUE_COMMENTS="$(jq -cn --argjson comments "$_2061_comments" --argjson summary "$(_ledger_comment "$_2061_login" NONE 30 "$_2061_summary")" '$comments + $summary')"
   [ "$_2061_case" != edited ] || MOCK_ISSUE_COMMENTS="$(printf '%s' "$MOCK_ISSUE_COMMENTS" | jq '.[1].body += " amended"')"
+  [ "$_2061_case" != deleted ] || MOCK_ISSUE_COMMENTS="$(printf '%s' "$MOCK_ISSUE_COMMENTS" | jq 'map(select(.id != 20))')"
   if [ "$_2061_case" = missing ]; then
     MOCK_ISSUE_COMMENTS="$_2061_comments"
     run_test "2064_missing_input_has_no_ledger" 0 \
@@ -2169,7 +2233,7 @@ for _2061_case in verified unverified edited forged security outside missing; do
     run_test "2064_missing_fresh_comment_read" observed \
       "$(if grep -Fq 'issues/42/comments' "$_CALL_LOG"; then printf observed; else printf absent; fi)"
   fi
-  if [ "$_2061_case" != security ] && [ "$_2061_case" != outside ]; then
+  if [ "$_2061_case" != security ] && [ "$_2061_case" != outside ] && [ "$_2061_case" != malformed ]; then
     run_test "2064_${_2061_case}_ticket_labels" labeled "$(field "$result" RESULT)"
   else
     run_test "2061_${_2061_case}_proof_refuses_label" 0 "$(grep -c 'add-label ready-for-human-review' "$_LABEL_LOG" || true)"

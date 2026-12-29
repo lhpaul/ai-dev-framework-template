@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import argparse
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import fcntl
 from functools import cmp_to_key
 import hashlib
@@ -27,6 +27,8 @@ from urllib.parse import quote
 
 SCRIPT = Path(__file__).resolve().parent
 SCHEMA = 1
+# Longest wait for a finished mutation's exited descendants to be reaped.
+GROUP_TEARDOWN_SECONDS = 10
 TERMINAL = {"Deferred", "Waiting", "Interrupted", "Completed"}
 PHASES = {"audit", "local_merge", "base_push", "merge_api", "merge_verify",
           "remote_delete", "local_cleanup", "issue_close", "tracker", "cleanup",
@@ -81,9 +83,10 @@ def inner_reason(stderr):
     return None
 
 
-def call(argv, cwd=None, env=None):
+def execute(argv, cwd=None, env=None, answers=(0,)):
+    """Run a command whose exit codes in `answers` are results; any other is a failure."""
     result = subprocess.run(argv, cwd=cwd, env=env, text=True, capture_output=True)
-    if result.returncode:
+    if result.returncode not in answers:
         # Error wording is diagnostic, never an input to state classification.
         message = "external evidence unavailable (exit %s)" % result.returncode
         evidence = {"exitCode": result.returncode, "stderrPresent": bool(result.stderr), "source": Path(argv[0]).name}
@@ -92,7 +95,16 @@ def call(argv, cwd=None, env=None):
             message += ": " + reason
             evidence["reason"] = reason
         raise Stop(message, evidence)
-    return result.stdout.strip()
+    return result
+
+
+def call(argv, cwd=None, env=None):
+    return execute(argv, cwd, env).stdout.strip()
+
+
+def asks(argv):
+    """Ask git a yes/no question it answers by exit code: 0 is yes, 1 is no."""
+    return execute(argv, answers=(0, 1)).returncode == 0
 
 
 def gh(*argv, cwd=None):
@@ -810,7 +822,12 @@ def release_scope_check(state):
     owner = proof_root(state, state["ownerCommonDir"], state["ownerRoot"])
     current = release_inspect(pair, backport, owner, pair["projection"]["issues"])
     fields = set(pair["projection"]) - {"scopeReadCost"}
-    if {k: current.get(k) for k in fields} != {k: pair["projection"][k] for k in fields}:
+    # Issue order is not scope: Linear discovery returns the retained IDs sorted,
+    # while begin freezes them in CHANGELOG order. IDs are unique (release_inspect).
+    def binding(projection):
+        return {k: sorted(projection[k], key=lambda issue: issue["id"]) if k == "issues" else projection.get(k)
+                for k in fields}
+    if binding(current) != binding(pair["projection"]):
         raise Stop("release scope/provider binding changed since admission")
 
 
@@ -1225,6 +1242,21 @@ def group_alive(group):
         return True
 
 
+def group_ended(group):
+    """Wait a bounded time for a process group to disappear; False if it is still there.
+
+    An exited member keeps its group addressable until it is reaped: killpg then
+    raises PermissionError on macOS and succeeds on Linux, exactly as for a
+    running member. Only the kernel reporting no such group proves the end.
+    """
+    deadline = time.monotonic() + GROUP_TEARDOWN_SECONDS
+    while group_alive(group):
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.02)
+    return True
+
+
 def executor_alive(active):
     if not active:
         return False
@@ -1448,6 +1480,10 @@ def before(args):
         preceding = image["prs"][:image["prs"].index(target)]
         if any(step["status"] not in {"completed", "skipped_by_policy"} for prior in preceding for step in prior["steps"].values()) and not release_previous_allowed(image, target):
             raise Stop("preceding selected PR follow-up remains incomplete")
+    if args.phase in {"base_push", "merge_api", "merge_verify"} and any(
+            step["phase"] == "local_merge" and step["status"] == "pending" and step.get("retryVerifiedAt")
+            for step in target["steps"].values()):
+        raise Stop("recovery found that the local merge was not performed; retry it before any push or merge")
     old = target["steps"].get(key)
     if not old or old.get("phase") != args.phase:
         raise Stop("unknown step or phase outside frozen manifest")
@@ -1802,6 +1838,22 @@ def release_finalize_read(state, entry):
     return True
 
 
+def local_merge_absent(target, git_root):
+    """Stop for a local merge not verified on the checked-out base; retryable only when nothing shows it ran."""
+    ref = "refs/heads/" + target["base"]
+    if asks(["git", "-C", git_root, "rev-parse", "--verify", "--quiet", "MERGE_HEAD"]):
+        raise Stop("local merge is still in progress; commit or abort it before resume")
+    if (asks(["git", "-C", git_root, "show-ref", "--verify", "--quiet", ref])
+            and asks(["git", "-C", git_root, "merge-base", "--is-ancestor", target["head"], ref])):
+        raise Stop("approved base already contains the PR head but is not checked out here; check it out before resume")
+    if target.get("verifiedState") == "merged":
+        raise Stop("PR is already merged but its local merge is absent")
+    if any(step.get("intentAt") for step in target["steps"].values()
+           if step["phase"] in {"base_push", "merge_api", "merge_verify"}):
+        raise Stop("local merge is absent although a later merge step was attempted")
+    raise Stop("local merge was not performed", {"knownOutstanding": True})
+
+
 def verify(state, target, entry, seen=None):
     phase = entry["phase"]
     if state.get("releasePair") and phase in {"release_stamp", "tracker", "release_finalize"}:
@@ -1851,13 +1903,18 @@ def verify(state, target, entry, seen=None):
     if entry.get("existingMerge") and phase in {"local_merge", "base_push"}:
         return pr_read(target)["state"] == "MERGED"
     if phase == "local_merge":
+        # The merge can stop before it fetches the PR head; ancestry needs that commit.
+        if not asks(["git", "-C", git_root, "cat-file", "-e", target["head"]]):
+            call(["git", "-C", git_root, "fetch", "--no-write-fetch-head", "origin", target["head"]])
         recorded = entry.get("commit")
         if recorded and entry["status"] in {"completed", "uncertain", "in_flight"}:
-            call(["git", "-C", git_root, "merge-base", "--is-ancestor", target["head"], recorded])
+            if not asks(["git", "-C", git_root, "merge-base", "--is-ancestor", target["head"], recorded]):
+                raise Stop("recorded local merge commit does not contain the PR head")
             return True
-        call(["git", "-C", git_root, "merge-base", "--is-ancestor", target["head"], "HEAD"])
-        if call(["git", "-C", git_root, "branch", "--show-current"]) != target["base"]:
-            raise Stop("local merge is not on approved base")
+        # Only the approved base proves the merge: the PR's own branch also contains its head.
+        if (call(["git", "-C", git_root, "branch", "--show-current"]) != target["base"]
+                or not asks(["git", "-C", git_root, "merge-base", "--is-ancestor", target["head"], "HEAD"])):
+            local_merge_absent(target, git_root)
         entry["commit"] = call(["git", "-C", git_root, "rev-parse", "HEAD"])
         return True
     if phase == "base_push":
@@ -2065,7 +2122,7 @@ def resume(args):
         try:
             verified = verify(image, target, entry)
         except Stop as exc:
-            if exc.evidence and exc.evidence.get("knownOutstanding") and entry["status"] in {"pending", "in_flight", "uncertain"} and entry["phase"] in {"local_cleanup", "cleanup", "audit", "hold", "merge_api", "base_push", "publication"}:
+            if exc.evidence and exc.evidence.get("knownOutstanding") and entry["status"] in {"pending", "in_flight", "uncertain"} and entry["phase"] in {"local_cleanup", "cleanup", "audit", "hold", "merge_api", "local_merge", "base_push", "publication"}:
                 entry.update(status="pending", retryVerifiedAt=now())
                 return
             raise
@@ -2197,6 +2254,35 @@ def summary(state, final=False):
     return result
 
 
+# updatedAt is Linear's clock and intentAt is ours; neither changes on a re-read.
+PROVIDER_CLOCK_SKEW = timedelta(seconds=60)
+
+
+def provider_evidence_level(evidence, entry):
+    """Classify owning proof as request-ids or read-only; None refuses it.
+
+    The official Linear MCP returns no request identifiers (#2267). Only a proof
+    that omits both is read-only; a partial, empty or repeated pair is malformed.
+    Read-only proof carries the issue's own updatedAt from the independent read:
+    after the journaled intent (within PROVIDER_CLOCK_SKEW), unless the caller declares that the current state
+    was not produced by this step (statusChange outside-session).
+    """
+    request_ids = ("mutationRequestId", "readRequestId")
+    if any(field in evidence for field in request_ids):
+        values = [evidence.get(field) for field in request_ids]
+        return "request-ids" if all(isinstance(v, str) and v for v in values) and values[0] != values[1] else None
+    outside = evidence.get("statusChange") == "outside-session"
+    if "statusChange" in evidence and not outside:
+        return None
+    try:
+        updated = timestamp(evidence.get("updatedAt"))
+        coherent = updated <= timestamp(evidence.get("observedAt"))
+        after_intent = outside or updated > timestamp(entry.get("intentAt")) - PROVIDER_CLOCK_SKEW
+    except Stop:
+        return None
+    return "read-only" if coherent and after_intent else None
+
+
 def provider(args):
     evidence = decode(Path(args.evidence).read_text())
     if not isinstance(evidence, dict):
@@ -2218,16 +2304,19 @@ def provider(args):
         fields = (("releaseVersion", "releaseMarker", "markerId") if args.phase == "release_stamp" else ("statusName", "statusId"))
         match = (evidence.get("releaseVersion") == expected_status and evidence.get("releaseMarker") == state["releasePair"]["projection"].get("linearMarker")
                  if args.phase == "release_stamp" else evidence.get("statusName") == issue["status"])
+        level = provider_evidence_level(evidence, entry)
         valid = (evidence.get("provider") == "linear" and evidence.get("issue") == issue["id"] and
                  evidence.get("repo") == issue["repo"] and match and
-                 all(isinstance(evidence.get(field), str) and evidence[field] for field in (fields[-1], "mutationRequestId", "readRequestId")) and
-                 evidence["mutationRequestId"] != evidence["readRequestId"] and
+                 isinstance(evidence.get(fields[-1]), str) and evidence[fields[-1]] and level and
                  newer(evidence.get("observedAt"), entry.get("intentAt"), state.get("recoveryStartedAt")))
         if not valid:
             entry["status"] = "uncertain"
             state["outcome"], state["reason"] = "Interrupted", "provider read-back unavailable or mismatched"
         else:
-            entry["providerEvidence"] = {k: evidence[k] for k in ("provider", "issue", "repo", *fields, "mutationRequestId", "readRequestId", "observedAt")}
+            proof_fields = (("mutationRequestId", "readRequestId") if level == "request-ids" else
+                            ("updatedAt", *(["statusChange"] if "statusChange" in evidence else [])))
+            entry["providerEvidence"] = {k: evidence[k] for k in ("provider", "issue", "repo", *fields, *proof_fields, "observedAt")}
+            entry["providerEvidence"]["evidenceLevel"] = level
             entry["providerEvidence"]["recoveryGeneration"] = state.get("recoveryGeneration", 0)
             entry["status"] = "completed"
             entry["verifiedAt"] = now()
@@ -2562,7 +2651,8 @@ def main():
                         if child is not None:
                             try:
                                 os.killpg(child.pid, signum)
-                            except ProcessLookupError:
+                            except (ProcessLookupError, PermissionError):
+                                # Gone, or on macOS only exited members left to reap.
                                 pass
                     finally:
                         signal.pthread_sigmask(signal.SIG_SETMASK, previous_mask)
@@ -2631,7 +2721,7 @@ def main():
                 except FileNotFoundError:
                     retained = snapshot(args.session)
                     os.chdir(proof_root(retained, retained["ownerCommonDir"], retained["ownerRoot"]))
-                if group_alive(child.pid):
+                if not group_ended(child.pid):
                     with journal(args.session) as state:
                         state["outcome"], state["reason"] = "Interrupted", "mutating descendant still active; live verification must wait"
                         target_for(state, args)["steps"][step_key(args)]["status"] = "uncertain"

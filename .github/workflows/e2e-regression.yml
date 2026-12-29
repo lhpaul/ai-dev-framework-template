@@ -25,8 +25,16 @@ on:
       - develop-**
       - main
 
+# One group per PR: a new push or a fresh `ready-for-regression` label replaces
+# the run in progress. A `labeled` event for any other label starts a run whose
+# job is skipped, so it gets a group of its own; in the shared group it would
+# cancel the running regression and leave no result (#2108). Keep this
+# condition in step with the label check in the job's `if:`.
 concurrency:
-  group: e2e-regression-${{ github.event.pull_request.number || inputs.pr_number || github.ref }}
+  group: >-
+    e2e-regression-${{ github.event.pull_request.number || inputs.pr_number || github.ref }}${{
+    github.event.action == 'labeled' && github.event.label.name != 'ready-for-regression'
+    && format('-ignored-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 permissions:

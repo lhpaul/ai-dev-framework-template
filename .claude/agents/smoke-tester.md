@@ -46,8 +46,20 @@ every declared viewport with
 `#screen=<screen_id>&state=<state_id>&viewport=<viewport_id>&chrome=off`; it
 is reached only when the host page reports `data-mockup-ready="1"`, no
 `data-mockup-error`, and `data-mockup-screen`, state, viewport and chrome equal
-the requested ones; open the implementation at the same size, compare by eye
-against the declaration's "What changes" note and record PASS, FAIL or
-BLOCKED per declaration and viewport. An unreachable design is BLOCKED, never
+the requested ones; open the implementation at the same size and reach the
+declared state by following the runbook step and nothing else (in a case
+the check does not cover, the Design Mapping's implementation paths also help); run the conformance check
+(`mockup-conformance.sh`, "Implementation conformance" in
+`docs/workflow/development-workflow/mockup-framework.md`) on both pages, then
+compare by eye against the declaration's "What changes" note, and record PASS,
+FAIL or BLOCKED per declaration and viewport. A Finding is FAIL and every
+Stopped result is BLOCKED. A state not reached in the implementation is
+`Not compared: <cause>`, with the cause its conformance result gives, and is
+FAIL only under result row 10. In a case the check does not cover (Not
+applicable), a state that cannot be reached is FAIL. Not applicable, and Skipped
+under result row 5 (no browser provider), leave the step to the by-eye result,
+and its details say why the check did not run. For result row 8 (the application, a session or
+test data is missing) write a dash and name what is missing: the run is then
+never PASSED. An unreachable design is BLOCKED, never
 PASS, and is never compared against a substitute. Declared-state steps run as
 visual comparisons whichever test approach the protocol selects.

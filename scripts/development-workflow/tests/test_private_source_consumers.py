@@ -131,6 +131,7 @@ case "$*" in
   "repo view"*) echo fixture/repo ;;
   "auth status"*) exit 0 ;;
   "pr view"*) cat "$SYNTHETIC_PR" ;;
+  "api --paginate --slurp repos/"*"/comments?per_page=100") echo '[[]]' ;;
   "api"*) echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[],"pageInfo":{"hasNextPage":false}}}}}}' ;;
   *) echo synthetic-read-unavailable >&2; exit 99 ;;
 esac

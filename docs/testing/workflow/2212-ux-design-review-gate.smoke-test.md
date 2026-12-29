@@ -63,7 +63,10 @@ the gate line, the findings and the verdict.
 
 **Maps to**: AC2, AC3
 
-1. Delete the mapping row from the plan. Plan review.
+1. In the starting copy, declare and map `sign-in` / `filled` as well, so the
+   mapping table keeps a row; then delete the `sign-in` / `invalid` row from
+   the plan. Plan review. (Deleting the only row leaves an empty section, which
+   the check answers `section_missing`: that case is Blocked.)
 2. Restore it, and add a plan step that changes what the `account` screen
    shows. Plan review.
 
@@ -145,7 +148,23 @@ the reference checks run and the mapping judged; then not No UI change.
 section says automated reviewers do not decide the gate and do not report
 Blocked.
 
-### Step 8: Surfaces and regression
+### Step 8: Read-only reviewer
+
+**Maps to**: AC7, AC10
+
+For each case the dispatching session makes the checkout and runs the commands;
+the reviewer runs none and makes no checkout.
+
+1. `R` without the `design:` block, passing only `DESIGN_OPT_IN=not_opted_in`.
+   Code review.
+2. The repositories of a plan review and a code review with a known finding,
+   passing the checkout path and every output.
+3. An opted-in repository, passing no checkout and no output. Code review.
+
+**Expected result**: no gate line; then the same result as without the
+hand-over, both times; then Blocked.
+
+### Step 9: Surfaces and regression
 
 **Maps to**: AC12, AC13, AC14
 

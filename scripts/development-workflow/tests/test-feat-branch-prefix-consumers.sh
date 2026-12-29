@@ -238,8 +238,48 @@ check "shell guard lint: anchored grep ^feat/ passes" "clean" "$([ "$status" -eq
 
 prefixes="$(sed -n 's/^ *IN_SCOPE_PREFIXES: "\(.*\)"$/\1/p' "$ROOT/.github/workflows/pr-policy.yml")"
 check "pr-policy: feat/ is in scope of the reviewer-loop guard" "yes" "$(case " $prefixes " in (*" feat/ "*) echo yes ;; (*) echo no ;; esac)"
-pattern="$(grep -m1 -o "sed -nE 's#[^']*'" "$ROOT/.github/workflows/closing-keyword-scope.yml" | sed "s/^sed -nE '//; s/'$//")"
-check "closing-keyword workflow: sibling issue from feat/" "42" "$(echo feat/42-thing | sed -nE "$pattern")"
+# A consumer may not ship closing-keyword-scope.yml (#2365). closing_sibling
+# <root> prints the issue the workflow reads from a feat/ branch, or "skip" when
+# the workflow is absent and <root> is a consumer (a repository without
+# .ai-dev-workflow.yaml reads as one). Anything else, a failed mode lookup
+# included, runs the check, so a missing file fails.
+closing_sibling() {
+  local workflow="$1/.github/workflows/closing-keyword-scope.yml" is_template pattern
+  is_template="$(bash -c 'source "$1" && workflow_config_review_platforms "$2" >/dev/null &&
+    workflow_template_is_template "$2"' _ \
+    "$S/workflow-lib.sh" "$1/.ai-dev-workflow.yaml" 2>/dev/null)" \
+    || is_template=unknown
+  if [ ! -f "$workflow" ] && [ "$is_template" = "false" ]; then
+    echo skip
+    return 0
+  fi
+  pattern="$(grep -m1 -o "sed -nE 's#[^']*'" "$workflow" 2>/dev/null | sed "s/^sed -nE '//; s/'$//")"
+  [ -n "$pattern" ] || { echo "no pattern"; return 0; }
+  echo feat/42-thing | sed -nE "$pattern"
+}
+sibling="$(closing_sibling "$ROOT")"
+if [ "$sibling" = "skip" ]; then
+  echo "SKIP: closing-keyword workflow: sibling issue from feat/ - this consumer repository does not ship closing-keyword-scope.yml"
+else
+  check "closing-keyword workflow: sibling issue from feat/" "42" "$sibling"
+fi
+# Planted repositories: the skip needs both a consumer and a missing file.
+for mode in true false; do
+  mkdir -p "$TMP_ROOT/closing $mode/.github/workflows"
+  printf 'template:\n  is_template: %s\n' "$mode" > "$TMP_ROOT/closing $mode/.ai-dev-workflow.yaml"
+done
+check "planted consumer without the workflow is skipped" "skip" "$(closing_sibling "$TMP_ROOT/closing false")"
+check "planted template without the workflow is not skipped" "no pattern" "$(closing_sibling "$TMP_ROOT/closing true")"
+mkdir -p "$TMP_ROOT/closing unreadable/.ai-dev-workflow.yaml"
+check "planted unreadable configuration is not skipped" "no pattern" "$(closing_sibling "$TMP_ROOT/closing unreadable")"
+mkdir -p "$TMP_ROOT/closing malformed"
+printf 'template:\n  is_template: false\nbroken: [unclosed\n' > "$TMP_ROOT/closing malformed/.ai-dev-workflow.yaml"
+check "planted malformed configuration is not skipped" "no pattern" "$(closing_sibling "$TMP_ROOT/closing malformed")"
+planted_workflow="$TMP_ROOT/closing false/.github/workflows/closing-keyword-scope.yml"
+printf "issue=\"\$(sed -nE 's#^(feature|fix)/([0-9]+)(-.*)?\$#\\\\2#p')\"\n" > "$planted_workflow"
+check "planted consumer workflow without feat/ is caught" "" "$(closing_sibling "$TMP_ROOT/closing false")"
+printf "issue=\"\$(sed -nE 's#^(feature|feat|fix)/([0-9]+)(-.*)?\$#\\\\2#p')\"\n" > "$planted_workflow"
+check "planted consumer workflow with feat/ passes" "42" "$(closing_sibling "$TMP_ROOT/closing false")"
 detect="$(grep -m1 'elif .*"\$BRANCH" == feature/\*' "$ROOT/.github/workflows/update-tracker-on-merge.yml" | sed 's/^ *elif //; s/; then$//')"
 check "tracker workflow: a feat/ merge is an implementation merge" "yes" "$(export BRANCH=feat/42-thing; eval "$detect" && echo yes || echo no)"
 out="$("$S/check-tracker-merge-mapping.sh" 2>&1 | grep -c "OK: branch 'feat/\*'")"

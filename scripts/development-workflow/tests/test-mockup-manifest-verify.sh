@@ -790,6 +790,19 @@ run_tree_cases() {
     "line:MOCKUPS_FOLDER=ui/mockups" "line:MANIFEST_COUNT=2" "line:MANIFEST_1_PATH=ui/mockups/intent-app/mockup-manifest.js" \
     -- tree --repo-root "$dir"
 
+  # A root written with backslashes names the same folder as with "/" (#2362):
+  # the manifests under it are found, and an invalid one fails the check.
+  dir="$(new_case)"
+  tree_repo "$dir" $'design:\n  root: \'ui\\design\'\n  home: knowledge\n  kind: design-intent\n'
+  mkdir -p "$dir/ui"
+  cp -R "$FX/design" "$dir/ui/design"
+  mkdir -p "$dir/ui/design/mockups/broken-app"
+  cp "$FX/invalid-examples/several-problems.js" "$dir/ui/design/mockups/broken-app/mockup-manifest.js"
+  check "T-tree-backslash-root" "$dir" 1 "line:TREE_RESULT=does_not_conform" \
+    "line:MOCKUPS_FOLDER=ui/design/mockups" "line:MANIFEST_COUNT=3" \
+    "line:MANIFEST_1_PATH=ui/design/mockups/broken-app/mockup-manifest.js" "line:MANIFEST_1_RESULT=does_not_conform" \
+    "line:MANIFEST_2_RESULT=conforms" "line:MANIFEST_3_RESULT=conforms" -- tree --repo-root "$dir"
+
   dir="$(new_case)"
   tree_repo "$dir" "$OPTED_IN"
   mkdir -p "$dir/design/mockups/shared"

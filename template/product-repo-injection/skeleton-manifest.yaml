@@ -64,12 +64,17 @@ entries:
     path: scripts/development-workflow/review-evidence-context.py
     mode_scope: product_repo_injection
     required_for_product_repo: true
-    note: full PR evidence identity and explicit current verification used by review and readiness
+    note: full PR evidence identity used by review and readiness
   - group: immutable cumulative reviewer history
     path: scripts/development-workflow/reviewer-loop-history.py
     mode_scope: product_repo_injection
     required_for_product_repo: true
     note: reconciles append-only review snapshots without losing cycles or retry UUIDs
+  - group: human deferral of local reviewer findings
+    path: scripts/development-workflow/local-finding-deferral.py
+    mode_scope: product_repo_injection
+    required_for_product_repo: true
+    note: identifies, resolves and publishes deferrable local-ai-reviewer findings
   - group: shared workflow shell helpers
     path: scripts/development-workflow/workflow-lib.sh
     mode_scope: product_repo_injection

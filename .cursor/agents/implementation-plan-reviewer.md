@@ -40,3 +40,10 @@ the PR head per the canonical file's "When the outcome record's stated
 revision is current" section: the head itself, or the head's only parent when
 nothing but the `Plan revision:` SHA changed since (a one-push stamp lag).
 Anything older or with other changes fails.
+
+**UX/design gate (opted-in repositories)**: on every pass, also apply
+`REVIEW.md` → `UX/Design Gate (opted-in repositories)` and state
+`UX/design gate: <result>`. Read the opt-in first with
+`workflow_design_opt_in`, in the new detached checkout that section
+requires; when the repository is not opted in, do nothing and write no gate
+line.

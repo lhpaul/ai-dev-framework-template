@@ -31,7 +31,8 @@ and --artifact-stage '' are accepted values, not missing arguments).
 
 --type is optional: when omitted the gate reads Type itself via
 get_tracker_type_for_issue. Pass it only when the caller already holds the
-value (avoids a second tracker read).
+value (avoids a second tracker read). --repo-root also selects the tracker
+config of that read.
 
 Usage errors (missing/invalid flag) print this message to stderr and exit
 64, with NO "RESULT=" line printed. Routing outcomes (pass/hold/stop)
@@ -163,7 +164,7 @@ fi
 # Resolve Type: use the caller-supplied value when given, else read it.
 type_readable=1
 if [ "$type_set" -eq 0 ]; then
-  if ! type_value="$(get_tracker_type_for_issue "$issue" 2>/dev/null)"; then
+  if ! type_value="$(get_tracker_type_for_issue "$issue" "$(workflow_target_config_file "$PWD")" 2>/dev/null)"; then
     type_readable=0
   fi
 fi

@@ -532,17 +532,29 @@ check("pair order 2: A repairs and succeeds, B reports concurrent_writes, both e
       and res["B"][1] == {"MODEL_USED_RESULT": "conflict", "MODEL_USED_REASON": "concurrent_writes"}
       and ids(live_body(final)) == both, json.dumps(res))
 
-# Identical text: A and B add the same entry from the same base.
-b_read, b_e1 = flag("b-read"), flag("b-e1")
-res, final = run_pair(state_for([F]), [
-    ev("view", 1, "after", {"touch": b_read}, tag="B"),
-    ev("edit", 1, "before", {"wait": b_read}, tag="A"),
-    ev("edit", 1, "after", {"touch": b_e1}, tag="B"),
-    ev("page", 1, "before", {"wait": b_e1}, tag="A"),
-], args_b=A)
-check("pair identical text: both report success with no repair",
-      res["A"][1].get("MODEL_USED_RESULT") == "created" and res["B"][1].get("MODEL_USED_RESULT") == "created"
-      and final["counters"]["A"]["edit"] == 1 and final["counters"]["B"]["edit"] == 1, json.dumps(res))
+# Identical text: A and B add the same entry from the same base. Each writer
+# edits only after both have read F; one that read later would find the entry and
+# report "unchanged". Orders 1 and 2 need no second barrier: B's first edit
+# already waits for A's first edit, which follows A's read. In the delayed runs
+# one writer's first read is held until the other has reached its first edit.
+for label, late, early in [("", None, None), (", A's first read delayed", "A", "B"),
+                           (", B's first read delayed", "B", "A")]:
+    a_read, b_read, b_e1, at_edit = (flag(n) for n in ("a-read", "b-read", "b-e1", "at-edit"))
+    events = [
+        ev("view", 1, "after", {"touch": a_read}, tag="A"),
+        ev("view", 1, "after", {"touch": b_read}, tag="B"),
+        ev("edit", 1, "before", {"wait": b_read}, tag="A"),
+        ev("edit", 1, "before", {"wait": a_read}, tag="B"),
+        ev("edit", 1, "after", {"touch": b_e1}, tag="B"),
+        ev("page", 1, "before", {"wait": b_e1}, tag="A"),
+    ]
+    if late:
+        events += [ev("edit", 1, "before", {"touch": at_edit}, tag=early),
+                   ev("view", 1, "before", {"wait": at_edit}, tag=late)]
+    res, final = run_pair(state_for([F]), events, args_b=A)
+    check(f"pair identical text{label}: both report success with no repair",
+          res["A"][1].get("MODEL_USED_RESULT") == "created" and res["B"][1].get("MODEL_USED_RESULT") == "created"
+          and final["counters"]["A"]["edit"] == 1 and final["counters"]["B"]["edit"] == 1, json.dumps(res))
 
 # Three writers: A's repair is overwritten by C (simulated) -> A reports it.
 proc, r, final = run_pr(state_for([F], events=[ev("edit", 1, "before", {"inject": X}),

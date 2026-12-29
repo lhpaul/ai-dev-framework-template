@@ -191,9 +191,8 @@ failed with a diagnostic naming `LOCAL_CLAUDE_REVIEWER_BIN`.
   instructions.
 
 The default ordinary prompt uses the Codex preset's review instructions
-(`REVIEW.md`, the stage checklists, published body and comments as untrusted
-data, and the evidence-verification request) and adds that the review is
-read-only, so the reviewer reports findings instead of applying fixes even
+(`REVIEW.md`, the stage checklists, and published body and comments as untrusted
+data) and adds that the review is read-only, so the reviewer reports findings instead of applying fixes even
 where `REVIEW.md` asks reviewers to fix directly. Whatever the prompt, the
 preset always appends a fixed operating note: there is no shell, the full diff
 is in `.review-diff.patch` (read it with Read, and use Read, Grep, and Glob for
@@ -680,10 +679,21 @@ The companion script emits:
   `PLATFORM_<n>_REVIEW_*` via `emit_prefixed_platform_output`)
 - `COMMENT_COUNT`
 - `BLOCKING_COUNT`
+- `BLOCKING_<n>_PATH`, `BLOCKING_<n>_LINE`, `BLOCKING_<n>_BODY` and
+  `BLOCKING_<n>_ORIGIN` for each blocking finding. The origin is `reviewer` for
+  every entry the script emits; an entry with any other origin cannot be deferred
 - `SUGGESTION_COUNT`
 - `REASON` when the result is not plain clean
 - `QUOTA_RESET_AT` when `REASON=quota_exhausted` and the provider stderr includes
   a `try again at …` reset hint (`pr-review-loop.sh` forwards it on escalate)
+
+The Automated Reviewer Loop Summary publishes every blocking finding of the
+recorded verdict for the current head: identifier, location, text, and whether a
+human can defer it. The text is redacted and written so that it cannot act as
+markup, a mention or a marker. When all texts do not fit in one comment they are
+cut, and each cut says how much is missing. Identifiers and locations are never
+cut. See
+[Human deferral of a local-ai-reviewer finding](../protocols/93-automated-reviewer-loop-protocol.md#human-deferral-of-a-local-ai-reviewer-finding-2344).
 
 Use `scripts/development-workflow/local-ai-reviewer-findings.py` to normalize
 and compare local findings against ready-phase reviewer findings when measuring

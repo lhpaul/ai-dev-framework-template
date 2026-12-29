@@ -403,6 +403,7 @@ What it does:
 - Lists active git worktrees
 - Lists directories under `docs/specs/developments/` if they exist
 - Lists open pull requests, labels, and check summaries when `gh` is available
+- With `--repo-root <path>`, inspects that repository and names the issue tracker provider from its config
 
 Use this when:
 
@@ -981,6 +982,7 @@ What it does:
 
 - Detects whether a branch still needs reviewer-gate work or PR readiness work
 - Detects whether a PR is waiting on fixes or on human review
+- With `--repo-root <path>`, classifies work in that repository and reads the item Type with its tracker config
 - For `--development`: derives workflow status from repo state (presence of implementation plan file, feature branch) so the **issue tracker remains the source of truth**; no `**Status**` line in the spec is required. Outputs `LINEAR_ISSUE` when the spec has `**Linear Issue**: <id>` (note the space after the colon) for orchestrator use. Runs `git fetch --prune origin` unless `WORKFLOW_SKIP_FETCH` is set (e.g. run one fetch before looping over many development folders); if fetch fails, a warning is printed to stderr and refs may be stale. Without an issue tracker, items that were merged and had their branch deleted can appear as Plan Ready; prefer filtering by tracker status when available. The `--development` branch-detection logic has no automated tests; edge cases (slugs with regex metacharacters, Linear-prefixed branch names) should be validated manually when changing that path.
 
 Use this when:
@@ -1006,6 +1008,7 @@ What it does:
 - Scans one or more development folders
 - Uses `workflow-next-action.sh --development` to derive the next deterministic action
 - Emits stable `key=value` records including `BATCH_HINT` and `PARALLEL_SAFE`
+- With `--repo-root <path>`, scans that repository and reads tracker Status and Type with its tracker config
 
 Use this when:
 
@@ -1469,10 +1472,12 @@ GitHub stamp proof reads each owning issue's version milestone; finalization
 reads the uniquely matching closed milestone. Linear remains deferred until
 the existing `record-provider-result` bridge receives independent owning proof.
 For `--phase release_stamp`, supply `releaseVersion`, frozen `releaseMarker`
-(configured field/value or release label), `markerId`, provider/repo/issue,
-distinct mutation/read request IDs and a fresh `observedAt`; tracker proof keeps
-its existing statusName/statusId contract. Both proof kinds bind declared intent
-and recovery generation. Guidance or best-effort success never discharges them.
+(configured field/value or release label), `markerId`, provider/repo/issue and a
+fresh `observedAt`; tracker proof supplies statusName/statusId instead of the
+release fields. Both proof kinds bind declared intent and recovery generation,
+and both need distinct mutation/read request IDs or, when the Linear client
+exposes none, the issue's `updatedAt`; see the evidence levels in
+[Durable merge-operation bridge](../../docs/workflow/development-workflow/integrations/linear.md#durable-merge-operation-bridge). Guidance or best-effort success never discharges them.
 
 At interruptions after production merge, during publication, after backport or
 partial cleanup, use `resume --session "$MERGE_SESSION"` before continuation.
@@ -1583,6 +1588,115 @@ in the plan's development folder; a plan without one is a refactor plan.
   `tests/test-design-reference-check.py`) and
   `tests/test-design-reference-surface-parity.sh` (spec and plan writer
   surfaces).
+
+### `mockup-conformance.sh`
+
+Compares the running implementation with the mockup states an item declares
+(#2216), against the contract in
+[Implementation conformance](../../docs/workflow/development-workflow/mockup-framework.md#implementation-conformance),
+which holds the request, the outcomes the actor records and the result table.
+The Bash entry point validates arguments, reads the opt-in with
+`workflow_design_opt_in` and runs the standard-library module
+`mockup-conformance.py` as `python3 -I -B`. The browser reader
+`mockup-conformance-read.mjs` only reads two pages the actor opened, through a
+developer-tools session such as Playwright's `context.newCDPSession(page)`; it
+imports no package and changes neither page.
+
+<!-- workflow-shell-contract: bash -->
+```bash
+bash scripts/development-workflow/mockup-conformance.sh prepare --request <file> --repo-root <artifact root> --out <new folder>
+# Open the pages of each pending case, call readCase and write its outcome file.
+bash scripts/development-workflow/mockup-conformance.sh report --out <folder>
+```
+
+| Subcommand | Keys, in order |
+| --- | --- |
+| `prepare` | `CONFORMANCE_RUN` (`not_run` / `ready` / `stopped`); for `not_run` `CONFORMANCE_REASON`, and nothing is written; otherwise `CONFORMANCE_PROBLEM` (repeated), `CASE_COUNT`, then per case `CASE_<n>_FILE`, `CASE_<n>_DECLARATION`, `CASE_<n>_VIEWPORT`, `CASE_<n>_STATUS` (`Pending` or a result label) and, when decided, `CASE_<n>_REASON` |
+| `report` | `CONFORMANCE_RUN` (`completed` / `stopped`), `CONFORMANCE_PROBLEM` (repeated), `CASE_COUNT`, then per case `CASE_<n>_DECLARATION`, `_VIEWPORT`, `_RESULT` (`conforms` / `finding` / `skipped` / `stopped` / `not_applicable`), `_RESULT_LABEL`, `_ROW`, `_REASON`, `_ACTION`, `_FINDING`, `_OBSERVATION` and `_LEFT_OUT` (each repeated), `_MOCKUP_CAPTURE`, `_IMPLEMENTATION_CAPTURE`; `TOTAL_<RESULT>` per result, `IMPLEMENTATION_COMMIT`, `DESIGN_COMMIT`, `APPLICATION_<n>`, and the Markdown between `REPORT_BEGIN` and `REPORT_END` |
+
+- Exit `0`: the check does not run, or every result is Conforms or Not
+  applicable; for `prepare`, the cases are written. Exit `1`: a result is
+  Finding, Skipped or Stopped; for `prepare`, the whole run is Stopped. Exit
+  `2`: a caller or environment error with stderr only and empty stdout, for
+  example an invalid request, a folder in use, uncommitted changes in the
+  design tree, the runbook or the configuration, or an ignored file among the
+  mockups, the tokens and the runbook. A stage reads exit `2` as a check that could not complete, never as a pass.
+- `--out` holds `run.json`, `cases/`, `readings/`, `outcomes/`, `captures/` and
+  `results.json`, which keeps every value found. Nothing is written elsewhere.
+- Suites: `tests/test-mockup-conformance.sh` (cases, results and report,
+  without a browser) and `tests/test-mockup-conformance-browser.sh` (the
+  reader and the whole flow in headless Chrome), with the fixture application
+  and the browser driver in `tests/fixtures/mockup-conformance/`.
+
+### `design-adoption.sh`
+
+Compares an existing repository with the HTML Mockup Framework and, once a
+person approved a summary, installs or updates the viewer, copies the starter
+tree or writes the `design` block (#2214). The steps, the questions and the
+outcome tables are in
+[Adopting the framework in an existing repository](../../docs/workflow/development-workflow/mockup-framework.md#adopting-the-framework-in-an-existing-repository);
+an agent runs the helper from there. The Bash entry point validates the
+subcommand and runs the standard-library module `design-adoption.py` as
+`python3 -I -B`. Manifests are judged only by `mockup-manifest-verify.sh`, and
+the opt-in only by `workflow_design_opt_in`, both from the repository named by
+`--repo-root`.
+
+<!-- workflow-shell-contract: bash -->
+```bash
+bash scripts/development-workflow/design-adoption.sh start --repo-root "$PWD"
+bash scripts/development-workflow/design-adoption.sh check-root --repo-root "$PWD" --root design
+bash scripts/development-workflow/design-adoption.sh compare --repo-root "$PWD" --root design --type monorepo_apps --home product --kind design-intent
+bash scripts/development-workflow/design-adoption.sh apply --repo-root "$PWD" --root design --type monorepo_apps --home product --kind design-intent --approved "<token>"
+```
+
+| Subcommand | What it does | Writes |
+| --- | --- | --- |
+| `start` | Outcome rows 1 to 4, before any question | nothing |
+| `check-root` | Whether a design root can be used | nothing |
+| `compare` | The grouped report, the viewer state, the offer and, with every answer, the files to write and the approval token | nothing |
+| `apply` | The approved write, a second comparison and the exit check | the files the summary named |
+
+`compare` and `apply` also take `--not-mockup <folder>` (repeatable),
+`--accept-change`, `--product`, `--apps` and `--template-source <url or path>`
+(default: the public template repository). With a valid `design` block, `--root`,
+`--home` and `--kind` come from the block and are refused, and `--type unknown`
+is accepted.
+
+| Key | When | Value |
+| --- | --- | --- |
+| `ADOPTION_START` | `start` | `awaiting_answers`, `adopted` or an outcome code of rows 1 to 4 |
+| `ADOPTION_OUTCOME`, `ADOPTION_LABEL` | the run ended | outcome code and display label |
+| `CAUSE`, `CORRECTION`, `DESIGN_PROBLEM` (`DESIGN_PROBLEM` repeated) | the run stopped | why, and how to resolve it |
+| `ROOT_CHECK`, `ROOT_PATH`, `ROOT_DETAIL` | `check-root`, or a rejected root | `accepted`, `other_repository` or `ask_again`; the normalized path; the reason |
+| `DESIGN_ROOT`, `DESIGN_HOME`, `DESIGN_HOME_LABEL`, `DESIGN_KIND`, `DESIGN_KIND_LABEL` | `start` when adopted; the root also in `compare`; the root and labels in the exit check | the values of the block or the answers |
+| `REPOSITORY_TYPE_LABEL` | `compare` | display label of the repository type |
+| `EMPTY`, `NO_MOCKUPS`, `MANIFEST_KINDS` | comparison | whether the design root is empty, whether it has no mockups, the kinds declared |
+| `PENDING_COUNT`, `LAYOUT_COUNT` | comparison | number of differences |
+| `QUESTION_COUNT`, `QUESTION_<n>_FOLDER`, `QUESTION_<n>_KIND` | `compare` | folders to ask about; `pages` or `linked_folder` |
+| `NOT_MOCKUP_UNUSED` (repeated) | `compare` | a `--not-mockup` folder that settled no question |
+| `TEMPLATE_VERSION`, `VIEWER_STATE`, `VIEWER_DETAIL`, `CHANGE_OFFER` | `compare` | the recorded version or `none`; the state and why; `none`, `install_viewer`, `update_viewer` or `starter_tree` |
+| `VIEWER_RESULT`, `VIEWER_RESULT_LABEL` | the viewer was decided | viewer result code and display label |
+| `BLOCK_WRITE`, `WRITE_COUNT`, `WRITE_<n>_FILE`, `WRITE_<n>_UNCOMMITTED`, `WRITE_<n>_PROBLEM`, `APPROVAL_TOKEN` | `compare` with every answer | `yes`, `if_resolved`, `no` or `existing`; the files, and whether each has uncommitted changes (also `true` when Git is told not to report them); why a file cannot be written (absent when it can); the token when there is something to write |
+| `OPT_IN_CHECK`, `OPT_IN_CHECK_LABEL`, `TREE_CHECK`, `TREE_CHECK_LABEL`, `TREE_PROBLEM` | `apply`, exit check | both answers and what does not conform |
+| `CHANGED_FILE`, `LEFT_IN_PLACE` (repeated), `ORIGINALS_KEPT_IN` | `apply` | files changed; paths that could not be restored, and the folder whose `originals/` holds their originals under the same paths |
+| `REPORT_BEGIN` to `REPORT_END` | comparison | the Markdown report |
+
+- Exit `0` is a continuing answer, Adopted or Already adopted; `1` an outcome
+  that needs the person; `2` a check that could not run, or a caller error with
+  stderr only and empty stdout.
+- The approval token covers the answers, the files to write, the template
+  version, and the content of the configuration, the manifests and the two viewer
+  files. When any of it changed, `apply` writes nothing. Other files, such as
+  pages and tokens, are not covered: the second comparison judges them.
+- Tracked files under the design root that a sparse checkout leaves out are a
+  check that could not run: they look absent, but they are the team's files.
+- On a failure, a hang-up, an interrupt or a termination signal, `apply`
+  restores every file it wrote and removes what it created.
+- The template version is read with Git into a temporary partial clone; a local
+  path works offline.
+- Suites: `tests/test-design-adoption-compare.sh` and
+  `tests/test-design-adoption-apply.sh`, over the disposable repositories of
+  `tests/lib/design-adoption-fixture.sh`.
 
 ### `fleet-report.sh`
 

@@ -104,6 +104,11 @@ When --repo-root and --product-repo are supplied (or productRepo.name is present
 in the evidence file), workflow_hub product repository ci_policy is loaded from
 the resolver and applied when the evidence file omits ciPolicy/ci_policy.
 
+The gate reads the reviewer loop's record of the current head itself (#2344). When
+that verdict rests on a human deferral of a local-ai-reviewer finding that is no
+longer valid, or this cannot be read, it adds a reason that starts with
+"reviewer blocking" and the decision is fix_required, whatever .reviewer says.
+
 verify-security-advisory-decisions runs only
 github_verified_security_advisory_decisions against
 .securityAdvisoryDecisionEvents[] in the given evidence file and prints the
@@ -613,6 +618,23 @@ github_verified_security_advisory_fixes() {
   printf '%s\n' "$verified"
 }
 
+# local_reviewer_deferral_state <state_json>
+# #2344: independent | covered | uncovered | unreadable, read live from the
+# loop's own record. The caller's reviewer fields are not consulted.
+local_reviewer_deferral_state() {
+  local repo pr head payload rc=0
+  repo="$(printf '%s\n' "$1" | jq -r '.repository // .repo // ""')"
+  [ -n "$repo" ] || repo="$(repo_slug 2>/dev/null)" || repo=""
+  pr="$(printf '%s\n' "$1" | jq -r '.pr.number')"
+  head="$(printf '%s\n' "$1" | jq -r '.pr.headSha // .pr.head_sha // .pr.headRefOid // ""')"
+  payload="$(workflow_trusted_loop_history_json "$repo" "$pr")" || rc=$?
+  case "$rc" in
+    0) workflow_local_verdict_deferral_state "$repo" "$pr" "$head" "$payload" | jq -r .state ;;
+    3) printf 'independent\n' ;;
+    *) printf 'unreadable\n' ;;
+  esac
+}
+
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --input)
@@ -762,6 +784,9 @@ verified_security_advisory_decisions="$(github_verified_security_advisory_decisi
 state_json="$(printf '%s\n' "$state_json" | jq --argjson decisions "$verified_security_advisory_decisions" '.githubVerifiedSecurityAdvisoryDecisions = $decisions' 2>/dev/null)" || error_exit "failed to attach verified security advisory decisions"
 verified_security_advisory_fixes="$(github_verified_security_advisory_fixes "$state_json" "$effective_root")"
 state_json="$(printf '%s\n' "$state_json" | jq --argjson fixes "$verified_security_advisory_fixes" '.githubVerifiedSecurityAdvisoryFixes = $fixes' 2>/dev/null)" || error_exit "failed to attach verified security advisory fixes"
+
+finding_deferral_state="$(local_reviewer_deferral_state "$state_json")" || finding_deferral_state=unreadable
+state_json="$(printf '%s\n' "$state_json" | jq --arg state "${finding_deferral_state:-unreadable}" '.findingDeferralState = $state' 2>/dev/null)" || error_exit "failed to attach finding deferral state"
 
 decision_json="$(printf '%s\n' "$state_json" | jq "$STATUS_CHECK_ROLLUP_DEDUPE_JQ"'
   def policy: if (.policy | type) == "object" then .policy else {} end;
@@ -1238,6 +1263,11 @@ decision_json="$(printf '%s\n' "$state_json" | jq "$STATUS_CHECK_ROLLUP_DEDUPE_J
    else $reasons end) as $reasons |
   (if ((.reviewer.blockingCount // 0) | tonumber) > 0 or ((.reviewer.status // "") | test("needs_fixes|failed|blocked"))
    then add_reason($reasons; "reviewer blocking findings require fixes")
+   else $reasons end) as $reasons |
+  (if .findingDeferralState == "uncovered"
+   then add_reason($reasons; "reviewer blocking finding is no longer covered by a valid human deferral")
+   elif .findingDeferralState == "unreadable"
+   then add_reason($reasons; "reviewer blocking findings cannot be ruled out: the loop record or its human deferrals are unreadable")
    else $reasons end) as $reasons |
   (if ((.reviewer.acceptedAdvisoriesWithoutRationale // 0) | tonumber) > 0
    then add_reason($reasons; "accepted advisories require rationale")

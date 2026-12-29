@@ -14,6 +14,7 @@ Usage:
   ./scripts/development-workflow/workflow-next-action.sh --development <path> [--repo <name>] [--repo-root <path>]
 
 Classifies the next deterministic workflow action and prints stable key=value lines.
+--repo-root also selects the tracker config.
 
 Any target accepts --scan-snapshot <invocation-file>. That mode requires
 WORKFLOW_SCAN_INVOCATION_ID and matching repository/effective project owner and
@@ -160,7 +161,7 @@ implementation_item_is_hub_only() {
   if [ "$tracker_provider" != "github_projects" ]; then
     return 1
   fi
-  if ! tracker_type="$(get_tracker_type_for_issue "$issue_number")"; then
+  if ! tracker_type="$(get_tracker_type_for_issue "$issue_number" "$(workflow_target_config_file "$repo_root")")"; then
     return 2
   fi
   [ "$tracker_type" = "Workflow" ]

@@ -326,7 +326,11 @@ the PR title, body or commit messages close it (same closing-keyword reading
 `post-merge-cleanup.sh` uses, via `closing-keyword-lib.sh`), and
 `unavailable_required` when its state or the PR text cannot be read. The helper
 cannot know which follow-ups were filed, so enumerating all of them is the
-runner's obligation.
+runner's obligation. The one exception is a human deferral of a
+`local-ai-reviewer` finding (#2344): with `--require-review-summary true` the
+helper reads the applied deferrals from the reviewer-loop ledger and adds a
+`deferred` row for each follow-up by itself, also for `owner/repo#N` and issue
+URLs. Declaring one of them `fixed` is a `discrepancy`.
 The helper's `followup.#<N>` / `followup.<TEAM>-<N>` rows (each issue with its
 disposition, and deferred GitHub issues confirmed still open) are part of the pasted
 `## Ground-Truth Completion Verification` section and therefore part of the PR
@@ -2506,7 +2510,7 @@ Protocol 03 reads. Rows are evaluated in order; the first match decides:
 | G4 | Opted in | Neither a spec nor a plan (Fast Track) | None | Path A, unchanged (BR11) |
 | G5 | Opted in | Neither a spec nor a plan (Fast Track) | One or more | Paths B and C, unchanged (BR11) |
 | G6 | Opted in | A spec, a plan, or both | Any | Invoke the design review surface with the spec and plan paths, even when no frontend file changed (D8). The surface applies decision table rows 3 to 8 |
-| G7 | The opt-in read fails (exit 2, no output) | Any | Any | Stop the gate. Fix the call and run the gate again, or escalate to a human when it cannot be fixed; never read the failure as Not opted in. No reviewer is dispatched meanwhile |
+| G7 | The opt-in read fails (any non-zero exit, or no `DESIGN_OPT_IN` line) | Any | Any | Stop the gate. Fix the call and run the gate again, or escalate to a human when it cannot be fixed; never read the failure as Not opted in. No reviewer is dispatched meanwhile |
 
 Before any row lets the PR proceed (G1 to G6, Path A, `No review`, Fast
 Track), the runner reads the latest `## Design Review Summary` comment on the
@@ -2522,8 +2526,10 @@ continues as in Path A.
 **Invocation inputs and verdict parsing.** Whenever a row invokes the design
 review surface (G2, G3, G5, G6), the runner passes, besides Path B's inputs,
 `ARTIFACT_REPO_ROOT` (the item's artifact repository root), `ITEM_SPEC` and
-`ITEM_PLAN` (a path, or `none` for each). `FRONTEND_FILES` may be empty under
-G6. The surface's own opt-in read then reads the same repository the runner
+`ITEM_PLAN` (a path, or `none` for each), and `ITEM_RUNBOOK` (the smoke runbook
+the plan links, or `none`). When the runbook names several applications, the
+runner also states the preview of each one by name, when it has it.
+`FRONTEND_FILES` may be empty under G6. The surface's own opt-in read then reads the same repository the runner
 read. The runner handles the result with the Path B verdict table below,
 whichever row invoked the surface.
 
@@ -2554,9 +2560,23 @@ set this way:
 **Opening a declared state.** The address with `chrome=off`, one opening per
 declared viewport, the reached rule and the same-size rule are stated once in
 [Protocol 04 §3b](04-smoke-test-protocol.md#3b-declared-state-steps-opted-in-repositories);
-the design review follows them unchanged. The comparison is by eye, and
-today's console-error and accessibility checks run on every implementation
-page opened (BR13).
+the design review follows them unchanged. The conformance check of
+[Implementation conformance](../mockup-framework.md#implementation-conformance)
+runs on both open pages before the comparison by eye; in a case it covers, its
+result and consumer tables prevail over any earlier sentence, here included.
+No pixel threshold or image difference is used, and the conformance check never
+decides how the screen looks. Today's console-error and accessibility checks
+run on every implementation page opened (BR13).
+
+**Which copy of the check runs.** The reader shares a process with the
+signed-in session, so the review runs the helper from a base branch, never from
+the pull request head. It exports the whole `scripts/development-workflow/`
+folder to its private directory, because the helper calls its sibling scripts.
+The branch is the pull request's base when that repository holds the workflow
+scripts, and the hub's artifact base branch for a product pull request in
+`workflow_hub` mode. Documents, manifest and tokens are still read at the
+commit of BR2. When that branch has no helper yet, the result is row 11, unless
+an earlier result row applies.
 
 **Design review decision table.** Applies when the Work Item Runner reaches
 the design review gate of an implementation pull request. Rows are evaluated
@@ -2569,17 +2589,23 @@ read per BR2.
 | 2 | Invalid configuration | Not read | — | — | Blocked | Fix the design block; rerun the review |
 | 3 | Opted in | The item has a spec or a plan, and its section is missing, contradictory, any declaration broken, any other result than No screens affected or All references resolve, or the reference check cannot run (BR3) | — | — | Blocked | Fix the declarations, mapping or manifest through the authoring path; rerun |
 | 4 | Opted in | No screens affected, or the item has neither a spec nor a plan (Fast Track) | — | — | As today (row 1) | As today |
-| 5 | Opted in | One or more declarations | A browser provider is available, and any declaration is unreachable at any viewport | Any | Blocked | Make each named declaration reachable; rerun |
-| 6 | Opted in | One or more declarations | All reached, or not opened because no browser provider is available | Not reachable (no preview), or no browser provider is available | Skipped, naming the declarations not compared | As today for Skipped; does not clear an earlier Blocked or Needs Revision (BR12) |
-| 7 | Opted in | One or more declarations | All reached | Any declaration differs from what it says changes or cannot be brought to the declared state, or a console error, or a critical or serious accessibility finding | Needs Revision | Fix the implementation; rerun |
-| 8 | Opted in | One or more declarations | All reached | Every declaration matches and no blocking finding | Approved | Continue to the reviewer dispatch |
+| 5 | Opted in | One or more declarations | Any conformance result is Stopped, or a browser provider is available and any declaration is unreachable at any viewport | Any | Blocked | The action the conformance result table gives for each; rerun |
+| 6 | Opted in | One or more declarations | All reached, or not opened because no browser provider is available | Nothing in row 7 applies, and either any conformance result is Skipped (no browser provider, no preview confirmed to serve the PR head, or a session or test data the step names is missing), or the console or accessibility check did not run on any one of the pages opened | Skipped, naming the declarations not compared and what stopped it | As today for Skipped; does not clear an earlier Blocked or Needs Revision (BR12) |
+| 7 | Opted in | One or more declarations | All reached, or not opened because no browser provider is available | Any conformance result is a Finding, or any declaration differs from what it says changes, or the PR introduces a console error or a critical or serious accessibility finding, seen in the browser or proved by the source | Needs Revision | Fix the implementation, or the design through its own path; rerun |
+| 8 | Opted in | One or more declarations | All reached | Every conformance result is Conforms or Not applicable, every declaration matches, both checks ran on every page opened, and no blocking finding | Approved | Continue to the reviewer dispatch |
 
 Row 3 applies only to an item with a spec or a plan, so a Fast Track item
 never matches it and reaches row 4 (BR3, BR11). Row 5 comes before rows 6
-to 8, so a run where one design is unreachable is Blocked even when the application is also unreachable or another declaration
-differs; the comment still lists every result. Without a browser provider the
-review can open no mockup, so row 5 cannot match and row 6 reports Skipped
-(D12). Every row ends in a verdict with a next action; Blocked and Needs
+to 8, so a run with one Stopped result is Blocked even when the application is
+also unreachable or another declaration differs; the comment still lists every
+result. Without a browser provider every covered result is Skipped, so row 5
+cannot match and row 6 reports Skipped (D12), unless the source proves a
+blocking finding (row 7). A state not reached in the implementation is
+`Not compared: <cause>`, with the cause its conformance result gives; it is
+Differs, and so row 7, only under result row 10. For a Not applicable result,
+which the check does not cover, a page that cannot be brought to the declared
+state stays row 7, and a page not reachable or a login without a session stays
+row 6. Every row ends in a verdict with a next action; Blocked and Needs
 Revision keep the pull request from readiness (BR12), Skipped continues as it
 does today.
 
@@ -2612,6 +2638,7 @@ Skip the design-reviewer agent entirely. No comment is posted. Proceed to "Revie
 Invoke the `design-reviewer` agent, passing:
 
 - The PR number
+- `BRANCH_NAME`: the item's branch, from the runner's own item context, never read back from the PR number
 - The list of changed frontend files
 - The `PREVIEW_URL` environment variable (if set) or instructions to start the development server
 
@@ -2621,13 +2648,13 @@ After the agent posts its PR comment, parse the verdict from the comment header 
 | ---------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | `Approved`       | Proceed normally to "Reviewer dispatch map"                                                                          |
 | `Needs Revision` | Treat as a review finding. Do not advance to `ready-for-human-review` until the issues are resolved or explicitly accepted (BR-5) |
-| `Skipped`        | Development server was unreachable; log the skip and continue without blocking (BR-4)                                             |
+| `Skipped`        | No page was reviewed, a declaration was not compared, or the console or accessibility check did not run; log the reason and continue without blocking (BR-3, BR-4) |
 | `Blocked` | Treat as a review finding. Do not advance to `ready-for-human-review` until a later design review is `Approved` or a human explicitly accepts it (BR-5). The runner never changes a Blocked verdict and never accepts one itself. |
 
 In an opted-in repository ([Declared states](#declared-states-opted-in-repositories)):
 
 - A later `Skipped` does not clear an earlier `Blocked` or `Needs Revision`,
-  because it compared nothing. The latest `## Design Review Summary` comment
+  because it left at least one declaration not compared. The latest `## Design Review Summary` comment
   on the PR whose verdict is not `Skipped` decides the hold; with none,
   nothing is held.
 - A surface that returns `No review` posts no comment and does not clear an
@@ -2645,15 +2672,19 @@ In an opted-in repository ([Declared states](#declared-states-opted-in-repositor
 
 **Path C — Frontend changes detected, provider unavailable (Use Case 3):**
 
-Invoke the `design-reviewer` agent; it will detect provider unavailability, post a skip notice, and exit with verdict `Skipped`. Parse the `Skipped` verdict and continue without blocking the PR (BR-3).
+Invoke the `design-reviewer` agent; it will detect provider unavailability, read the changed source, and post a skip notice with verdict `Skipped` unless the source proves a blocking finding (`Needs Revision`). Parse the verdict with the Path B table; `Skipped` continues without blocking the PR (BR-3).
 
 #### Preview URL resolution
 
 The design-reviewer agent resolves the preview base URL in this order (BR-11):
 
-1. `PREVIEW_URL` environment variable, treated as the base URL (file-relative paths are appended).
-2. Local development server started by the agent (the server address becomes the base URL).
+1. `PREVIEW_URL` environment variable, treated as the base URL (file-relative paths are appended), when it is confirmed to serve the PR head. The runner states the commit the preview serves when it knows it.
+2. Local development server started by the agent from the PR head (the server address becomes the base URL).
 3. If neither is available, the agent skips preview navigation and falls back to a report noting that no live preview was accessible.
+
+When the item's runbook names several applications, the agent resolves one base address for each: the preview the runner states for it by name, else a local server started from that application's folder at the PR head. An application with neither has no address, and its declarations follow the [conformance result table](../mockup-framework.md#conformance-results): Skipped, unless an earlier row applies. The same holds for one application without a confirmed preview.
+
+For pages behind a login, a project may add `docs/testing/design-review-sign-in.md`, which names the test account's environment variables and how to sign in. The agent reads it from the PR's base branch. Without it, those pages are reported as not reviewed. For a declared state, the conformance result decides: Stopped when the runbook step names no user, Skipped when it names one and there is no session.
 
 #### Browser automation provider
 
@@ -2694,7 +2725,16 @@ installed CLI from the artifact root: `claude -p --output-format text`,
 `cursor-agent --print --output-format text`, `codex exec --sandbox read-only`,
 or `DSH_PERMISSION_MODE=read-only dsh --profile headless`.
 The prompt names the stage protocol, `REVIEW.md`, spec/brief and plan paths,
-reviewed base/head, and active pass. Include the `STAGE_ROLE_TOOL_OR_PATH_DENIED:` report contract and instruct the reviewer to report an explicit access denial before returning an ordinary verdict. The receiver checks the report and established access evidence before applying any ordinary verdict; a confirmed denial stops under the stage-role decision contract and never enters the fixer loop solely as `NEEDS REVISION`. A generic `NEEDS REVISION` without evidence of denial retains the normal review path. Request a read-only review and exactly one
+reviewed base/head, and active pass. For a plan review or code review pass, the
+parent also makes the detached checkout that `REVIEW.md` →
+`UX/Design Gate (opted-in repositories)` requires, runs that section's
+commands, puts the checkout path and their outputs in the prompt (and the item's
+tracker type for a plan review), and removes the checkout after the verdict.
+When the opt-in read answers `DESIGN_OPT_IN=not_opted_in`, it passes that answer
+alone. The checkout is made where the reviewer can read it, and the prompt tells
+the reviewer to use what it was given and not to make its own. For a code review
+in an opted-in repository the parent also passes the design review comment that
+section's rule on recorded conformance results names, or says there is none. Include the `STAGE_ROLE_TOOL_OR_PATH_DENIED:` report contract and instruct the reviewer to report an explicit access denial before returning an ordinary verdict. The receiver checks the report and established access evidence before applying any ordinary verdict; a confirmed denial stops under the stage-role decision contract and never enters the fixer loop solely as `NEEDS REVISION`. A generic `NEEDS REVISION` without evidence of denial retains the normal review path. Request a read-only review and exactly one
 `VERDICT: APPROVED` or `VERDICT: NEEDS REVISION`. The parent applies deterministic
 fixes, commits and pushes them, and re-runs the required reviewers after the push.
 Preserve existing CLI permission controls; never add permission-bypass flags or
@@ -2708,6 +2748,21 @@ review failures, and `4` waits for the reviewer. A non-zero CLI exit, timeout,
 permission denial, or missing/ambiguous verdict is a review failure, not an
 availability result.
 Every dispatched failure is a review failure under either policy.
+
+**An accepted design review verdict**: a session that received a human's
+acceptance of a design review verdict tells every reviewer it dispatches,
+native or read-only, which verdict was accepted, because no comment or marker
+records it. It never infers an acceptance.
+
+**UX/design gate with a hosted reviewer**: when a configured reviewer of a
+plan review or code review pass is hosted (`coderabbit` or `codex-github`),
+the agent conducting the session applies
+`REVIEW.md` → `UX/Design Gate (opted-in repositories)` on that pass, reading
+the opt-in as that section says. In an opted-in repository it records
+`UX/design gate: <result>` in the Step 7a summary comment; otherwise it does
+nothing and writes no gate line. The hosted service does not decide the gate.
+A Blocked or blocking gate result makes the pass `NEEDS REVISION`, whatever
+the hosted verdict is.
 
 ### Branch-type detection
 
@@ -2877,7 +2932,9 @@ The helper script evaluates configured platforms sequentially. For each platform
 
 > **CodeRabbit silence patterns**: CodeRabbit occasionally does not respond after a push — either because reviews are auto-paused after many commits ("Reviews paused" comment) or because it silently fails to auto-trigger. `pr-review-loop.sh` handles both cases automatically by posting `@coderabbitai review`. If the loop appears stalled with no CodeRabbit activity, see the [CodeRabbit silence patterns section in Protocol 93](93-automated-reviewer-loop-protocol.md#coderabbit-silence-patterns) for diagnostic steps and escalation criteria before intervening manually.
 
-Initialize `cycle = 0` once per orchestration run for the PR. Increment `cycle` each time a fixer agent is dispatched. Do not reset `cycle` after a fixer push; escalate when the run reaches `max_cycles`.
+Initialize `cycle = 0` once per orchestration run for the PR. Increment `cycle` each time a fixer agent is dispatched. Do not reset `cycle` after a fixer push; escalate when the run reaches `max_cycles`. A run that only replays a recorded `local-ai-reviewer` verdict (`DEFERRAL_REUSE=1`) spends no cycle and keeps `needs_fixes` at a cap.
+
+**Deferrable findings (#2344).** The loop summary says which blocking `local-ai-reviewer` findings a human can defer. Fix them, or report the identifier and wait for the human's decision. An agent never posts, edits or deletes a `reviewer-finding-deferral:v1` comment. See [Protocol 93](93-automated-reviewer-loop-protocol.md#human-deferral-of-a-local-ai-reviewer-finding-2344).
 
 **`pr-review-loop.sh` now enforces this per-run cap itself (issue #1502), independent of whether the orchestrator's own `cycle` variable is tracked correctly — but only when the script can tell which invocations belong to the same run.** Before the first `pr-review-loop.sh` invocation for this PR in this orchestration run, generate a stable run identifier (any sufficiently unique string, e.g. `"run-$(date +%s)-$$"`) and `export PR_REVIEW_LOOP_RUN_ID=<that value>` for the remainder of this run. Reuse the exact same value across every re-invocation of `pr-review-loop.sh` for this PR within this run — including inline-fix retries (Step 7's fast lane) and subagent-dispatched fixer retries. Generate a **new** value only when a genuinely new orchestration run begins (a fresh session resuming this PR after a prior escalation, after human intervention, or after any gap in continuous execution). If `PR_REVIEW_LOOP_RUN_ID` is left unset, every invocation is treated by the script as its own isolated run and the per-run cap (`CYCLE_COUNT`/`MAX_CYCLES`) will not accumulate across cycles — the separate lifetime ceiling (`TOTAL_CYCLE_COUNT`/`MAX_TOTAL_CYCLES`, see `93-automated-reviewer-loop-protocol.md`) still enforces in that case, but the per-run cap's intended fast, specific signal is lost.
 

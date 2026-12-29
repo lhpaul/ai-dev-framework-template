@@ -1128,3 +1128,7 @@ Print a final summary:
 Sync complete. PR #$PR_NUMBER is open and ready for human review.
 URL: $PR_URL
 ```
+
+If this repository has HTML mockups or wants them, it can opt in to the HTML
+Mockup Framework; see
+[Adopting the framework in an existing repository](../../docs/workflow/development-workflow/mockup-framework.md#adopting-the-framework-in-an-existing-repository).

@@ -41,6 +41,7 @@ PRODUCT_RELEASE_RUNTIME_PATHS = {
     "scripts/development-workflow/pr-review-loop.sh",
     "scripts/development-workflow/review-evidence-context.py",
     "scripts/development-workflow/reviewer-loop-history.py",
+    "scripts/development-workflow/local-finding-deferral.py",
     "scripts/development-workflow/pr-ci-loop.sh",
     "scripts/development-workflow/changelog-fragments.sh",
     "scripts/development-workflow/post-merge-cleanup.sh",

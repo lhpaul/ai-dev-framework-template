@@ -21,6 +21,13 @@ Read and follow:
 
 `REVIEW.md` is authoritative. If this wrapper and `REVIEW.md` ever differ, follow `REVIEW.md`.
 
+**UX/design gate (opted-in repositories)**: on every pass, also apply
+`REVIEW.md` → `UX/Design Gate (opted-in repositories)` and state
+`UX/design gate: <result>`. Read the opt-in first with
+`workflow_design_opt_in`, in the new detached checkout that section
+requires; when the repository is not opted in, do nothing and write no gate
+line.
+
 Plan reviewers additionally apply the plan authoring rigor backstop in
 `REVIEW.md`'s `Plan Review Checklist` and the gate matrix in
 [`plan-authoring-rigor-rules.md`](../plan-authoring-rigor-rules.md); the

@@ -11,8 +11,9 @@ disagreement, how a project opts in, and what a mockup manifest contains.
 This page is the canonical contract for the layout, repository types, tokens,
 README sections, source-of-truth hierarchy and the `design` opt-in block
 (#2211), for the mockup manifest and its verify script (#2206), for the
-viewer and shell (#2207), and for how specs and plans cite screens and states
-(#2209). The vault standard `HTML Mockup Framework.md` keeps the rationale
+viewer and shell (#2207), for how specs and plans cite screens and states
+(#2209), for how an implementation is compared with the declared states
+(#2216), and for adoption in an existing repository (#2214). The vault standard `HTML Mockup Framework.md` keeps the rationale
 and history behind these rules and points here; when the two differ, this
 page wins. Later changes to the contract are made here first.
 
@@ -295,6 +296,303 @@ The scaffold includes the viewer, the shell and a working example mockup
 (`mockups/example-app/`) to rename; see Viewer and shell.
 
 Copying the scaffold does not by itself opt the project in; only step 5 does.
+
+## Adopting the framework in an existing repository
+
+Use this section when a repository that already exists wants to opt in, whether
+or not it has a design tree, or when an adopted repository wants to be compared
+again or to receive the viewer. It can be followed more than once. A new
+project uses the design step of project setup instead
+([Step 8.5 of the setup protocol](../setup/protocol.md#step-85-design-mockups-optional)).
+
+Adoption runs only when a person asks for it; no workflow stage and no template
+sync runs it. Say this in the first message:
+
+> Adoption is optional. It starts by comparing this repository with the
+> framework, which changes nothing, and it writes only after you approve a
+> summary that names each file. It never edits your screens, manifests, tokens
+> or READMEs, and never moves a design tree.
+
+The helper `scripts/development-workflow/design-adoption.sh` does every check
+and every write. Show its report and labels; do not judge a difference by hand
+and do not write a file for it. When it exits 2 with nothing on standard
+output, the call itself is wrong: read the error, correct the call and repeat it.
+When it exits 2 with a `CAUSE`, a check could not run: the outcome is Not
+completed, also when `check-root` printed it.
+Show home, kind, repository types, outcomes and
+viewer states by their display labels.
+
+### 1. Start checks
+
+Run this from the repository, before any question:
+
+<!-- workflow-shell-contract: bash-zsh -->
+```bash
+repo="$(git rev-parse --show-toplevel)"
+scripts="$repo/scripts/development-workflow"
+if [ -f "$scripts/design-adoption.sh" ] && [ -f "$scripts/workflow-lib.sh" ]; then
+  bash "$scripts/design-adoption.sh" start --repo-root "$repo" || true
+else
+  echo "ADOPTION_START=framework_not_available"
+  echo "ADOPTION_LABEL=Not run (framework not available)"
+fi
+```
+
+- `ADOPTION_START=awaiting_answers`: the repository has no `design` block.
+  Continue with step 2.
+- `ADOPTION_START=adopted`: the repository has a valid block. Take the design
+  root, home and kind from the output, ask for none of them, and continue with
+  the repository type in step 2.
+- Any other value is one of rows 1 to 4 of
+  [Outcome resolution](#outcome-resolution). Report its label, every `CAUSE`
+  and `DESIGN_PROBLEM`, the `CORRECTION` and the row's next action, and stop.
+
+### 2. Design root and repository type
+
+1. Propose `design/` as the design root; the person keeps it or names another.
+   Check the answer:
+
+   <!-- workflow-shell-contract: bash-zsh -->
+   ```bash
+   repo="$(git rev-parse --show-toplevel)"
+   bash "$repo/scripts/development-workflow/design-adoption.sh" check-root \
+     --repo-root "$repo" --root "<answer>"
+   ```
+
+   `ROOT_CHECK=accepted`: use it. `ask_again`: say the `ROOT_DETAIL` and ask
+   again. `other_repository`: say that the path is a Git submodule or inside
+   one, so that tree belongs to another repository; the person names another
+   design root or answers that the tree does not live here (step 4).
+2. Ask which [repository type](#repository-types) applies: Monorepo apps,
+   Single app or Knowledge repo. In an adopted repository whose home is
+   Knowledge repository, do not ask: it is Knowledge repo.
+
+An answer outside the offered options is asked again.
+
+### 3. Compare
+
+<!-- workflow-shell-contract: bash-zsh -->
+```bash
+repo="$(git rev-parse --show-toplevel)"
+bash "$repo/scripts/development-workflow/design-adoption.sh" compare \
+  --repo-root "$repo" \
+  --root "<design root>" --type "<monorepo_apps, single_app or knowledge_repo>"
+```
+
+In an adopted repository leave `--root` out: the block gives it. When the team
+syncs from a fork, a mirror or a local clone of the template, add
+`--template-source "<URL or path>"` here and to every later `compare` and
+`apply`; the default is the repository in `template.repository`, or the public
+template.
+
+1. Show the text between `REPORT_BEGIN` and `REPORT_END` as it is. It lists
+   every difference with where it is, what was found, what was expected and how
+   to correct it. Pending differences come first, grouped by manifest and then
+   by rule; they hold the block back. Layout differences never do.
+2. For each `QUESTION_<n>_FOLDER`, ask whether it holds mockups. For
+   `linked_folder`, say that it is a symbolic link whose content was not read.
+   For each folder that does not hold mockups, run `compare` again with one
+   `--not-mockup "<folder>"`. A question left open counts as a mockup.
+
+### 4. Home and kind
+
+Skip this step in an adopted repository.
+
+1. Ask the home question exactly as
+   [Choosing the home and kind](#choosing-the-home-and-kind) words it, and
+   whether the tree lives in this repository.
+2. When it does not live here, the outcome is Recorded for another repository.
+   Ask no kind question, offer nothing and change nothing. Report the
+   repository the person named, if any, and row 6's next action. When the last
+   comparison found a design tree here, say that it is still here, that the
+   same tree must not be kept in both places and that moving it is the team's
+   decision. When the proposed root was a Git submodule, name the submodule
+   instead.
+3. Ask the kind question from the same section. Show `MANIFEST_KINDS`, the
+   kinds the existing manifests declare. A manifest of the other kind is not a
+   difference.
+4. Make the repository type agree with the home:
+   - Home Knowledge repository with another type: say that the type is
+     Knowledge repo, use it and compare again.
+   - Home Product repository with type Knowledge repo: ask the type again, with
+     Monorepo apps and Single app as the options.
+
+### 5. The offered change
+
+`CHANGE_OFFER` says what can be offered; the
+[Viewer resolution](#viewer-resolution) table says why. Name the
+`TEMPLATE_VERSION` and the files, and ask whether to make the change. It is
+optional and independent of the opt-in.
+
+- `install_viewer` or `update_viewer`: the two shared viewer files. Say that
+  pages that use a viewer of their own under other file names keep using it and
+  are not touched.
+- `starter_tree`: the design root is empty, so the starter tree can be copied
+  as project setup copies it, under the rules of
+  [Step 8.5](../setup/protocol.md#step-85-design-mockups-optional) and
+  [Step 10.6](../setup/protocol.md#step-106-set-up-the-design-tree-set-up-only)
+  of the setup protocol. When the person accepts, ask for the product name and,
+  unless the type is Single app, the app names.
+- `none`: offer nothing. Say what `VIEWER_DETAIL` says. When the viewer is the
+  project's own, the team may migrate to the template's viewer later.
+
+### 6. Approval summary
+
+Run `compare` once more with every answer. Add `--accept-change` when the
+person accepted the change, and `--product` and `--apps` with a starter tree:
+
+<!-- workflow-shell-contract: bash-zsh -->
+```bash
+repo="$(git rev-parse --show-toplevel)"
+bash "$repo/scripts/development-workflow/design-adoption.sh" compare \
+  --repo-root "$repo" \
+  --root "<design root>" --type "<type>" \
+  --home "<knowledge or product>" --kind "<design-intent or reproduction>"
+```
+
+In an adopted repository leave out `--root`, `--home` and `--kind`. Show:
+
+- the design root, home, kind and repository type;
+- every `WRITE_<n>_FILE`, and that no other file is written;
+- the template version, when a change was accepted;
+- each file whose `WRITE_<n>_UNCOMMITTED` is `true`, because the run would end
+  as Not completed until it is committed or reverted. A file that Git is told
+  not to report (skip-worktree or assume-unchanged) also shows `true`, even
+  unchanged, until the person removes that mark with
+  `git update-index --no-skip-worktree` or
+  `git update-index --no-assume-unchanged`;
+- each `WRITE_<n>_PROBLEM`: why that file cannot be written, such as a linked
+  path, another hard link or a file that Git ignores. The run would end as Not
+  completed until it is resolved;
+- what happens to the block, from `BLOCK_WRITE`: `yes`, it is written if the
+  manifests still conform; `if_resolved`, it is written only if the approved
+  viewer change resolves the pending differences; `no`, the pending differences
+  hold it back; `existing`, the block is there and does not change.
+
+When `WRITE_COUNT` is `0`, say that nothing would be written and ask for no
+approval. If the output has an `ADOPTION_OUTCOME`, that is the run's outcome;
+otherwise run step 7 without `--approved`.
+
+Until the summary is approved or shown with nothing to write, the person may
+correct any answer of this run. Decide again what depends on it, compare again
+and show the summary again; only the last summary can be approved.
+
+- Design root: ask about the new root's pages and offer the change that applies
+  to it. Earlier answers about pages and the change no longer count.
+- Repository type, home or kind: an accepted starter tree follows the new
+  answer. Ask for a product or app name it now needs, and leave `--apps` out when
+  the type becomes Single app. When the home stops being Knowledge repository,
+  ask the repository type again.
+- The place of the tree: when it becomes another repository, step 4.2 applies.
+- In an adopted repository the root, home and kind are not corrected here.
+  Changing them is a human edit of the block.
+
+### 7. Write and check
+
+After the approval, run `apply` with the same arguments as the last `compare`
+and its `APPROVAL_TOKEN`:
+
+<!-- workflow-shell-contract: bash-zsh -->
+```bash
+repo="$(git rev-parse --show-toplevel)"
+bash "$repo/scripts/development-workflow/design-adoption.sh" apply \
+  --repo-root "$repo" \
+  --root "<design root>" --type "<type>" \
+  --home "<knowledge or product>" --kind "<design-intent or reproduction>" \
+  --approved "<APPROVAL_TOKEN>"
+```
+
+`apply` writes nothing when the configuration, a manifest or a viewer file
+changed since the summary, when a file to be written has uncommitted changes or
+cannot be written safely, or when the starter tree was approved and the
+design root is no longer empty. Otherwise it makes the
+approved change, compares again, writes the block when no pending difference
+remains, and runs the exit check: the opt-in check and the verify script's tree
+check. When it fails or is stopped it restores what it wrote.
+
+### When the person stops
+
+- Before the summary is settled (approved, or shown with nothing to write), with
+  no block: the outcome is Declined and nothing is written. Leaving only the
+  question about pages open is not declining.
+- Before the approval, with a valid block: the stop only refuses the change.
+  Run `compare`, then step 7 without `--accept-change`, passing `--type unknown`
+  when the type was not confirmed; the checks decide the outcome.
+- After a summary with nothing to write: there is nothing to refuse. Finish the
+  remaining checks; they decide the outcome.
+- After the approval and before `apply` starts: do not run it. The outcome is
+  Not completed. When the approved summary had a viewer change or the starter
+  tree, the viewer result is Not changed (restored), whatever `compare` printed.
+- While `apply` runs: stop the command with an interrupt and let it finish
+  restoring. The outcome is Not completed.
+- When the session is cut off and nothing can be restored, the changes stay
+  uncommitted in the working copy. The next run judges the repository as it
+  finds it.
+
+### Outcome resolution
+
+Every run ends in exactly one outcome: the first row that matches. The agent
+decides rows 5 and 6 from the person's answers; the helper decides the others.
+
+| # | Situation | Outcome | Next action for the person |
+| --- | --- | --- | --- |
+| 1 | The repository is the template itself | Not offered | None |
+| 2 | The framework reference, the opt-in check or the verify script is missing | Not run (framework not available) | Run template sync first. A product repository driven by a workflow hub is not covered yet |
+| 3 | The workflow configuration cannot be read; or it has no `design` block and is not in block style, or is a symbolic link | Not run (configuration unreadable) | Resolve the named problem, then run again: repair the configuration, rewrite it in block style, replace the symbolic link with a file, or fix the environment when the check could not run |
+| 4 | The `design` block exists and is invalid | Not run (design block invalid) | Repair each named problem, then run again |
+| 5 | No block exists, and the person stops answering, stops the run or refuses the summary before it is settled | Declined | None; adoption can run again |
+| 6 | No block exists, and the tree does not live in this repository | Recorded for another repository | Run adoption there, or project setup when that repository is new. Neither is available yet in a product repository driven by a workflow hub |
+| 7 | Something changed since the approval, the person stopped the run after approving, a write failed, a check could not run, the copied starter tree does not conform, or the opt-in check does not report the expected values | Not completed | Resolve the named cause, then run again |
+| 8 | At least one pending difference remains, or the tree check does not conform | Pending differences | Correct the listed differences in the team's own pull request, then run again. When this run changed the viewer files, open a pull request with them |
+| 9 | The block existed before this run | Already adopted | Open a pull request when this run changed files; layout differences are optional work |
+| 10 | None of rows 1 to 9 apply | Adopted | Open the pull request with the changes |
+
+### Viewer resolution
+
+The helper decides the viewer state from the first row that matches, when the
+design root is not empty. Rows 2 to 4 also need every existing part of the path
+to be a real folder, and each existing viewer file to be a regular file, that
+can be read; otherwise row 5 applies.
+
+| # | Situation | Viewer state | Offered to the person |
+| --- | --- | --- | --- |
+| 1 | The last template sync recorded no version, or that version or one of its viewer files cannot be read | Not available | Nothing; the report says why |
+| 2 | Neither viewer file exists | Missing | Install |
+| 3 | Both files are identical to those of the recorded version | Current | Nothing |
+| 4 | Both files are identical to those of one earlier published version | Earlier version | Update |
+| 5 | Anything else, such as an edited file, the project's own viewer, only one of the files, or a linked or blocked path | Project's own | Nothing; the report says what differs, and the team may migrate to the template's viewer |
+
+The viewer result is part of the final report:
+
+| Viewer result | Meaning |
+| --- | --- |
+| Installed | The viewer files were added, alone or with the starter tree |
+| Updated | An earlier template version was replaced |
+| Already current | The files are those of the recorded version |
+| Project's own, not changed | The viewer is not an unmodified template pair, or its path is linked, in a Git submodule or blocked |
+| Not changed (refused) | A change could be offered, and the person refused it or stopped before approving it |
+| Not changed (restored) | The approved change was undone, or not made because the run stopped first |
+| Not available | No version is recorded, or that version or a needed file could not be read |
+
+### Final report
+
+Report, using the labels:
+
+- the outcome, its cause when there is one, and the row's next action;
+- the viewer result with the template version, except for Recorded for another
+  repository;
+- the exit check, when it ran: the opt-in check with the design root, home and
+  kind, and the tree check;
+- the files this run changed, and any `LEFT_IN_PLACE` path that could not be
+  restored, with `ORIGINALS_KEPT_IN`, the folder that holds the originals;
+- the last comparison, with every pending difference and the remaining layout
+  differences. With Pending differences, repeat the home and kind chosen and
+  say that they are not stored.
+
+After a viewer change, tell the team to open a mockup and confirm it still
+looks right. The changes stay uncommitted: they reach the integration branch
+through the repository's normal pull request path, with this report in the
+description. Adoption never merges.
 
 ## Manifest
 
@@ -600,8 +898,9 @@ manifest.
   cleanup reads the issue from the branch name and would close the declaring
   item before its spec exists.
 
-A design tree that lives in another repository cannot be cited; the opt-in and
-the manifests are read from the repository that owns the spec and plan.
+Citing a design tree that lives in another repository is not supported yet; the
+opt-in and the manifests are read from the repository that owns the spec and
+plan.
 
 ### Reference check
 
@@ -725,8 +1024,11 @@ design README, so a spec pull request may change it.
 In an opted-in repository, the declarations drive the smoke runbook and the
 design review of the implementation: each declared state is opened at every
 declared viewport with the controls off and compared with the implementation
-at the same size. A declared design that cannot be opened is reported
-Blocked, never approved.
+at the same size. The [conformance check](#implementation-conformance) runs
+before that comparison. Every Stopped result is reported Blocked, never
+approved: a declared design that cannot be opened, a route that does not
+resolve or does not exist, an incomplete runbook step, or a check that could
+not complete.
 [Protocol 04 §3b](protocols/04-smoke-test-protocol.md#3b-declared-state-steps-opted-in-repositories)
 states how a declared state is opened and compared, and Protocol 91's
 [Declared states](protocols/91-orchestrate-work-protocol.md#declared-states-opted-in-repositories)
@@ -734,6 +1036,273 @@ subsection states how the design review is routed and decided. They use the
 [Address](#address), [Frames and viewports](#frames-and-viewports),
 [Chrome-off mode](#chrome-off-mode-and-captures) and
 [Test hooks](#test-hooks) sections below, unchanged.
+
+### UX/design gate
+
+In an opted-in repository, the internal plan review and code review also check
+the declarations: every declared screen and state is mapped and delivered, no
+unlisted screen or state changes, new states exist in the manifest, and the
+manifest verification passes. A design that cannot be read is reported Blocked,
+never approved, and so is a Stopped result the design review recorded for the
+same commits. The gate only reads a recorded
+[conformance result](#implementation-conformance); it never runs the check. The rules, decision tables and result line are in the review
+contract's
+[UX/Design Gate](../../../REVIEW.md#uxdesign-gate-opted-in-repositories).
+
+## Implementation conformance
+
+In an opted-in repository, the smoke test and the design review run a
+conformance check on every declared screen, state and viewport of a web
+application (#2216). The check captures the mockup and the implementation as a
+pair, judges the implementation's values against the design tokens, and looks
+for the texts and controls the mockup marks. It uses no pixel threshold and no
+image difference, asserts no layout, and never decides how the screen looks:
+the by-eye comparison, on the paired captures, still does. It adds no gate.
+
+[`mockup-conformance.sh`](../../../scripts/development-workflow/README.md#mockup-conformancesh)
+runs it: `prepare` writes one case per declaration and viewport, the browser
+reader `mockup-conformance-read.mjs` reads the two open pages, and `report`
+applies the result table. Its browser provider is `playwright_cli`.
+
+### Which text decides
+
+A case is **covered** when the check runs and its result is not Not
+applicable. In a covered case the [result table](#conformance-results) and
+[what each stage does with it](#what-each-stage-does-with-a-result) prevail over
+any earlier sentence, wherever it is written. In every other case the earlier
+sentences keep their meaning.
+
+### The mark
+
+The mockup author adds `data-mockup-key`, with no value, to the key texts and
+primary controls of a page:
+
+- On a button, link or form field, by element or by `role`, it marks a
+  **control**. On any other element it marks a **text**.
+- Mark only text the product fixes, never sample data such as names, amounts
+  or table rows.
+- Only marks visible in the declared state at the viewport compared count. A
+  state with none reports "No key texts or controls marked", which is an
+  observation and not a finding. An image screen can have none.
+- A marked text is present when the whole visible text of one element or one
+  text node of the implementation equals it, ignoring letter case and repeated
+  spaces. "Continue now" is not "Continue". Text is visible when a person can
+  see it or scroll to it: not in a closed `<details>`, transparent, cut off by
+  its container or placed where no scrolling reaches. **Known limit**: while a
+  modal locks the scrolling of the page (`overflow: hidden` on `html` or
+  `body`), the text and controls of the page below the window count as not
+  visible, although closing the modal would bring them back. A mark on one of
+  them is then reported as missing.
+- A marked control is present when a visible control of the same type has the
+  same accessible name, compared the same way. A link does not stand in for a
+  button. A marked control with no accessible name, or a marked element that
+  shows no text, is an observation: the mockup has the defect.
+
+The example mockup of the scaffold carries marks. The mark is not part of the
+manifest, and the viewer ignores it.
+
+### The request
+
+The actor (the design reviewer or the smoke tester) writes one JSON file from
+the declared set, the runbook and the run. Every key is required; an unknown
+key, a missing key, a wrong type or a declaration listed twice is an error
+(exit 2), so nothing is assumed. A state the documents declare more than once
+is one entry.
+
+| Field | Content |
+| --- | --- |
+| `implementation_commit` | The full id of the implementation commit reviewed, also when no application is running; every running application serves it |
+| `runbook` | The runbook's path in the artifact repository, or `null` |
+| `provider`, `provider_available` | The configured browser provider, or `null`, and whether it works in this run |
+| `applications` | One entry per application: `name`, base `address` or `null`, and the `reason` it is not running or `null` |
+| `declarations` | One entry per declaration: `mockup`, `screen`, `state` (`null` for a whole screen), and the runbook step's `route`, `application`, `instructions`, `visible_sign` (each `null` when the step has no such line), `test_user_named`, `leave_out` and `not_web_application` |
+
+Each entry of `leave_out` has a `selector`, a `reason` and `declared_change`:
+the actor's answer to "does the declaration say this part changes?".
+
+`--repo-root` is the artifact repository: the mockup, manifest, tokens and
+runbook are read there, at its current commit, and uncommitted changes to them
+or ignored files among them are an error. The base addresses are the running applications, which may come
+from another repository. The check never looks for application source.
+
+### Finding the screen
+
+The first that applies is used:
+
+1. the `Route` of the declaration's runbook step;
+2. the manifest's `route` for the screen;
+3. otherwise the route does not resolve.
+
+A route opens as written when it starts with one `/` and has no variable part,
+such as `:id`, `[id]`, `{id}`, `<id>`, `$id` or `*`. A runbook route that does
+not open as written is Stopped; the manifest's is not tried instead. The
+address opened is the application's base address followed by the route.
+
+The state is reached only by following the runbook step. A whole screen or a
+screen's initial state needs no instructions when opening the route is enough;
+any other state needs them, and instructions always come with the visible sign
+that shows the state was reached. The page is never edited to look like the
+state, and a similar state is never used instead. The Design Mapping's
+implementation paths say which code builds the screen; they are not another
+way to reach it.
+
+### The outcome the actor records
+
+For every case `prepare` leaves pending, the actor opens the mockup, and the
+implementation when the application runs, and calls the reader:
+
+```js
+const { readCase } = await import(`${tools}/mockup-conformance-read.mjs`);
+await readCase(casePath, {
+  mockup: await context.newCDPSession(mockupPage),
+  implementation: await context.newCDPSession(implementationPage),
+});
+```
+
+`implementation` is `null` when no implementation page could be opened; the
+mockup is still read. The windows have the sizes the case gives in
+`mockup_window` and `implementation_window`. When the mockup declares no
+viewport both are `null`: open the mockup at full window, and the
+implementation at the size of the mockup's **product window**, the frame
+element that holds the product page without the browser bar or the device
+frame.
+
+The actor then writes the case's `outcome_file`, a JSON object with
+`outcome`, a one-line `detail` (it may be empty only for `reached`) and, only
+for `sign_in_page`, `session`: whether the run had a session for the page.
+
+| `outcome` | Meaning |
+| --- | --- |
+| `reached` | The declared state is shown, with its visible sign when the step has one. A sign-in or "not found" page that is itself the declared screen is `reached` |
+| `sign_in_page` | A sign-in page is shown in place of the screen |
+| `missing_prerequisite` | The application did not answer at its address, or the test data, the user or the simulated answer the step names was not available, also when the page opened; the detail names it |
+| `route_not_found` | The application answers that the route does not exist |
+| `application_error` | The page opens with any other application error |
+| `sign_not_shown` | The state is not shown although everything the step names was available |
+
+A case with no outcome, or an unknown one, is never Conforms.
+
+### Conformance results
+
+Evaluated for each declaration and viewport; the first row that matches
+decides. A row that names the whole run applies to every declaration.
+
+| # | Situation | Result | Action needed |
+| --- | --- | --- | --- |
+| 1 | Not opted in | The check does not run | None |
+| 2 | Whole run: the design block is invalid or cannot be read, or a declaration cannot be read or does not resolve | Stopped | Fix the design block, the declaration or the manifest |
+| 3 | The item declares no affected screen, or has neither a spec nor a plan | The check does not run | None |
+| 4 | The mockup is a reproduction, the runbook step says the implementation is not a web application, or the configured browser provider works but the check does not support it | Not applicable | None; the declared state is compared by eye as before and the report says why the check did not run |
+| 5 | Whole run: no browser provider is configured or available | Skipped | Configure or install the provider |
+| 6 | The route does not resolve, the step does not say which of several applications it means, the instructions the state needs or their visible sign are missing, or the step leaves out a part the declaration says changes | Stopped | Complete the runbook step or the manifest's route |
+| 7 | The mockup state is not reached | Stopped | Fix the mockup or make it available |
+| 8 | The application is not running or not reachable, or the run lacks something the step names, such as a session or test data | Skipped | Supply what the reason names |
+| 9 | The application answers that the route does not exist | Stopped | Correct the route, or build the missing page |
+| 10 | The page opens with any other application error, or the step is followed and its visible sign does not appear | Finding | Fix the implementation |
+| 11 | The check cannot complete, for example a capture or a page reading fails | Stopped | Fix the named cause and run again |
+| 12 | A value that matches neither a token nor the mockup, or a marked text or control that is missing | Finding | Fix the implementation, or the design through its own path |
+| 13 | None of the above | Conforms | None |
+
+- A sign-in page in place of the screen is row 6 when the step names no user,
+  row 8 when it names one and the run has no session for it, and row 10 when
+  the run has the session.
+- A step with no instructions whose route does not show the declared state
+  needs them, so it is row 6.
+- When the mockup reading is missing or failed, row 7 is undecided and the
+  case is row 11, unless row 6 already applies.
+- A row 11 result still lists the findings already made. An exit 2 of the
+  helper is row 11.
+- A result belongs to the implementation commit, the design tree commit and
+  the application address it names. For any other commit it decides nothing.
+
+### What each stage does with a result
+
+The design review verdict comes from all the item's results together; the
+first row that matches decides.
+
+| # | Results of the item | Design review |
+| --- | --- | --- |
+| 1 | Any Stopped, or any other reason for Blocked | Blocked |
+| 2 | Any Finding, or any other reason for Needs Revision | Needs Revision |
+| 3 | Any Skipped, or any other reason for Skipped | Skipped, naming each declaration not compared |
+| 4 | Every result is Conforms or Not applicable, and the by-eye comparison and the other checks find nothing | Approved |
+
+| Result | Smoke step | UX/design gate at code review |
+| --- | --- | --- |
+| Conforms | Decided by eye | Nothing to add |
+| Finding | FAIL, with expected versus actual | A blocking finding; gate result Findings |
+| Stopped | BLOCKED | A Blocked finding; gate result Blocked |
+| Skipped | Row 8: a prerequisite is missing, so the step records neither PASS nor FAIL and the run stops at its prerequisites, unless another step is FAIL or BLOCKED. Row 5: a person who can open both pages decides by eye, and the step says the check was skipped and why | Nothing to add; never read as a pass |
+| Not applicable | Decided by eye | Nothing to add |
+
+In a covered case, when a declared state is not reached in the implementation,
+the conformance result gives the cause and the by-eye result is
+`Not compared: <cause>`. It is Differs only under result row 10. A Not
+applicable result changes nothing: a page that cannot be brought to the
+declared state is still Differs in the design review and FAIL in the smoke
+test, and a page that cannot be opened, or a login without a session, is still
+Skipped in the design review.
+
+### Values compared
+
+On the visible elements of the implementation: text, background and border
+colour; font family and font size; padding, margin and gap; and corner radius.
+Each side, corner or gap is judged by itself. Nothing else is compared: not
+size, position, line height, font weight, shadow or animation.
+
+Only values the product sets are compared. Left out, and never a finding:
+
+- a value the browser gives when the product sets none;
+- an inherited value, which is compared once, where it is set;
+- zero, transparent and none;
+- space the layout works out, such as automatic margins and percentages;
+- the corner radius of a radio button the browser draws itself, which is always
+  round;
+- content of another site embedded in the page;
+- the parts the runbook step leaves out, with everything inside them. A marked
+  text or control inside one is still required, and a part that matches
+  nothing on the page is an observation.
+
+Generated content (`::before`, `::after`) and placeholders are not read, and
+neither is the value typed in a field.
+
+Values are compared by meaning: one colour in two notations is equal, relative
+lengths are resolved at the viewport compared, and a font family is its first
+named family, ignoring case and quotes. The first row that matches decides:
+
+| # | The implementation's value | Judged as |
+| --- | --- | --- |
+| 1 | Equals the value of any token in the token file | Conforms |
+| 2 | Equals a value the mockup shows for the same property, on any side, corner or gap, in that state | Observation: the mockup uses a value outside the tokens |
+| 3 | Anything else | Finding |
+
+A token that is a list of lengths counts for each of them. A token written
+with `var()` is resolved from the token file alone; one whose reference does
+not resolve has no value, matches nothing and is an observation.
+
+### The report
+
+`report` prints the result of every case and, between `REPORT_BEGIN` and
+`REPORT_END`, the Markdown every runner shows. Its first line, once for the
+whole run, names what was compared:
+
+```markdown
+**Conformance**: implementation `<sha>`, design tree `<sha>`, application `<address>`
+```
+
+A case names its result, the action, the findings, the observations and the
+parts left out:
+
+```markdown
+**sign-in invalid, mobile (393 × 852)**: Finding
+- Action: Fix the implementation, or the design through its own path
+- button "Continue", background #3366ff matches no token
+- text "Sign in" is marked in the mockup and not visible
+- Left out: .chat-widget (third-party component)
+```
+
+Reported addresses drop user information and query. The report quotes interface
+text, so read it before posting it.
 
 ## Viewer and shell
 
@@ -1022,10 +1591,3 @@ fails when Chrome is missing in CI, and reports a visible skip when Chrome is
 missing elsewhere. The suite runs on a pull request only when the workflow test
 harness starts, so a pull request changing only scaffold files is covered by the
 nightly full run.
-
-## Forthcoming
-
-These parts of the framework are delivered by later items and are not part of
-this contract yet:
-
-- Adoption in an existing repository — #2214.

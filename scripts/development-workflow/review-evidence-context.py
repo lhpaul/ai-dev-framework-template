@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Canonical review evidence identity and explicit verification matching.
+"""Canonical review evidence identity and drift diagnosis.
 
-No network or configuration reads. Callers collect complete GitHub responses and
-select authenticated reviewer requests; this module never grants that authority.
+No network or configuration reads. Callers collect complete GitHub responses;
+this module never grants review authority.
 """
 
 import argparse
@@ -14,7 +14,6 @@ from pathlib import Path
 
 
 CONTEXT_SCHEMA = "review_evidence_context.v1"
-PROOF_SCHEMA = "review_evidence_verification.v1"
 MANIFEST_SCHEMA = "review_evidence_manifest.v1"
 BOOKKEEPING = (
     "### Automated Reviewer Loop Summary",
@@ -33,6 +32,13 @@ BOOKKEEPING = (
 RUNNER_TRIGGER = re.compile(
     r"@[A-Za-z0-9_-]+ review \(review triggered by workflow runner, "
     r"commit: [0-9a-f]{7,40}\)")
+
+
+# A finding deferral (#2344) is not evidence. Text after the marker line from an
+# author without write access is, and is stored under this fixed revision, so an
+# edit of the marker line alone changes nothing. GitHub revisions are timestamps
+# and never equal it.
+DEFERRAL_TEXT = "deferral-text"
 
 
 def positive_int(value):
@@ -90,6 +96,12 @@ def snapshot(raw):
         seen.add(ident)
         record = {"id": ident, "body": text, "updated_at": revision}
         review_comments.append(record)
+        deferral = comment.get("finding_deferral")
+        if deferral == "excluded":
+            continue
+        if deferral == "text_only":
+            text = text.partition("\n")[2]
+            record = {"id": ident, "body": text, "updated_at": DEFERRAL_TEXT}
         if not bookkeeping(text):
             eligible.append(record)
     content = {"repository": repo.lower(), "pr_number": pr, "head_sha": head,
@@ -161,52 +173,6 @@ def differences(context, previous, expected_sha):
     return {"status": status, "changes": changes}
 
 
-def verify(context, result, request_id):
-    """A matching explicit proof is necessary in addition to an ordinary clean."""
-    def refused(reason):
-        return {"verified": False, "reason": reason}
-
-    if not isinstance(context, dict) or context.get("schema") != CONTEXT_SCHEMA:
-        return refused("context_unavailable")
-    try:
-        canonical = snapshot(context)
-    except ValueError:
-        return refused("context_unavailable")
-    if (not canonical["available"]
-            or canonical["snapshot_sha256"] != context.get("snapshot_sha256")):
-        return refused("context_unavailable")
-    if not positive_int(request_id):
-        return refused("request_unavailable")
-    comments = {c["id"]: c["body"] for c in canonical["comments"]}
-    if request_id not in comments:
-        return refused("request_unavailable")
-    if (not isinstance(result, dict) or result.get("result") != "clean"
-            or result.get("reviewed_head") != canonical["head_sha"]):
-        return refused("review_not_current_clean")
-    proof = result.get("evidence_verification")
-    if not isinstance(proof, dict) or proof.get("schema") != PROOF_SCHEMA:
-        return refused("proof_missing")
-    if (proof.get("status") != "verified"
-            or type(proof.get("request_id")) is not int
-            or proof["request_id"] != request_id
-            or proof.get("snapshot_sha256") != canonical["snapshot_sha256"]):
-        return refused("proof_mismatch")
-    sources = proof.get("sources")
-    if (not isinstance(sources, list) or not sources
-            or any(not isinstance(s, str) for s in sources)
-            or len(set(sources)) != len(sources)):
-        return refused("proof_sources_invalid")
-    for source in sources:
-        if source == "body" and canonical["body"].strip():
-            continue
-        match = re.fullmatch(r"comment:([1-9][0-9]*)", source)
-        ident = int(match[1]) if match else None
-        if ident == request_id or not comments.get(ident, "").strip():
-            return refused("proof_sources_invalid")
-    return {"verified": True, "reason": "current_explicit_verification",
-            "evidence_verification": proof}
-
-
 def read_json(path):
     if path == "-":
         return json.load(sys.stdin)
@@ -218,10 +184,6 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     snap = commands.add_parser("snapshot")
     snap.add_argument("--input", required=True)
-    check = commands.add_parser("verify")
-    check.add_argument("--context", required=True)
-    check.add_argument("--result", required=True)
-    check.add_argument("--request-id", required=True, type=int)
     diff = commands.add_parser("diff", help="Diagnose drift; never authorize readiness")
     diff.add_argument("--context", required=True)
     diff.add_argument("--manifest", required=True)
@@ -230,8 +192,6 @@ def main():
     try:
         if args.command == "snapshot":
             output = snapshot(read_json(args.input))
-        elif args.command == "verify":
-            output = verify(read_json(args.context), read_json(args.result), args.request_id)
         else:
             output = differences(read_json(args.context), read_json(args.manifest), args.expected_sha)
     except (ValueError, OSError, TypeError, OverflowError, RecursionError):

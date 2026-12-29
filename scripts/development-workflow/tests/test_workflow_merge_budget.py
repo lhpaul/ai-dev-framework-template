@@ -5,6 +5,7 @@ covers: scripts/development-workflow/workflow-merge-budget.py
 covers: scripts/development-workflow/tests/fixtures/workflow-merge-budget.develop-baseline.py
 """
 import argparse
+from datetime import datetime, timedelta, timezone
 import hashlib
 import importlib.util
 import json
@@ -303,6 +304,131 @@ class Admission(unittest.TestCase):
             '--repo','ORG/REPO','--pr','12','--phase','audit','--step','audit','--audit-repo','oRG/rEPO']), redirect_stdout(output):
             self.assertEqual(budget.main(),0)
         self.assertEqual(json.loads(output.getvalue())['stepId'],'audit')
+
+    # A mutation child that leaves one exited member in its group. The member's
+    # parent sits outside the group and reaps it only after the executor has
+    # probed the group once, so the group always outlives child.wait().
+    LATE_REAP = """
+import os, sys, time
+if os.fork() == 0:
+    member = os.fork()
+    if member == 0:
+        os._exit(0)
+    os.setsid()
+    open(sys.argv[1] + '.tmp', 'w').write(str(os.getpid()))
+    os.rename(sys.argv[1] + '.tmp', sys.argv[1])
+    deadline = time.monotonic() + 30
+    while not os.path.exists(sys.argv[1] + '.probed') and time.monotonic() < deadline:
+        time.sleep(0.01)
+    os.waitpid(member, 0)
+    os._exit(0)
+deadline = time.monotonic() + 30
+while not os.path.exists(sys.argv[1]):
+    if time.monotonic() > deadline:
+        sys.exit('fixture was not ready')
+    time.sleep(0.01)
+"""
+    # A mutation child that exits while a member of its group keeps running.
+    RUNNING = """
+import os, sys, time
+member = os.fork()
+if member == 0:
+    time.sleep(60)
+    os._exit(0)
+open(sys.argv[1], 'w').write(str(member))
+"""
+
+    def _descendant_case(self, source, on_probe=lambda: None):
+        """Run one real merge child through run-step; on_probe runs after the first group probe.
+
+        Return (exit code, state, group, whether the group outlived the child).
+        """
+        from contextlib import redirect_stderr, redirect_stdout
+        import io
+        import signal
+        self.begin()
+        ready = self.owner/'2366-ready'
+
+        def cleanup():
+            if ready.exists():
+                try:
+                    os.kill(int(ready.read_text()),signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+        self.addCleanup(cleanup)
+        real_popen, real_alive, groups, probes = subprocess.Popen, budget.group_alive, [], []
+
+        def launch(argv,**kwargs):
+            child = real_popen(argv,**kwargs)
+            if kwargs.get('start_new_session'):
+                groups.append(child.pid)
+                self.live.update(state='MERGED')
+            return child
+
+        def probe(group):
+            probes.append(real_alive(group))
+            answer = probes[-1]
+            if len(probes) == 1:
+                on_probe()
+                Path(str(ready)+'.probed').touch()
+            return answer
+        with patch.object(sys,'argv',['workflow-merge-budget.py','run-step','--session',self.args.session,
+                '--repo','org/repo','--pr','12','--phase','merge_api','--step','merge_api','--',
+                sys.executable,'-c',source,str(ready)]), \
+             patch.object(budget,'proof_root',return_value=str(self.owner)), \
+             patch.object(budget,'group_alive',side_effect=probe), \
+             patch.object(budget.subprocess,'Popen',side_effect=launch), \
+             redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            code = budget.main()
+        self.assertEqual(len(groups),1)
+        self.assertTrue(ready.exists(),'fixture did not leave a group member')
+        return code, budget.snapshot(self.args.session), groups[0], bool(probes and probes[0])
+
+    def test_late_reaped_descendant_does_not_interrupt_mutation(self):
+        code, state, group, outlived = self._descendant_case(self.LATE_REAP)
+        self.assertTrue(outlived,'group was already gone, so the race was not exercised')
+        self.assertEqual(code,0,state['reason'])
+        self.assertNotEqual(state['outcome'],'Interrupted')
+        self.assertEqual(state['prs'][0]['steps']['merge_api']['status'],'completed')
+        with self.assertRaises(ProcessLookupError):
+            os.killpg(group,0)
+
+    def test_cancellation_while_waiting_for_the_group_keeps_the_verified_effect(self):
+        import signal
+        # On macOS, signalling a group that holds only exited members raises PermissionError.
+        code, state, _, outlived = self._descendant_case(self.LATE_REAP,
+            lambda: os.kill(os.getpid(),signal.SIGTERM))
+        self.assertTrue(outlived)
+        self.assertEqual(code,2)
+        self.assertEqual(state['outcome'],'Interrupted')
+        self.assertEqual(state['cancellation']['signal'],signal.SIGTERM)
+        self.assertEqual(state['prs'][0]['steps']['merge_api']['status'],'completed')
+        self.assertIsNone(state['active'])
+
+    def test_running_descendant_still_interrupts_mutation(self):
+        with patch.object(budget,'GROUP_TEARDOWN_SECONDS',0.3,create=True):
+            code, state, group, outlived = self._descendant_case(self.RUNNING)
+        self.assertTrue(outlived)
+        os.killpg(group,0)
+        self.assertEqual(code,2)
+        self.assertEqual(state['outcome'],'Interrupted')
+        self.assertIn('mutating descendant still active',state['reason'])
+        self.assertEqual(state['prs'][0]['steps']['merge_api']['status'],'uncertain')
+
+    def test_group_end_needs_kernel_proof_within_the_deadline(self):
+        gone = ProcessLookupError()
+        cases = [('already gone',[gone],10,True,1),('reaped on macOS',[PermissionError(),PermissionError(),gone],10,True,3),
+                 ('reaped on Linux',[None,gone],10,True,2),('no time left',[PermissionError()],0,False,1),
+                 ('gone with no time left',[gone],0,True,1)]
+        for name,answers,seconds,expected,probes in cases:
+            with self.subTest(name), patch.object(budget,'GROUP_TEARDOWN_SECONDS',seconds), \
+                 patch.object(budget.os,'killpg',side_effect=answers) as killpg:
+                self.assertIs(budget.group_ended(7),expected)
+                self.assertEqual(killpg.call_count,probes)
+        for answer in (None,PermissionError()):
+            with self.subTest('never disappears',answer=answer), patch.object(budget,'GROUP_TEARDOWN_SECONDS',0.1), \
+                 patch.object(budget.os,'killpg',side_effect=lambda *args: (_ for _ in ()).throw(answer) if answer else None):
+                self.assertFalse(budget.group_ended(7))
 
     def _signal_main_case(self, queued=False, terminal=False):
         from contextlib import redirect_stderr, redirect_stdout
@@ -746,6 +872,67 @@ class Admission(unittest.TestCase):
         self.assertGreater(budget.snapshot(self.args.session)['recoveryGeneration'],continued['recoveryGeneration'])
         with self.assertRaises(budget.Stop):
             budget.provider(self.args)  # prior read timestamp cannot authorize a later recovery
+
+    def test_linear_read_only_proof_needs_issue_timestamp_or_declared_outside_change(self):
+        # The official Linear MCP returns no request identifiers (#2267).
+        issue = {'id':'ENG-12','provider':'linear','repo':'org/repo','status':'Merged','tracker':True,'close':False}
+        patcher = patch.object(budget,'inspect',return_value={'issues':[issue]})
+        patcher.start(); self.addCleanup(patcher.stop)
+        self.live['state'] = 'MERGED'
+        before_intent = (datetime.now(timezone.utc)-timedelta(hours=1)).isoformat()
+        self.begin()
+        self.args.phase,self.args.step,self.args.issue,self.args.status = 'tracker','tracker:ENG-12:pre','ENG-12','Merged'
+        self.args.evidence = str(self.owner/'2267-proof.json')
+        entry = lambda: budget.snapshot(self.args.session)['prs'][0]['steps'][self.args.step]
+        observed = lambda: datetime.now(timezone.utc).isoformat()
+        def record(**extra):
+            read = observed()
+            proof = {'provider':'linear','repo':'org/repo','issue':'ENG-12','statusName':'Merged',
+                     'statusId':'merged','updatedAt':read,'observedAt':read,**extra}
+            Path(self.args.evidence).write_text(json.dumps({k:v for k,v in proof.items() if v is not None}))
+            return budget.provider(self.args)
+        with self.assertRaisesRegex(budget.Stop,'no declared intent'):
+            record(statusChange='outside-session')
+        budget.before(self.args)
+        future = (datetime.now(timezone.utc)+timedelta(hours=1)).isoformat()
+        around_intent = lambda seconds: (datetime.fromisoformat(entry()['intentAt'])+timedelta(seconds=seconds)).isoformat()
+        for label,extra in {
+                'stale issue timestamp':{'updatedAt':before_intent},
+                'just beyond clock skew':{'updatedAt':around_intent(-60)},
+                'missing issue timestamp':{'updatedAt':None},
+                'empty issue timestamp':{'updatedAt':''},
+                'blank issue timestamp':{'updatedAt':'  '},
+                'timestamp without offset':{'updatedAt':'2026-12-01T10:00:00'},
+                'non-string timestamp':{'updatedAt':7},
+                'update later than its read':{'updatedAt':future},
+                'undeclared outside value':{'updatedAt':before_intent,'statusChange':'human'},
+                'non-string outside value':{'statusChange':False},
+                'outside without timestamp':{'updatedAt':None,'statusChange':'outside-session'},
+                'outside with stale read':{'updatedAt':before_intent,'observedAt':before_intent,'statusChange':'outside-session'},
+                'outside with other status':{'statusName':'Done','statusChange':'outside-session'},
+                'missing status id':{'statusId':None},
+                'mutation id only':{'mutationRequestId':'m'},
+                'read id only':{'readRequestId':'r'},
+                'empty ids':{'mutationRequestId':'','readRequestId':''},
+                'repeated id':{'mutationRequestId':'same','readRequestId':'same'}}.items():
+            with self.subTest(label):
+                with self.assertRaisesRegex(budget.Stop,'unavailable or mismatched'):
+                    record(**extra)
+                self.assertEqual(entry()['status'],'uncertain')
+                self.assertNotIn('providerEvidence',entry())
+        record(updatedAt=around_intent(-59))  # local clock ahead of Linear's
+        self.assertEqual(entry()['status'],'completed')
+        record()
+        self.assertEqual(entry()['providerEvidence']['evidenceLevel'],'read-only')
+        self.assertNotIn('statusChange',entry()['providerEvidence'])
+        self.assertNotIn('mutationRequestId',entry()['providerEvidence'])
+        record(updatedAt=before_intent,statusChange='outside-session')
+        self.assertEqual(entry()['providerEvidence']['evidenceLevel'],'read-only')
+        self.assertEqual(entry()['providerEvidence']['statusChange'],'outside-session')
+        self.assertEqual(entry()['providerEvidence']['updatedAt'],before_intent)
+        record(updatedAt=None,mutationRequestId='m',readRequestId='r')
+        self.assertEqual(entry()['providerEvidence']['evidenceLevel'],'request-ids')
+        self.assertEqual(entry()['providerEvidence']['readRequestId'],'r')
 
     def test_provider_proof_cannot_release_surviving_mutating_child(self):
         issue = {'id':'ENG-12','provider':'linear','repo':'org/repo','status':'Merged','tracker':True,'close':False}
@@ -1232,6 +1419,63 @@ class Composed(unittest.TestCase):
              'policySkipped':['remote_delete','local_cleanup']} for n in (12,13)]}))
         return path
 
+    def test_actual_linear_batch_without_request_ids_completes(self):
+        """#2267: neither a bridged nor an externally moved issue strands the batch."""
+        (self.repo/'.ai-dev-workflow.yaml').write_text('issue_tracker:\n  provider: linear\n')
+        self.command(['git','checkout','-q','develop'])
+        heads = {}
+        for number in (12,13):
+            branch = 'feature/ENG-%s-item' % number
+            self.command(['git','checkout','-qb',branch,'develop'])
+            (self.repo/('eng-%s.txt' % number)).write_text('item\n')
+            self.command(['git','add','eng-%s.txt' % number]);self.command(['git','commit','-qm','item %s' % number])
+            heads[number] = self.command(['git','rev-parse','HEAD']).stdout.strip()
+            self.command(['git','push','-q','origin',branch])
+            self.command(['git','--git-dir',str(self.origin),'update-ref','refs/pull/%s/head' % number,heads[number]])
+            self.data['prs'][str(number)] = dict(self.data['prs']['12'],number=number,headRefName=branch,headRefOid=heads[number])
+        self.command(['git','checkout','-q','develop'])
+        self.data['missingGithubIssue'] = True;self.fixture.write_text(json.dumps(self.data))
+        path = self.root/'2267-batch.json'
+        path.write_text(json.dumps({'ownerRoot':str(self.repo),'prs':[
+            {'repo':'org/repo','pr':n,'head':heads[n],'base':'develop','root':str(self.repo),
+             'phases':['local_merge','base_push','merge_api','cleanup'],
+             'policySkipped':['remote_delete','local_cleanup']} for n in (12,13)]}))
+        session = json.loads(self.helper('begin','--input',path).stdout)['session']
+        def merge(number):
+            self.command(['bash',str(self.scripts/'batch-merge.sh'),'--merge-session',session,
+                          'merge','--pr',str(number),'--expected-head-sha',heads[number]],self.env)
+        def cleanup(number):
+            return subprocess.run(['bash',str(self.scripts/'post-merge-cleanup.sh'),'--merge-session',session,
+                '--repo-root',str(self.repo),'--base','develop','--pr',str(number),'feature/ENG-%s-item' % number],
+                cwd=self.repo,env=self.env,text=True,capture_output=True)
+        def linear(command,number,*extra):
+            issue = 'ENG-%s' % number
+            return self.helper(command,'--session',session,'--repo','org/repo','--pr',number,'--phase','tracker',
+                               '--step','tracker:%s:pre' % issue,'--issue',issue,'--status','Merged',*extra)
+        def record(number,updated,**extra):
+            proof = self.root/'2267-proof.json'  # exactly what the Linear MCP read returns, plus the caller's facts
+            proof.write_text(json.dumps(dict(provider='linear',repo='org/repo',issue='ENG-%s' % number,
+                statusName='Merged',statusId='merged',updatedAt=updated,observedAt=budget.now(),**extra)))
+            linear('record-provider-result',number,'--evidence',proof)
+        merge(12)
+        self.assertNotEqual(cleanup(12).returncode,0)  # hands the Linear mutation to the caller
+        mutated = budget.now()  # before recovery starts, as in an already stranded session
+        self.helper('resume','--session',session,success=False)
+        record(12,mutated)
+        self.assertEqual(json.loads(self.helper('resume','--session',session).stdout)['outcome'],'Admitted')
+        finished = cleanup(12);self.assertEqual(finished.returncode,0,finished.stdout+finished.stderr)
+        merge(13)
+        moved = budget.now()  # a human or Linear automation moves the issue before any journaled intent
+        linear('before-step',13)
+        record(13,moved,statusChange='outside-session')
+        finished = cleanup(13);self.assertEqual(finished.returncode,0,finished.stdout+finished.stderr)
+        self.assertNotIn('TRACKER_ACTION_REQUIRED=',finished.stdout)
+        report = json.loads(self.helper('report','--session',session).stdout)
+        self.assertEqual(report['outcome'],'Completed',report)
+        self.assertEqual([p['steps']['tracker:ENG-%s:pre' % p['pr']]['providerEvidence']['evidenceLevel'] for p in report['prs']],
+                         ['read-only','read-only'])
+        self.assertEqual(json.loads(self.fixture.read_text())['events'].count(['pr','merge']),2)
+
     def test_actual_full_batch_refuses_affordable_prefix_and_no_fallback(self):
         self.data['quota']['remaining'] = 1150  # single125+reserve fits; whole195+reserve does not
         path = self.two_pr_manifest()
@@ -1433,6 +1677,181 @@ class Composed(unittest.TestCase):
         self.assertEqual(json.loads(self.helper('report','--session',session).stdout)['outcome'],'Completed')
         self.assertEqual(json.loads(self.fixture.read_text())['events'].count(['pr','merge']),1)
         self.assertTrue(self.command(['git','ls-remote','origin','refs/heads/develop']).stdout.startswith(resolved))
+
+    def interrupted_local_merge(self, *argv):
+        """Leave local_merge uncertain with no recorded commit, then return the session."""
+        session = self.begin()
+        failed = self.helper('run-step','--session',session,'--repo','org/repo','--pr','12',
+                             '--step','local_merge','--phase','local_merge','--',*(argv or ['false']),success=False)
+        self.assertNotEqual(failed.returncode,0)
+        step = json.loads(Path(session).read_text())['prs'][0]['steps']['local_merge']
+        self.assertEqual(step['status'],'uncertain')
+        self.assertNotIn('commit',step)
+        return session
+
+    def assert_local_merge_deferred(self, session, reason):
+        result = self.helper('resume','--session',session,success=False)
+        self.assertEqual(result.returncode,2)
+        report = json.loads(result.stdout)
+        self.assertEqual(report['outcome'],'Deferred')
+        self.assertIn(reason,report['reason'])
+        self.assertNotEqual(report['prs'][0]['steps']['local_merge']['status'],'pending')
+        return report
+
+    def test_actual_unperformed_local_merge_recovers_and_merges_once(self):
+        # The reviewed head was pushed from another clone, so it is not local yet.
+        other = self.root/'2240-other-clone'
+        self.command(['git','clone','-q','--branch','feature/12-item',str(self.origin),str(other)])
+        self.command(['git','-C',str(other),'-c','user.name=Fixture','-c','user.email=fixture@example.invalid',
+                      'commit','-q','--allow-empty','-m','fixture remote head'])
+        self.head = self.command(['git','-C',str(other),'rev-parse','HEAD']).stdout.strip()
+        self.command(['git','-C',str(other),'push','-q','origin','HEAD:feature/12-item','HEAD:refs/pull/12/head'])
+        self.data['prs']['12']['headRefOid'] = self.head
+        self.fixture.write_text(json.dumps(self.data))
+        self.command(['git','checkout','-q','develop'])
+        self.command(['git','checkout','-qb','2240-operator-context'])
+        holder = self.root/'2240-base-holder'
+        self.command(['git','worktree','add','-q',str(holder),'develop'])
+        merge = ['bash',str(self.scripts/'batch-merge.sh'),'merge','--pr','12','--expected-head-sha',self.head,'--base','develop']
+        session = self.interrupted_local_merge(*merge)
+        recovered = json.loads(self.helper('resume','--session',session).stdout)
+        self.assertEqual(recovered['outcome'],'Admitted')
+        self.assertEqual(recovered['prs'][0]['steps']['local_merge']['status'],'pending')
+        for phase in ('base_push','merge_api','merge_verify'):  # Admitted does not mean merged.
+            denied = self.helper('run-step','--session',session,'--repo','org/repo','--pr','12',
+                                 '--step',phase,'--phase',phase,'--','true',success=False)
+            self.assertNotEqual(denied.returncode,0)
+            self.assertIn('retry it before any push or merge',denied.stderr)
+        self.assertNotIn(['pr','merge'],json.loads(self.fixture.read_text())['events'])
+        self.command(['git','worktree','remove',str(holder)])
+        self.command([*merge[:2],'--merge-session',session,*merge[2:]],self.env)
+        steps = json.loads(self.helper('report','--session',session).stdout)['prs'][0]['steps']
+        self.assertEqual([steps[key]['status'] for key in ('local_merge','base_push','merge_api')],['completed']*3)
+        self.assertEqual(json.loads(self.fixture.read_text())['events'].count(['pr','merge']),1)
+
+    def failed_base_checkout(self, *options):
+        """Run a merge that cannot check out the base and return its ERROR_MESSAGE."""
+        result = subprocess.run(['bash',str(self.scripts/'batch-merge.sh'),*options,'merge','--pr','12',
+                                 '--expected-head-sha',self.head,'--base','develop'],
+                                cwd=self.repo,env=self.env,text=True,capture_output=True)
+        self.assertNotEqual(result.returncode,0)
+        self.assertIn('MERGE_RESULT=failed',result.stdout)
+        self.assertNotIn(['pr','merge'],json.loads(self.fixture.read_text())['events'])
+        messages = [line for line in result.stdout.splitlines() if line.startswith('ERROR_MESSAGE=')]
+        self.assertEqual(len(messages),1,result.stdout)
+        return messages[0]
+
+    def test_actual_base_checkout_failure_names_its_real_cause(self):
+        blames_tree = 'develop\' — ensure the working tree is clean'
+        holder = self.root/"2241 operator's año base holder"
+        with self.subTest(case='another worktree holds the base'):
+            self.command(['git','worktree','add','-q',str(holder),'develop'])
+            message = self.failed_base_checkout()
+            self.assertIn(f'another worktree has it checked out: {holder}.',message)
+            self.assertIn('git reported: fatal:',message)
+            self.assertNotIn('working tree is clean',message)
+        with self.subTest(case='the printed command frees the base'):
+            printed = message.split('`')[1]
+            self.assertEqual(printed,'git checkout --detach')
+            subprocess.run(['bash','-c',printed],cwd=holder,check=True,capture_output=True)
+            self.command(['git','checkout','-q','develop'])
+            self.command(['git','checkout','-q','feature/12-item'])
+        with self.subTest(case='another worktree holds the base mid-rebase'):
+            self.command(['git','-C',str(holder),'checkout','-q','develop'])
+            self.command(['git','-C',str(holder),'commit','-q','--allow-empty','-m','fixture rebase stop'])
+            stopped = subprocess.run(['git','-C',str(holder),'rebase','-q','--exec','false','HEAD^'],
+                                     text=True,capture_output=True)
+            self.assertNotEqual(stopped.returncode,0)
+            message = self.failed_base_checkout()
+            self.assertIn('develop\' — git reported: fatal:',message)
+            self.assertIn(str(holder),message)
+            self.assertNotIn(blames_tree,message)
+            self.command(['git','-C',str(holder),'rebase','--abort'])
+            self.command(['git','-C',str(holder),'reset','-q','--hard','origin/develop'])  # Disposable fixture.
+        with self.subTest(case='the holding directory disappears after admission'):
+            session = self.begin()
+            holder.rename(self.root/'2241-moved-away')
+            message = self.failed_base_checkout('--merge-session',session)
+            self.assertIn(f'another worktree has it checked out: {holder}. If that worktree no longer exists',message)
+            printed = message.split('`')[1]
+            self.assertEqual(printed,'git worktree prune')
+            self.command(['bash','-c',printed])
+            self.command(['git','checkout','-q','develop'])
+            self.command(['git','checkout','-q','feature/12-item'])
+        with self.subTest(case='a nested holder lost its .git file'):
+            nested = self.repo/'.claude/worktrees/2241-nested'
+            self.command(['git','worktree','add','-q',str(nested),'develop'])
+            session = self.begin()
+            (nested/'.git').unlink()
+            message = self.failed_base_checkout('--merge-session',session)
+            self.assertIn(f'another worktree has it checked out: {nested}. If that worktree no longer exists',message)
+            self.assertNotIn('checkout --detach',message)
+            self.command(['bash','-c',message.split('`')[1]])
+            self.assertEqual(self.command(['git','branch','--show-current']).stdout.strip(),'feature/12-item')
+            self.command(['git','checkout','-q','develop'])
+            self.command(['git','checkout','-q','feature/12-item'])
+        with self.subTest(case='local changes block the checkout'):
+            (self.repo/'feature.txt').write_text('local change\n')
+            message = self.failed_base_checkout()
+            self.assertIn('ensure the working tree is clean',message)
+            self.assertIn('would be overwritten by checkout',message)
+            self.assertNotIn('worktree has it checked out',message)
+
+    def test_actual_local_merge_absence_is_retryable_only_without_contrary_evidence(self):
+        with self.subTest(case='conflict in progress, then aborted'):
+            (self.repo/'base.txt').write_text('feature change\n')
+            self.command(['git','commit','-qam','fixture feature conflict'])
+            self.head = self.command(['git','rev-parse','HEAD']).stdout.strip()
+            self.command(['git','push','-q','origin','feature/12-item'])
+            self.data['prs']['12']['headRefOid'] = self.head
+            self.fixture.write_text(json.dumps(self.data))
+            self.command(['git','checkout','-q','develop'])
+            (self.repo/'base.txt').write_text('base change\n')
+            self.command(['git','commit','-qam','fixture base conflict'])
+            session = self.interrupted_local_merge('git','merge','--no-ff','--no-edit',self.head)
+            self.assert_local_merge_deferred(session,'local merge is still in progress')
+            self.command(['git','merge','--abort'])
+            recovered = json.loads(self.helper('resume','--session',session).stdout)
+            self.assertEqual(recovered['prs'][0]['steps']['local_merge']['status'],'pending')
+        with self.subTest(case='merge present on a base that is not checked out'):
+            session = self.interrupted_local_merge()
+            self.command(['git','merge','-q','--no-ff','--no-edit','-X','theirs',self.head])
+            self.command(['git','checkout','-qb','2240-operator-context','HEAD^1'])
+            self.assert_local_merge_deferred(session,'approved base already contains the PR head')
+            self.command(['git','checkout','-q','develop'])
+            recovered = json.loads(self.helper('resume','--session',session).stdout)
+            self.assertEqual(recovered['prs'][0]['steps']['local_merge']['status'],'completed')
+            self.command(['git','reset','-q','--hard','HEAD^1'])  # Disposable fixture repository.
+        with self.subTest(case='checkout on the PR branch, base without the merge'):
+            session = self.interrupted_local_merge()
+            self.command(['git','checkout','-q','feature/12-item'])
+            recovered = json.loads(self.helper('resume','--session',session).stdout)
+            self.assertEqual(recovered['prs'][0]['steps']['local_merge']['status'],'pending')
+            self.command(['git','checkout','-q','develop'])
+        with self.subTest(case='later merge step already attempted'):
+            session = self.interrupted_local_merge()
+            state = json.loads(Path(session).read_text())
+            state['prs'][0]['steps']['base_push']['intentAt'] = state['prs'][0]['steps']['local_merge']['intentAt']
+            Path(session).write_text(json.dumps(state))
+            self.assert_local_merge_deferred(session,'a later merge step was attempted')
+        with self.subTest(case='recorded commit without the PR head'):
+            session = self.interrupted_local_merge()
+            state = json.loads(Path(session).read_text())
+            state['prs'][0]['steps']['local_merge']['commit'] = self.command(['git','rev-parse','HEAD']).stdout.strip()
+            Path(session).write_text(json.dumps(state))
+            self.assert_local_merge_deferred(session,'recorded local merge commit does not contain the PR head')
+        with self.subTest(case='ancestry evidence unavailable'):
+            session = self.interrupted_local_merge()
+            state = json.loads(Path(session).read_text())
+            state['prs'][0]['steps']['local_merge']['commit'] = 'f'*40
+            Path(session).write_text(json.dumps(state))
+            self.assert_local_merge_deferred(session,'external evidence unavailable (exit 128)')
+        with self.subTest(case='PR merged elsewhere'):
+            session = self.interrupted_local_merge()
+            data = json.loads(self.fixture.read_text()); data['prs']['12']['state'] = 'MERGED'
+            self.fixture.write_text(json.dumps(data))
+            self.assert_local_merge_deferred(session,'PR is already merged but its local merge is absent')
+        self.assertNotIn(['pr','merge'],json.loads(self.fixture.read_text())['events'])
 
     def test_actual_failed_push_retries_frozen_commit_after_checkout_change(self):
         session = self.begin()
@@ -2093,11 +2512,12 @@ class ReleasePair(unittest.TestCase):
     command = Composed.command
     helper = Composed.helper
     candidate = ReleaseScope.candidate
+    changelog_refs = 'ENG-12, ENG-13'
 
     def setUp(self):
         ReleaseScope.setUp(self)
         self.command(['git','branch','-m','release/v1.2.3'])
-        (self.repo/'CHANGELOG.md').write_text('# Changes\n\n## [1.2.3] - 2026-10-10\n- Shipped #12, #13 (ENG-12, ENG-13).\n')
+        (self.repo/'CHANGELOG.md').write_text('# Changes\n\n## [1.2.3] - 2026-10-10\n- Shipped #12, #13 ('+self.changelog_refs+').\n')
         self.command(['git','add','CHANGELOG.md','.ai-dev-workflow.yaml'])
         # Linear --from-changelog (#1982) resolves IDs only via commits/<sha>/pulls
         # associations (not subject PR numbers). Populate commitPulls for eng12/eng13.
@@ -2582,6 +3002,47 @@ class ReleasePair(unittest.TestCase):
         self.helper('resume','--session',self.session)
         self.merge(12)
         self.reload();self.assertEqual(len(self.data['mergeArgv']),1)
+
+    def test_release_pair_linear_unsorted_scope_stays_admitted_and_still_refuses_drift(self):
+        # #2048: begin freezes CHANGELOG order; the recheck passes the frozen IDs
+        # as explicit --issue flags, and the Linear scope then comes back sorted.
+        self.doCleanups();self.changelog_refs='ENG-13, ENG-12';self.setUp()
+        (self.repo/'.ai-dev-workflow.yaml').write_text('issue_tracker:\n  provider: linear\n')
+        self.assertEqual(self.begin()['outcome'],'Admitted')
+        state=json.loads(Path(self.session).read_text())
+        self.assertEqual([i['id'] for i in state['releasePair']['projection']['issues']],['ENG-13','ENG-12'])
+        rechecked=subprocess.run(['bash',str(self.scripts/'prepare-release-post-merge-cleanup.sh'),'v1.2.3',
+            '--inspect-targets','--release-head',self.head,'--issue','ENG-13','--issue','ENG-12'],
+            cwd=self.repo,env=self.env,text=True,capture_output=True)
+        self.assertEqual(rechecked.returncode,0,rechecked.stdout+rechecked.stderr)
+        self.assertEqual([i['id'] for i in json.loads(rechecked.stdout)['issues']],['ENG-12','ENG-13'])
+        # A really changed scope still refuses, before any merge.
+        self.reload();self.data['commitPulls'][self.eng13][0]['title']='fix: ENG-13 ENG-14';self.save()
+        self.assertIn('release scope/provider binding changed since admission',self.merge(12,success=False).stderr)
+        self.reload();self.assertNotIn(['pr','merge'],self.data['events'])
+        self.data['commitPulls'][self.eng13][0]['title']='fix: ENG-13';self.save()
+        self.helper('resume','--session',self.session)
+        self.merge(12)
+        self.assertEqual(json.loads(Path(self.session).read_text())['outcome'],'Admitted')
+        self.reload();self.assertEqual(len(self.data['mergeArgv']),1)
+
+    def test_release_scope_check_ignores_only_issue_order(self):
+        issue=lambda number,**changes: dict({'id':'ENG-%s' % number,'provider':'linear','status':'Released'},**changes)
+        frozen={'issues':[issue(9),issue(100)],'excludedNotPlanned':['7','8'],'head':self.head,'scopeReadCost':1}
+        state={'releasePair':{'projection':frozen},'prs':[{},{}],'ownerCommonDir':'common','ownerRoot':'root'}
+        def check(**changes):
+            with patch.object(budget,'proof_root',return_value='root'), \
+                 patch.object(budget,'release_inspect',return_value=dict(frozen,**changes)):
+                budget.release_scope_check(state)
+        for accepted in ({},{'issues':[issue(100),issue(9)]},{'scopeReadCost':5}):
+            with self.subTest(accepted=accepted):
+                check(**accepted)
+        self.assertEqual([i['id'] for i in frozen['issues']],['ENG-9','ENG-100'])
+        for refused in ({'issues':[issue(100)]},{'issues':[issue(100),issue(9),issue(10)]},
+                {'issues':[issue(100),issue(10)]},{'issues':[issue(100),issue(9,status='Merged')]},
+                {'excludedNotPlanned':['8','7']},{'head':'f'*40}):
+            with self.subTest(refused=refused), self.assertRaisesRegex(budget.Stop,'binding changed since admission'):
+                check(**refused)
 
     def test_release_pair_project_binding_drift_refuses_then_restored_owner_advances(self):
         self.begin();self.reload();self.data['projectId']='different-owning-project';self.save()
@@ -3216,6 +3677,15 @@ class ReleasePair(unittest.TestCase):
         state=json.loads(Path(self.session).read_text())
         self.assertEqual(state['prs'][1]['steps']['release_stamp:ENG-12']['status'],'completed')
         self.assertNotEqual(state['outcome'],'Completed')
+        for field in ('mutationRequestId','readRequestId'):
+            evidence.pop(field)
+        argv=('record-provider-result','--session',self.session,'--repo','org/repo','--pr',13,
+            '--phase','release_stamp','--step','release_stamp:ENG-12','--issue','ENG-12','--evidence',proof)
+        for updated,accepted in (('2026-01-01T00:00:00+00:00',False),(budget.now(),True)):
+            evidence.update(updatedAt=updated,observedAt=budget.now());proof.write_text(json.dumps(evidence))
+            self.assertEqual(self.helper(*argv,success=accepted).returncode==0,accepted)
+        stamped=json.loads(Path(self.session).read_text())['prs'][1]['steps']['release_stamp:ENG-12']
+        self.assertEqual((stamped['status'],stamped['providerEvidence']['evidenceLevel']),('completed','read-only'))
         self.reload();self.assertNotIn(['issue','close'],self.data['events'])
 
     def test_release_pair_component_linked_checkout_keeps_hub_tracker_ownership(self):

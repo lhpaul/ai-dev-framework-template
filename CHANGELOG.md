@@ -7,6 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.55.0] - 2026-12-29
+
+### Added
+
+- **UX/design gate in the review contract** (#2212): in a repository opted in to the HTML Mockup Framework, the internal plan review and code review check that declared screens and states are mapped and honoured, that unlisted screens are not changed, that new states exist in the manifest and that the manifest verification passes. A design that cannot be read is reported Blocked, never approved. Repositories without the `design` block see no change.
+- **Adopt the HTML Mockup Framework in an existing repository** (#2214): `mockup-framework.md` has an adoption section that any agent or person can follow, more than once. It compares an existing design tree with the framework, reports each difference and how to correct it, optionally installs or updates the shared viewer, and writes the `design` block only when the manifests conform or there are no mockups yet. It never edits a project's screens, manifests, tokens or READMEs.
+- **Compare the implementation with the declared mockup states** (#2216): in an opted-in repository, the design review and the smoke test of a web application capture each declared screen, state and viewport as a mockup and implementation pair, check colours, fonts, spacing and corner radii against the design tokens, and check that the marked texts and controls are present. Results feed the existing verdicts and the UX/design gate; there is no pixel comparison and no new gate. Repositories without the `design` block see no change.
+- **Human deferral of a blocking local reviewer finding** (#2344): a maintainer can defer one `local-ai-reviewer` finding on one head to a follow-up item with a `reviewer-finding-deferral:v1` comment. The loop then finishes clean without a new review, and readiness, the completion self-check and the delegated gate check the deferral again. The loop summary now publishes the text of every blocking `local-ai-reviewer` finding.
+
+### Removed
+
+- **The unused verification path of the reviewer loop** (#2238): no verdict changes, because no PR-Agent review could enter it since #2069. Repositories with their own tooling around the loop should check that nothing reads what is gone: the output lines `EVIDENCE_VERIFICATION_JSON`, `EVIDENCE_VERIFIER`, `EVIDENCE_REVIEW_FAILED_HEAD` and `VERIFICATION_LOCAL_REVIEWER_STATE`; the fields `evidence_verification` (evidence file and loop history), `evidence_verifier` (loop history), `verification_request_id` (local reviewer context) and `verification_only` (`--inspect-pr-agent`); the reason `pr_agent_verification_requires_local_reviewer`; the variable `LOCAL_AI_REVIEWER_VERIFICATION_REQUEST_ID`; and the `verify` command of `review-evidence-context.py`.
+
+### Fixed
+
+- **Tracker reads follow `--repo-root`** (#1806): `list_open_framework_items.sh`, `framework-mode-backlog-type-gate.sh`, `workflow-batch-plan.sh`, `workflow-next-action.sh` and `discover-workflow-state.sh` read the tracker settings of the repository named by `--repo-root`, not of the checkout that holds the scripts. Runs without `--repo-root` are unchanged.
+- **`workflow-tests.yml` no longer exposes the checkout token to pull request code** (#1835): the `select` job checks out with `persist-credentials: false`, and only the new `List changed files` step, which runs nothing from the checkout, uses the token. Consumers that adopted this workflow should merge both steps together: a private repository needs the authenticated step.
+- **Paired release sessions no longer defer when only the issue order differs** (#2048): on Linear releases with two or more issues, `workflow-merge-budget.py` could stop every step after `begin` with "release scope/provider binding changed since admission". An added or changed issue still stops the session.
+- **Local review can be retried after a transient failure** (#2107): `--retry-local-review-head` works on a head whose recorded failure happened before `local-ai-reviewer` gave a verdict, such as `base_branch_unavailable`. An empty commit is no longer needed.
+- **Adding another label no longer cancels a running regression** (#2108): in `e2e-regression.yml`, a label other than `ready-for-regression` gets a concurrency group of its own. Repositories that customized this workflow should copy the `concurrency` block and keep its label name in step with their own trigger label.
+- **Reviewer-loop history no longer outgrows GitHub's comment size limit** (#2156): long review histories stopped every later run with `ledger_persist_failed`. The history is now stored as compact JSON, and a summary that would pass 200,000 bytes keeps only the newest entries and those about the current head. Do not delete earlier summary comments: they hold the older entries, and without them the loop reports the history as unavailable.
+- **The `policy` check no longer stays red after the reviewer loop runs clean** (#2237): when the loop's summary turns the completion guard green, `pr-policy.yml` re-runs the failed `policy` runs of the current head. A check that fails because the review is not clean stays red until then, and no new permission is needed.
+- **A plain line of prose no longer passes as a clean PR-Agent review** (#2239): `No major issues detected` counts only as a heading or in `<strong>`, the two forms PR-Agent writes. A summary with only the plain line now escalates for human review, and readiness labels are refused.
+- **Merge sessions recover from a local merge that never ran** (#2240): `workflow-merge-budget.py resume` returns that step to pending, so the merge can be retried in the same session instead of ending in `Deferred` every time. When it still has to defer, it says why.
+- **`batch-merge.sh merge` names the real reason it cannot check out the base branch** (#2241): when another worktree holds the branch, the error gives that worktree's path and the command that frees it. In every case it includes the reason git gave.
+- **Linear batches no longer strand after the first merge** (#2267): the merge-session bridge accepts an independent Linear read without request identifiers, which the official Linear MCP does not return, and journals it as `evidenceLevel: read-only`. Add `"statusChange": "outside-session"` when a person or a Linear automation moved the issue.
+- **Setup protocol checks no longer miss a match under `pipefail`** (#2343): the design opt-in checks in `docs/workflow/setup/protocol.md` match a here-string, and `test-no-pipe-fed-quiet-grep.sh` also scans the executable shell snippets in `docs/workflow/`.
+- **Design review no longer approves pages it never opened** (#2345): `design-reviewer` returns `Approved` only when at least one changed page rendered at the PR head and the console and accessibility checks ran on every page reviewed; otherwise it returns `Skipped`, which does not block. A `PREVIEW_URL` counts only when it is confirmed to serve the PR head, so a shared staging site no longer does. Both checks run from one script that installs `playwright` and `axe-core` from npm in a private directory for each review. Projects can add `docs/testing/design-review-sign-in.md` to say how the reviewer signs in with a test account.
+- **Stable identical-text writer test** (#2358): `test-model-used-section.sh` no longer fails intermittently on unchanged code.
+- **Timed-out risk lookups stop their subprocesses** (#2359): when an "Expected merge risk" lookup of `/run-item` reaches its deadline, the processes started by the stalled command are stopped with it. Results and exit codes do not change.
+- **The mockup manifest check accepts a design root written with backslashes** (#2362): with a `design.root` such as `'ui\design'`, `mockup-manifest-verify.sh tree` reported `No mockups found` and passed even when a manifest was invalid. A repository with such a root may see problems that were hidden before.
+- **Manual PR-Agent reviews of different PRs no longer cancel each other** (#2364): in a repository that adds a `workflow_dispatch` trigger to `pr-agent.yml`, the concurrency group uses the `pr_number` input, or the run id when there is none. Groups for pushes and comments do not change.
+- **Five synced workflow test suites pass in consumer repositories with their own tree** (#2365): the design-review parity, closing-keyword, `feat/` prefix, pipe-fed `grep -q` and PR-Agent runtime suites narrow or skip the assertions that do not apply to a consumer, and print a `SKIP` or `SCOPED` line when they do.
+- **Merge sessions no longer stop on subprocesses that already finished** (#2366): `workflow-merge-budget.py` waits up to 10 seconds for a step's process group to disappear before it reports `Interrupted` with "mutating descendant still active".
+- **The documentation-stage alignment check works on PRs with more than 300 files** (#2370): `check-documentation-stage-alignment.sh --pr` evaluates PRs of up to 1000 files, and file names with accents or other special characters are no longer reported as unexpected.
+- **No broken links to the i18n guide in synced files** (#2371): `REVIEW.md` and `docs/best-practices/3-testing.md` link to the template's copy on GitHub, because not every repository received `stack/i18n.md`.
+- **A wrong `finding_deferrals` list no longer interrupts a merge session** (#2376): `run-epic-audit-trail.sh apply-pr-disposition` checks the list before the audit step is journaled, so the corrected command works in the same session without `resume`.
+
 ## [0.54.1] - 2026-12-22
 
 ### Fixed
@@ -3570,7 +3608,8 @@ Known limitation: human-verification headings split by HTML comments can still b
 - `.claude/settings.json` with pre-approved permissions for common git and fetch operations; `.claude/settings.local.json.example` documenting machine-specific overrides for optional integrations
 - `.gitignore` covering local Claude settings, `.env` files, and common system files
 
-[Unreleased]: https://github.com/lhpaul/ai-dev-framework-template/compare/v0.54.1...HEAD
+[Unreleased]: https://github.com/lhpaul/ai-dev-framework-template/compare/v0.55.0...HEAD
+[0.55.0]: https://github.com/lhpaul/ai-dev-framework-template/compare/v0.54.1...v0.55.0
 [0.54.1]: https://github.com/lhpaul/ai-dev-framework-template/compare/v0.54.0...v0.54.1
 [0.54.0]: https://github.com/lhpaul/ai-dev-framework-template/compare/v0.53.0...v0.54.0
 [0.53.0]: https://github.com/lhpaul/ai-dev-framework-template/compare/v0.52.0...v0.53.0

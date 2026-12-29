@@ -967,6 +967,90 @@ out="$(run_validator "$F")"
 check_contains "invocation_without_publish_writes_nothing" "PUBLISHED=false (no --publish)" "$out"
 check_not_contains "a non-publishing run makes no write call" "write_" "$out"
 
+# --- Planted-violation proof for the validator itself -----------------------
+#
+# The proofs further down cover the STRUCTURAL assertions on the workflow. The
+# validator is itself a new automated check, and REVIEW.md wants the same
+# treatment for it: the violation it targets, planted at an addressable
+# location, proved to fail with it and to pass once removed.
+#
+# For a data-driven check the addressable location is the input. The violation
+# lives at a real path and line — fixtures/1644-planted-violation-description.md
+# line 3, `Closes #97` — which is a pull request description claiming an issue
+# whose sole owner is a different open pull request.
+
+PLANTED_DESCRIPTION="$SCRIPT_DIR/fixtures/1644-planted-violation-description.md"
+check "the planted violation is at the recorded location" "Closes #97" \
+  "$(sed -n '3p' "$PLANTED_DESCRIPTION")"
+
+F="$(new_fixtures planted_violation_present)"
+{ printf '0\n'; cat "$PLANTED_DESCRIPTION"; } > "$F/pr_body"
+out="$(run_validator "$F")"
+check "planted-violation: the validator WARNS with the violation present" "warn" "$(verdict_of "$out")"
+check_contains "planted-violation: and names the issue and its sole owner" "| #97 | #101 |" "$out"
+
+# Removing the violation — the same file, the same line, keyword deleted —
+# must clear it. Nothing else about the input changes.
+F="$(new_fixtures planted_violation_removed)"
+{ printf '0\n'; sed '3s/^Closes #97$/Refs #97/' "$PLANTED_DESCRIPTION"; } > "$F/pr_body"
+out="$(run_validator "$F")"
+check "planted-violation: the validator is SILENT once the violation is removed" "silent" "$(verdict_of "$out")"
+check_not_contains "planted-violation: and reports no row" "| #97 |" "$out"
+
+# Non-vacuity for the pair: the two inputs must actually differ on that line,
+# or both halves would be proving the same thing.
+check "planted-violation: the two inputs differ only on line 3" "Refs #97" \
+  "$(sed '3s/^Closes #97$/Refs #97/' "$PLANTED_DESCRIPTION" | sed -n '3p')"
+check "planted-violation: and are otherwise identical" "" \
+  "$(diff <(sed '3d' "$PLANTED_DESCRIPTION") <(sed '3s/^Closes #97$/Refs #97/' "$PLANTED_DESCRIPTION" | sed '3d') || true)"
+
+# ---------------------------------------------------------------------------
+# Everything below reads the shipped workflow file
+#
+# A consumer repository may not ship closing-keyword-scope.yml (#2365): there
+# the rest of the suite is skipped, and says so. The skip needs both a consumer
+# and a missing file; a repository without .ai-dev-workflow.yaml reads as a
+# consumer. The template, a consumer that ships the workflow, and a repository
+# whose mode lookup fails all run the assertions, so a missing or broken
+# workflow fails.
+# ---------------------------------------------------------------------------
+
+# workflow_checks <root> - prints "skip" or "run".
+workflow_checks() {
+  local is_template
+  is_template="$(bash -c 'source "$1" && workflow_config_review_platforms "$2" >/dev/null &&
+    workflow_template_is_template "$2"' _ \
+    "$REPO_ROOT/scripts/development-workflow/workflow-lib.sh" "$1/.ai-dev-workflow.yaml" 2>/dev/null)" \
+    || is_template=unknown
+  if [ ! -f "$1/.github/workflows/closing-keyword-scope.yml" ] && [ "$is_template" = "false" ]; then
+    echo skip
+  else
+    echo run
+  fi
+}
+
+for mode in true false; do
+  mkdir -p "$TMP_DIR/mode $mode/.github/workflows"
+  printf 'template:\n  is_template: %s\n' "$mode" > "$TMP_DIR/mode $mode/.ai-dev-workflow.yaml"
+done
+check "planted consumer without the workflow skips the workflow checks" "skip" "$(workflow_checks "$TMP_DIR/mode false")"
+check "planted template without the workflow still runs them" "run" "$(workflow_checks "$TMP_DIR/mode true")"
+mkdir -p "$TMP_DIR/mode unreadable/.ai-dev-workflow.yaml"
+mkdir -p "$TMP_DIR/mode malformed"
+printf 'template:\n  is_template: false\nbroken: [unclosed\n' > "$TMP_DIR/mode malformed/.ai-dev-workflow.yaml"
+check "planted malformed configuration still runs them" "run" "$(workflow_checks "$TMP_DIR/mode malformed")"
+check "planted unreadable configuration still runs them" "run" "$(workflow_checks "$TMP_DIR/mode unreadable")"
+: > "$TMP_DIR/mode false/.github/workflows/closing-keyword-scope.yml"
+check "planted consumer that ships the workflow still runs them" "run" "$(workflow_checks "$TMP_DIR/mode false")"
+
+if [ "$(workflow_checks "$REPO_ROOT")" = "skip" ]; then
+  echo "SKIP: closing-keyword-scope.yml assertions - this consumer repository does not ship the workflow"
+  echo
+  echo "=== $PASS passed, $FAIL failed ==="
+  [ "$FAIL" -eq 0 ]
+  exit
+fi
+
 # ---------------------------------------------------------------------------
 # Structural assertions on the workflow file
 #
@@ -1139,43 +1223,6 @@ plant_and_prove "checkout_base_sha" assert_checkout_uses_a_trusted_ref \
 # 3. Key the concurrency group to the triggering pull request.
 plant_and_prove "concurrency_target_key" assert_concurrency_keyed_to_target \
   'sed -i.bak "s/closing-keyword-scope-\${{ matrix\.pr }}/closing-keyword-scope-\${{ github.event.pull_request.number }}/" "$copy"'
-
-# --- Planted-violation proof for the validator itself -----------------------
-#
-# The three proofs above cover the STRUCTURAL assertions on the workflow. The
-# validator is itself a new automated check, and REVIEW.md wants the same
-# treatment for it: the violation it targets, planted at an addressable
-# location, proved to fail with it and to pass once removed.
-#
-# For a data-driven check the addressable location is the input. The violation
-# lives at a real path and line — fixtures/1644-planted-violation-description.md
-# line 3, `Closes #97` — which is a pull request description claiming an issue
-# whose sole owner is a different open pull request.
-
-PLANTED_DESCRIPTION="$SCRIPT_DIR/fixtures/1644-planted-violation-description.md"
-check "the planted violation is at the recorded location" "Closes #97" \
-  "$(sed -n '3p' "$PLANTED_DESCRIPTION")"
-
-F="$(new_fixtures planted_violation_present)"
-{ printf '0\n'; cat "$PLANTED_DESCRIPTION"; } > "$F/pr_body"
-out="$(run_validator "$F")"
-check "planted-violation: the validator WARNS with the violation present" "warn" "$(verdict_of "$out")"
-check_contains "planted-violation: and names the issue and its sole owner" "| #97 | #101 |" "$out"
-
-# Removing the violation — the same file, the same line, keyword deleted —
-# must clear it. Nothing else about the input changes.
-F="$(new_fixtures planted_violation_removed)"
-{ printf '0\n'; sed '3s/^Closes #97$/Refs #97/' "$PLANTED_DESCRIPTION"; } > "$F/pr_body"
-out="$(run_validator "$F")"
-check "planted-violation: the validator is SILENT once the violation is removed" "silent" "$(verdict_of "$out")"
-check_not_contains "planted-violation: and reports no row" "| #97 |" "$out"
-
-# Non-vacuity for the pair: the two inputs must actually differ on that line,
-# or both halves would be proving the same thing.
-check "planted-violation: the two inputs differ only on line 3" "Refs #97" \
-  "$(sed '3s/^Closes #97$/Refs #97/' "$PLANTED_DESCRIPTION" | sed -n '3p')"
-check "planted-violation: and are otherwise identical" "" \
-  "$(diff <(sed '3d' "$PLANTED_DESCRIPTION") <(sed '3s/^Closes #97$/Refs #97/' "$PLANTED_DESCRIPTION" | sed '3d') || true)"
 
 # Run the shipped resolver, including set -euo pipefail and output-file writes.
 # GitHub rejects an unkeyed second line even when the shell exits successfully.

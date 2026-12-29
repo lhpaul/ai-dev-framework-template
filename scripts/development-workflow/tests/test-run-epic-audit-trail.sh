@@ -35,11 +35,12 @@ if [ "${BUDGET_AUDIT_MODE:-}" = merge ]; then
     pr\ view*)
       printf '{"number":10,"state":"OPEN","headRefName":"feature/budget-fixture","headRefOid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","baseRefName":"develop","isInMergeQueue":false,"autoMergeRequest":null,"body":"","closingIssuesReferences":[]}\n'; exit 0 ;;
     api\ --paginate\ --slurp\ repos/lhpaul/ai-dev-framework-template/issues/10/comments\?per_page=100)
-      if [ "${BUDGET_AUDIT_READ_FAIL:-}" = true ]; then exit 1; fi
+      if [ "${BUDGET_AUDIT_READ_FAIL:-}" = true ] && [ -f "$BUDGET_AUDIT_BODY_FILE.written" ]; then exit 1; fi
       if [ -f "$BUDGET_AUDIT_BODY_FILE" ]; then jq -n --rawfile body "$BUDGET_AUDIT_BODY_FILE" '[[{id:123,body:$body}]]'; else printf '[[]]\n'; fi
       exit 0 ;;
     api\ -X\ POST\ repos/lhpaul/ai-dev-framework-template/issues/10/comments\ --input\ *|api\ -X\ PATCH\ repos/lhpaul/ai-dev-framework-template/issues/comments/123\ --input\ *)
       jq -j '.body' "${!#}" > "$BUDGET_AUDIT_BODY_FILE"
+      : > "$BUDGET_AUDIT_BODY_FILE.written"
       if [ -n "${BUDGET_AUDIT_BARRIER_FILE:-}" ]; then
         printf '%s\n' "$$" > "$BUDGET_AUDIT_BARRIER_FILE"
         while [ ! -f "$BUDGET_AUDIT_BARRIER_FILE.release" ]; do sleep 0.05; done
@@ -926,6 +927,8 @@ export BUDGET_AUDIT_WRITE_FAIL=true
 "$HELPER" apply-pr-disposition --input "$pr_fixture" --pr 10 --operation merge --merge-session "$failed_session" --merge-step disposition-pre > "$TMP_ROOT/lost-response.log" 2>&1
 run_test "lost_write_response_verified_without_replay" "completed" "$(python3 "$BUDGET_HELPER" report --session "$failed_session" | jq -r '.prs[0].steps["disposition-pre"].status')"
 unset BUDGET_AUDIT_WRITE_FAIL
+# Comments become unreadable once the write is sent.
+rm -f "$BUDGET_AUDIT_BODY_FILE.written"
 export BUDGET_AUDIT_READ_FAIL=true
 run_fails_contains "unavailable_audit_keeps_durable_interruption" "Interrupted" \
   "$HELPER" apply-pr-disposition --input "$pr_fixture" --pr 10 --operation merge --merge-session "$failed_session" --merge-step disposition-final
@@ -958,6 +961,116 @@ kill -TERM "-$BUDGET_CHILD_GROUP" 2>/dev/null || :
 BUDGET_CHILD_GROUP=""
 unset BUDGET_AUDIT_BARRIER_FILE
 unset BUDGET_AUDIT_MODE BUDGET_AUDIT_BODY_FILE
+
+# #2344: the disposition names exactly the deferrals the loop applied.
+fd_repo=lhpaul/ai-dev-framework-template
+fd_head=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+fd_bin="$TMP_ROOT/fd-bin"
+mkdir -p "$fd_bin"
+cat > "$fd_bin/gh" <<'FD_GH'
+#!/usr/bin/env bash
+case "$*" in
+  *"--slurp"*"/issues/10/comments"*|*"/issues/10/comments"*"--slurp"*)
+    comments="$FD_COMMENTS"
+    # Only the child that run-step starts carries the execution token.
+    if [ -n "${FD_CHILD_COMMENTS:-}" ] && [ -n "${WORKFLOW_MERGE_BUDGET_TOKEN:-}" ]; then comments="$FD_CHILD_COMMENTS"; fi
+    if [ -f "${BUDGET_AUDIT_BODY_FILE:-}" ]; then
+      jq --rawfile body "$BUDGET_AUDIT_BODY_FILE" '. + [[{id:123,user:{login:"loop-runner",type:"User"},created_at:"2026-01-01T00:00:10Z",body:$body}]]' "$comments"
+    else cat "$comments"; fi ;;
+  *HeadRefForcePushedEvent*) jq -n --arg head "$FD_HEAD" '[{data:{repository:{pullRequest:{timelineItems:{nodes:[
+      {__typename:"PullRequestCommit",commit:{oid:$head}},{__typename:"IssueComment",databaseId:7}]}}}}}]' ;;
+  "api user "*) printf 'loop-runner\n' ;;
+  *"/collaborators/maintainer/permission"*) printf 'write\n' ;;
+  "pr view 10 "*"--jq .headRefOid") printf '%s\n' "$FD_HEAD" ;;
+  *) exec "$FD_NEXT_GH" "$@" ;;
+esac
+FD_GH
+chmod +x "$fd_bin/gh"
+export FD_HEAD="$fd_head" FD_COMMENTS="$TMP_ROOT/fd-comments.json" FD_NEXT_GH="$MOCK_BIN/gh"
+fd_applied="$(jq -cn --arg repo "$fd_repo" '[{finding:"lf-1111111111111111",by:"maintainer",
+  reason:"See | @someone <b>now</b> [x](https://evil.example/)",follow_up:"#7",comment_id:7,
+  comment_url:("https://github.com/" + $repo + "/pull/10#issuecomment-7"),created_at:"2026-01-01T00:00:07Z"}]')"
+jq -cn --arg head "$fd_head" --argjson applied "$fd_applied" '
+  {schema:"reviewer_loop_history.v1",entries:[{iteration:1,reviewed_heads:[{platform:"local-ai-reviewer",reviewed_head:$head}],
+    platform_results:[{platform:"local-ai-reviewer",result:"clean",raw_reason:"finding_deferral",
+      blocking_findings:{reported:1,listed:1,items:[{id:"lf-1111111111111111",deferrable:true,why:""}]},finding_deferrals:$applied}]}]}
+  | ("### Automated Reviewer Loop Summary\n\n*Posted automatically by `pr-review-loop.sh`.*\n\n<!-- reviewer-loop-history:v1 -->\n```json\n" + tojson + "\n```\n") as $summary
+  | [[{id:9,user:{login:"loop-runner",type:"User"},created_at:"2026-01-01T00:00:09Z",body:$summary},
+      {id:7,user:{login:"maintainer",type:"User"},created_at:"2026-01-01T00:00:07Z",
+       body:("<!-- reviewer-finding-deferral:v1 " + ({platform:"local-ai-reviewer",head:$head,finding:"lf-1111111111111111",
+         follow_up:"#7",reason:$applied[0].reason} | tojson) + " -->")}]]' > "$FD_COMMENTS"
+fd_helper() { PATH="$fd_bin:$PATH" "$HELPER" "$@"; }
+fd_input="$TMP_ROOT/fd-input.json"
+jq --arg head "$fd_head" --argjson applied "$fd_applied" '.pr.head_sha = $head | .finding_deferrals = $applied' "$pr_fixture" > "$fd_input"
+run_test "2344_command_prints_the_recorded_deferrals" "$fd_applied" "$(fd_helper finding-deferrals --pr 10)"
+run_fails_contains "2344_command_requires_pr" "--pr must be a positive integer" "$HELPER" finding-deferrals
+fd_body="$(fd_helper render-pr-disposition --input "$fd_input" 2>&1)"
+run_test "2344_section_rendered_once" 1 "$(grep -c 'Deferred Reviewer Findings' <<< "$fd_body")"
+run_test "2344_no_unknown_key_warning" 0 "$(grep -c 'unrecognized top-level' <<< "$fd_body" || true)"
+run_test "2344_section_has_one_row_with_link" 1 \
+  "$(grep -c "^| <code>.*</code> | <code>maintainer</code> | <code>.*</code> | <code>&#35;7</code> | \[comment\](https://github.com/$fd_repo/pull/10#issuecomment-7) |\$" <<< "$fd_body")"
+run_test "2344_hostile_reason_is_inert" 0 "$(grep -c '@someone\|evil\.example/)\|<b>' <<< "$fd_body" || true)"
+run_test "2344_hostile_reason_keeps_five_columns" 6 "$(grep '^| <code>' <<< "$fd_body" | tr -cd '|' | wc -c | tr -d ' ')"
+run_test "2344_section_absent_without_deferrals" 0 "$(fd_helper render-pr-disposition --input "$pr_fixture" 2>/dev/null | grep -c 'Deferred Reviewer Findings' || true)"
+run_test "2344_matching_input_is_published" 1 "$(fd_helper apply-pr-disposition --input "$fd_input" --pr 10 2>/dev/null | grep -c 'COMMENT' || true)"
+fd_writes="$(grep -c 'api -X' "$CALL_LOG")"
+fd_bad="$TMP_ROOT/fd-bad.json"
+while IFS='~' read -r fd_name fd_change; do
+  jq "$fd_change" "$fd_input" > "$fd_bad"
+  run_fails_contains "2344_${fd_name}_refused" "finding_deferrals does not match the reviewer loop record" \
+    env PATH="$fd_bin:$PATH" "$HELPER" apply-pr-disposition --input "$fd_bad" --pr 10
+done <<'FD_CASES'
+omitted~del(.finding_deferrals)
+added~.finding_deferrals += [.finding_deferrals[0] + {finding:"lf-2222222222222222"}]
+author~.finding_deferrals[0].by = "someone-else"
+reason~.finding_deferrals[0].reason = "Another reason"
+follow_up~.finding_deferrals[0].follow_up = "#8"
+comment~.finding_deferrals[0].comment_id = 8
+FD_CASES
+
+# #2376: in a merge session, a refusal comes before the audit step is journaled.
+export BUDGET_AUDIT_MODE=merge BUDGET_AUDIT_BODY_FILE="$TMP_ROOT/fd-merge-body"
+fd_begin() { PATH="$fd_bin:$PATH" python3 "$BUDGET_HELPER" begin --input "$TMP_ROOT/budget-audit-manifest.json" --repo-root "$BUDGET_OWNER" | jq -er '.session'; }
+fd_state() { python3 "$BUDGET_HELPER" report --session "$1" | jq -r '.outcome + " " + .prs[0].steps["disposition-pre"].status'; }
+fd_apply() { # <session> <input>
+  env PATH="$fd_bin:$PATH" "$HELPER" apply-pr-disposition --input "$2" --pr 10 --operation merge --merge-session "$1" --merge-step disposition-pre
+}
+fd_unreadable="$TMP_ROOT/fd-unreadable.json"
+printf 'not json' > "$fd_unreadable"
+fd_session="$(fd_begin)"
+jq 'del(.finding_deferrals)' "$fd_input" > "$fd_bad"
+run_fails_contains "2376_mismatch_refused_in_merge_session" "finding_deferrals does not match the reviewer loop record" \
+  fd_apply "$fd_session" "$fd_bad"
+run_test "2376_mismatch_leaves_step_unjournaled" "Admitted pending" "$(fd_state "$fd_session")"
+fd_good_comments="$FD_COMMENTS"
+FD_COMMENTS="$fd_unreadable"
+run_fails_contains "2376_unreadable_record_refused_in_merge_session" "failed to read comments" \
+  fd_apply "$fd_session" "$fd_input"
+FD_COMMENTS="$fd_good_comments"
+run_test "2376_unreadable_record_leaves_step_unjournaled" "Admitted pending" "$(fd_state "$fd_session")"
+run_test "2376_early_refusals_write_nothing" "$fd_writes" "$(grep -c 'api -X' "$CALL_LOG")"
+fd_status=0
+fd_apply "$fd_session" "$fd_input" > "$TMP_ROOT/fd-merge.log" 2>&1 || fd_status=$?
+run_test "2376_corrected_input_succeeds_without_resume" "0 completed" \
+  "$fd_status $(python3 "$BUDGET_HELPER" report --session "$fd_session" | jq -r '.prs[0].steps["disposition-pre"].status')"
+fd_writes=$((fd_writes + 1))
+run_test "2376_corrected_input_writes_once" "$fd_writes" "$(grep -c 'api -X' "$CALL_LOG")"
+# The record changes after the first check: the check before the write stops it.
+rm -f "$BUDGET_AUDIT_BODY_FILE"
+fd_session="$(fd_begin)"
+export FD_CHILD_COMMENTS="$TMP_ROOT/fd-child-comments.json"
+printf '[[]]' > "$FD_CHILD_COMMENTS"
+run_fails_contains "2376_late_mismatch_still_refused" "finding_deferrals does not match the reviewer loop record" \
+  fd_apply "$fd_session" "$fd_input"
+run_test "2376_late_mismatch_is_interrupted" "Interrupted" "$(fd_state "$fd_session" | cut -d' ' -f1)"
+run_test "2376_late_mismatch_writes_nothing" "$fd_writes" "$(grep -c 'api -X' "$CALL_LOG")"
+unset FD_CHILD_COMMENTS BUDGET_AUDIT_MODE BUDGET_AUDIT_BODY_FILE
+
+printf 'not json' > "$FD_COMMENTS"
+run_fails_contains "2344_unreadable_record_refused" "failed to read comments" \
+  env PATH="$fd_bin:$PATH" "$HELPER" apply-pr-disposition --input "$fd_input" --pr 10
+run_test "2344_refusals_write_nothing" "$fd_writes" "$(grep -c 'api -X' "$CALL_LOG")"
+unset FD_HEAD FD_COMMENTS FD_NEXT_GH
 
 echo "=== Summary ==="
 echo "Passed: $PASS_COUNT"

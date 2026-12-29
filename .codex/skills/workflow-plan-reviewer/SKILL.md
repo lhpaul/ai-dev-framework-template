@@ -15,4 +15,11 @@ Recommended model tier: `balanced`
 6. If invoked from an automated reviewer loop, apply fixes, commit, and push until the protocol reaches approval or a real human decision is required.
 7. Resolve and report the artifact repository owner before reviewing. Plans are hub-owned in `workflow_hub` mode unless a future protocol explicitly changes that.
 
+**UX/design gate (opted-in repositories)**: on every pass, also apply
+`REVIEW.md` → `UX/Design Gate (opted-in repositories)` and state
+`UX/design gate: <result>`. Read the opt-in first with
+`workflow_design_opt_in`, in the new detached checkout that section
+requires; when the repository is not opted in, do nothing and write no gate
+line.
+
 **Stage-role access denial**: Apply Protocol 91’s stage-role denial report and receiver contract. A reached role’s tool/path denial stops the item; preserve the same owning role and do not use the Work Item Runner inline fallback.

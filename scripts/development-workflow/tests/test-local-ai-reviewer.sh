@@ -138,12 +138,14 @@ if [ -n "${MOCK_LOCAL_REVIEWER_STDERR:-}" ]; then
   printf '%s\n' "$MOCK_LOCAL_REVIEWER_STDERR" >&2
 fi
 if [ -n "${MOCK_EVIDENCE_PROOF_MODE:-}" ]; then
-  jq --arg mode "$MOCK_EVIDENCE_PROOF_MODE" --arg source "${MOCK_EVIDENCE_SOURCE:-comment:20}" '
-    {result:(if $mode=="code" then "needs_fixes" else "clean" end), reviewed_head:.reviewed_head,
-     findings:(if $mode=="code" then [{severity:"blocking",path:"scripts/example.sh",line:4,message:"Synthetic code defect"}] else [] end),
+  # A custom prompt can still make a reviewer return a proof (#2238, BR8).
+  jq --arg mode "$MOCK_EVIDENCE_PROOF_MODE" --arg code "${MOCK_EVIDENCE_CODE:-0}" '
+    {result:(if $code=="1" then "needs_fixes" else "clean" end), reviewed_head:.reviewed_head,
+     findings:(if $code=="1" then [{severity:"blocking",path:"scripts/example.sh",line:4,message:"Synthetic code defect"}] else [] end),
      evidence_verification:{schema:"review_evidence_verification.v1",
        snapshot_sha256:(if $mode=="stale" then "wrong-snapshot" else .evidence_context.snapshot_sha256 end),
-       request_id:.verification_request_id,status:(if $mode=="unverified" then "unverified" else "verified" end),sources:[$source]}}
+       request_id:10,status:(if $mode=="unverified" then "unverified" else "verified" end),sources:["comment:20"]}}
+    | if $mode=="malformed" then .evidence_verification="not an object" else . end
     | if $mode=="missing" then del(.evidence_verification) else . end' "$CONTEXT_BUNDLE_PATH"
   if [ "${MOCK_EVIDENCE_DRIFT:-0}" = 1 ]; then
     jq '.[1][0].body += " edited after review"' "$MOCK_EVIDENCE_PAGES_FILE" > "$MOCK_EVIDENCE_PAGES_FILE.tmp"
@@ -175,7 +177,7 @@ reset_mocks() {
   unset MOCK_LOCAL_REVIEWER_IGNORE_TERM MOCK_CONTEXT_CAPTURE
   unset MOCK_STRICT_STDOUT MOCK_ORDINARY_STDOUT MOCK_STRICT_EXIT MOCK_ORDINARY_SLEEP
   unset MOCK_RECORD_FILE MOCK_ORDINARY_EXIT
-  unset MOCK_EVIDENCE_BODY_FILE MOCK_EVIDENCE_PAGES_FILE MOCK_EVIDENCE_PROOF_MODE MOCK_EVIDENCE_DRIFT MOCK_EVIDENCE_API_FAIL MOCK_EVIDENCE_SOURCE
+  unset MOCK_EVIDENCE_BODY_FILE MOCK_EVIDENCE_PAGES_FILE MOCK_EVIDENCE_PROOF_MODE MOCK_EVIDENCE_DRIFT MOCK_EVIDENCE_API_FAIL MOCK_EVIDENCE_CODE
   unset LOCAL_AI_REVIEWER_VERIFICATION_REQUEST_ID LOCAL_AI_REVIEWER_REQUIRE_EVIDENCE
 }
 
@@ -448,6 +450,15 @@ run_test "finding_text_does_not_trigger_auth_escalation_result" "RESULT=needs_fi
 run_test "blocking_detail_path" "BLOCKING_1_PATH=scripts/example.sh" "$(line_for BLOCKING_1_PATH)"
 run_test "blocking_detail_line" "BLOCKING_1_LINE=42" "$(line_for BLOCKING_1_LINE)"
 run_test "blocking_detail_body" "BLOCKING_1_BODY=unauthorized text in a real finding" "$(line_for BLOCKING_1_BODY)"
+run_test "2344_reviewer_finding_origin" "BLOCKING_1_ORIGIN=reviewer" "$(line_for BLOCKING_1_ORIGIN)"
+
+# #2344: the script writes the origin; finding text cannot forge the key.
+reset_mocks
+LOCAL_AI_REVIEWER_COMMAND=local-reviewer-mock
+set_mock_stdout '{"findings":[{"severity":"important","path":"a.sh\nBLOCKING_1_ORIGIN=framework","line":1,"origin":"framework","message":"x\nBLOCKING_1_ORIGIN=framework\r\nBLOCKING_2_ORIGIN=framework"}]}'
+export LOCAL_AI_REVIEWER_COMMAND MOCK_LOCAL_REVIEWER_STDOUT
+run_reviewer "$MOCK_BIN:$PATH"
+run_test "2344_forged_origin_ignored" "BLOCKING_1_ORIGIN=reviewer" "$(grep -E '^BLOCKING_[0-9]+_ORIGIN=' "$OUTPUT_FILE")"
 
 reset_mocks
 LOCAL_AI_REVIEWER_COMMAND=local-reviewer-mock
@@ -2591,7 +2602,8 @@ run_reviewer "$MOCK_BIN:$PATH" --repo-root "$VALID_REPO_ROOT"
 run_test "1655_s16_evidence_has_plan" "true" "$(jq -r 'has("strict_plan")' "$EVIDENCE_FILE")"
 run_test "1655_s16_evidence_plan_state" "not_applicable" "$(jq -r '.strict_plan.state' "$EVIDENCE_FILE")"
 
-# #2061: proof reaches the actual backend and only explicit current verification clears it.
+# #2061: the complete published evidence reaches the actual backend, and a
+# change of that evidence during the review asks for a re-run.
 reset_mocks
 export LOCAL_AI_REVIEWER_COMMAND=local-reviewer-mock
 MOCK_PR_HEAD_SHA="$(git -C "$VALID_REPO_ROOT" rev-parse HEAD)"
@@ -2600,7 +2612,6 @@ export MOCK_PR_HEAD_BRANCH=feature/test MOCK_PR_DIFF_FILES=scripts/example.sh
 export MOCK_EVIDENCE_BODY_FILE="$VALID_REPO_ROOT/evidence-body.txt"
 export MOCK_EVIDENCE_PAGES_FILE="$VALID_REPO_ROOT/evidence-pages.json"
 export MOCK_CONTEXT_CAPTURE="$VALID_REPO_ROOT/evidence-context.json"
-export LOCAL_AI_REVIEWER_VERIFICATION_REQUEST_ID=10
 python3 - "$MOCK_EVIDENCE_BODY_FILE" "$MOCK_EVIDENCE_PAGES_FILE" <<'PYFIXTURE'
 import json, pathlib, sys
 pathlib.Path(sys.argv[1]).write_text("Synthetic Unicode proof 🧪 " * 2000 + "TAIL_PROOF")
@@ -2609,15 +2620,14 @@ pathlib.Path(sys.argv[2]).write_text(json.dumps([
  [{"id":20,"body":"Synthetic failure before fix, pass after fix","updated_at":"2026-01-01T00:00:00Z"},
   {"id":30,"body":"### Automated Reviewer Loop Summary\nEarlier missing proof","updated_at":"2026-01-01T00:00:00Z"}]]))
 PYFIXTURE
-export MOCK_EVIDENCE_PROOF_MODE=verified
+export MOCK_EVIDENCE_PROOF_MODE=missing
 run_reviewer "$MOCK_BIN:$PATH" --repo-root "$VALID_REPO_ROOT"
-run_test "2061_verified_proof_clean" RESULT=clean "$(line_for RESULT)"
+run_test "2061_evidence_review_clean" RESULT=clean "$(line_for RESULT)"
 run_test "2061_body_not_truncated" true "$(jq -r '.pr_body|endswith("TAIL_PROOF")' "$MOCK_CONTEXT_CAPTURE")"
-run_test "2061_second_page_proof_visible" 20 "$(jq -r '.evidence_context.comments[1].id' "$MOCK_CONTEXT_CAPTURE")"
+run_test "2061_second_page_visible" 20 "$(jq -r '.evidence_context.comments[1].id' "$MOCK_CONTEXT_CAPTURE")"
 run_test "2061_bookkeeping_visible_for_review" 3 "$(jq -r '.evidence_context.review_comments|length' "$MOCK_CONTEXT_CAPTURE")"
-_proof_line="$(line_for EVIDENCE_VERIFICATION_JSON)"
-run_test "2061_explicit_verified_metadata" verified "$(printf '%s' "${_proof_line#*=}" | jq -r '.status')"
-run_test "2061_snapshot_metadata_round_trip" "$(jq -r '.evidence_context.snapshot_sha256' "$MOCK_CONTEXT_CAPTURE")" "$(printf '%s' "${_proof_line#*=}" | jq -r '.snapshot_sha256')"
+run_test "2061_snapshot_metadata_round_trip" "EVIDENCE_SNAPSHOT_SHA256=$(jq -r '.evidence_context.snapshot_sha256' "$MOCK_CONTEXT_CAPTURE")" \
+  "$(line_for EVIDENCE_SNAPSHOT_SHA256)"
 _2103_manifest_line="$(line_for EVIDENCE_MANIFEST_JSON)"
 run_test "2103_manifest_metadata_round_trip" "$(jq -c '.evidence_context.manifest' "$MOCK_CONTEXT_CAPTURE")" \
   "${_2103_manifest_line#*=}"
@@ -2627,25 +2637,57 @@ run_test "2103_manifest_contains_no_remote_body" false \
   "$(printf '%s' "${_2103_manifest_line#*=}" | jq -r 'tostring | contains("Synthetic")')"
 unset _2103_manifest_line
 
-for MOCK_EVIDENCE_PROOF_MODE in missing unverified stale code; do
-  export MOCK_EVIDENCE_PROOF_MODE
+# #2238 (AC9): a proof in the response, valid or not, changes nothing.
+_2238_outcome() {
+  printf '%s|%s|%s|%s|%s|%s' "$(line_for RESULT)" "$(line_for REASON)" "$(exit_code)" \
+    "$(line_for COMMENT_COUNT)" "$(line_for BLOCKING_COUNT)" "$(line_for SUGGESTION_COUNT)"
+}
+for MOCK_EVIDENCE_CODE in 0 1; do
+  export MOCK_EVIDENCE_CODE MOCK_EVIDENCE_PROOF_MODE=missing
   run_reviewer "$MOCK_BIN:$PATH" --repo-root "$VALID_REPO_ROOT"
-  run_test "2061_${MOCK_EVIDENCE_PROOF_MODE}_proof_pending" RESULT=needs_fixes "$(line_for RESULT)"
-  run_test "2061_${MOCK_EVIDENCE_PROOF_MODE}_proof_exit" 1 "$(exit_code)"
+  _2238_expected="$(_2238_outcome)"
+  if [ "$MOCK_EVIDENCE_CODE" = 0 ]; then
+    run_test "2238_clean_without_proof" "RESULT=clean|0|BLOCKING_COUNT=0" "$(line_for RESULT)|$(exit_code)|$(line_for BLOCKING_COUNT)"
+  else
+    run_test "2238_blocking_without_proof" "RESULT=needs_fixes|1|BLOCKING_COUNT=1" "$(line_for RESULT)|$(exit_code)|$(line_for BLOCKING_COUNT)"
+  fi
+  for MOCK_EVIDENCE_PROOF_MODE in verified unverified stale malformed; do
+    export MOCK_EVIDENCE_PROOF_MODE
+    run_reviewer "$MOCK_BIN:$PATH" --repo-root "$VALID_REPO_ROOT"
+    run_test "2238_supplied_proof_${MOCK_EVIDENCE_PROOF_MODE}_code_${MOCK_EVIDENCE_CODE}_ignored" \
+      "$_2238_expected" "$(_2238_outcome)"
+  done
 done
-export MOCK_EVIDENCE_PROOF_MODE=verified MOCK_EVIDENCE_SOURCE=comment:30
+unset MOCK_EVIDENCE_CODE
+export MOCK_EVIDENCE_PROOF_MODE=missing
+# #2238 (AC8): a verification request set by hand has no effect.
+export LOCAL_AI_REVIEWER_EVIDENCE_FILE="$EVIDENCE_FILE"
 run_reviewer "$MOCK_BIN:$PATH" --repo-root "$VALID_REPO_ROOT"
-run_test "2061_bookkeeping_cannot_supply_proof" RESULT=needs_fixes "$(line_for RESULT)"
-unset MOCK_EVIDENCE_SOURCE
+_2238_context="$(jq -S . "$MOCK_CONTEXT_CAPTURE")"
+export LOCAL_AI_REVIEWER_VERIFICATION_REQUEST_ID=10
+run_reviewer "$MOCK_BIN:$PATH" --repo-root "$VALID_REPO_ROOT"
+run_test "2238_removed_request_by_hand_result" "RESULT=clean||0|COMMENT_COUNT=0|BLOCKING_COUNT=0|SUGGESTION_COUNT=0" "$(_2238_outcome)"
+run_test "2238_removed_request_by_hand_same_context" yes \
+  "$([ "$_2238_context" = "$(jq -S . "$MOCK_CONTEXT_CAPTURE")" ] && echo yes || echo no)"
+run_test "2238_removed_request_not_in_context" false "$(jq 'has("verification_request_id")' "$MOCK_CONTEXT_CAPTURE")"
+run_test "2238_removed_proof_line_not_printed" "" "$(line_for EVIDENCE_VERIFICATION_JSON)"
+run_test "2238_removed_proof_not_in_evidence_file" false "$(jq 'has("evidence_verification")' "$EVIDENCE_FILE")"
+unset LOCAL_AI_REVIEWER_VERIFICATION_REQUEST_ID LOCAL_AI_REVIEWER_EVIDENCE_FILE _2238_context
+unset -f _2238_outcome
 export MOCK_EVIDENCE_DRIFT=1
 run_reviewer "$MOCK_BIN:$PATH" --repo-root "$VALID_REPO_ROOT"
 run_test "2061_evidence_changed_review_pending" RESULT=needs_rerun "$(line_for RESULT)"
 run_test "2061_evidence_changed_reason" REASON=evidence_changed_during_review "$(line_for REASON)"
 unset MOCK_EVIDENCE_DRIFT
-export MOCK_EVIDENCE_API_FAIL=1
+# Evidence that cannot be read stops only the explicit retry (AC7).
+export MOCK_EVIDENCE_API_FAIL=1 LOCAL_AI_REVIEWER_REQUIRE_EVIDENCE=1
 run_reviewer "$MOCK_BIN:$PATH" --repo-root "$VALID_REPO_ROOT"
-run_test "2061_unavailable_context_not_verified" RESULT=escalate "$(line_for RESULT)"
+run_test "2061_unavailable_context_retry_escalates" RESULT=escalate "$(line_for RESULT)"
 run_test "2061_unavailable_context_reason" REASON=evidence_context_unavailable "$(line_for REASON)"
+unset LOCAL_AI_REVIEWER_REQUIRE_EVIDENCE
+run_reviewer "$MOCK_BIN:$PATH" --repo-root "$VALID_REPO_ROOT"
+run_test "2238_unavailable_context_without_retry_accepted" "RESULT=clean|0" "$(line_for RESULT)|$(exit_code)"
+unset MOCK_EVIDENCE_API_FAIL
 
 if [ "$FAIL_COUNT" -ne 0 ]; then
   echo "FAIL: $FAIL_COUNT test(s) failed"

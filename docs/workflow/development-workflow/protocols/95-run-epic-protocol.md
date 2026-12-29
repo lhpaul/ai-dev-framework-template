@@ -197,9 +197,12 @@ labels, or repository merge protocol.
 
 Pre-stage decisions record audit comments with:
 
+<!-- workflow-shell-contract: bash-zsh -->
 ```bash
+set -euo pipefail
 ./scripts/development-workflow/run-epic-audit-trail.sh render-pr-disposition --input <file>
 ./scripts/development-workflow/run-epic-audit-trail.sh apply-pr-disposition --input <file> --pr <pr-number>
+./scripts/development-workflow/run-epic-audit-trail.sh finding-deferrals --pr <pr-number>
 ./scripts/development-workflow/run-epic-audit-trail.sh render-epic-ledger --input <file>
 ./scripts/development-workflow/run-epic-audit-trail.sh apply-epic-ledger --input <file> --epic <issue-number>
 ```
@@ -750,6 +753,11 @@ Required behavior:
   authority, original command, recommended policy, selected policy, effective
   policy, copy-paste equivalent command, final decision, verification evidence,
   and protocol deviations.
+- Include every human deferral of a `local-ai-reviewer` finding applied on the
+  current head (#2344). `run-epic-audit-trail.sh finding-deferrals --pr <n>`
+  prints them as a JSON array; copy it unchanged into the input key
+  `finding_deferrals`. `apply-pr-disposition` compares that key with the reviewer
+  loop's record and stops when a deferral is missing, added or different.
 - Include every tracked security-sensitive advisory finding
   (`securityAdvisories[]`): matched content category, matched
   file/mechanism, current disposition state, and — when resolved — the
@@ -809,6 +817,12 @@ Before merge:
     (BR5) — only a fixed commit or a verified human accept/reject decision
     resolves it.
 15. Run `run-epic-delegated-gate.sh` against the assembled evidence.
+
+The gate reads the reviewer loop's record of the current head itself (#2344). When
+the verdict rests on a human deferral that is no longer valid, or this cannot be
+read, it adds a reason that starts with `reviewer blocking` and reports
+`fix_required`, whatever the evidence file says. Only a loop summary written by
+the current login, or by an author with write permission, is trusted.
 
 Proceed to the normal repository merge protocol only when the delegated gate
 reports `merge_allowed`. If the gate reports `exceptional_bypass_authorized`,
