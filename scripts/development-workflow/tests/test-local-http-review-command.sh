@@ -368,6 +368,13 @@ run_malformed_case
 run_test "1777_json_keeps_finish_reason" "yes" "$(saved_has '"finish_reason": "length"')"
 run_test "1777_json_secret_redacted" "no" "$(saved_has 'synthetic-secret')"
 
+# JSON can escape a slash in the key; decoding it must not bring the key back.
+printf '%s' '{"choices":[{"message":{"content":"bad key synth\/key-1"}}]}' > "$RAW_BODY_FILE"
+LOCAL_AI_REVIEWER_API_KEY=synth/key-1
+run_malformed_case
+LOCAL_AI_REVIEWER_API_KEY=test-key
+run_test "1777_escaped_key_redacted" "yes" "$(saved_has 'bad key [REDACTED]')"
+
 # A short placeholder key is not a secret; replacing it would garble the copy.
 printf '%s' 'plain text body' > "$RAW_BODY_FILE"
 LOCAL_AI_REVIEWER_API_KEY=e

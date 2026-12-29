@@ -9,7 +9,8 @@
 # keeps the response as evidence (#1777): the error line names a private file,
 # ${TMPDIR:-/tmp}/local-ai-reviewer-malformed.*, with the HTTP status, the
 # Content-Type and the redacted body (first and last 64 KiB). It is not deleted
-# here; the system's temporary-file cleanup removes it.
+# here; the system's temporary-file cleanup removes it. If redaction fails or
+# times out, no file is kept and the error line says so.
 
 set -euo pipefail
 
@@ -177,7 +178,8 @@ url="${base_url}/chat/completions"
 # one line. Redaction runs before the cap, so a cut cannot expose part of a
 # secret, and has a time limit, so it cannot outlast the caller's wait budget.
 # The API key is also replaced literally, because an error envelope can echo it
-# in a form no pattern recognizes; short placeholder keys are left alone.
+# in a form no pattern recognizes; short placeholder keys are left alone. It is
+# replaced before and after redaction, because decoding JSON can unescape it.
 save_malformed_response() {
   local saved_file
   saved_file="$(mktemp "${TMPDIR:-/tmp}/local-ai-reviewer-malformed.XXXXXX" 2>/dev/null)" || return 1
@@ -189,14 +191,15 @@ LIMIT = 64 * 1024
 deadline = time.monotonic() + 15
 key = os.environ.pop("RESPONSE_API_KEY").strip()
 
+def hide_key(text):
+    return text.replace(key, "[REDACTED]") if len(key) >= 8 else text
+
 def redact(text, *options):
-    if len(key) >= 8:
-        text = text.replace(key, "[REDACTED]")
     result = subprocess.run(
         [sys.executable, redactor, "redact-text", *options],
-        input=text.encode("utf-8"), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        input=hide_key(text).encode("utf-8"), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
         env=dict(os.environ, PYTHONUTF8="1"), timeout=max(deadline - time.monotonic(), 0.1))
-    return result.stdout.decode("utf-8") if result.returncode == 0 else None
+    return hide_key(result.stdout.decode("utf-8")) if result.returncode == 0 else None
 
 raw = pathlib.Path(received).read_bytes()
 text = raw.decode("utf-8", errors="replace")
