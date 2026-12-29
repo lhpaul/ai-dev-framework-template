@@ -262,7 +262,7 @@ cp "$body_file" "$received_file" 2>/dev/null || rm -f "$received_file"
 # 2) return a full SSE stream of `chat.completion.chunk` events even when the
 #    request did not set stream=true (common for long combo-model reviews).
 # Normalize either shape into one JSON chat.completion object for jq.
-python3 -c '
+if ! python3 -c '
 import json, pathlib, sys
 
 path = pathlib.Path(sys.argv[1])
@@ -366,7 +366,10 @@ except json.JSONDecodeError as exc:
     emit_non_review_content()
     raise SystemExit(0)
 emit(obj)
-' "$body_file"
+' "$body_file"; then
+  report_malformed_output
+  exit 1
+fi
 
 if ! content="$(jq -r '.choices[0].message.content // empty' "$body_file")"; then
   report_malformed_output

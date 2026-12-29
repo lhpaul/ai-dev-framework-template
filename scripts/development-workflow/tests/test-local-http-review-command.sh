@@ -348,6 +348,12 @@ run_malformed_case
 run_test "1777_wrong_shape_fails_closed" "1" "$MALFORMED_RC"
 run_test "1777_wrong_shape_saved" "yes" "$(saved_has '["unexpected"]')"
 
+# A stream event that is JSON but not an object makes the normalization fail.
+printf 'data: [1]\n\ndata: [DONE]\n' > "$RAW_BODY_FILE"
+run_malformed_case
+run_test "1777_non_object_event_fails_closed" "1" "$MALFORMED_RC"
+run_test "1777_non_object_event_saved" "yes" "$(saved_has 'data: [1]')"
+
 # The key in use is replaced even where no redaction pattern would match it.
 printf '%s' 'Incorrect key provided: test-key. token=synthetic-secret' > "$RAW_BODY_FILE"
 run_malformed_case
