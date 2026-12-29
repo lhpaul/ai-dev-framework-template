@@ -1743,7 +1743,7 @@ class Composed(unittest.TestCase):
 
     def test_actual_base_checkout_failure_names_its_real_cause(self):
         blames_tree = 'develop\' — ensure the working tree is clean'
-        holder = self.root/"2241 operator's base holder"
+        holder = self.root/"2241 operator's año base holder"
         with self.subTest(case='another worktree holds the base'):
             self.command(['git','worktree','add','-q',str(holder),'develop'])
             message = self.failed_base_checkout()
@@ -1772,7 +1772,7 @@ class Composed(unittest.TestCase):
             session = self.begin()
             holder.rename(self.root/'2241-moved-away')
             message = self.failed_base_checkout('--merge-session',session)
-            self.assertIn(f'a worktree that no longer exists still holds it: {holder}.',message)
+            self.assertIn(f'another worktree has it checked out: {holder}. If that worktree no longer exists',message)
             printed = message.split('`')[1]
             self.assertEqual(printed,'git worktree prune')
             self.command(['bash','-c',printed])
@@ -1784,7 +1784,7 @@ class Composed(unittest.TestCase):
             session = self.begin()
             (nested/'.git').unlink()
             message = self.failed_base_checkout('--merge-session',session)
-            self.assertIn(f'a worktree that no longer exists still holds it: {nested}.',message)
+            self.assertIn(f'another worktree has it checked out: {nested}. If that worktree no longer exists',message)
             self.assertNotIn('checkout --detach',message)
             self.command(['bash','-c',message.split('`')[1]])
             self.assertEqual(self.command(['git','branch','--show-current']).stdout.strip(),'feature/12-item')

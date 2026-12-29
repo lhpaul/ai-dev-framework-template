@@ -1370,7 +1370,7 @@ PYEOF
 # detached (#2241).
 describe_base_checkout_failure() {
   local base="$1" git_error="$2"
-  local current_root worktrees holder quoted_holder diagnostic
+  local current_root worktrees holder holder_root quoted_holder diagnostic
   current_root="$(git rev-parse --show-toplevel 2>/dev/null)" || current_root=""
   worktrees="$(git worktree list --porcelain 2>/dev/null)" || worktrees=""
   holder="$(awk -v branch="branch refs/heads/$base" -v current="$current_root" '
@@ -1385,10 +1385,12 @@ describe_base_checkout_failure() {
       "$base" "${diagnostic:-no reason}"
     return 0
   fi
-  # Without its .git file, `git -C` would act on an enclosing repository, such as
-  # the main checkout around .claude/worktrees/.
-  if [ ! -e "$holder/.git" ]; then
-    printf "Could not check out '%s' — a worktree that no longer exists still holds it: %s. Free it with: \`git worktree prune\`. git reported: %s" \
+  # Print `git -C` only when git resolves that path to the same worktree. In a
+  # damaged one it would act on an enclosing repository, such as the main
+  # checkout around .claude/worktrees/.
+  holder_root="$(git -C "$holder" rev-parse --show-toplevel 2>/dev/null)" || holder_root=""
+  if [ "$holder_root" != "$holder" ]; then
+    printf "Could not check out '%s' — another worktree has it checked out: %s. If that worktree no longer exists, free the branch with: \`git worktree prune\`. git reported: %s" \
       "$base" "$holder" "${diagnostic:-no reason}"
     return 0
   fi
