@@ -211,3 +211,9 @@
 20261214185311_2212-ux-design-review-gate
 20261215094118_2210-design-assets-mockup-framework
 20261217111849_2214-mockup-framework-adoption
+20261223102411_2344-human-finding-deferral
+20261223132458_2216-mockup-implementation-conformance
+20261228162500_2238-remove-dead-verification-path
+20261228163957_2351-agent-guidance-contradictions
+20261228200407_1806-config-file-resolution
+20261229105025_1745-worktree-isolation
