@@ -24,13 +24,15 @@
 #
 #   T1  every copy of the block equals Protocol 91's
 #   T2  the table has the expected rows and outcomes
-#   T3  the block, the short form and the self-check lists keep their content
-#   T4  the handoff texts and the short form are where they must be
+#   T3  the block and the self-check lists keep their content
+#   T4  the handoff texts and the reference in the Codex default prompts are
+#       where they must be
 #   T5  every other line that names the marker is on the list below
 #   T6  no isolation text groups the states false and absent
 #   T7  the main checkout return rule depends on the assignment
 #   T8  the inline fix steps, the self-check title and the Cursor page
 #   T9  the closing check of the main checkout runs only in a batch
+#   T10 a default prompt that Codex loads stays within its length limit
 #
 # T5 and T6 read this template's exact wording and are skipped downstream.
 # SURFACE_ROOT points the checks at another checkout.
@@ -76,21 +78,26 @@ BLOCK_COPIES = (
                        'implementation-plan-reviewer', 'code-reviewer', 'developer')
      for path in agents(name)]
     + [skill(name) for name in ('spec-writer', 'plan-writer', 'spec-reviewer', 'plan-reviewer',
-                                'code-reviewer', 'design-reviewer', 'implementer')]
+                                'code-reviewer', 'design-reviewer', 'implementer',
+                                'reviewer-loop')]
     + ITEM_ORCHESTRATORS
 )
 PROMPTS = [prompt(name) for name in ('implementer', 'item-orchestrator', 'plan-writer',
                                      'reviewer-loop', 'spec-writer')]
+# Codex did not load these two before #1745 either. Trimming them is not part of it.
+OVER_LIMIT = [prompt('implementer'), prompt('item-orchestrator')]
 HANDOFF_PROMPTS = [prompt('item-orchestrator'), prompt('reviewer-loop')]
-COVERED = ([P03, P90, P91, P93, P95, CURSOR_PAGE, GUARDRAILS, LIB]
-           + BLOCK_COPIES + REVIEWER_LOOPS + PROMPTS)
+COVERED = list(dict.fromkeys([P03, P90, P91, P93, P95, CURSOR_PAGE, GUARDRAILS, LIB]
+                             + BLOCK_COPIES + REVIEWER_LOOPS + PROMPTS))
 
 START = '<!-- worktree-assignment:start -->'
 END = '<!-- worktree-assignment:end -->'
 
 HANDOFF = '''When you work in a worktree, in a batch or not, give every agent you dispatch `isolation: "worktree"`, the resolved absolute worktree path, the expected branch and the mutation classification. Give the artifact repo root and the approved base branch too to every agent that may make changes, fixers included. Pass `BATCH_CONTEXT=true` only when this run is part of a batch; never set it to turn on the worktree limits.'''
 BRANCH_SKIP = '''Your worktree `<worktree-path>` is already on branch `<branch>`. Do NOT run `git checkout develop`, `git checkout -b`, `git switch`, `git reset`, or `git restore` from the main repo root. Confirm `pwd -P` equals `<worktree-path>` or begins with `<worktree-path>/` before any git state-changing command.'''
-SHORT_FORM = '''The worktree assignment decides where you work, not BATCH_CONTEXT. An empty value counts as missing, and a branch or a base alone is not an assignment. With isolation: "worktree" and the worktree path, in a batch or not, pass the isolation self-check before any change: expected branch, artifact repo root, approved base branch and mutation classification present, the worktree path absolute, pwd -P equal to the worktree path or inside it, and HEAD on the expected branch. BATCH_CONTEXT is exempt from that list because it does not decide where you work. A worktree that does not exist fails the self-check; do not use the main checkout instead. Then write only inside the worktree, never run git checkout, git switch, git reset or git restore against the main checkout, and skip the branching steps of the stage protocol. Stop before any change when the self-check fails, when only one of the two values is present, when isolation has another value, or when neither is present and BATCH_CONTEXT is true or unrecognized. Stop with unclear_requirements and name the item, each missing, unrecognized or mismatched value, and what the dispatcher must correct; when a person started you directly, ask them for the missing values. If something may already have changed outside the worktree, escalate for human inspection and repair nothing. When neither is present, an explicit BATCH_CONTEXT=false says this is not a batch run and an absent one says nothing about a batch; in both cases work in the main checkout, unless you created or entered the item's own worktree yourself: then set the supporting fields yourself and follow the worktree rules with the values of that worktree. A read-only agent continues without changing anything where these rules stop others; with the wrong directory or branch it reads only through the worktree path and reports the mismatch, and it stops when the assigned worktree does not exist or holds another branch. Without a classification, act as an agent that may make changes.'''
+PROMPT_RULE = 'Before any change, follow the Worktree assignment rule of Protocol 91.'
+# Codex drops a longer default_prompt without a warning (codex-cli 0.160.1).
+PROMPT_LIMIT = 1024
 RUNNER_SENTENCE = '''In a batch, this runner creates the assigned worktree when it does not exist yet: first check that its path is absolute and that every supporting field is present, then create it as Protocol 91 Step 3 says, then check the directory and the branch.'''
 RUNNER_RULE_REFERENCE = 'follow the runner rule of Protocol 91 "Worktree assignment"'
 CLOSING_LIMIT = ('- **Closing check, only in a batch (`BATCH_CONTEXT=true`)**. Outside a batch, do not '
@@ -111,53 +118,40 @@ TABLE = [
     ('Neither', 'Any other value', 'Unclear handoff: stop and report'),
 ]
 
-# T3: (what it is, words in the block, words in the short form). None: block only.
+# T3: (what it is, words in the block)
 CONTENT = [
-    ('expected branch', '**Self-check**: the expected branch,', 'before any change: expected branch,'),
-    ('artifact repo root', ', artifact repo root,', ', artifact repo root,'),
-    ('approved base branch', ', approved base branch and mutation', ', approved base branch and mutation'),
-    ('mutation classification', 'mutation classification are present', 'mutation classification present'),
-    ('absolute worktree path', 'the worktree path is absolute', 'the worktree path absolute'),
-    ('directory check', '`pwd -P` equals the worktree path or begins with it followed by `/`',
-     'pwd -P equal to the worktree path or inside it'),
-    ('branch check', '`git rev-parse --abbrev-ref HEAD` is the expected branch',
-     'HEAD on the expected branch'),
+    ('expected branch', '**Self-check**: the expected branch,'),
+    ('artifact repo root', ', artifact repo root,'),
+    ('approved base branch', ', approved base branch and mutation'),
+    ('mutation classification', 'mutation classification are present'),
+    ('absolute worktree path', 'the worktree path is absolute'),
+    ('directory check', '`pwd -P` equals the worktree path or begins with it followed by `/`'),
+    ('branch check', '`git rev-parse --abbrev-ref HEAD` is the expected branch'),
     ('no branch commands against the main checkout',
-     'never run `git checkout`, `git switch`, `git reset` or `git restore` against the main checkout',
-     'never run git checkout, git switch, git reset or git restore against the main checkout'),
+     'never run `git checkout`, `git switch`, `git reset` or `git restore` against the main checkout'),
     ('writes only inside the worktree',
-     'Every `Write` and `Edit` path begins with the worktree path followed by `/`',
-     'write only inside the worktree'),
+     'Every `Write` and `Edit` path begins with the worktree path followed by `/`'),
     ('what a stop report names',
-     'Name the item, each missing, unrecognized or mismatched value, and what the dispatcher must correct',
-     'name the item, each missing, unrecognized or mismatched value, and what the dispatcher must correct'),
+     'Name the item, each missing, unrecognized or mismatched value, and what the dispatcher must correct'),
     ('ask the person who started the agent',
-     'When a person started you directly, ask them for the missing values',
-     'when a person started you directly, ask them for the missing values'),
+     'When a person started you directly, ask them for the missing values'),
     ('when to escalate',
-     'If something may already have changed outside the worktree, escalate for human inspection and repair nothing',
      'If something may already have changed outside the worktree, escalate for human inspection and repair nothing'),
-    ('empty value', 'An empty value counts as missing', 'An empty value counts as missing'),
-    ('branch or base alone', 'A branch or a base alone is not an assignment',
-     'a branch or a base alone is not an assignment'),
+    ('empty value', 'An empty value counts as missing'),
+    ('branch or base alone', 'A branch or a base alone is not an assignment'),
     ('marker exemption and reason',
-     '`BATCH_CONTEXT` is exempt from this list: it does not decide where you work',
-     'BATCH_CONTEXT is exempt from that list because it does not decide where you work'),
-    ('missing worktree', 'If the worktree does not exist, stop and do not use the main checkout instead',
-     'A worktree that does not exist fails the self-check; do not use the main checkout instead'),
+     '`BATCH_CONTEXT` is exempt from this list: it does not decide where you work'),
+    ('missing worktree',
+     'If the worktree does not exist, stop and do not use the main checkout instead'),
     ('read-only agents continue without changes',
-     'does not stop you; continue without changing anything',
-     'A read-only agent continues without changing anything where these rules stop others'),
+     'does not stop you; continue without changing anything'),
     ('read-only agents stop without the worktree',
-     'Stop if that path does not exist or holds another branch',
-     'it stops when the assigned worktree does not exist or holds another branch'),
-    ('no classification', 'Without a classification, act as an agent that may make changes',
-     'Without a classification, act as an agent that may make changes'),
+     'Stop if that path does not exist or holds another branch'),
+    ('no classification', 'Without a classification, act as an agent that may make changes'),
     ('worktree the agent entered by itself',
-     "you created or entered the item's own worktree yourself",
      "you created or entered the item's own worktree yourself"),
     ('limit of the self-made assignment',
-     'This never completes a partial handoff and never changes a row that says to stop', None),
+     'This never completes a partial handoff and never changes a row that says to stop'),
 ]
 
 # T5: every line outside the block that names the marker. One entry per line:
@@ -173,7 +167,6 @@ PERMISSION = 'optional permission check of a dispatched run'
 CLOSING = 'closing check of the main checkout, only in a batch'
 REDISPATCH = 'what a batch redispatch or a batch handoff carries'
 FLEET = 'retrospective and Fleet report'
-SHORT_REASON = 'short form: the marker does not decide'
 MARKER_USES = [
     (P03, '`BATCH_CONTEXT` is exempt from this list: it does not decide where the agent', 1, EXEMPT),
     (P03, '**`BATCH_CONTEXT=true` note — Step 7b is mandatory in parallel dispatch**', 1, LABEL),
@@ -252,11 +245,8 @@ MARKER_USES = [
      'give every agent you dispatch `isolation: "worktree"`',
      1, PASSING),
     (skill('reviewer-loop'), 'give every agent you dispatch `isolation: "worktree"`', 1, PASSING),
-    (prompt('implementer'), 'Use $workflow-implementer to', 4, SHORT_REASON),
-    (prompt('item-orchestrator'), 'Use $workflow-item-orchestrator to', 5, SHORT_REASON),
-    (prompt('plan-writer'), 'Use $workflow-plan-writer to', 4, SHORT_REASON),
-    (prompt('reviewer-loop'), 'Use $workflow-reviewer-loop to', 5, SHORT_REASON),
-    (prompt('spec-writer'), 'Use $workflow-spec-writer to', 4, SHORT_REASON),
+    (prompt('item-orchestrator'), 'Use $workflow-item-orchestrator to', 1, PASSING),
+    (prompt('reviewer-loop'), 'Use $workflow-reviewer-loop to', 1, PASSING),
 ]
 
 MARKER = re.compile(r'(?<![A-Za-z0-9_])BATCH_CONTEXT(?![A-Za-z0-9_])')
@@ -352,11 +342,8 @@ def run_checks(base, is_template):
         expect('T2', row == wanted, f'{P91}: table row {number} is {row}, not {wanted}')
 
     block = squash(canonical or '')
-    for name, in_block, in_short in CONTENT:
+    for name, in_block in CONTENT:
         expect('T3', in_block in block, f'{P91}: the block lost "{name}"')
-        for path in PROMPTS:
-            expect('T3', in_short is None or in_short in flat[path],
-                   f'{path}: the short form lost "{name}"')
     lists = {
         P03: between(files[P03], '## Implementation-Start Operational', r'^## '),
         P90: between(files[P90], '### Inline fallback', r'^### '),
@@ -373,8 +360,12 @@ def run_checks(base, is_template):
             found = flat[path].count(squash(words))
             expect('T4', found == times, f'{path}: has the {name} {found} times, not {times}')
     for path in PROMPTS:
-        expect('T4', flat[path].count(squash(SHORT_FORM)) == 1,
-               f'{path}: does not carry the short form word for word')
+        expect('T4', flat[path].count(PROMPT_RULE) == 1,
+               f'{path}: does not refer to the worktree assignment rule word for word')
+        size = len(prompt_text(files[path]))
+        line = files[path][:files[path].find('  default_prompt:')].count('\n') + 1
+        expect('T10', path in OVER_LIMIT or size <= PROMPT_LIMIT,
+               f'{path}:{line}: default_prompt has {size} characters; Codex drops it over {PROMPT_LIMIT}')
     expect('T4', squash(RUNNER_SENTENCE) in flat[prompt('item-orchestrator')],
            f'{prompt("item-orchestrator")}: lost the sentence about creating the batch worktree')
     for path in ITEM_ORCHESTRATORS:
@@ -482,6 +473,13 @@ def drop_line(words):
     return edit
 
 
+def pad_prompt(size):
+    def edit(text):
+        prompt_line = re.search(r'^  default_prompt: ".*(?="$)', text, re.M)
+        return text[:prompt_line.end()] + 'x' * (size - len(prompt_text(text))) + text[prompt_line.end():]
+    return edit
+
+
 def reverse_comments(text):
     return text.replace(START, '@').replace(END, START).replace('@', END)
 
@@ -544,14 +542,9 @@ case('limit of the self-made assignment gone', ['T3'],
      (ALL_BLOCKS, swap('This never completes a partial handoff and never changes a row that says to stop.', '')))
 case('absolute path not required in the block', ['T3'],
      (ALL_BLOCKS, swap('the worktree path is absolute;', '')))
-case('absolute path not required in the short form', ['T3', 'T4'],
-     (PROMPTS, swap('the worktree path absolute,', '')))
 case('main checkout ban gone from the block', ['T3'],
      (ALL_BLOCKS, swap('never run `git checkout`, `git switch`, `git reset` or `git restore` '
                        'against the main checkout.', '')))
-case('main checkout ban gone from the short form', ['T3', 'T4'],
-     (PROMPTS, swap('never run git checkout, git switch, git reset or git restore '
-                    'against the main checkout,', '')))
 case('approved base gone from the block', ['T3'],
      (ALL_BLOCKS, swap(', approved base branch and mutation', ' and mutation')))
 case('exemption gone from the inline step of Protocol 93', ['T3', 'T5'],
@@ -560,8 +553,14 @@ case('handoff sentence gone from a reviewer loop', ['T4', 'T5'],
      (['.claude/agents/automated-reviewer-loop.md'], swap(HANDOFF, '')))
 case('branch-skip instruction gone from a reviewer loop', ['T4'],
      ([skill('reviewer-loop')], swap(BRANCH_SKIP, '')))
-case('one word changed in one short form', ['T4'],
-     ([prompt('spec-writer')], swap('Then write only inside', 'Now write only inside')))
+case('one word changed in the reference of one prompt', ['T4'],
+     ([prompt('spec-writer')], swap('Before any change, follow', 'Before any change, read')))
+case('reference gone from one prompt', ['T4'], ([prompt('plan-writer')], swap(PROMPT_RULE, '')))
+case('default prompt at the length limit', [], ([prompt('reviewer-loop')], pad_prompt(PROMPT_LIMIT)))
+case('default prompt one character over the limit', ['T10'],
+     ([prompt('reviewer-loop')], pad_prompt(PROMPT_LIMIT + 1)))
+case('longer default prompt with a recorded exception', [],
+     ([prompt('implementer')], swap('Use $workflow-implementer to', 'Please use $workflow-implementer to')))
 case('return rule back on the marker', ['T5', 'T7'],
      ([DEVELOPER], swap('rule (only when you have no worktree assignment)', 'rule (BATCH_CONTEXT=false)')))
 case('inline step back on the marker', ['T5', 'T8'],
