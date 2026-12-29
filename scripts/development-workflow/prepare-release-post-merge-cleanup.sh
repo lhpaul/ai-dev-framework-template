@@ -1809,7 +1809,7 @@ PY
         ;;
       previous_release_boundary_unavailable)
         cleanup_log "RELEASE_SCOPE_INCOMPLETE reason=previous_release_boundary_unavailable"
-        if [ "$(git -C "$git_root" rev-parse --is-shallow-repository 2>/dev/null || true)" = "true" ]; then
+        if [ "$(git -C "$git_root" rev-parse --is-shallow-repository 2>/dev/null)" = "true" ]; then
           cleanup_log "Unshallow this checkout (git fetch --unshallow origin) and rerun."
         else
           cleanup_log "Fetch preceding release tags into this checkout (git fetch --tags origin) and rerun."
