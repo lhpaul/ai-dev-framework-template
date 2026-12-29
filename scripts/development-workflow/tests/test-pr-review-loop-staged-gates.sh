@@ -2562,7 +2562,7 @@ _2238_skip="$(reviewer_loop_stage_skip_output "$_1692_head" pr-agent)"
 run_test "2238_removed_reuse_prints_no_proof" 0 "$(grep -c '^EVIDENCE_VERIFI' <<<"$_2238_skip" || true)"
 reviewer_loop_process_platform_output pr-agent 1 "$_2238_skip" 0 1 >/dev/null 2>&1
 # shellcheck disable=SC2034  # read by functions sourced from pr-review-loop.sh
-platform_results_json="$(printf '%s\n' "${platform_result_records[@]}" | jq -sc .)"
+platform_results_json="$(printf '%s\n' ${platform_result_records[@]+"${platform_result_records[@]}"} | jq -sc .)"
 _2238_next="$(reviewer_loop_history_payload_from_existing "$(_2238_body "$_2238_with_proof")" clean "" pr-agent 0 0)"
 run_test "2238_history_earlier_entries_unchanged" "$(printf '%s' "$_2238_with_proof" | jq -cS .entries)" \
   "$(printf '%s' "$_2238_next" | jq -cS '.entries[:3]')"
