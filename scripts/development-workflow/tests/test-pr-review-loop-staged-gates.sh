@@ -2515,6 +2515,60 @@ run_test "2061_verification_replay_requires_live_trust_check" no_evidence "$(
   }
   reviewer_loop_platform_clean_for_head "$(_1692_hist_one pr-agent clean "$_1692_head")" pr-agent "$_1692_head"
 )"
+# #2238 (AC15): a recorded clean PR-Agent result is reused only for unchanged
+# evidence that contains neither phrase, in the description or in a comment.
+_2238_reuse() (
+  _2238_context="$1"
+  workflow_collect_review_evidence() { printf '%s\n' "$_2238_context" >"$4"; }
+  reviewer_loop_platform_clean_for_head "$(_1692_hist_one pr-agent clean "$_1692_head")" pr-agent "$_1692_head"
+)
+run_test "2238_reuse_unchanged_evidence" clean_current \
+  "$(_2238_reuse '{"snapshot_sha256":"synthetic-current","body":"Ordinary text","comments":[{"body":"Ordinary comment"}]}')"
+run_test "2238_reuse_changed_evidence" no_evidence \
+  "$(_2238_reuse '{"snapshot_sha256":"edited","body":"Ordinary text","comments":[{"body":"Ordinary comment"}]}')"
+for _2238_phrase in 'Requires further human verification' 'requires  FURTHER human verification' 'PR Code Verified'; do
+  run_test "2238_reuse_phrase_in_comment_${_2238_phrase// /_}" no_evidence \
+    "$(_2238_reuse "$(jq -cn --arg t "$_2238_phrase" '{snapshot_sha256:"synthetic-current",body:"",comments:[{body:$t}]}')")"
+  run_test "2238_reuse_phrase_in_description_${_2238_phrase// /_}" no_evidence \
+    "$(_2238_reuse "$(jq -cn --arg t "$_2238_phrase" '{snapshot_sha256:"synthetic-current",body:$t,comments:[]}')")"
+done
+unset -f _2238_reuse
+unset _2238_phrase
+
+# #2238 (AC10): history from an earlier version can carry proof fields. They are
+# read without error and decide nothing.
+_2238_plain="$(jq -cn --arg head "$_1692_head" --arg other "$_1692_other" '
+  def entry($n; $run; $platform; $result; $h): {iteration:$n, run_id:$run, head_sha:$h, result:$result, reason:"",
+    platform_results:[{platform:$platform, result:$result, raw_result:$result, raw_reason:"", evidence_snapshot_sha256:"synthetic-current"}],
+    reviewed_heads:[{platform:$platform, reviewed_head:$h, state:"current", reason:""}]};
+  {schema:"reviewer_loop_history.v1", entries:[
+    entry(1; "run-a"; "local-ai-reviewer"; "needs_fixes"; $other),
+    entry(2; "run-a"; "local-ai-reviewer"; "clean"; $head),
+    entry(3; "run-b"; "pr-agent"; "clean"; $head)]}')"
+_2238_with_proof="$(printf '%s' "$_2238_plain" | jq -c '.entries[].platform_results[] +=
+  {evidence_verifier:"local-ai-reviewer", evidence_verification:{schema:"review_evidence_verification.v1",
+   status:"verified", request_id:10, snapshot_sha256:"synthetic-current", sources:["body"]}}')"
+_2238_body() { printf '### Automated Reviewer Loop Summary\n\n<!-- reviewer-loop-history:v1 -->\n```json\n%s\n```\n' "$1"; }
+_2238_decisions() {
+  local run platform
+  for run in run-a run-b; do reviewer_loop_history_entries_count "$(_2238_body "$1")" "$run"; done
+  for platform in local-ai-reviewer pr-agent; do
+    reviewer_loop_platform_clean_for_head "$1" "$platform" "$_1692_head"
+  done
+  reviewer_loop_local_pass_required "$1" "$_1692_head" $'local-ai-reviewer\n'
+}
+run_test "2238_history_with_proof_same_decisions" "$(_2238_decisions "$_2238_plain")" "$(_2238_decisions "$_2238_with_proof")"
+run_test "2238_history_with_proof_counts_and_reuse" \
+  "1 1 available,1 0 available,clean_current,clean_current,not_required" \
+  "$(_2238_decisions "$_2238_with_proof" | paste -sd, -)"
+# The next entry leaves the earlier ones as they were written.
+_1692_reset_processing_globals
+_2238_next="$(reviewer_loop_history_payload_from_existing "$(_2238_body "$_2238_with_proof")" clean "" pr-agent 0 0)"
+run_test "2238_history_earlier_entries_unchanged" "$(printf '%s' "$_2238_with_proof" | jq -cS .entries)" \
+  "$(printf '%s' "$_2238_next" | jq -cS '.entries[:3]')"
+run_test "2238_history_next_entry_appended" 4 "$(printf '%s' "$_2238_next" | jq '.entries | length')"
+unset -f _2238_decisions _2238_body
+unset _2238_plain _2238_next
 run_test "2061_replayed_snapshot_persists" synthetic-current \
   "$(printf '%s' "$_1692_composed" | jq -r '.entries[-1].platform_results[] | select(.platform=="local-ai-reviewer") | .evidence_snapshot_sha256')"
 # #2103: both fresh recording and current-head reuse must carry the original

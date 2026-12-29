@@ -2803,6 +2803,34 @@ run_test "2116_verification_local_findings_stay_needs_fixes" "RESULT=needs_fixes
 eval "workflow_pr_agent_evidence_verdict() $(declare -f _2116_saved_verdict_fn | tail -n +2)"
 unset -f _2116_saved_verdict_fn
 unset _2116_request _2116_failed_prior _2116_case _2116_output
+# #2238 (AC5): outcome of a clean, a blocking and an ambiguous review, and of a
+# verification request outside the ticket analysis, found at once or by waiting.
+# Each case prints result|reason|exit status|printed snapshots.
+_2238_loop_outcome() (
+  local wait_mode="$1" body="$2" output rc=0 marker=""
+  [ "$wait_mode" != polled ] || marker="$(mktemp -u "$_fixture_dir_1946/poll-2238.XXXXXX")"
+  output="$(PATH="$_fixture_dir_1946:$PATH" PR_AGENT_FIXTURE_POLL_MARKER="$marker" \
+    PR_AGENT_FIXTURE_BODY="${_fixture_header_1946}${body}" run_pr_agent_review 42 feature/42-test 1 0 2>/dev/null)" || rc=$?
+  printf '%s|%s|%s|%s' "$(kv_value_default RESULT "$output" missing)" "$(kv_value_default REASON "$output" none)" \
+    "$rc" "$(grep -cE '^EVIDENCE_SNAPSHOT_SHA256=[0-9a-f]{64}$' <<<"$output" || true)"
+)
+for _2238_mode in immediate polled; do
+  run_test "2238_outcome_clean_${_2238_mode}" "clean|none|0|1" \
+    "$(_2238_loop_outcome "$_2238_mode" "$_fixture_ticket_1946")"
+  run_test "2238_outcome_blocking_${_2238_mode}" "needs_fixes|existing_findings|1|0" \
+    "$(_2238_loop_outcome "$_2238_mode" "${_fixture_focus_1946/Possible Issue/Must Fix}")"
+  run_test "2238_outcome_ambiguous_${_2238_mode}" "escalate|pr_agent_ambiguous_review|2|0" \
+    "$(_2238_loop_outcome "$_2238_mode" 'Review completed successfully')"
+  run_test "2238_outcome_verification_request_${_2238_mode}" "escalate|pr_agent_ambiguous_review|2|0" \
+    "$(_2238_loop_outcome "$_2238_mode" "${_fixture_ticket_1946}"$'### Verification status: pending\n')"
+  # Evidence that cannot be read leaves the clean verdict without a snapshot.
+  run_test "2238_outcome_clean_unreadable_evidence_${_2238_mode}" "clean|none|0|0" "$(
+    workflow_collect_review_evidence() { return 1; }
+    _2238_loop_outcome "$_2238_mode" "$_fixture_ticket_1946"
+  )"
+done
+unset -f _2238_loop_outcome
+unset _2238_mode
 run_test "1960_fixture_has_no_unexpected_gh_calls" absent "$([ -e "$_fixture_dir_1946/unexpected-call" ] && printf present || printf absent)"
 rm -rf "$_fixture_dir_1946"
 unset _fixture_dir_1946 _fixture_header_1946 _fixture_ticket_1946 _fixture_focus_1946
