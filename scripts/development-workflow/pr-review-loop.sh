@@ -11899,7 +11899,11 @@ reviewer_loop_insert_local_findings() {
 # unless a legacy platform record retains the exact raw needs_rerun result.
 # malformed_output is the local reviewer's infrastructure escalation (missing
 # CLI, unusable verdict, failed run); the second-pass gate forwards it as the
-# aggregate reason, so it qualifies like local_pass_unavailable.
+# aggregate reason, so it qualifies like local_pass_unavailable. So does every
+# other escalation local-ai-reviewer.sh reports without a verdict (#2107): GitHub
+# or checkout state it could not resolve, missing setup, or a provider failure.
+# Keep the list in step with that script; the staged-gates suite compares them.
+# Any other reason may carry a reviewer verdict and stays blocked.
 reviewer_loop_local_retry_allowed() {
   local payload="$1" head="$2"
   [ "${retry_local_review_head:-}" = "$head" ] || return 1
@@ -11931,7 +11935,15 @@ reviewer_loop_local_retry_allowed() {
             .reason == "max_cycles_exceeded" or .reason == "max_total_cycles_exceeded" or
             # #2251: a finding the confirmation pass could not reproduce is
             # not a confirmed verdict, so a retry discards nothing.
-            .reason == "local_finding_unconfirmed"))))
+            .reason == "local_finding_unconfirmed" or
+            # #2107: failures recorded before the reviewer gave a verdict.
+            (.reason as $reason
+             | any(("base_branch_unavailable", "head_sha_unavailable",
+                    "diff_unavailable", "head_mismatch",
+                    "invalid_repo_root", "repo_root_mismatch",
+                    "invalid_backend", "missing_command",
+                    "review_contract_missing", "missing_model_access",
+                    "missing_credentials", "quota_exhausted"); . == $reason))))))
   ' >/dev/null 2>&1
 }
 

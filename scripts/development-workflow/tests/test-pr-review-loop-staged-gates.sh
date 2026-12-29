@@ -1964,6 +1964,74 @@ run_test "2251_other_reason_still_refused" "1" "$_st"
 retry_local_review_head=""
 unset _2251_history
 
+# #2107: a failure recorded before the local reviewer gave a verdict must not
+# spend the head's explicit retry. History: a transient base lookup failure,
+# then the failed_for_head refusal it caused.
+_2107_history="$(jq -cn --arg head "$_1656_guard_head" '{
+  schema:"reviewer_loop_history.v1", entries:[
+    {iteration:1, head_sha:$head, classification_head:$head,
+     result:"escalate", reason:"base_branch_unavailable",
+     local_second_pass_failed_head:$head},
+    {iteration:2, head_sha:$head, classification_head:$head,
+     result:"escalate", reason:"failed_for_head",
+     local_second_pass_failed_head:$head}]
+}')"
+_1656_reset_guard_globals
+_1656_guard_hist_payload="$_2107_history"
+retry_local_review_head="$_1656_guard_head"
+reviewer_loop_local_retry_allowed "$_2107_history" "$_1656_guard_head" && _st=0 || _st=1
+run_test "2107_base_branch_unavailable_retry_allowed" "0" "$_st"
+if [ "$_st" -eq 0 ]; then
+  local_review_retry_head_record="$_1656_guard_head"
+  # shellcheck disable=SC2034 # Read by the sourced production second-pass guard.
+  local_review_retry_attempt_json="$(jq -cn --arg head "$_1656_guard_head" '{id:"00000000-0000-4000-8000-000000000005",head_sha:$head,run_id:"run-synthetic"}')"
+fi
+reviewer_loop_second_local_pass_before_ready_gate 1693 && _st=0 || _st=$?
+run_test "2107_base_branch_unavailable_retry_proceeds" "0" "$_st"
+run_test "2107_base_branch_unavailable_retry_dispatches" "1" "$local_second_pass"
+run_test "2107_base_branch_unavailable_retry_reason" "explicit_retry" "$local_second_pass_reason"
+# Every no-verdict escalation local-ai-reviewer.sh can print is admitted, so a
+# reason added there without updating the guard fails here.
+retry_local_review_head="$_1656_guard_head"
+_2107_reasons="$(sed -n -E 's/^[[:space:]]*print_result escalate 0 0 0 ([a-z_]+).*/\1/p' \
+  "$REPO_ROOT/scripts/development-workflow/local-ai-reviewer.sh" | sort -u)"
+_2107_blocked=""
+_2107_count=0
+for _2107_reason in $_2107_reasons; do
+  _2107_count=$((_2107_count + 1))
+  reviewer_loop_local_retry_allowed \
+    "$(printf '%s' "$_2107_history" | jq --arg r "$_2107_reason" '.entries[0].reason=$r')" \
+    "$_1656_guard_head" || _2107_blocked="${_2107_blocked}${_2107_reason} "
+done
+run_test "2107_reviewer_reasons_found" "1" "$([ "$_2107_count" -ge 13 ] && echo 1 || echo "0 ($_2107_count)")"
+run_test "2107_all_no_verdict_reasons_admitted" "" "$_2107_blocked"
+# Reasons that may carry a verdict, or no reason at all, still refuse.
+for _2107_reason in synthetic_other local_ai_review_findings ""; do
+  reviewer_loop_local_retry_allowed \
+    "$(printf '%s' "$_2107_history" | jq --arg r "$_2107_reason" '.entries[0].reason=$r')" \
+    "$_1656_guard_head" && _st=0 || _st=1
+  run_test "2107_reason_${_2107_reason:-empty}_still_refused" "1" "$_st"
+done
+# Planted-violation proof: without the base_branch_unavailable admission the
+# shipped guard refuses the same history (the pre-#2107 behavior).
+_2107_planted_fn="$(declare -f reviewer_loop_local_retry_allowed \
+  | sed -e 's/^reviewer_loop_local_retry_allowed ()/_2107_planted_guard ()/' \
+        -e 's/"base_branch_unavailable", //')"
+case "$_2107_planted_fn" in
+  *base_branch_unavailable*) _st=0 ;;
+  *) _st=1 ;;
+esac
+run_test "2107_plant_removes_admission" "1" "$_st"
+eval "$_2107_planted_fn"
+_2107_planted_guard "$_2107_history" "$_1656_guard_head" && _st=0 || _st=1
+run_test "2107_plant_rejected" "1" "$_st"
+_2107_planted_guard "$(printf '%s' "$_2107_history" | jq '.entries[0].reason="diff_unavailable"')" \
+  "$_1656_guard_head" && _st=0 || _st=1
+run_test "2107_plant_still_valid_guard" "0" "$_st"
+unset -f _2107_planted_guard
+retry_local_review_head=""
+unset _2107_history _2107_reasons _2107_reason _2107_blocked _2107_count _2107_planted_fn
+
 # #2153: when the draft dispatch already re-ran the local reviewer and the round
 # holds a clean evaluation of the current head, the explicit retry is consumed
 # at the ready gate and no identical second pass is dispatched.
