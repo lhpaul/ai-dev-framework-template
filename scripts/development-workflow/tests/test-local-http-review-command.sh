@@ -375,12 +375,13 @@ run_malformed_case
 LOCAL_AI_REVIEWER_API_KEY=test-key
 run_test "1777_escaped_key_redacted" "yes" "$(saved_has 'bad key [REDACTED]')"
 
-# A short placeholder key is not a secret; replacing it would garble the copy.
+# A key of any length is replaced, and the evidence labels stay readable.
 printf '%s' 'plain text body' > "$RAW_BODY_FILE"
-LOCAL_AI_REVIEWER_API_KEY=e
+LOCAL_AI_REVIEWER_API_KEY=t
 run_malformed_case
 LOCAL_AI_REVIEWER_API_KEY=test-key
-run_test "1777_short_key_not_replaced" "yes" "$(saved_has 'plain text body')"
+run_test "1777_short_key_redacted" "yes" "$(saved_has 'plain [REDACTED]ex[REDACTED] body')"
+run_test "1777_short_key_labels_readable" "yes" "$(saved_has 'http_status: 200')"
 
 # A secret across the point where the kept tail starts must leave no fragment.
 python3 - "$RAW_BODY_FILE" <<'PY'

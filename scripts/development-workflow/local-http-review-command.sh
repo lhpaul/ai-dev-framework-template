@@ -178,8 +178,8 @@ url="${base_url}/chat/completions"
 # one line. Redaction runs before the cap, so a cut cannot expose part of a
 # secret, and has a time limit, so it cannot outlast the caller's wait budget.
 # The API key is also replaced literally, because an error envelope can echo it
-# in a form no pattern recognizes; short placeholder keys are left alone. It is
-# replaced before and after redaction, because decoding JSON can unescape it.
+# in a form no pattern recognizes. It is replaced before and after redaction,
+# because decoding JSON can unescape it.
 save_malformed_response() {
   local saved_file
   saved_file="$(mktemp "${TMPDIR:-/tmp}/local-ai-reviewer-malformed.XXXXXX" 2>/dev/null)" || return 1
@@ -192,7 +192,7 @@ deadline = time.monotonic() + 15
 key = os.environ.pop("RESPONSE_API_KEY").strip()
 
 def hide_key(text):
-    return text.replace(key, "[REDACTED]") if len(key) >= 8 else text
+    return text.replace(key, "[REDACTED]") if key else text
 
 def redact(text, *options):
     result = subprocess.run(
@@ -203,13 +203,14 @@ def redact(text, *options):
 
 raw = pathlib.Path(received).read_bytes()
 text = raw.decode("utf-8", errors="replace")
-header = redact("http_status: {}\ncontent_type: {}\nbody_bytes: {}\n--- body ---\n".format(
-    http_status, content_type or "unknown", len(raw)))
+safe_type = redact(content_type or "unknown")
 body = redact(text, "--json")
 if body is None:
     body = redact(text)
-if header is None or body is None:
+if safe_type is None or body is None:
     raise SystemExit(1)
+header = "http_status: {}\ncontent_type: {}\nbody_bytes: {}\n--- body ---\n".format(
+    http_status, safe_type, len(raw))
 data = (header + body).encode("utf-8")
 omitted = len(data) - 2 * LIMIT
 if omitted > 0:
