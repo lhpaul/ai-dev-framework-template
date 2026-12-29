@@ -3,7 +3,8 @@
 **Spec**: [#2070 spec](../../specs/developments/20261029131436_2070-pr-agent-inline-code/1_2070-pr-agent-inline-code_specs.md)
 **Plan**: [Implementation plan](../../specs/developments/20261029131436_2070-pr-agent-inline-code/2_2070-pr-agent-inline-code_implementation-plan.md)
 **Created in**: Plan stage; execute and record results during implementation.
-#2238 removed the clauses about the verification-only flag.
+
+Issue #2238 removed the clauses about the verification-only flag.
 
 ## Prerequisites
 

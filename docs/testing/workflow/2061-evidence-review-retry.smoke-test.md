@@ -6,7 +6,7 @@ Validate [the spec](../../specs/developments/20261028125542_2061-evidence-review
 
 No live downstream PR, private local configuration, credential, or user data is a fixture. Use explicit synthetic reviewer/config settings and mocked GitHub responses. No force push, branch deletion, checkpoint-policy edit, or live merge is part of this runbook.
 
-#2238 removed the clauses about the verification path from this runbook.
+Issue #2238 removed the clauses about the verification path from this runbook.
 
 ## Preconditions
 
@@ -21,14 +21,14 @@ No live downstream PR, private local configuration, credential, or user data is 
 3. Run `bash scripts/development-workflow/tests/test-local-ai-reviewer-pr-review-loop-dispatch.sh`. Confirm a prior same-head finding followed by published synthetic proof and an explicit matching retry invokes a fresh reviewer without a new commit. History persists and code findings remain blocking.
 4. In that dispatch suite, confirm wrong-head/no-flag/unreadable-history/exhausted-limit cases refuse, a failed retry stays unresolved, and head/evidence drift during a pass cannot approve.
    Run `bash scripts/development-workflow/tests/test-pr-review-loop-cycles-labels.sh` as well. With a synthetic small cap and the same SHA/result for every failure, verify each distinct retry reservation consumes a slot and the next request cannot dispatch. Check fixed-run per-run exhaustion and changing-run lifetime exhaustion. Mixed historical entries retain their previous counts; reservation/completion records for one attempt count once, a crashed reserved attempt remains spent, and malformed/conflicting attempt metadata refuses dispatch.
-5. Run `bash scripts/development-workflow/tests/test-pr-review-loop-pr-agent-coderabbit.sh`. Confirm a ticket-only verification request stays informational without a local dispatch, and that malformed requests and independent blockers do not clear.
+5. Run `bash scripts/development-workflow/tests/test-pr-review-loop-pr-agent-coderabbit.sh`. Confirm a ticket-only verification request stays informational without a local dispatch, that a request outside the ticket analysis escalates to a human, and that malformed requests and independent blockers do not clear.
 6. Run `bash scripts/development-workflow/tests/test-apply-readiness-labels.sh`. Confirm loop/readiness agreement: history written by an earlier version does not change a ticket-only review, and an independent request or finding still refuses the label.
 7. Run the Codex and HTTP prompt suites named in the plan. Confirm the instructions on published evidence are present while strict spec/plan mode remains intact.
 8. Inspect the implementation PR's planted-violation record. For each changed gate, locate the exact synthetic fixture/line or helper invocation, see its failing result with the violation present, and its passing result after only that violation is corrected.
 
 ## Expected Outcome
 
-The successful fixture publishes evidence and obtains fresh reviewer verification at the original SHA. All unresolved, code-blocking, unavailable, stale and unauthorized cases remain blocked. Each suite exits zero and the implementation PR records its run and proof locations.
+The successful fixture publishes evidence and obtains a fresh review at the original SHA. All unresolved, code-blocking, unavailable, stale and unauthorized cases remain blocked. Each suite exits zero and the implementation PR records its run and proof locations.
 
 ## Evidence to Record
 

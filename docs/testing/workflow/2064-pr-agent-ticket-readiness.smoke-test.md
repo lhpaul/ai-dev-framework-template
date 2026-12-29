@@ -4,7 +4,8 @@
 **Spec**: [Merged approved spec f62b494c](https://github.com/lhpaul/ai-dev-framework-template/blob/f62b494c54abca0d57cd3528e7d18fdf4bd3b6f5/docs/specs/developments/20261028174727_2064-pr-agent-ticket-readiness/1_2064-pr-agent-ticket-readiness_specs.md)
 **Created in**: Plan Ready stage
 **Updated in**: In Development; actual synthetic execution recorded below.
-#2238 removed the clauses about a ticket proof and the verification path.
+
+Issue #2238 removed the clauses about a ticket proof and the verification path.
 
 ## Prerequisites
 
