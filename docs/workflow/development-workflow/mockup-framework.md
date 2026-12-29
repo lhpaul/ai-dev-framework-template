@@ -12,7 +12,8 @@ This page is the canonical contract for the layout, repository types, tokens,
 README sections, source-of-truth hierarchy and the `design` opt-in block
 (#2211), for the mockup manifest and its verify script (#2206), for the
 viewer and shell (#2207), for how specs and plans cite screens and states
-(#2209), and for adoption in an existing repository (#2214). The vault standard `HTML Mockup Framework.md` keeps the rationale
+(#2209), for how an implementation is compared with the declared states
+(#2216), and for adoption in an existing repository (#2214). The vault standard `HTML Mockup Framework.md` keeps the rationale
 and history behind these rules and points here; when the two differ, this
 page wins. Later changes to the contract are made here first.
 
@@ -1023,8 +1024,11 @@ design README, so a spec pull request may change it.
 In an opted-in repository, the declarations drive the smoke runbook and the
 design review of the implementation: each declared state is opened at every
 declared viewport with the controls off and compared with the implementation
-at the same size. A declared design that cannot be opened is reported
-Blocked, never approved.
+at the same size. The [conformance check](#implementation-conformance) runs
+before that comparison. Every Stopped result is reported Blocked, never
+approved: a declared design that cannot be opened, a route that does not
+resolve or does not exist, an incomplete runbook step, or a check that could
+not complete.
 [Protocol 04 §3b](protocols/04-smoke-test-protocol.md#3b-declared-state-steps-opted-in-repositories)
 states how a declared state is opened and compared, and Protocol 91's
 [Declared states](protocols/91-orchestrate-work-protocol.md#declared-states-opted-in-repositories)
@@ -1039,9 +1043,266 @@ In an opted-in repository, the internal plan review and code review also check
 the declarations: every declared screen and state is mapped and delivered, no
 unlisted screen or state changes, new states exist in the manifest, and the
 manifest verification passes. A design that cannot be read is reported Blocked,
-never approved. The rules, decision tables and result line are in the review
+never approved, and so is a Stopped result the design review recorded for the
+same commits. The gate only reads a recorded
+[conformance result](#implementation-conformance); it never runs the check. The rules, decision tables and result line are in the review
 contract's
 [UX/Design Gate](../../../REVIEW.md#uxdesign-gate-opted-in-repositories).
+
+## Implementation conformance
+
+In an opted-in repository, the smoke test and the design review run a
+conformance check on every declared screen, state and viewport of a web
+application (#2216). The check captures the mockup and the implementation as a
+pair, judges the implementation's values against the design tokens, and looks
+for the texts and controls the mockup marks. It uses no pixel threshold and no
+image difference, asserts no layout, and never decides how the screen looks:
+the by-eye comparison, on the paired captures, still does. It adds no gate.
+
+[`mockup-conformance.sh`](../../../scripts/development-workflow/README.md#mockup-conformancesh)
+runs it: `prepare` writes one case per declaration and viewport, the browser
+reader `mockup-conformance-read.mjs` reads the two open pages, and `report`
+applies the result table. Its browser provider is `playwright_cli`.
+
+### Which text decides
+
+A case is **covered** when the check runs and its result is not Not
+applicable. In a covered case the [result table](#conformance-results) and
+[what each stage does with it](#what-each-stage-does-with-a-result) prevail over
+any earlier sentence, wherever it is written. In every other case the earlier
+sentences keep their meaning.
+
+### The mark
+
+The mockup author adds `data-mockup-key`, with no value, to the key texts and
+primary controls of a page:
+
+- On a button, link or form field, by element or by `role`, it marks a
+  **control**. On any other element it marks a **text**.
+- Mark only text the product fixes, never sample data such as names, amounts
+  or table rows.
+- Only marks visible in the declared state at the viewport compared count. A
+  state with none reports "No key texts or controls marked", which is an
+  observation and not a finding. An image screen can have none.
+- A marked text is present when the whole visible text of one element or one
+  text node of the implementation equals it, ignoring letter case and repeated
+  spaces. "Continue now" is not "Continue". Text is visible when a person can
+  see it or scroll to it: not in a closed `<details>`, transparent, cut off by
+  its container or placed where no scrolling reaches. **Known limit**: while a
+  modal locks the scrolling of the page (`overflow: hidden` on `html` or
+  `body`), the text and controls of the page below the window count as not
+  visible, although closing the modal would bring them back. A mark on one of
+  them is then reported as missing.
+- A marked control is present when a visible control of the same type has the
+  same accessible name, compared the same way. A link does not stand in for a
+  button. A marked control with no accessible name, or a marked element that
+  shows no text, is an observation: the mockup has the defect.
+
+The example mockup of the scaffold carries marks. The mark is not part of the
+manifest, and the viewer ignores it.
+
+### The request
+
+The actor (the design reviewer or the smoke tester) writes one JSON file from
+the declared set, the runbook and the run. Every key is required; an unknown
+key, a missing key, a wrong type or a declaration listed twice is an error
+(exit 2), so nothing is assumed. A state the documents declare more than once
+is one entry.
+
+| Field | Content |
+| --- | --- |
+| `implementation_commit` | The full id of the implementation commit reviewed, also when no application is running; every running application serves it |
+| `runbook` | The runbook's path in the artifact repository, or `null` |
+| `provider`, `provider_available` | The configured browser provider, or `null`, and whether it works in this run |
+| `applications` | One entry per application: `name`, base `address` or `null`, and the `reason` it is not running or `null` |
+| `declarations` | One entry per declaration: `mockup`, `screen`, `state` (`null` for a whole screen), and the runbook step's `route`, `application`, `instructions`, `visible_sign` (each `null` when the step has no such line), `test_user_named`, `leave_out` and `not_web_application` |
+
+Each entry of `leave_out` has a `selector`, a `reason` and `declared_change`:
+the actor's answer to "does the declaration say this part changes?".
+
+`--repo-root` is the artifact repository: the mockup, manifest, tokens and
+runbook are read there, at its current commit, and uncommitted changes to them
+or ignored files among them are an error. The base addresses are the running applications, which may come
+from another repository. The check never looks for application source.
+
+### Finding the screen
+
+The first that applies is used:
+
+1. the `Route` of the declaration's runbook step;
+2. the manifest's `route` for the screen;
+3. otherwise the route does not resolve.
+
+A route opens as written when it starts with one `/` and has no variable part,
+such as `:id`, `[id]`, `{id}`, `<id>`, `$id` or `*`. A runbook route that does
+not open as written is Stopped; the manifest's is not tried instead. The
+address opened is the application's base address followed by the route.
+
+The state is reached only by following the runbook step. A whole screen or a
+screen's initial state needs no instructions when opening the route is enough;
+any other state needs them, and instructions always come with the visible sign
+that shows the state was reached. The page is never edited to look like the
+state, and a similar state is never used instead. The Design Mapping's
+implementation paths say which code builds the screen; they are not another
+way to reach it.
+
+### The outcome the actor records
+
+For every case `prepare` leaves pending, the actor opens the mockup, and the
+implementation when the application runs, and calls the reader:
+
+```js
+const { readCase } = await import(`${tools}/mockup-conformance-read.mjs`);
+await readCase(casePath, {
+  mockup: await context.newCDPSession(mockupPage),
+  implementation: await context.newCDPSession(implementationPage),
+});
+```
+
+`implementation` is `null` when no implementation page could be opened; the
+mockup is still read. The windows have the sizes the case gives in
+`mockup_window` and `implementation_window`. When the mockup declares no
+viewport both are `null`: open the mockup at full window, and the
+implementation at the size of the mockup's **product window**, the frame
+element that holds the product page without the browser bar or the device
+frame.
+
+The actor then writes the case's `outcome_file`, a JSON object with
+`outcome`, a one-line `detail` (it may be empty only for `reached`) and, only
+for `sign_in_page`, `session`: whether the run had a session for the page.
+
+| `outcome` | Meaning |
+| --- | --- |
+| `reached` | The declared state is shown, with its visible sign when the step has one. A sign-in or "not found" page that is itself the declared screen is `reached` |
+| `sign_in_page` | A sign-in page is shown in place of the screen |
+| `missing_prerequisite` | The application did not answer at its address, or the test data, the user or the simulated answer the step names was not available, also when the page opened; the detail names it |
+| `route_not_found` | The application answers that the route does not exist |
+| `application_error` | The page opens with any other application error |
+| `sign_not_shown` | The state is not shown although everything the step names was available |
+
+A case with no outcome, or an unknown one, is never Conforms.
+
+### Conformance results
+
+Evaluated for each declaration and viewport; the first row that matches
+decides. A row that names the whole run applies to every declaration.
+
+| # | Situation | Result | Action needed |
+| --- | --- | --- | --- |
+| 1 | Not opted in | The check does not run | None |
+| 2 | Whole run: the design block is invalid or cannot be read, or a declaration cannot be read or does not resolve | Stopped | Fix the design block, the declaration or the manifest |
+| 3 | The item declares no affected screen, or has neither a spec nor a plan | The check does not run | None |
+| 4 | The mockup is a reproduction, the runbook step says the implementation is not a web application, or the configured browser provider works but the check does not support it | Not applicable | None; the declared state is compared by eye as before and the report says why the check did not run |
+| 5 | Whole run: no browser provider is configured or available | Skipped | Configure or install the provider |
+| 6 | The route does not resolve, the step does not say which of several applications it means, the instructions the state needs or their visible sign are missing, or the step leaves out a part the declaration says changes | Stopped | Complete the runbook step or the manifest's route |
+| 7 | The mockup state is not reached | Stopped | Fix the mockup or make it available |
+| 8 | The application is not running or not reachable, or the run lacks something the step names, such as a session or test data | Skipped | Supply what the reason names |
+| 9 | The application answers that the route does not exist | Stopped | Correct the route, or build the missing page |
+| 10 | The page opens with any other application error, or the step is followed and its visible sign does not appear | Finding | Fix the implementation |
+| 11 | The check cannot complete, for example a capture or a page reading fails | Stopped | Fix the named cause and run again |
+| 12 | A value that matches neither a token nor the mockup, or a marked text or control that is missing | Finding | Fix the implementation, or the design through its own path |
+| 13 | None of the above | Conforms | None |
+
+- A sign-in page in place of the screen is row 6 when the step names no user,
+  row 8 when it names one and the run has no session for it, and row 10 when
+  the run has the session.
+- A step with no instructions whose route does not show the declared state
+  needs them, so it is row 6.
+- When the mockup reading is missing or failed, row 7 is undecided and the
+  case is row 11, unless row 6 already applies.
+- A row 11 result still lists the findings already made. An exit 2 of the
+  helper is row 11.
+- A result belongs to the implementation commit, the design tree commit and
+  the application address it names. For any other commit it decides nothing.
+
+### What each stage does with a result
+
+The design review verdict comes from all the item's results together; the
+first row that matches decides.
+
+| # | Results of the item | Design review |
+| --- | --- | --- |
+| 1 | Any Stopped, or any other reason for Blocked | Blocked |
+| 2 | Any Finding, or any other reason for Needs Revision | Needs Revision |
+| 3 | Any Skipped, or any other reason for Skipped | Skipped, naming each declaration not compared |
+| 4 | Every result is Conforms or Not applicable, and the by-eye comparison and the other checks find nothing | Approved |
+
+| Result | Smoke step | UX/design gate at code review |
+| --- | --- | --- |
+| Conforms | Decided by eye | Nothing to add |
+| Finding | FAIL, with expected versus actual | A blocking finding; gate result Findings |
+| Stopped | BLOCKED | A Blocked finding; gate result Blocked |
+| Skipped | Row 8: a prerequisite is missing, so the step records neither PASS nor FAIL and the run stops at its prerequisites, unless another step is FAIL or BLOCKED. Row 5: a person who can open both pages decides by eye, and the step says the check was skipped and why | Nothing to add; never read as a pass |
+| Not applicable | Decided by eye | Nothing to add |
+
+In a covered case, when a declared state is not reached in the implementation,
+the conformance result gives the cause and the by-eye result is
+`Not compared: <cause>`. It is Differs only under result row 10. A Not
+applicable result changes nothing: a page that cannot be brought to the
+declared state is still Differs in the design review and FAIL in the smoke
+test, and a page that cannot be opened, or a login without a session, is still
+Skipped in the design review.
+
+### Values compared
+
+On the visible elements of the implementation: text, background and border
+colour; font family and font size; padding, margin and gap; and corner radius.
+Each side, corner or gap is judged by itself. Nothing else is compared: not
+size, position, line height, font weight, shadow or animation.
+
+Only values the product sets are compared. Left out, and never a finding:
+
+- a value the browser gives when the product sets none;
+- an inherited value, which is compared once, where it is set;
+- zero, transparent and none;
+- space the layout works out, such as automatic margins and percentages;
+- the corner radius of a radio button the browser draws itself, which is always
+  round;
+- content of another site embedded in the page;
+- the parts the runbook step leaves out, with everything inside them. A marked
+  text or control inside one is still required, and a part that matches
+  nothing on the page is an observation.
+
+Generated content (`::before`, `::after`) and placeholders are not read, and
+neither is the value typed in a field.
+
+Values are compared by meaning: one colour in two notations is equal, relative
+lengths are resolved at the viewport compared, and a font family is its first
+named family, ignoring case and quotes. The first row that matches decides:
+
+| # | The implementation's value | Judged as |
+| --- | --- | --- |
+| 1 | Equals the value of any token in the token file | Conforms |
+| 2 | Equals a value the mockup shows for the same property, on any side, corner or gap, in that state | Observation: the mockup uses a value outside the tokens |
+| 3 | Anything else | Finding |
+
+A token that is a list of lengths counts for each of them. A token written
+with `var()` is resolved from the token file alone; one whose reference does
+not resolve has no value, matches nothing and is an observation.
+
+### The report
+
+`report` prints the result of every case and, between `REPORT_BEGIN` and
+`REPORT_END`, the Markdown every runner shows. Its first line, once for the
+whole run, names what was compared:
+
+```markdown
+**Conformance**: implementation `<sha>`, design tree `<sha>`, application `<address>`
+```
+
+A case names its result, the action, the findings, the observations and the
+parts left out:
+
+```markdown
+**sign-in invalid, mobile (393 × 852)**: Finding
+- Action: Fix the implementation, or the design through its own path
+- button "Continue", background #3366ff matches no token
+- text "Sign in" is marked in the mockup and not visible
+- Left out: .chat-widget (third-party component)
+```
+
+Reported addresses drop user information and query. The report quotes interface
+text, so read it before posting it.
 
 ## Viewer and shell
 

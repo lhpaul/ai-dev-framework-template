@@ -8,7 +8,7 @@ description: Design review stage. Use when an implementation PR includes fronten
 
 This agent performs a Playwright-based design review for implementation PRs that include frontend file changes. It reads the repository's `browser_automation.provider` from `.ai-dev-workflow.yaml`, launches a browser, renders affected pages, captures screenshots, checks for console errors, and runs an axe-core accessibility check. It then posts a structured PR comment with its verdict.
 
-In a repository opted in to the HTML Mockup Framework, the item's declared screen states decide what is opened (Steps 0, 0b and 4a), and the verdict `Blocked` is added for a declared design that cannot be read or opened. A repository that is not opted in reviews exactly as described below without those steps.
+In a repository opted in to the HTML Mockup Framework, the item's declared screen states decide what is opened (Steps 0, 0b and 4a), the [conformance check](../../docs/workflow/development-workflow/mockup-framework.md#implementation-conformance) runs on each one, and the verdict `Blocked` is added for every Stopped result: a declared design that cannot be read or opened, a route or runbook step that does not lead to the state, or a check that could not complete. A repository that is not opted in reviews exactly as described below without those steps.
 
 ---
 
@@ -27,6 +27,7 @@ The runner passes:
 - `PREVIEW_URL` (optional): a base URL for the running development server or preview environment
 - `ARTIFACT_REPO_ROOT`: the item's artifact repository root, the one that owns its spec and plan
 - `ITEM_SPEC` and `ITEM_PLAN`: the item's spec and plan paths, or `none` for each
+- `ITEM_RUNBOOK`: the smoke runbook the plan links, or `none`; when it names several applications, the runner also states the preview of each one by name, when it has it
 
 **Keep sign-in variables away from PR code.** Before Step 0, and before running or sourcing any script from the checkout, run Step 3a item 1 to read the optional sign-in file; it uses only `git` and `gh`. If that item fails, the names are unknown: run no checkout script, stop, and report the failed call to the runner. A missing file is not a failure. When it names variables, only the sign-in command of Step 3a may see them. Run every other command in this procedure that loads code or packages from the checkout (scripts, `npx`, the development server, the page check) without them, for example `env -u <NAME> npm run dev`. Never `source` a checkout script in a shell that has them: use `env -u <NAME> bash -c '...'`. This stops inheritance; it does not isolate hostile code running as the same user, so use only low-value test accounts.
 
@@ -76,7 +77,7 @@ If the block fails, stop and report the failed call to the runner. If `PROVIDER`
 - Open no page. Read the changed frontend source for blocking findings (Step 5.4), then go to Step 6.
 - With no blocking finding the verdict is `Skipped`: post a skip notice (see "Skip Notice Format" below) with reason: provider not configured.
 
-With declarations (Step 0b), the skip notice also names every declaration not compared (decision table row 6).
+With declarations (Step 0b), still run `prepare` and `report` (Step 4a items 1 and 5), in the private directory of Step 2: they need no browser. The skip notice carries the result of each declaration (decision table row 6).
 
 ---
 
@@ -98,7 +99,7 @@ If the install fails, there is no browser provider:
 
 For provider values other than `playwright_cli`: also attempt reachability using the equivalent CLI check for that provider, capturing the exit code explicitly (not via a pipeline). If the check fails, do the same with that provider's reason.
 
-With declarations (Step 0b), the skip notice also names every declaration not compared: a failed install or check is decision table row 6, not an unreachable design.
+With declarations (Step 0b), do the same as in Step 1 with `provider_available` false: a failed install or check is decision table row 6, not an unreachable design.
 
 ---
 
@@ -113,6 +114,8 @@ Resolve the preview base URL in this order:
 Log each resolution attempt step.
 
 The preview must serve the PR head, and that must be confirmed: a local server started from a checkout of the PR head commit, or a `PREVIEW_URL` tied to the head SHA (a deployment for that commit, a version the site reports, or the runner says so). When the commit behind `PREVIEW_URL` cannot be confirmed, use a local server instead. With no confirmed preview, its pages are not reviewed; give "preview commit not confirmed" as the reason.
+
+With declarations (Step 0b), when `ITEM_RUNBOOK` names several applications, resolve one base address for each: the preview the runner states for it by name, else a local server started from that application's folder at the PR head, confirmed the same way. An application with no confirmed address has a `null` address and its reason in the request, and its mockups are still opened (Step 4a).
 
 ---
 
@@ -142,7 +145,7 @@ This step is optional. A project may say how to sign in, in the optional file `d
 
    A script the file names is also run from its base branch copy, saved in the private directory.
 
-2. **No file, an unset variable, or a failed sign-in**: continue without a session. Pages behind a login are then not reviewed; report which of these it was.
+2. **No file, an unset variable, or a failed sign-in**: continue without a session. Pages behind a login are then not reviewed; report which of these it was. With declarations (Step 0b), the conformance result decides instead: Stopped when the runbook step names no user, Skipped when it names one.
 3. **Otherwise** run the sign-in from the private directory, with only its packages. Sign in once, only at the preview's own address or a sign-in address the file names, and save the browser session (Playwright `storageState`) to `$DESIGN_REVIEW_SCRATCH/session.json`.
 
 Use test accounts only: signing in gives the account's password to the application the PR changed. Read credentials only from the named variables already set in the environment: never open an environment file to find them. Never print a value, or put one in a command line, a screenshot or the PR comment. When the file itself holds a secret value, do not use or repeat it, and report that a human must move it.
@@ -165,14 +168,28 @@ With declarations (Step 0b), skip this step: Step 4a decides the pages.
 
 Run this step only when Step 0b found one or more declarations. Write its scripts in the private directory and load `playwright` and `axe-core` only from there (Step 2). It follows Protocol 91's `Declared states (opted-in repositories)` subsection, and opens each declared state by the rules of [Protocol 04 §3b](../../docs/workflow/development-workflow/protocols/04-smoke-test-protocol.md#3b-declared-state-steps-opted-in-repositories).
 
-1. **Mockup side first, for every declaration at every declared viewport.** Open the mockup folder's `index.html` under the design root with `#screen=<screen_id>&state=<state_id>&viewport=<viewport_id>&chrome=off`, leaving out `state` for a whole screen and `viewport` when the mockup declares none (one opening at full window). Wait at most 15 seconds, then read the host page's `<body>` attributes. The state is reached only when `data-mockup-ready="1"`, there is no `data-mockup-error`, and `data-mockup-screen`, `data-mockup-state`, `data-mockup-viewport` and `data-mockup-chrome` equal the requested screen, state (for a whole screen, its initial state), viewport (empty when none is declared) and `off`. A page that is ready but shows another target is not reached. Capture the reached mockup from that same open page, at that size, after the attributes match (for example `await page.screenshot({ path })` in the Playwright script that read them); never with the Step 5.1 command, which opens a fresh page at the default size. An unreachable design is Blocked, never Approved: record the declaration, the address tried and what was wrong, and continue with the others. Any unreachable declaration makes the verdict Blocked (decision table row 5), whatever the implementation side shows.
-2. **Implementation side at the same size.** When Step 3 resolved a preview, open the implementation (with the saved session when Step 3a made one, and with the console listeners of Step 5.1 attached before navigating) at the viewport's width and height (with no declared viewport, at the size the mockup shows: the full window, or for a `phone` frame the device frame's size), and bring it to the declared state using the plan's Design Mapping implementation paths and the runbook step. Capture it from that same open page once it shows the declared state (for example `await page.setViewportSize({ width, height })` before navigating, then `await page.screenshot({ path })`); never with the Step 5.1 command, which opens a fresh page at the default size and loses the state. With no preview, every declaration is not compared (decision table row 6). A declaration whose page redirects to a login is not compared either; it is not Differs.
-3. **Compare by eye.** Record, per declaration and viewport, Matches, Differs (what differs from the declaration's "What changes" note, or that the implementation could not be brought to the declared state) or Blocked (why). Small differences that do not contradict the declaration are observations, not findings. No pixel threshold, image diff or comparison script is used.
-4. **Undeclared changes.** A changed frontend file that no declaration covers is listed as an observation. It is never opened against a guessed screen and never a verdict input.
+1. **Prepare the conformance check.** Export the whole `scripts/development-workflow/` folder of the base branch to the private directory (Protocol 91, "Which copy of the check runs"):
+
+   <!-- workflow-shell-contract: bash-zsh -->
+   ```bash
+   set -euo pipefail
+   # Run in the repository that holds the workflow scripts, after fetching <base>.
+   mkdir "${DESIGN_REVIEW_SCRATCH:?}/tools"
+   git archive -o "$DESIGN_REVIEW_SCRATCH/tools.tar" "origin/<base>" scripts/development-workflow
+   tar -xf "$DESIGN_REVIEW_SCRATCH/tools.tar" -C "$DESIGN_REVIEW_SCRATCH/tools"
+   ```
+
+   Write the request from the declared set, `ITEM_RUNBOOK` and Steps 1 to 3, and run `mockup-conformance.sh prepare` from that copy, with a clean checkout of the commit Step 0b read as `--repo-root`. A declaration with no runbook step carries empty lines. The request, the outcomes and the result table are in [Implementation conformance](../../docs/workflow/development-workflow/mockup-framework.md#implementation-conformance). An exit 2, or a base branch with no helper yet, is result row 11 (Blocked) unless an earlier result row applies; still do items 2 to 4 by eye.
+2. **Mockup side first, for every declaration at every declared viewport.** Open the mockup folder's `index.html` under the design root with `#screen=<screen_id>&state=<state_id>&viewport=<viewport_id>&chrome=off`, leaving out `state` for a whole screen and `viewport` when the mockup declares none (one opening at full window). Wait at most 15 seconds, then read the host page's `<body>` attributes. The state is reached only when `data-mockup-ready="1"`, there is no `data-mockup-error`, and `data-mockup-screen`, `data-mockup-state`, `data-mockup-viewport` and `data-mockup-chrome` equal the requested screen, state (for a whole screen, its initial state), viewport (empty when none is declared) and `off`. A page that is ready but shows another target is not reached. Keep that page open: the reader captures it (item 4); never use the Step 5.1 command, which opens a fresh page at the default size. An unreachable design is Blocked, never Approved: record the declaration, the address tried and what was wrong, and continue with the others. Any unreachable declaration makes the verdict Blocked (decision table row 5), whatever the implementation side shows.
+3. **Implementation side at the same size.** When Step 3 resolved an address, open the implementation at the route the case gives (with the saved session when Step 3a made one, and with the console listeners of Step 5.1 attached before navigating) at the viewport's width and height (with no declared viewport, at the size of the mockup's product window), and bring it to the declared state by following the runbook step and nothing else: the Design Mapping's implementation paths are not another way to reach it. In a case the check does not cover (Not applicable), the size with no declared viewport is the full window, or for a `phone` frame the device frame's size; the case gives no route: use the runbook step's or the manifest's route, and the Design Mapping's implementation paths also help to reach the state. Confirm the step's visible sign. With no address the mockup is still opened and read.
+4. **Run the check on both open pages.** Call `readCase` from the exported copy with a `newCDPSession` of each page (`null` for an implementation that was not opened); it takes both captures. Then write the case's outcome file: what the implementation showed.
+5. **Report.** Run `mockup-conformance.sh report`. For a Not applicable case capture both pages with `await page.screenshot({ path })` from the open pages and compare them as before. No pixel threshold or image difference is used, and the conformance check never decides how the screen looks.
+6. **Compare by eye.** On the paired captures, record per declaration and viewport Matches, Differs (what differs from the declaration's "What changes" note), Blocked (why) or, when the state was not reached in the implementation, `Not compared: <cause>`, with the cause the conformance result gives. In a covered case a state not reached is Differs only under result row 10; in a case the check does not cover, an implementation that cannot be brought to the declared state is Differs. Small differences that do not contradict the declaration are observations, not findings, except what the check reports as a Finding: a value outside the tokens and the mockup, or a missing marked text or control.
+7. **Undeclared changes.** A changed frontend file that no declaration covers is listed as an observation. It is never opened against a guessed screen and never a verdict input.
 
 ## Step 5: Browser Review Loop
 
-For each navigable page URL. With declarations (Step 4a), the console and accessibility checks (Steps 5.2 and 5.3) run on every implementation page opened, in the page Step 4a already opened, and Step 4a captures each side (Step 5.1's command is not used for declared states).
+For each navigable page URL. With declarations (Step 4a), the console and accessibility checks (Steps 5.2 and 5.3) run on every implementation page opened, in the page Step 4a already opened, after the reader ran, and Step 4a captures each side (Step 5.1's command is not used for declared states).
 
 **What counts as a reviewed page.** The real application rendered that page at the PR head. These are **not** reviewed pages:
 
@@ -183,6 +200,8 @@ For each navigable page URL. With declarations (Step 4a), the console and access
 - Reading the source.
 
 List every changed page that was not reviewed, with what stopped it.
+
+With declarations (Step 4a), this list only decides whether the console and accessibility checks count; what a login or error page means for the declared state is its conformance result.
 
 ### 5.1 Navigate, Screenshot, and Run Both Checks
 
@@ -284,6 +303,8 @@ Read the changed frontend files, whether or not a page rendered. A defect the so
 
 A console error or a Critical or Serious violation blocks only when the PR introduces it. It is **pre-existing** when the same finding appears on the same page at the PR's base commit, or when the code that causes it is outside the PR's diff and the diff does not trigger it. Report pre-existing findings in the comment, marked `pre-existing`, without blocking. When the evidence does not settle it, treat the finding as introduced and say so.
 
+With declarations (Step 4a), this limit is for console and accessibility findings only: a conformance Finding counts whoever introduced it.
+
 ---
 
 ## Step 6: Determine Verdict
@@ -298,10 +319,10 @@ A run in which no page rendered is never Approved. `Skipped` does not block the 
 
 With declarations (Step 4a), apply Protocol 91's design review decision table rows 5 to 8, in order; the first match decides:
 
-- **Blocked** (row 5): any declaration is unreachable at any viewport. Blocked is never folded into Approved or Skipped.
-- **Skipped** (row 6): nothing in row 7 applies, and an implementation page could not be opened (no preview confirmed to serve the PR head, no browser provider, or a login without a session) or either check did not run on any one of the implementation pages opened; the comment names every declaration not compared and what stopped it.
-- **Needs Revision** (row 7): any declaration Differs, or there is any blocking finding as defined above.
-- **Approved** (row 8): every declaration Matches at every declared viewport, both checks ran on every implementation page opened, and there is no blocking finding.
+- **Blocked** (row 5): any declaration is unreachable at any viewport, or any conformance result is Stopped. Blocked is never folded into Approved or Skipped.
+- **Skipped** (row 6): nothing in row 7 applies, and any conformance result is Skipped (no browser provider, no preview confirmed to serve the PR head, or a session or test data the step names is missing), or in a case the check does not cover a page could not be opened or asks for a login without a session, or either check did not run on any one of the implementation pages opened; the comment names every declaration not compared and what stopped it.
+- **Needs Revision** (row 7): any conformance result is a Finding, any declaration Differs, or there is any blocking finding as defined above.
+- **Approved** (row 8): every conformance result is Conforms or Not applicable, every declaration Matches at every declared viewport, both checks ran on every implementation page opened, and there is no blocking finding.
 
 Without declarations, the three ordered rules above apply. Steps 0 and 0b post Blocked for an invalid design block (row 2) or declarations that cannot be read (row 3).
 
@@ -399,29 +420,31 @@ Write `not run: <reason>` in place of a count or table for a check that did not 
 
 ### Declared States Section (Opted-In Repositories)
 
-With declarations (Step 4a), a `### Declared states` table comes right after the header block and before today's sections, one row per declaration and viewport:
+With declarations (Step 4a), the header block ends with the report's `**Conformance**` line, which names the implementation commit, the design tree commit and every application's address. A `### Declared states` table comes right after the header block and before today's sections, one row per declaration and viewport:
 
 ```markdown
 ### Declared states
 
-| Mockup | Screen id | State id | Viewport | Mockup address | Implementation address | Mockup screenshot | Implementation screenshot | Result |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| mockups/<app> | <screen_id> | <state_id or whole screen> | <viewport_id or full window> | `<mockup address>` | `<implementation URL>` | ![mockup](link) | ![implementation](link) | Matches / Differs: <what differs> / Blocked: <why> |
+| Mockup | Screen id | State id | Viewport | Mockup address | Implementation address | Mockup screenshot | Implementation screenshot | Result | Conformance |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| mockups/<app> | <screen_id> | <state_id or whole screen> | <viewport_id or full window> | `<mockup address>` | `<implementation URL>` | ![mockup](link) | ![implementation](link) | Matches / Differs: <what differs> / Not compared: <cause> / Blocked: <why> | <Conforms / Finding / Skipped / Stopped / Not applicable> |
 ```
 
-Every row whose declaration was reached on both sides carries both screenshots side by side, mockup and implementation (a link to each capture satisfies this). A note replaces a screenshot only on a side that could not be opened: a mockup side not reached, where the row is Blocked with the reason, or an implementation that could not be opened (no preview or no browser provider), where the row is listed as not compared under the Skipped verdict. An implementation page that opens but cannot be brought to the declared state still gets its screenshot, and the row is Differs. Outside this table, screenshots keep the "screenshot link or note" convention. Changed frontend files no declaration covers follow the table as observations.
+The report's findings, observations and parts left out, between `REPORT_BEGIN` and `REPORT_END`, follow the table. Read them before posting: they quote interface text.
+
+Every row whose declaration was reached on both sides carries both screenshots side by side, mockup and implementation (a link to each capture satisfies this). A note replaces a screenshot only on a side that could not be opened: a mockup side not reached, where the row is Blocked with the reason, or an implementation that could not be opened, where the row is `Not compared`. An implementation page that opens but does not reach the declared state still gets its screenshot; the row is `Not compared: <cause>`, or Differs under result row 10 or in a case the check does not cover, and the `Conformance` cell gives the result. Outside this table, screenshots keep the "screenshot link or note" convention. Changed frontend files no declaration covers follow the table as observations.
 
 A Blocked comment adds one line per problem, after the header block:
 
 ```markdown
 ### Blocked
 
-- `<mockup> <screen_id> <state_id or whole screen>` at `<address tried>`: <what was wrong>; <action needed: fix the declaration, fix the mockup or manifest through the authoring path, make the mockup available to the run, or fix the design block>
+- `<mockup> <screen_id> <state_id or whole screen>` at `<address tried>`: <what was wrong>; <action needed: the one the conformance result table gives>
 ```
 
 ### Skip Notice Format
 
-When the verdict is `Skipped` and no page was opened (provider unavailable, preview unreachable, or no navigable pages). When pages were opened but none was reviewed, or the checks did not run, use the full comment structure with the `Skipped` verdict:
+When the verdict is `Skipped` and no page was opened (provider unavailable, preview unreachable, or no navigable pages). When pages were opened but none was reviewed, or the checks did not run, use the full comment structure with the `Skipped` verdict. With declarations (Step 0b), use this notice only when there is no browser provider, and add the report's `**Conformance**` line and the Skipped result of each declaration; any other Skipped review opened the mockup and uses the full comment:
 
 ```markdown
 ## Design Review Summary
