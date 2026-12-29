@@ -1363,6 +1363,34 @@ PYEOF
 # Command: merge
 # ---------------------------------------------------------------------------
 
+# Explain why `git checkout <base>` failed. Git refuses a branch that another
+# worktree holds even when this working tree is clean, so name that worktree and
+# how to free the branch. Every other failure keeps the generic hint. Git's own
+# reason is always included, so no cause is hidden (#2241).
+describe_base_checkout_failure() {
+  local base="$1" git_error="$2"
+  local current_root worktrees holder quoted_holder diagnostic
+  current_root="$(git rev-parse --show-toplevel 2>/dev/null)" || current_root=""
+  worktrees="$(git worktree list --porcelain 2>/dev/null)" || worktrees=""
+  holder="$(awk -v branch="branch refs/heads/$base" -v current="$current_root" '
+    /^worktree / { wt = substr($0, 10) }
+    $0 == branch && wt != current && holder == "" { holder = wt }
+    END { print holder }
+  ' <<< "$worktrees")"
+  diagnostic="$(printf '%s' "$git_error" | workflow_redact_text)" || diagnostic="[diagnostic sanitization failed]"
+
+  if [ -z "$holder" ]; then
+    printf "Could not check out '%s' — ensure the working tree is clean and the branch exists locally. git reported: %s" \
+      "$base" "${diagnostic:-no reason}"
+    return 0
+  fi
+  # Quote the path without backslashes: ERROR_MESSAGE escapes them, which would
+  # break a copied command.
+  quoted_holder="'$(printf '%s' "$holder" | sed "s/'/'\"'\"'/g")'"
+  printf "Could not check out '%s' — another worktree has it checked out: %s. Free it with: \`git -C %s checkout --detach\`. git reported: %s" \
+    "$base" "$holder" "$quoted_holder" "${diagnostic:-no reason}"
+}
+
 cmd_merge() {
   local pr_num=""
   local expected_head_sha=""
@@ -1506,8 +1534,10 @@ cmd_merge() {
   fi
 
   # Ensure local TARGET_BASE is current
-  git checkout "$TARGET_BASE" >/dev/null 2>&1 || \
-    merge_die "Could not check out '${TARGET_BASE}' — ensure the working tree is clean and the branch exists locally"
+  local checkout_error
+  if ! checkout_error="$(git checkout "$TARGET_BASE" 2>&1 >/dev/null)"; then
+    merge_die "$(describe_base_checkout_failure "$TARGET_BASE" "$checkout_error")"
+  fi
   if ! git pull --ff-only origin "$TARGET_BASE" >/dev/null 2>&1; then
     echo "ff-pull failed on first attempt; retrying after 2s (transient stale-ref recovery)..." >&2
     sleep 2
