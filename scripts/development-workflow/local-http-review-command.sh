@@ -4,6 +4,12 @@
 #
 # Unlike the Codex preset, this command inlines REVIEW.md, the context bundle,
 # and a bounded diff because the remote model cannot read the local filesystem.
+#
+# When a 200 response cannot be parsed, the command still fails closed, and it
+# keeps the response as evidence (#1777): the error line names a private file,
+# ${TMPDIR:-/tmp}/local-ai-reviewer-malformed.*, with the HTTP status, the
+# Content-Type and the redacted body (first and last 64 KiB). It is not deleted
+# here; the system's temporary-file cleanup removes it.
 
 set -euo pipefail
 
@@ -14,10 +20,11 @@ source "$DIAGNOSTIC_SCRIPT_DIR/workflow-lib.sh" 2>/dev/null
 DIFF_MAX_BYTES="${LOCAL_AI_REVIEWER_DIFF_MAX_BYTES:-200000}"
 payload_file="$(mktemp)"
 body_file="$(mktemp)"
+received_file="$(mktemp)"
 diff_err="$(mktemp)"
 user_file="$(mktemp)"
 cleanup() {
-  rm -f "${payload_file:-}" "${body_file:-}" "${diff_err:-}" "${user_file:-}"
+  rm -f "${payload_file:-}" "${body_file:-}" "${received_file:-}" "${diff_err:-}" "${user_file:-}"
 }
 trap cleanup EXIT
 
@@ -164,8 +171,56 @@ jq "${jq_args[@]}" >"$payload_file"
 base_url="${base_url%/}"
 url="${base_url}/chat/completions"
 
+# Save the response as received for a malformed-output report; print the path.
+# Redaction runs on the whole text before the cap, so a cut cannot expose part
+# of a secret. The API key is also replaced literally, because an error envelope
+# can echo it in a form the pattern-based redactor does not recognize.
+save_malformed_response() {
+  local saved_file
+  saved_file="$(mktemp "${TMPDIR:-/tmp}/local-ai-reviewer-malformed.XXXXXX" 2>/dev/null)" || return 1
+  if ! RESPONSE_API_KEY="$api_key" python3 -c '
+import os, pathlib, sys
+
+raw = pathlib.Path(sys.argv[1]).read_bytes()
+text = "http_status: {}\ncontent_type: {}\nbody_bytes: {}\n--- body ---\n{}".format(
+    sys.argv[2], sys.argv[3] or "unknown", len(raw), raw.decode("utf-8", errors="replace"))
+key = os.environ["RESPONSE_API_KEY"].strip()
+if key:
+    text = text.replace(key, "[REDACTED]")
+sys.stdout.buffer.write(text.encode("utf-8"))
+' "$received_file" "$http_code" "$content_type" 2>/dev/null \
+    | workflow_redact_text \
+    | python3 -c '
+import sys
+
+LIMIT = 64 * 1024
+data = sys.stdin.buffer.read()
+omitted = len(data) - 2 * LIMIT
+if omitted > 0:
+    marker = "\n... [{} bytes omitted] ...\n".format(omitted).encode("utf-8")
+    data = data[:LIMIT] + marker + data[-LIMIT:]
+sys.stdout.buffer.write(data)
+' >"$saved_file" 2>/dev/null; then
+    rm -f "$saved_file"
+    return 1
+  fi
+  printf '%s\n' "$saved_file"
+}
+
+# local-ai-reviewer.sh classifies failures by searching this stderr for words
+# such as "unauthorized" or "429", so print only the path here. The Content-Type
+# is server-controlled text and goes in the saved file.
+report_malformed_output() {
+  local saved_file
+  if saved_file="$(save_malformed_response)"; then
+    workflow_diagnostic "ERROR: HTTP reviewer produced malformed JSON output (body saved: ${saved_file})" >&2
+  else
+    echo "ERROR: HTTP reviewer produced malformed JSON output (body could not be saved)" >&2
+  fi
+}
+
 set +e
-http_code="$(workflow_command_with_safe_stderr "$curl_bin" -sS -o "$body_file" -w '%{http_code}' \
+response_info="$(workflow_command_with_safe_stderr "$curl_bin" -sS -o "$body_file" -w '%{http_code} %{content_type}' \
   --max-time "$http_timeout" \
   -H 'Content-Type: application/json' \
   -H "Authorization: Bearer ${api_key}" \
@@ -173,6 +228,9 @@ http_code="$(workflow_command_with_safe_stderr "$curl_bin" -sS -o "$body_file" -
   "$url")"
 curl_exit=$?
 set -e
+http_code="${response_info%% *}"
+content_type="${response_info#"$http_code"}"
+content_type="${content_type# }"
 
 if [ "$curl_exit" -ne 0 ]; then
   workflow_diagnostic "ERROR: HTTP reviewer HTTP request failed (curl exit ${curl_exit})" >&2
@@ -193,6 +251,10 @@ if [ "$http_code" != "200" ]; then
   echo >&2
   exit 1
 fi
+
+# The normalization below rewrites body_file, so keep the response as received.
+# Without the copy, a malformed-output report says the body could not be saved.
+cp "$body_file" "$received_file" 2>/dev/null || rm -f "$received_file"
 
 # Some OpenAI-compatible proxies (notably 9router) either:
 # 1) append an SSE trailer (`data: [DONE]`) to an otherwise non-streaming JSON
@@ -306,7 +368,10 @@ except json.JSONDecodeError as exc:
 emit(obj)
 ' "$body_file"
 
-content="$(jq -r '.choices[0].message.content // empty' "$body_file")"
+if ! content="$(jq -r '.choices[0].message.content // empty' "$body_file")"; then
+  report_malformed_output
+  exit 1
+fi
 if [ -z "$content" ]; then
   echo "ERROR: HTTP reviewer returned empty message content" >&2
   diagnostic_body="$(workflow_redact_file "$body_file")" || exit 1
@@ -344,6 +409,6 @@ if brace:
         pass
 raise SystemExit(1)
 '; then
-  echo "ERROR: HTTP reviewer produced malformed JSON output" >&2
+  report_malformed_output
   exit 1
 fi
