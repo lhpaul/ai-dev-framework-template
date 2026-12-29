@@ -1363,6 +1363,43 @@ PYEOF
 # Command: merge
 # ---------------------------------------------------------------------------
 
+# Explain why `git checkout <base>` failed. Git refuses a branch that another
+# worktree holds even when this working tree is clean, so name that worktree and
+# how to free the branch. Any other failure leads with git's own reason, which
+# also covers a worktree that holds the branch mid-rebase: git lists that one as
+# detached (#2241).
+describe_base_checkout_failure() {
+  local base="$1" git_error="$2"
+  local current_root worktrees holder holder_root diagnostic
+  current_root="$(git rev-parse --show-toplevel 2>/dev/null)" || current_root=""
+  worktrees="$(git worktree list --porcelain 2>/dev/null)" || worktrees=""
+  # Pass the path through the environment: awk -v would interpret backslashes.
+  holder="$(CURRENT_ROOT="$current_root" awk -v branch="branch refs/heads/$base" '
+    /^worktree / { wt = substr($0, 10) }
+    $0 == branch && wt != ENVIRON["CURRENT_ROOT"] && holder == "" { holder = wt }
+    END { print holder }
+  ' <<< "$worktrees")"
+  diagnostic="$(printf '%s' "$git_error" | workflow_redact_text)" || diagnostic="[diagnostic sanitization failed]"
+
+  if [ -z "$holder" ]; then
+    printf "Could not check out '%s' — git reported: %s. If that does not name the cause, ensure the working tree is clean and the branch exists locally" \
+      "$base" "${diagnostic:-no reason}"
+    return 0
+  fi
+  # Suggest the detach only when git resolves that path to the same worktree. In
+  # a damaged one it would act on an enclosing repository, such as the main
+  # checkout around .claude/worktrees/. The command carries no path, so no
+  # quoting or ERROR_MESSAGE escaping can change what it does.
+  holder_root="$(git -C "$holder" rev-parse --show-toplevel 2>/dev/null)" || holder_root=""
+  if [ "$holder_root" != "$holder" ]; then
+    printf "Could not check out '%s' — another worktree has it checked out: %s. If that worktree no longer exists, free the branch with: \`git worktree prune\`. git reported: %s" \
+      "$base" "$holder" "${diagnostic:-no reason}"
+    return 0
+  fi
+  printf "Could not check out '%s' — another worktree has it checked out: %s. To free the branch, run this in that worktree: \`git checkout --detach\`. git reported: %s" \
+    "$base" "$holder" "${diagnostic:-no reason}"
+}
+
 cmd_merge() {
   local pr_num=""
   local expected_head_sha=""
@@ -1506,8 +1543,16 @@ cmd_merge() {
   fi
 
   # Ensure local TARGET_BASE is current
-  git checkout "$TARGET_BASE" >/dev/null 2>&1 || \
-    merge_die "Could not check out '${TARGET_BASE}' — ensure the working tree is clean and the branch exists locally"
+  # A file, not a command substitution: a background process started by a
+  # post-checkout hook would keep the pipe open and stall the merge.
+  local checkout_log checkout_error
+  checkout_log="$(mktemp)" || merge_die "Could not create a temporary file for the base checkout"
+  if ! git checkout "$TARGET_BASE" >/dev/null 2>"$checkout_log"; then
+    checkout_error="$(cat "$checkout_log")" || checkout_error=""
+    rm -f "$checkout_log"
+    merge_die "$(describe_base_checkout_failure "$TARGET_BASE" "$checkout_error")"
+  fi
+  rm -f "$checkout_log"
   if ! git pull --ff-only origin "$TARGET_BASE" >/dev/null 2>&1; then
     echo "ff-pull failed on first attempt; retrying after 2s (transient stale-ref recovery)..." >&2
     sleep 2
