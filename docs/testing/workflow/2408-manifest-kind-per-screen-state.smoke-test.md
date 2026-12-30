@@ -32,8 +32,13 @@ screen, so the runbook has no fidelity step and no declared-state step.
 | `M` | `$REPO/design/mockups/example-app/mockup-manifest.js`, with its file `$kind` changed to `reproduction` |
 | Screen and states | `sign-in`, with `invalid` as the proposal and its initial state as the reproduced one |
 
-Commit every change to `REPO` before running the comparison: `prepare` refuses
-uncommitted ones.
+**Reset**: steps 2 to 5 start with `git -C "$REPO" reset -q` and
+`git -C "$REPO" restore --source=<base commit> -- design`, where the base commit
+is the one made in Test Data. It leaves the page complete, the file kind
+`reproduction` and no override.
+
+Commit every change to `REPO` before running the comparison of step 4:
+`prepare` refuses uncommitted ones.
 
 ---
 
@@ -61,23 +66,24 @@ state and for each screen with no states.
 
 **Maps to**: AC4, AC5, AC7
 
-1. For each row of the spec's Applied kind examples, set the three kinds on
-   `sign-in` and run `inventory`.
+1. Reset. For each row of the spec's Applied kind examples, set the file kind,
+   the override of `sign-in` and the override of its state `invalid`, and run
+   `inventory`.
 2. Put an override on a screen that has no states and run `inventory`.
-3. Set the file to `design-intent` and every screen to `reproduction`, remove a
-   token from the page and run `manifest`. Then set one state to
+3. Reset. Set the file to `design-intent` and every screen to `reproduction`,
+   remove a token from the page and run `manifest`. Then set one state to
    `design-intent` and run it again.
 
-**Expected result**: Each row lists the applied kind of the example, and the
-screen with no states lists its override. Action 3 reports Conforms, then Does
-not conform with the token named.
+**Expected result**: Each row lists the applied kind of the example for
+`invalid`, and the screen with no states lists its override. Action 3 reports
+Conforms, then Does not conform with the token named.
 
 ### Step 3: Invalid values
 
 **Maps to**: AC8, AC9
 
-1. Set the override of a screen, and then of a state, to `"Reproduction"`, `""`,
-   `null` and `3`, and run `manifest` each time.
+1. Reset. Set the override of a screen, and then of a state, to
+   `"Reproduction"`, `""`, `null` and `3`, and run `manifest` each time.
 2. With an invalid override in place and a proposal elsewhere, remove a token
    from the page and run `manifest`.
 3. Add `"kind": "html"` to a state that has a valid override and run `manifest`.
@@ -90,12 +96,14 @@ the token. Action 3 reports the content type field on the state.
 
 **Maps to**: AC3, AC6
 
-1. Write a request that declares `invalid`, with its instructions and visible
-   sign, and the initial state of `sign-in`. Name one application that is not
-   running, `playwright_cli` as the provider and `provider_available` true. Run
+1. Reset, mark `invalid` as `design-intent` and commit. Write a request that
+   declares `invalid`, with its instructions and visible sign, and the initial
+   state of `sign-in`. Name one application that is not running,
+   `playwright_cli` as the provider and `provider_available` true. Run
    `mockup-conformance.sh prepare`.
 2. Declare `sign-in` as a whole screen. Run `prepare` with the initial state as
-   a reproduction and `invalid` as the proposal, then with the kinds exchanged.
+   a reproduction and `invalid` as the proposal, then with the kinds exchanged
+   and committed.
 
 **Expected result**: In action 1 the cases of `invalid` are Pending, and those
 of the initial state are Not applicable with the reason "the declared state is a
@@ -105,13 +113,16 @@ reproduction". In action 2 the whole screen is Not applicable, then Pending.
 
 **Maps to**: AC12
 
-1. Run `design-adoption.sh compare` on `REPO`, with the mixed manifest.
+1. Reset and mark `invalid` as `design-intent`. Run
+   `bash "$REPO/scripts/development-workflow/design-adoption.sh" compare --repo-root "$REPO" --root design --type monorepo_apps`.
 2. Move `design/tokens.json` outside `design/`, put a symbolic link in its
    place and compare again.
 3. Remove the override and compare again.
 
 **Expected result**: Action 1 shows `MANIFEST_KINDS=Reproduction (1)`. Action 2
-lists the token file as a problem of the manifest, and action 3 does not.
+lists the token file as a problem of the manifest. Action 3 shows
+`PENDING_COUNT=0`: the link is still a layout difference, but no longer a problem
+of the manifest.
 
 ### Step 6: The reference and what did not change
 

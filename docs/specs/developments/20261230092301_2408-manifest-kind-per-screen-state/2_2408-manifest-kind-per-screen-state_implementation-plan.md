@@ -154,11 +154,11 @@ All at `479a5f57`, on 2026-12-30.
 | V3 | Adoption headings by rule id | `grep -n -A16 '^CONTRACT' scripts/development-workflow/design-adoption.py` | `BR3` Screen fields, `BR4` State fields, `BR5` Screen field on a state, `BR10` Token mirroring, `BR11` Page and token files |
 | V4 | Precedent for loading the module | `grep -n -A5 'def load_verify' scripts/development-workflow/mockup-conformance.py` | Loads it by file location, under `python3 -I -B` |
 | V5 | Effect of a layout difference | `grep -n -i 'layout difference' docs/workflow/development-workflow/mockup-framework.md` | "they hold the block back. Layout differences never do"; in Already adopted they "are optional work" |
-| V6 | Documents that name the kinds | `git grep -il -e 'design.intent' -e 'reproduction' -- REVIEW.md docs/workflow docs/project docs/best-practices template .claude .cursor .codex .agents scripts/development-workflow/README.md`, then each match read | About mockup kinds: `REVIEW.md`, `mockup-framework.md`, `docs/workflow/setup/protocol.md`, the scaffold's `design/README.md`, `tokens.json`, example manifest and `viewer.js`, and the scripts README. Other matches use "reproduction" for reproducing a bug |
+| V6 | Documents that name the kinds | `git grep -il -e 'design.intent' -e 'reproduction' -- REVIEW.md docs/workflow docs/project docs/best-practices AGENTS.md template .claude .cursor .codex .agents scripts/development-workflow/README.md`, then each match read | About mockup kinds: `REVIEW.md`, `mockup-framework.md`, `docs/workflow/setup/protocol.md`, the scaffold's `design/README.md`, `tokens.json`, example manifest and `viewer.js`, and the scripts README. Other matches use "reproduction" for reproducing a bug |
 | V7 | Consumers of the verify script and module | `git grep -ln -e 'mockup-manifest-verify' -e 'mockup_manifest_verify' -- ':!docs/specs' ':!CHANGELOG.md'` | Listed with their outcome in Consumers after the change |
-| V8 | Tests whose expectation changes | The design of P1 to P5 tried in a disposable copy outside the repository, then the five suites of the Testing Strategy run on it | Only `T-inventory` fails, because it compares the whole output of `inventory` (P3). The other four suites pass unchanged |
+| V8 | Tests whose expectation changes | The design of P1 to P5 tried in a disposable copy outside the repository, then the unmodified suites `test-mockup-manifest-verify`, `test-mockup-conformance`, `test-design-adoption-compare`, `test-design-adoption-apply`, `test-design-reference-check`, `test-mockup-viewer`, `test-design-review-gate-parity`, `test-design-review-declared-states-parity` and `test-design-reference-surface-parity` run on it | Only the case `T-inventory` of the first suite fails, because it compares the whole output of `inventory` (P3); every other suite passes. Not run in the trial: `test-mockup-conformance-browser`. The trial changed the three scripts and no document |
 | V9 | Today's verifier on a mixed manifest | In a copy of the fixture tree, `"$kind": "design-intent"` added to the first screen, or its first state, of `repro-app`; then `manifest` | Today: Conforms, 0 problems. With P1, in the copy of V8: Does not conform, with one `BR10` problem for each token of the fixture's `tokens.json` |
-| V10 | Open pull requests on the same files | The file list of every open pull request, searched for `mockup`, `design-adoption`, `design-scaffold` and `REVIEW.md` | None |
+| V10 | Open pull requests on the same files | `gh pr list --state open --limit 100 --json number,files --jq '.[] \| select(any(.files[].path; test("mockup\|design-adoption\|design-scaffold\|^REVIEW.md"))) \| .number'` | No output |
 
 ### Consumers after the change
 
@@ -174,8 +174,9 @@ Rule 5 record for the verify module; the population is V7's.
 | `mockup-conformance.py` | `resolve` first, then `applied_kind` | Row 2, the whole run Stopped, when the manifest does not conform; only then row 4 by the applied kind (P4) |
 | `design-adoption.py`, comparison | `manifest`, then `token_rule_applies` (P5) | The new problems appear under their headings; a mixed manifest with a token file linked out of the design root gets the difference a Design intent one gets |
 | `design-adoption.py`, the check after `apply` changes the viewer (`_keep_conforming`) | `manifest` | No change in the code: it checks again the manifests that conformed before, under the same rules both times |
+| `design-adoption.py`, exit check of `apply` (`_exit_check`) | `tree` | No change in the code. An invalid override, or a proposal whose page lacks a token, makes the tree not conform, so the outcome is Pending differences and a `design` block written in that run is taken back, as for any other problem today |
 | `REVIEW.md`, Protocol 01, the setup protocol, `design-assets.md` and `mockup-framework.md` | Tell the reader to run the script | They act on its result, as today |
-| Tests, fixtures and runbooks | Run the script or name it | Only `T-inventory` changes (V8) |
+| Tests, fixtures and runbooks | Run the script or name it | Of the suites V8 ran, only `T-inventory` changes. The browser suite declares states of a manifest with no override, so BR8 covers it; implementation step 7 runs it |
 
 ---
 
@@ -235,9 +236,11 @@ reference's existing snippets stay as they are.
 
 ## Testing Strategy
 
-**Test types**: automated script suites, plus the smoke runbook. This
-repository has no browser regression suite that covers these scripts; the
-viewer and browser suites of the mockup framework run unchanged.
+**Test types**: automated script suites, plus the smoke runbook. The
+regression suite that opens a browser, `test-mockup-conformance-browser.sh`,
+already runs the comparison and the verify module end to end and must pass
+unchanged. The mixed manifests go in the suites without a browser, because
+`prepare` decides them before any page is opened.
 
 **Coverage intent**: every way the three inputs combine, every shape of an
 invalid value, and each of the three readers of the applied kind on the same
@@ -246,7 +249,7 @@ the added volume stays close to that of the change. The groups are indicative.
 
 | # | Suite | Classes covered | Criteria |
 | --- | --- | --- | --- |
-| 1 | `test-mockup-manifest-verify.sh` | The spec's five Applied kind examples, read from `inventory` and from whether a page that lacks a token gets its problem; the same for a screen with no states | AC4, AC5, AC11 |
+| 1 | `test-mockup-manifest-verify.sh` | The spec's five Applied kind examples, read from `inventory` and from whether a page that lacks a token gets its problem; the same for a screen with no states. The token rule looks at the whole manifest, so in these cases every other screen and state is set to Reproduction | AC4, AC5, AC11 |
 | 2 | Same | A Reproduction file with one proposal: on a page that mirrors every token; with one token absent; with one of another value | AC1, AC2 |
 | 3 | Same | A Design intent file with every applied kind Reproduction, on a page that mirrors nothing; the same with one state left as Design intent | AC7 |
 | 4 | Same | The invalid values listed below, on a screen and on a state | AC8 |
@@ -258,8 +261,9 @@ the added volume stays close to that of the change. The groups are indicative.
 Existing tests that must pass unchanged, besides those three suites:
 `test-design-adoption-apply.sh`, `test-design-reference-check.sh`,
 `test-mockup-viewer.sh`, `test-mockup-conformance-browser.sh`,
-`test-design-review-gate-parity.sh` and
-`test-design-review-declared-states-parity.sh` (AC10, AC15).
+`test-design-review-gate-parity.sh`,
+`test-design-review-declared-states-parity.sh` and
+`test-design-reference-surface-parity.sh` (AC10, AC15).
 
 **Proof that the changed checks fail and pass** (`REVIEW.md`, Verification
 Discipline): for the token rule, the override check, the comparison row and
