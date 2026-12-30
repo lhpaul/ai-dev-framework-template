@@ -18,7 +18,7 @@ meant for them.
 This item lets a manifest state the kind of a single screen or a single state,
 with the file's kind as the default. The manifest verification and the
 comparison use the kind that applies to each declared state. A manifest that
-states no kind below the file behaves exactly as today.
+states no kind below the file keeps today's outcomes (BR8).
 
 The pilot (#2215) needs this item: it adds proposed states to a mockup that
 reproduces its application, and those states must be compared. This replaces
@@ -134,8 +134,9 @@ eye, as today.
 - The comparison reads the whole page of the implementation, not only the part
   that is new. A value that matches no token but that the mockup also shows for
   the same property is an observation, not a finding, as #2216 already says. A
-  proposal drawn on a reproduced page therefore does not turn the application's
-  existing values into findings.
+  proposal drawn on a reproduced page therefore does not turn into findings the
+  application's existing values that the mockup also shows in that state. Any
+  other value outside the tokens is still a finding.
 
 ### Use Case 3: Turn an implemented proposal into a reproduction
 
@@ -197,12 +198,14 @@ the token rule.
   For a proposal the mockup wins a disagreement with the application; for a
   reproduction the application wins.
 - BR8 (no override, no change): A manifest with no override gives the same
-  outcome, problems and comparison results as before this item.
+  outcome, problems and comparison results as before this item. Only two texts
+  differ: the reason of BR6 and the added lines of BR10.
 - BR9 (invalid override and the token rule): An invalid override counts as
   absent when BR3 is evaluated for the token rule, so one run still reports the
   token problems that apply. A missing or invalid file kind adds no applied
   kind, and a manifest with no readable screen is held to the token rule by its
-  file kind, both as today. The manifest does not conform in any of these
+  file kind, both as today. A screen with no readable state counts as a screen
+  with no states. The manifest does not conform in any of these
   cases, so no citation of it is answered and nothing is compared.
 - BR10 (visible result): Listing the manifest's ids shows the applied kind of
   every state and of every screen that has no states. The kind reported for the
@@ -332,7 +335,8 @@ No value is added. The two existing kinds gain two more places to be stated.
   which one wins, the whole-screen rule, the token rule for a mixed manifest
   and its effect on citations, the comparison row, that the viewer follows the
   file kind, the life of a proposal, and the note on earlier versions. It no
-  longer says that a kind always applies to the whole file or whole mockup.
+  longer says that a kind always applies to the whole file or whole mockup. The
+  workflow scripts' README lists the added output.
 - [ ] AC15: The viewer's files and the scaffold's example mockup do not change.
 
 ## Brief Coverage
@@ -368,7 +372,7 @@ No value is added. The two existing kinds gain two more places to be stated.
 No objective of the brief is deferred. One limit of O7 is stated: a manifest
 that already carried a `$kind` on a screen or state, which the contract did not
 define and the verification ignored, now has it read. No manifest in this
-repository has one. Human confirmation already given (D6).
+repository has one. This follows from D1 and D6.
 
 ## Out of Scope (MVP)
 
