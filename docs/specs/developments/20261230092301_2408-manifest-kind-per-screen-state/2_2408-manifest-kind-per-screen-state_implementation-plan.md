@@ -24,7 +24,8 @@ the whole file point to it.
 judge designs, their suites and a reference that other documents quote.
 
 **Dependencies**: #2206, #2214 and #2216, all merged: V2 finds the code of the
-three. Nothing else has to land first.
+three. Nothing else has to land first. If that code is not on `develop` when
+implementation starts, stop and report the blocked dependency.
 
 **Template-Fit Check (Protocol 02 Step 0)**: passed. The change is to the
 template's own scripts and reference, and names no product stack.
@@ -193,6 +194,22 @@ Rule 5 record for the verify module; the population is V7's.
   `compare` or `apply` run, and is discharged by ending that run as Not
   completed (P5).
 
+### Per-rule outcome record
+
+The rules are those of
+[`plan-authoring-rigor-rules.md`](../../../workflow/development-workflow/plan-authoring-rigor-rules.md).
+The pull request description carries the same record with the plan revision it
+was determined against.
+
+| Rule | Outcome | Rationale / first external inspection finding |
+| --- | --- | --- |
+| Rule 1 | Not applicable | The design reads only the output of this repository's own scripts. |
+| Rule 2 | Satisfied | Decisions are stated once, in P1 to P8, and cited by label. |
+| Rule 3 | Satisfied | Counts that decide scope come with their list: V2, V7 and V8. |
+| Rule 4 | Satisfied | V1 to V7 and V10 record the search, the places and the revision. |
+| Rule 5 | Satisfied | "Consumers after the change" lists every consumer found by V7 with its path and outcome. |
+| Rule 6 | Satisfied | The three scoped obligations are in "Factual claim evidence". |
+
 ---
 
 ## Cross-Cutting Operational Assumption Check
@@ -321,6 +338,13 @@ kinds (V6), so they do not change.
 | The two readers of the kind drift apart | Low | High | P1 keeps one definition; groups 1 and 7 run the same examples through both |
 | A manifest that already had a `$kind` below the file now has it read | Low | Low | Stated in the spec; the release note says it |
 | Later work on the UX/design gate (#2330, #2331) edits the same part of `REVIEW.md` | Low | Low | Neither is started; the change here is one clause |
+
+**Reversal**: revert the implementation's pull request; no data is migrated.
+Afterwards an override is ignored without a message, as in the earlier versions
+of BR15. So a manifest that already has one is judged by its file kind again: a
+proposal in a Reproduction file answers Not applicable, and a reproduced state
+in a Design intent file is compared. A repository that relies on an override
+removes it, or sets the file kind it needs.
 
 ---
 
