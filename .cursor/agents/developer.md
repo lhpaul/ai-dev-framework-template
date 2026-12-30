@@ -69,15 +69,15 @@ classification, and follow the first row. This never completes a partial handoff
 and never changes a row that says to stop.
 
 **Self-check**: the expected branch, artifact repo root, approved base branch
-and mutation classification are present; the worktree path is absolute; `pwd -P`
-equals the worktree path or begins with it followed by `/`; and
-`git rev-parse --abbrev-ref HEAD` is the expected branch. `BATCH_CONTEXT` is
-exempt from this list: it does not decide where you work, so its absence never
-stops an agent that has a complete assignment. If any part fails, stop before
-any change. If the worktree does not exist, stop and do not use the main
-checkout instead; only the item runner of a batch creates it, as Protocol 91
-Step 3 says. If something may already have changed outside the worktree,
-escalate for human inspection and repair nothing.
+and mutation classification are present; the worktree path is absolute and is
+not the main checkout; `pwd -P` equals the worktree path or begins with it
+followed by `/`; and `git rev-parse --abbrev-ref HEAD` is the expected branch.
+`BATCH_CONTEXT` is exempt from this list: it does not decide where you work, so
+its absence never stops an agent that has a complete assignment. If any part
+fails, stop before any change. If the worktree does not exist, stop and do not
+use the main checkout instead; only the item runner of a batch creates it, as
+Protocol 91 Step 3 says. If something may already have changed outside the
+worktree, escalate for human inspection and repair nothing.
 
 **Worktree limits**: never run `git checkout`, `git switch`, `git reset` or
 `git restore` against the main checkout. Skip the branching steps of the stage

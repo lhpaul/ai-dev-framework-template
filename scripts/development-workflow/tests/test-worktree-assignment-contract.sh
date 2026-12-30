@@ -125,6 +125,7 @@ CONTENT = [
     ('approved base branch', ', approved base branch and mutation'),
     ('mutation classification', 'mutation classification are present'),
     ('absolute worktree path', 'the worktree path is absolute'),
+    ('worktree path distinct from the main checkout', 'and is not the main checkout;'),
     ('directory check', '`pwd -P` equals the worktree path or begins with it followed by `/`'),
     ('branch check', '`git rev-parse --abbrev-ref HEAD` is the expected branch'),
     ('no branch commands against the main checkout',
@@ -541,7 +542,9 @@ case('grouped words about another setting', [],
 case('limit of the self-made assignment gone', ['T3'],
      (ALL_BLOCKS, swap('This never completes a partial handoff and never changes a row that says to stop.', '')))
 case('absolute path not required in the block', ['T3'],
-     (ALL_BLOCKS, swap('the worktree path is absolute;', '')))
+     (ALL_BLOCKS, swap('the worktree path is absolute and', 'the worktree path')))
+case('main checkout accepted as the worktree path', ['T3'],
+     (ALL_BLOCKS, swap(' and is not the main checkout;', ';')))
 case('main checkout ban gone from the block', ['T3'],
      (ALL_BLOCKS, swap('never run `git checkout`, `git switch`, `git reset` or `git restore` '
                        'against the main checkout.', '')))
