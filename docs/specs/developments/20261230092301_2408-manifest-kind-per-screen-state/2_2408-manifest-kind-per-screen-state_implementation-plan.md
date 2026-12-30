@@ -174,7 +174,7 @@ Rule 5 record for the verify module; the population is V7's.
 | `mockup-conformance.py` | `resolve` first, then `applied_kind` | Row 2, the whole run Stopped, when the manifest does not conform; only then row 4 by the applied kind (P4) |
 | `design-adoption.py`, comparison | `manifest`, then `token_rule_applies` (P5) | The new problems appear under their headings; a mixed manifest with a token file linked out of the design root gets the difference a Design intent one gets |
 | `design-adoption.py`, the check after `apply` changes the viewer (`_keep_conforming`) | `manifest` | No change in the code: it checks again the manifests that conformed before, under the same rules both times |
-| `design-adoption.py`, exit check of `apply` (`_exit_check`) | `tree` | No change in the code. An invalid override, or a proposal whose page lacks a token, makes the tree not conform, so the outcome is Pending differences and a `design` block written in that run is taken back, as for any other problem today |
+| `design-adoption.py`, exit check of `apply` (`_exit_check`) | `tree` | No change in the code. In an adopted repository, an invalid override, or a proposal whose page lacks a token, makes the tree not conform, so the outcome is Pending differences. In a first adoption the comparison already holds the block back, so this check is not reached |
 | `REVIEW.md`, Protocol 01, the setup protocol, `design-assets.md` and `mockup-framework.md` | Tell the reader to run the script | They act on its result, as today |
 | Tests, fixtures and runbooks | Run the script or name it | Of the suites V8 ran, only `T-inventory` changes. The browser suite declares states of a manifest with no override, so BR8 covers it; implementation step 7 runs it |
 

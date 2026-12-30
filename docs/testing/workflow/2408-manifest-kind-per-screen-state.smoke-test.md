@@ -114,7 +114,7 @@ reproduction". In action 2 the whole screen is Not applicable, then Pending.
 **Maps to**: AC12
 
 1. Reset and mark `invalid` as `design-intent`. Run
-   `bash "$REPO/scripts/development-workflow/design-adoption.sh" compare --repo-root "$REPO" --root design --type monorepo_apps`.
+   `bash "$REPO/scripts/development-workflow/design-adoption.sh" compare --repo-root "$REPO" --type monorepo_apps`.
 2. Move `design/tokens.json` outside `design/`, put a symbolic link in its
    place and compare again.
 3. Remove the override and compare again.
