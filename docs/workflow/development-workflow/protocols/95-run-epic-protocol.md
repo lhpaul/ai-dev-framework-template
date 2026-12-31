@@ -623,8 +623,8 @@ shared-checkout contamination is to dispatch each parallel agent into a
 separate `git worktree` (one worktree per item). With worktree isolation, each
 agent has its own working tree backed by the shared `.git` directory, so no
 agent can disturb another's HEAD or uncommitted changes. Protocol 91 Step 3
-already supports this model via the `BATCH_CONTEXT=true` / worktree path
-contract. Future `/run-epic` parallel dispatch should set `isolation: worktree`
+already supports this model via the worktree assignment
+(`isolation: "worktree"` and the worktree path). Future `/run-epic` parallel dispatch should set `isolation: worktree`
 (or equivalent) so item-orchestrators create a dedicated worktree before
 handing off to each agent, making the pre-branch guard redundant for parallel
 runs while keeping it as a backstop for single-checkout fallback.

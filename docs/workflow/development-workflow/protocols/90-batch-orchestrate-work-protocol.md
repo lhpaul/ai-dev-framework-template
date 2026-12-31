@@ -1109,7 +1109,8 @@ For each item in the batch, prepare a short handoff:
   `read_only`), artifact repo root, base branch, and checkpoint state
   (`pending`, `satisfied`, or `waived`) for any checkpoint-resume handoff
 - `BATCH_CONTEXT=true` — required for explicit-list batch dispatch so the Work
-  Item Runner (protocol 91) activates worktree isolation
+  Item Runner (protocol 91) applies the batch-specific behavior. The isolation
+  assignment above is what turns on the worktree limits
 - `STEP_2_5_TRACKER_TRANSITION=<value>` — the item's own Step 2.5 result, so
   a reviewer preflight stop can disclose the tracker Status this run already
   set (Protocol 91, "Batch-dispatch tracker disclosure"). Take the value from
@@ -1684,10 +1685,13 @@ silently no-op nor aim at the integration branch (issue #1593).
 
 Before any inline edit, branch-changing command, commit, push, PR mutation, or
 tracker mutation, run the same Protocol 91 pre-mutation isolation self-check:
-`BATCH_CONTEXT=true`, expected branch, artifact repo root, approved base branch,
-mutation classification, and `isolation: "worktree"` must be present; `pwd -P`
+the worktree assignment (`isolation: "worktree"` and the manifest-assigned
+absolute worktree path), expected branch, artifact repo root, approved base
+branch, and mutation classification must be present; `pwd -P`
 must equal the manifest-assigned worktree path or begin with that path followed
 by `/`; and `git rev-parse --abbrev-ref HEAD` must match the expected branch.
+`BATCH_CONTEXT` is exempt from this list: it does not decide where the agent
+works, so its absence never stops an agent that has a complete assignment.
 
 Re-evaluate item state from scratch:
 

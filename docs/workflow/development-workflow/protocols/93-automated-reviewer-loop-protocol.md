@@ -1213,15 +1213,17 @@ Before dispatching a fixer sub-agent, check whether ALL blocking findings are **
 
 **When ALL criteria are met — apply the fixes directly** in the current session using Edit/Bash tools:
 
-1. If `BATCH_CONTEXT=true`, complete the Protocol 91 pre-mutation isolation
-   self-check before any inline edit, branch-changing command, commit, push, PR
-   mutation, or tracker mutation: the full Protocol 90 isolation assignment
-   must be present (`BATCH_CONTEXT=true`, resolved absolute worktree path,
-   expected branch, artifact repo root, approved base branch, mutation
-   classification, and `isolation: "worktree"`), `pwd -P` must equal the
-   assigned worktree path or begin with that path followed by `/`, and
-   `git rev-parse --abbrev-ref HEAD` must match the expected branch. Stop before
-   mutation if the check fails.
+1. If this runner works in a worktree, in a batch or not, complete the
+   Protocol 91 pre-mutation isolation self-check before any inline edit,
+   branch-changing command, commit, push, PR mutation, or tracker mutation: the
+   full worktree assignment and its supporting fields must be present
+   (`isolation: "worktree"`, resolved absolute worktree path, expected branch,
+   artifact repo root, approved base branch, and mutation classification),
+   `pwd -P` must equal the assigned worktree path or begin with that path
+   followed by `/`, and `git rev-parse --abbrev-ref HEAD` must match the
+   expected branch. Stop before mutation if the check fails.
+   `BATCH_CONTEXT` is exempt from this list: it does not decide where the agent
+   works, so its absence never stops an agent that has a complete assignment.
 2. Apply every blocking finding in one pass. For substantial fixer work, create
    coherent local checkpoint commits after completed logical sub-parts so
    partial progress survives runner interruption.
@@ -1320,13 +1322,13 @@ Before dispatching a fixer sub-agent, check whether ALL blocking findings are **
 
 **When ANY criterion fails** — fall through to the sub-agent dispatch path. The inline path is a fast lane, not a mandatory gate. When in doubt about whether a finding is fully described or single-file, dispatch the sub-agent.
 
-### Worktree discipline for fixer agents (`BATCH_CONTEXT=true`)
+### Worktree discipline for fixer agents
 
-When this protocol runs inside a worktree (the item was dispatched as part of an explicit-list batch, `BATCH_CONTEXT=true`), all fixer agents dispatched during the reviewer loop **must** stay inside the worktree. The same rules from Protocol 91 Step 3 "Critical: Worktree Git Discipline" apply here:
+When this protocol runs inside a worktree, in a batch or not, all fixer agents dispatched during the reviewer loop **must** stay inside the worktree. The same rules from Protocol 91 Step 3 "Critical: Worktree Git Discipline" apply here:
 
 - **Before any git state-changing command** (`git switch`, `git checkout`, `git commit`, `git push`, `git reset`, `git restore`): confirm the working directory is inside the worktree path, not the main repo root. Run `pwd -P` and confirm it equals `<worktree-path>` or begins with `<worktree-path>/`.
 - **Never run `git checkout develop` or any base-branch switch** from inside the worktree — the base branch is already checked out in the main working tree and cannot be checked out in the worktree simultaneously.
-- When delegating a fixer subagent, pass the full Protocol 90 isolation assignment in the handoff: `BATCH_CONTEXT=true`, resolved absolute worktree path, expected branch, artifact repo root, approved base branch, mutation classification, and `isolation: "worktree"`. Instruct the fixer to validate all `Write`/`Edit` tool call paths start with `<worktree-path>/`.
+- When you work in a worktree, in a batch or not, give every agent you dispatch `isolation: "worktree"`, the resolved absolute worktree path, the expected branch and the mutation classification. Give the artifact repo root and the approved base branch too to every agent that may make changes, fixers included. Pass `BATCH_CONTEXT=true` only when this run is part of a batch; never set it to turn on the worktree limits. Include this instruction: "Your worktree `<worktree-path>` is already on branch `<branch>`. Do NOT run `git checkout develop`, `git checkout -b`, `git switch`, `git reset`, or `git restore` from the main repo root. Confirm `pwd -P` equals `<worktree-path>` or begins with `<worktree-path>/` before any git state-changing command." Instruct the fixer to validate all `Write`/`Edit` tool call paths start with `<worktree-path>/`.
 
 Violations leave the main repo on a feature branch, breaking all subsequent agents and the human operator. The Portfolio Orchestrator's Step 5.2 check catches leaks after the fact, but prevention here avoids the need for correction.
 

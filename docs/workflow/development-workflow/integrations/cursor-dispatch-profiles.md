@@ -268,7 +268,8 @@ it carries exactly three things:
 Every stage of work handed off under `cursor-parent-orchestrated` carries the
 same handoff metadata the stage would receive through the normal path:
 
-- `BATCH_CONTEXT` (the batch-context marker)
+- `BATCH_CONTEXT` (the batch-context marker), only when the run is part of a
+  batch
 - isolation classification (`isolation`)
 - expected worktree path
 - expected branch
@@ -284,15 +285,13 @@ classification. This is the receiving stage role's **pre-existing** behavior
 toward any handoff it receives, native or absorbed — not a new or reused
 named stop condition this document's decision gate introduces.
 
-**Batch-context marker honesty**: the batch-context marker is an exception to
-that pre-existing behavior. Today's stage-role isolation rules are keyed on
-`BATCH_CONTEXT=true` being explicitly present, so a handoff that **omits**
-the marker does not stop the stage today — it falls through to the stage's
-main-tree return path instead, because absence and an explicit `false` are
-not distinguished there. This document does not change that stage-role
-behavior and does not claim the marker's absence already stops the stage;
-closing that gap is Out of Scope here and tracked separately as **issue
-#1745**.
+**Batch-context marker honesty**: the worktree assignment decides where the
+stage works; the marker does not. A stage that receives a complete assignment
+stays inside its worktree even when the handoff **omits** `BATCH_CONTEXT`, and
+loses only the batch-specific behavior. That is why the marker is not among the
+fields above whose absence stops the stage. Never set it to turn on the worktree
+limits. The rule is defined in Protocol 91
+[Worktree assignment](../protocols/91-orchestrate-work-protocol.md#worktree-assignment).
 
 ---
 
@@ -652,9 +651,6 @@ merely lacks native Work Item Runner handoff.
 
 ---
 
-## Related gaps (Out of Scope, tracked separately)
+## Related rules
 
-- **#1745** — the batch-context marker's absence does not stop a receiving
-  stage role today (see § Stage-handoff metadata → Batch-context marker
-  honesty).
-Stage-role tool/path denial recovery is defined in Protocol 91; #1745 remains a separate gap.
+Stage-role tool/path denial recovery is defined in Protocol 91.

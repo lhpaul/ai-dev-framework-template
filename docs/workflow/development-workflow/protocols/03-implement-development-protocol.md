@@ -68,17 +68,21 @@ value before editing files.
 Fast Track and Hotfix paths without an implementation plan do not synthesize a
 plan-time assumption record; use their existing scope, base, and incident checks.
 
-When `BATCH_CONTEXT=true`, the item-orchestrator must provide an isolation
-assignment with the expected worktree path, expected branch, artifact repo root,
-approved base branch, mutation classification, and `isolation: "worktree"`.
-Before the first file edit, branch-changing command, commit, push, PR mutation,
-tracker mutation, or stage handoff, verify that every field is present, that
-`pwd -P` equals the expected worktree path or begins with the expected worktree path followed by `/`, and that
-`git rev-parse --abbrev-ref HEAD` equals the expected branch. Stop before
-mutation on missing metadata, wrong CWD, main-repo CWD, or wrong branch. If
-mutation may already have occurred outside the assigned worktree, escalate for
-human inspection instead of resetting, restoring, stashing, committing, or
-deleting the suspect changes.
+Protocol 91 [Worktree assignment](./91-orchestrate-work-protocol.md#worktree-assignment)
+decides whether you work in a worktree, work in the main checkout, or stop. With
+an assignment, in a batch or not, verify before the first file edit,
+branch-changing command, commit, push, PR mutation, tracker mutation, or stage
+handoff that `isolation: "worktree"`, the absolute worktree path, expected
+branch, artifact repo root, approved base branch and mutation classification are
+present, that `pwd -P` equals the expected worktree path or begins with the
+expected worktree path followed by `/`, and that
+`git rev-parse --abbrev-ref HEAD` equals the expected branch.
+`BATCH_CONTEXT` is exempt from this list: it does not decide where the agent
+works, so its absence never stops an agent that has a complete assignment.
+Stop before mutation on missing metadata, wrong CWD, main-repo CWD, or wrong
+branch. If mutation may already have occurred outside the assigned worktree,
+escalate for human inspection instead of resetting, restoring, stashing,
+committing, or deleting the suspect changes.
 
 ## Incremental Checkpoint Commits
 
@@ -866,7 +870,7 @@ In `workflow_hub` mode, set `ARTIFACT_REPO_ROOT` to the selected product
 checkout for implementation-owned branches and PRs; hub-owned spec and plan
 artifacts use the hub checkout.
 
-**Worktree context (`BATCH_CONTEXT=true`)**: If this step runs inside an isolated worktree created by the item-orchestrator (Protocol 91 Step 3), skip the `git checkout develop` / `git checkout -b` commands above — the worktree was already created on the correct branch. Run only `git fetch origin` if you need the latest remote refs. Before running any git state-changing command, complete the pre-mutation isolation self-check: confirm the handoff includes `isolation: "worktree"`, compare `pwd -P` with the expected worktree path, and verify the active branch matches the expected branch. See the "Pre-mutation isolation self-check" and "Critical: Worktree Git Discipline" blocks in Protocol 91 Step 3 for the full checklist.
+**Worktree context (with a worktree assignment)**: If you have a worktree assignment, skip the `git checkout develop` / `git checkout -b` commands above — the worktree is already on the correct branch. Run only `git fetch origin` if you need the latest remote refs. Before running any git state-changing command, complete the self-check in Protocol 91 [Worktree assignment](./91-orchestrate-work-protocol.md#worktree-assignment). See also the "Critical: Worktree Git Discipline" block in Protocol 91 Step 3.
 
 ### Step 4: Implement
 
@@ -1298,7 +1302,7 @@ git checkout -b refactor/[branch-slug]
 
 If the check fails, do not proceed. Report the mismatch to the caller so the working tree can be reset before retrying.
 
-**Worktree context (`BATCH_CONTEXT=true`)**: If this step runs inside an isolated worktree created by the item-orchestrator (Protocol 91 Step 3), skip the `git checkout develop` / `git checkout -b` commands above — the worktree was already created on the correct branch. Run only `git fetch origin` if you need the latest remote refs. Before running any git state-changing command, complete the pre-mutation isolation self-check: confirm the handoff includes `isolation: "worktree"`, compare `pwd -P` with the expected worktree path, and verify the active branch matches the expected branch. See the "Pre-mutation isolation self-check" and "Critical: Worktree Git Discipline" blocks in Protocol 91 Step 3 for the full checklist.
+**Worktree context (with a worktree assignment)**: If you have a worktree assignment, skip the `git checkout develop` / `git checkout -b` commands above — the worktree is already on the correct branch. Run only `git fetch origin` if you need the latest remote refs. Before running any git state-changing command, complete the self-check in Protocol 91 [Worktree assignment](./91-orchestrate-work-protocol.md#worktree-assignment). See also the "Critical: Worktree Git Discipline" block in Protocol 91 Step 3.
 
 3. Implement following the plan order. Follow `docs/best-practices/` for all code written.
 
@@ -1612,7 +1616,7 @@ If the check fails, do not proceed. Report the mismatch to the caller so the wor
 
 The PR opened at the end of this path must target `develop-<slug>` when the label is present. If the integration branch does not exist yet, the orchestrator should have created it before dispatching this protocol — do not create it here; instead, stop and inform the Work Item Runner.
 
-**Worktree context (`BATCH_CONTEXT=true`)**: If this step runs inside an isolated worktree created by the item-orchestrator (Protocol 91 Step 3), skip the `git checkout develop` / `git checkout -b` commands above — the worktree was already created on the correct branch. Run only `git fetch origin` if you need the latest remote refs. Before running any git state-changing command, complete the pre-mutation isolation self-check: confirm the handoff includes `isolation: "worktree"`, compare `pwd -P` with the expected worktree path, and verify the active branch matches the expected branch. See the "Pre-mutation isolation self-check" and "Critical: Worktree Git Discipline" blocks in Protocol 91 Step 3 for the full checklist.
+**Worktree context (with a worktree assignment)**: If you have a worktree assignment, skip the `git checkout develop` / `git checkout -b` commands above — the worktree is already on the correct branch. Run only `git fetch origin` if you need the latest remote refs. Before running any git state-changing command, complete the self-check in Protocol 91 [Worktree assignment](./91-orchestrate-work-protocol.md#worktree-assignment). See also the "Critical: Worktree Git Discipline" block in Protocol 91 Step 3.
 
 ### Step 4: Implement
 
@@ -1939,7 +1943,7 @@ git checkout -b hotfix/[branch-slug]
 
 If the check fails, do not proceed. Report the mismatch to the caller so the working tree can be reset before retrying.
 
-**Worktree context (`BATCH_CONTEXT=true`)**: If this step runs inside an isolated worktree created by the item-orchestrator (Protocol 91 Step 3), skip the `git checkout main` / `git checkout -b` commands above — the worktree was already created on the correct branch. Run only `git fetch origin` if you need the latest remote refs. Before running any git state-changing command, complete the pre-mutation isolation self-check: confirm the handoff includes `isolation: "worktree"`, compare `pwd -P` with the expected worktree path, and verify the active branch matches the expected branch. See the "Pre-mutation isolation self-check" and "Critical: Worktree Git Discipline" blocks in Protocol 91 Step 3 for the full checklist.
+**Worktree context (with a worktree assignment)**: If you have a worktree assignment, skip the `git checkout main` / `git checkout -b` commands above — the worktree is already on the correct branch. Run only `git fetch origin` if you need the latest remote refs. Before running any git state-changing command, complete the self-check in Protocol 91 [Worktree assignment](./91-orchestrate-work-protocol.md#worktree-assignment). See also the "Critical: Worktree Git Discipline" block in Protocol 91 Step 3.
 
 ### Step 4: Implement
 
