@@ -209,6 +209,21 @@ workflow_effective_config_file() {
   return 1
 }
 
+# workflow_target_config_file <repo_root>
+#
+# The [config_file] argument for the tracker reads of a script that accepts
+# --repo-root (#1806): <repo_root>/.ai-dev-workflow.yaml when <repo_root> is not
+# the checkout holding this script, and nothing when it is, so a default run
+# keeps its sources. Physical directories are compared: a symlink to this
+# checkout is this checkout. The printed file may not exist; the reads then
+# behave as when no tracker is configured. Names only the versioned shared file,
+# never a private local one. Always returns 0. A new script that reads the
+# tracker of its --repo-root must pass this to every such read.
+workflow_target_config_file() {
+  local repo_root="$1"
+  [ "$repo_root" -ef "$(workflow_repo_root)" ] || printf '%s/.ai-dev-workflow.yaml\n' "$repo_root"
+}
+
 # Source resolution never discovers another checkout. Status 2 means failure.
 workflow_local_config_file() {
   local root
@@ -2068,8 +2083,12 @@ workflow_config_field() {
   ' "$config_file"
 }
 
+# workflow_issue_tracker_project_number [config_file]
+#
+# Prints issue_tracker.project_number from [config_file], or from
+# workflow_config_file() when it is omitted or empty.
 workflow_issue_tracker_project_number() {
-  workflow_config_field issue_tracker project_number
+  workflow_config_field issue_tracker project_number "${1:-}"
 }
 
 # workflow_resolve_github_project_owner
@@ -2345,8 +2364,12 @@ workflow_issue_tracker_custom_field() {
   ' "$config_file"
 }
 
+# workflow_issue_tracker_provider_raw [config_file]
+#
+# Prints issue_tracker.provider from [config_file], or from
+# workflow_config_file() when it is omitted or empty.
 workflow_issue_tracker_provider_raw() {
-  workflow_config_provider issue_tracker
+  workflow_config_provider issue_tracker "${1:-}"
 }
 
 workflow_normalize_issue_tracker_provider() {
@@ -2715,7 +2738,7 @@ print(project.get('id') or '', end='')
   printf '%s' "$__workflow_github_project_id_cache_id"
 }
 
-# workflow_github_project_item_for_issue <issue_number> <project_number>
+# workflow_github_project_item_for_issue <issue_number> <project_number> [config_file]
 #
 # Prints compact JSON with project item details for one issue in one project:
 #   {"item_id":"...","project_id":"...","status":"...","type":"...","priority":"...","size":"..."}
@@ -2738,9 +2761,13 @@ print(project.get('id') or '', end='')
 # filtered candidate result, shared per target through a short-lived file
 # cache (see workflow_github_project_item_from_item_list, issue #1801). Set
 # WORKFLOW_GH_ITEM_LIST_FALLBACK=0 to disable the fallback.
+#
+# The Type field name comes from [config_file] only, or from
+# workflow_effective_config_file() when it is omitted or empty (#1806).
 workflow_github_project_item_for_issue() {
   local issue_number="$1"
   local project_number="$2"
+  local config_file="${3:-}"
   local project_owner project_id repo_owner repo_name response
   local cursor page_state item_json has_next end_cursor page_count line missing_fields type_field_name
   local seen_cursors="|"
@@ -2770,7 +2797,7 @@ workflow_github_project_item_for_issue() {
     printf ''
     return 0
   fi
-  type_field_name="$(workflow_issue_tracker_custom_field type_field "$(workflow_effective_config_file || true)")"
+  type_field_name="$(workflow_issue_tracker_custom_field type_field "${config_file:-$(workflow_effective_config_file || true)}")"
 
   cursor=""
   page_count=0
@@ -3350,7 +3377,7 @@ EOF
   printf '%s' "$__workflow_project_type_field_cache_json"
 }
 
-# get_tracker_status_for_issue <issue_number>
+# get_tracker_status_for_issue <issue_number> [config_file]
 #
 # Queries the configured issue tracker for the current Status of the given issue.
 # Prints the status string (e.g. "Merged", "Released", "In Development").
@@ -3363,8 +3390,12 @@ EOF
 # Repository owner/name are resolved from `gh repo view` with a git-remote
 # fallback; project ownership is not needed for the targeted item lookup.
 # project_number falls back to issue_tracker.project_number in .ai-dev-workflow.yaml.
+# [config_file] (#1806) makes that file the only source of provider,
+# project_number and Type field name; GITHUB_PROJECT_NUMBER still wins. A script
+# with --repo-root passes workflow_target_config_file.
 get_tracker_status_for_issue() {
   local issue_number="$1"
+  local config_file="${2:-}"
   local project_number item_json current_status
 
   # Provider routing: Linear status reads require MCP/API and cannot be
@@ -3374,19 +3405,19 @@ get_tracker_status_for_issue() {
   # output to a variable must filter lines beginning with TRACKER_ACTION_REQUIRED=
   # to avoid treating the signal as a status string.
   local _gts_provider
-  _gts_provider="$(workflow_normalize_issue_tracker_provider "$(workflow_issue_tracker_provider_raw)")"
+  _gts_provider="$(workflow_normalize_issue_tracker_provider "$(workflow_issue_tracker_provider_raw "$config_file")")"
   if [ "$_gts_provider" = "linear" ]; then
     emit_linear_deferred_action "read_status" "$issue_number"
     return 0
   fi
 
-  project_number="${GITHUB_PROJECT_NUMBER:-$(workflow_issue_tracker_project_number)}"
+  project_number="${GITHUB_PROJECT_NUMBER:-$(workflow_issue_tracker_project_number "$config_file")}"
   if [ -z "$project_number" ]; then
     printf ''
     return 0
   fi
 
-  item_json="$(workflow_github_project_item_for_issue "$issue_number" "$project_number")"
+  item_json="$(workflow_github_project_item_for_issue "$issue_number" "$project_number" "$config_file")"
   if [ -z "$item_json" ]; then
     printf ''
     return 0
@@ -3400,30 +3431,32 @@ print(item.get('status') or '', end='')
   printf '%s' "${current_status:-}"
 }
 
-# get_tracker_type_for_issue <issue_number>
+# get_tracker_type_for_issue <issue_number> [config_file]
 #
 # Queries the configured GitHub Projects tracker for the current Type of the
 # given issue. Prints an empty string for unsupported providers, missing project
 # configuration, or a missing project item. Returns non-zero when project item
-# JSON exists but cannot be parsed.
+# JSON exists but cannot be parsed. [config_file] selects the config source as in
+# get_tracker_status_for_issue.
 get_tracker_type_for_issue() {
   local issue_number="$1"
+  local config_file="${2:-}"
   local project_number item_json current_type
 
   local _gtt_provider
-  _gtt_provider="$(workflow_normalize_issue_tracker_provider "$(workflow_issue_tracker_provider_raw)")"
+  _gtt_provider="$(workflow_normalize_issue_tracker_provider "$(workflow_issue_tracker_provider_raw "$config_file")")"
   if [ "$_gtt_provider" != "github_projects" ]; then
     printf ''
     return 0
   fi
 
-  project_number="${GITHUB_PROJECT_NUMBER:-$(workflow_issue_tracker_project_number)}"
+  project_number="${GITHUB_PROJECT_NUMBER:-$(workflow_issue_tracker_project_number "$config_file")}"
   if [ -z "$project_number" ]; then
     printf ''
     return 0
   fi
 
-  item_json="$(workflow_github_project_item_for_issue "$issue_number" "$project_number")"
+  item_json="$(workflow_github_project_item_for_issue "$issue_number" "$project_number" "$config_file")"
   if [ -z "$item_json" ]; then
     printf ''
     return 0
@@ -4758,7 +4791,7 @@ workflow_json_to_tmpfile() {
   printf '%s\n' "$tmp"
 }
 
-# list_open_workflow_type_issues
+# list_open_workflow_type_issues [config_file]
 #
 # Prints a JSON array of open GitHub issues whose project Type is Workflow.
 # Discovery is intentionally open-issues-first, then one project item-list
@@ -4778,20 +4811,23 @@ workflow_json_to_tmpfile() {
 # field could not be read" — this prints a distinct stderr warning for that
 # case so callers (and humans reading release-gate output) are not silently
 # fooled by a false-green `[]`.
+#
+# [config_file] selects the config source as in get_tracker_status_for_issue.
 list_open_workflow_type_issues() {
+  local config_file="${1:-}"
   local project_number owner open_issues project_items repo_owner repo_name repo_slug
   local _lowti_preferred_field _lowti_candidate_keys_json _lowti_result_json
   local _lowti_matched_keys _lowti_results _lowti_item_keys_display _lowti_candidate_display
   local _lowti_item_count
 
   local _lowti_provider
-  _lowti_provider="$(workflow_normalize_issue_tracker_provider "$(workflow_issue_tracker_provider_raw)")"
+  _lowti_provider="$(workflow_normalize_issue_tracker_provider "$(workflow_issue_tracker_provider_raw "$config_file")")"
   if [ "$_lowti_provider" != "github_projects" ]; then
     printf '[]\n'
     return 0
   fi
 
-  project_number="${GITHUB_PROJECT_NUMBER:-$(workflow_issue_tracker_project_number)}"
+  project_number="${GITHUB_PROJECT_NUMBER:-$(workflow_issue_tracker_project_number "$config_file")}"
   if [ -z "$project_number" ]; then
     echo "Warning: GITHUB_PROJECT_NUMBER not set and no project_number in .ai-dev-workflow.yaml; cannot discover Workflow Type issues." >&2
     printf '[]\n'
@@ -4865,7 +4901,7 @@ list_open_workflow_type_issues() {
       ;;
   esac
 
-  _lowti_preferred_field="$(workflow_issue_tracker_custom_field type_field "$(workflow_effective_config_file || true)")"
+  _lowti_preferred_field="$(workflow_issue_tracker_custom_field type_field "${config_file:-$(workflow_effective_config_file || true)}")"
   _lowti_candidate_keys_json="$(_workflow_lowti_candidate_keys_json "$_lowti_preferred_field")"
 
   # Open issues reach jq through a file, never one --argjson argument, which
@@ -6120,47 +6156,6 @@ reviewer_loop_history_publish() {
   return "$result"
 }
 
-# Current proof uses the existing summary trust domain: this token login or
-# a live admin/maintain/write collaborator. Markers alone grant no authority.
-workflow_review_evidence_ledger_proof() {
-  local repo="$1" pr="$2" head="$3" request="$4" context="$5"
-  local invoker candidates candidate login permission summary="" body payload tmp
-  invoker="$(gh api user --jq '.login // ""' 2>/dev/null)" || invoker=""
-  candidates="$(set -o pipefail; gh api "repos/$repo/issues/$pr/comments" --paginate --slurp 2>/dev/null |
-    jq -c '[.[]?[] | select((.body // "" | startswith("### Automated Reviewer Loop Summary")) and
-      (.body // "" | contains("*Posted automatically by `pr-review-loop.sh`.*")))] |
-      sort_by(.created_at) | reverse | .[]')" || return 1
-  while IFS= read -r candidate; do
-    [ -n "$candidate" ] || continue
-    login="$(printf '%s' "$candidate" | jq -r '.user.login // ""')" || continue
-    [ -n "$login" ] || continue
-    if [ "$login" = "$invoker" ]; then summary="$candidate"; break; fi
-    permission="$(gh api "repos/$repo/collaborators/$login/permission" --jq '.permission // ""' 2>/dev/null)" || continue
-    case "$permission" in admin|maintain|write) summary="$candidate"; break ;; esac
-  done <<<"$candidates"
-  [ -n "$summary" ] || return 1
-  body="$(printf '%s' "$summary" | jq -r '.body')" || return 1
-  payload="$(printf '%s' "$body" | reviewer_loop_history_extract_latest_json)" || return 1
-  tmp="$(mktemp)" || return 1
-  # Reconciled historical objects are accounting evidence, not new review
-  # authority. Only this trusted snapshot's newly appended entry can prove
-  # verification; copying an older/foreign claim must never promote its trust.
-  if ! printf '%s' "$payload" | jq -ce --arg head "$head" '
-    select(.schema == "reviewer_loop_history.v1" and (.history_status // "available") == "available") |
-    [.entries[-1] | . as $entry | .platform_results[]? | select(.platform == "pr-agent") |
-      {result:.result, evidence_verifier:.evidence_verifier, evidence_verification:.evidence_verification,
-       reviewed_head:([$entry.reviewed_heads[]? | select(.platform == "pr-agent") | .reviewed_head] | last)}] |
-    last | select(.result == "clean" and .evidence_verifier == "local-ai-reviewer" and .reviewed_head == $head)' >"$tmp"; then
-    rm -f "$tmp"; return 1
-  fi
-  local verified
-  verified="$(python3 "$(workflow_script_dir)/review-evidence-context.py" verify \
-    --context "$context" --result "$tmp" --request-id "$request" 2>/dev/null)" || verified='{}'
-  rm -f "$tmp"
-  printf '%s' "$verified" | jq -e '.verified == true' >/dev/null 2>&1 || return 1
-  printf '%s' "$verified"
-}
-
 # Shared rules for human PR-comment markers (#2116 override, #2276 waiver;
 # #2264 can reuse helpers 1 and 2 for its readiness-check exception). A marker
 # is a PR conversation comment whose first line is
@@ -6559,23 +6554,12 @@ workflow_local_verdict_deferral_state() {
   printf '%s' "$record" | jq -c --arg state "$state" '{state: $state, deferrals: .record.finding_deferrals}'
 }
 
-# Shared loop/readiness decision. The caller authenticates the request and
-# binds it to this head using the existing PR-Agent selector before calling.
+# Shared loop/readiness decision on the body of one PR-Agent summary. The caller
+# binds that summary to the current head before calling.
 workflow_pr_agent_evidence_verdict() {
-  local repo="$1" pr="$2" head="$3" request="$4" body="$5"
-  local inspection verdict tmp
-  inspection="$(printf '%s' "$body" | bash "$(workflow_script_dir)/apply-readiness-labels.sh" --inspect-pr-agent)" || {
+  local inspection
+  inspection="$(printf '%s' "$1" | bash "$(workflow_script_dir)/apply-readiness-labels.sh" --inspect-pr-agent)" || {
     printf 'escalate'; return;
   }
-  verdict="$(printf '%s' "$inspection" | jq -r .verdict)"
-  if [ "$(printf '%s' "$inspection" | jq -r .verification_only)" != true ]; then
-    printf '%s' "$verdict"; return
-  fi
-  tmp="$(mktemp)" || { printf escalate; return; }
-  if workflow_collect_review_evidence "$repo" "$pr" "$head" "$tmp" &&
-      workflow_review_evidence_ledger_proof "$repo" "$pr" "$head" "$request" "$tmp" >/dev/null; then
-    verdict=clean
-  else verdict=verification_pending; fi
-  rm -f "$tmp"
-  printf '%s' "$verdict"
+  printf '%s' "$inspection" | jq -j .verdict
 }

@@ -3,9 +3,8 @@
 # release/retrospective "open framework items" reads (#1583).
 #
 # Consumer repositories (template.is_template not true): delegates to the
-# unchanged list_open_workflow_type_issues primitive, which keeps
-# Workflow-only filtering in BOTH modes — this wrapper never changes that
-# primitive.
+# list_open_workflow_type_issues primitive, whose Workflow-only filtering is
+# unchanged in BOTH modes, with the tracker config of --repo-root (#1806).
 #
 # Framework-mode repositories: performs its own lookup of every open,
 # non-terminal project item linked to an open repo issue, REGARDLESS of
@@ -43,8 +42,8 @@ Prints, on stdout, before exit (always, in every mode):
   FRAMEWORK_ITEMS_JSON=<compact JSON array>
 
 Consumer repositories (template.is_template not true) always print
-STATUS=ok and delegate to list_open_workflow_type_issues (Workflow-only
-filtering, unchanged).
+STATUS=ok and delegate to list_open_workflow_type_issues (its Workflow-only
+filtering is unchanged). --repo-root also selects the tracker config.
 
 Framework-mode repositories (template.is_template: true) return every
 open, non-terminal board item regardless of Type. STATUS=unavailable when
@@ -114,7 +113,7 @@ fm_config_file="$PWD/.ai-dev-workflow.yaml"
 is_template="$(workflow_template_is_template "$fm_config_file")"
 
 if [ "$is_template" != "true" ]; then
-  consumer_json="$(list_open_workflow_type_issues)"
+  consumer_json="$(list_open_workflow_type_issues "$(workflow_target_config_file "$PWD")")"
   print_kv FRAMEWORK_ITEMS_LOOKUP_STATUS "ok"
   print_kv FRAMEWORK_ITEMS_LOOKUP_REASON ""
   printf 'FRAMEWORK_ITEMS_JSON=%s\n' "$consumer_json"

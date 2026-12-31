@@ -41,6 +41,114 @@ assert_not_contains() {
   fi
 }
 
+# Concurrency (#2108): every `labeled` event starts a run, whichever label was
+# added. Resolve the real group expression for each event, so that only a run
+# that can produce a regression result may cancel another one.
+# Defined outside the template guard below: test-consumer-tree-test-gating.sh
+# finds that guard's `fi` by counting lines that start with `if`, Python's too.
+check_regression_concurrency() {
+  python3 -c 'import yaml' 2>/dev/null \
+    || fail "PyYAML is required to read the regression workflow (python3 -m pip install pyyaml)"
+  python3 - "$1" <<'PY'
+import re
+import sys
+
+import yaml
+
+TOKEN = re.compile(
+    r"\s*(?:(?P<str>'(?:[^']|'')*')|(?P<op>\|\||&&|==|!=|[(),])|(?P<name>[A-Za-z_][\w.-]*))"
+)
+OPS = {"||": " or ", "&&": " and "}
+
+
+def evaluate(expression, context):
+    """Evaluate the GitHub expression subset the group uses.
+
+    `||` and `&&` return an operand, as Python's `or` and `and` do. Any other
+    syntax raises instead of being guessed at.
+    """
+
+    def lookup(path):
+        value = context
+        for key in path.split("."):
+            value = value.get(key) if isinstance(value, dict) else None
+        return value
+
+    def format_(template, *args):
+        return re.sub(r"\{(\d+)\}", lambda m: str(args[int(m[1])]), template)
+
+    parts, position, expression = [], 0, expression.strip()
+    while position < len(expression):
+        match = TOKEN.match(expression, position)
+        if not match:
+            raise ValueError(f"unsupported expression syntax: {expression[position:]!r}")
+        position = match.end()
+        if match["str"]:
+            parts.append(repr(match["str"][1:-1].replace("''", "'")))
+        elif match["op"]:
+            parts.append(OPS.get(match["op"], match["op"]))
+        elif match["name"].lower() in ("true", "false", "null"):
+            raise ValueError(f"unsupported literal: {match['name']}")
+        elif match["name"] == "format":
+            parts.append("format_")
+        else:
+            parts.append(f"lookup({match['name']!r})")
+    return eval("".join(parts), {"__builtins__": {}}, {"lookup": lookup, "format_": format_})
+
+
+def resolve(group, context):
+    return re.sub(
+        r"\$\{\{(.*?)\}\}",
+        lambda m: str(evaluate(m[1], context) or ""),
+        group,
+        flags=re.S,
+    )
+
+
+def pr_event(action, run_id, label=None, number=7):
+    event = {"action": action, "pull_request": {"number": number}}
+    if label is not None:
+        event["label"] = {"name": label}
+    return {"github": {"event": event, "run_id": run_id, "ref": f"refs/pull/{number}/merge"}}
+
+
+with open(sys.argv[1], encoding="utf-8") as handle:
+    concurrency = yaml.safe_load(handle)["concurrency"]
+group = concurrency["group"]
+
+trigger = resolve(group, pr_event("labeled", 1, "ready-for-regression"))
+dispatch = {
+    "github": {"event": {}, "run_id": 5, "ref": "refs/heads/fix/x"},
+    "inputs": {"pr_number": "7"},
+}
+ignored = resolve(group, pr_event("labeled", 2, "ready-for-human-review"))
+
+checks = {
+    "cancel-in-progress stays on": concurrency["cancel-in-progress"] is True,
+    "ready-for-regression uses the PR group": trigger == "e2e-regression-7",
+    "a new push shares the regression group": resolve(group, pr_event("synchronize", 3)) == trigger,
+    "a reopen shares the regression group": resolve(group, pr_event("reopened", 4)) == trigger,
+    "a pr-policy dispatch shares the regression group": resolve(group, dispatch) == trigger,
+    "a repeated ready-for-regression shares the group": resolve(
+        group, pr_event("labeled", 6, "ready-for-regression")
+    ) == trigger,
+    "another PR has its own group": resolve(
+        group, pr_event("labeled", 8, "ready-for-regression", number=9)
+    ) != trigger,
+    "ready-for-human-review leaves the regression group": ignored != trigger,
+    "a label that only starts like the trigger leaves it too": resolve(
+        group, pr_event("labeled", 9, "ready-for-regression-2")
+    ) != trigger,
+    "two ignored labels do not share a group": ignored
+    != resolve(group, pr_event("labeled", 10, "ready-for-human-review")),
+}
+failed = [name for name, passed in checks.items() if not passed]
+for name in failed:
+    print(f"FAIL: {name}", file=sys.stderr)
+sys.exit(1 if failed else 0)
+PY
+}
+
 # The deploy.yml / e2e-regression.yml assertions below describe the
 # *placeholder* workflows this template ships. A downstream consumer replaces
 # both with real pipelines, so asserting placeholder shape there reports a red
@@ -93,6 +201,9 @@ else
   if [ "$regression_if_line" -ge "$install_line" ]; then
     fail "regression opt-in guard must appear before expensive browser install step"
   fi
+
+  check_regression_concurrency "$REGRESSION_WORKFLOW" \
+    || fail "regression concurrency group check failed (see above)"
 
 fi  # end placeholder-workflow assertions (template repositories only)
 

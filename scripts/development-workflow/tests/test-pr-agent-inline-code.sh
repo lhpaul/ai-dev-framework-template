@@ -45,7 +45,7 @@ for index, record in enumerate(records):
         return subprocess.run(['bash', str(root / 'scripts/development-workflow/apply-readiness-labels.sh'), flag],
                               input=body, text=True, capture_output=True, check=True).stdout.strip()
     observed = json.loads(consumer('--inspect-pr-agent'))
-    assert observed == {k: record[k] for k in ('verdict', 'verification_only')}, (record['name'], observed)
+    assert observed['verdict'] == record['verdict'], (record['name'], observed)
     if 'focus' in record:
         assert consumer('--pr-agent-focus-labels') == record['focus'], record['name']
     if record['d15']:

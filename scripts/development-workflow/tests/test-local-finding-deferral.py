@@ -189,6 +189,15 @@ class Resolve(unittest.TestCase):
                        countable=False, all_covered=False, applied=[])
         self.check(record([]), [deferral(A)], countable=False, all_covered=False)
 
+    def test_deferral_that_names_a_framework_entry_has_no_effect(self):
+        for origin, covered in (("framework", False), ("reviewer", True)):
+            built = lfd.build(output([("a.sh", "12", "Text", origin)]))
+            entry = {"platform": "local-ai-reviewer", "result": "needs_fixes", "raw_reason": "",
+                     "blocking_findings": built["blocking_findings"]}
+            got = self.check(entry, [deferral(built["findings"][0]["id"])], countable=True,
+                             all_covered=covered, remaining=[] if covered else [0])
+            self.assertEqual(len(got["applied"]), int(covered), origin)
+
     def test_unreadable_deferrals_cover_nothing(self):
         entry = record([(A, True)], "clean", "finding_deferral", [deferral(A)])
         self.check(entry, None, dependence="dependent", required_covered=False)

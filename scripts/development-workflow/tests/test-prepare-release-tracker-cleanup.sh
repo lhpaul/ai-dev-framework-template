@@ -2456,8 +2456,20 @@ status="$(printf '%s\n' "$result" | sed -n '1p')"
 output="$(printf '%s\n' "$result" | sed '1d')"
 run_test "linear_1982_shallow_best_effort_exits_zero" "0" "$status"
 run_contains "linear_1982_shallow_incomplete" "RELEASE_SCOPE_INCOMPLETE reason=previous_release_boundary_unavailable" "$output"
-run_contains "linear_1982_shallow_fetch_instruction" "git fetch --tags origin" "$output"
+run_contains "linear_2051_shallow_unshallow_instruction" "git fetch --unshallow origin" "$output"
+run_not_contains "linear_2051_shallow_no_tags_instruction" "git fetch --tags origin" "$output"
 run_not_contains "linear_1982_shallow_no_302" "TRACKER_ISSUES=LEA-302" "$output"
+# #2051: fetching tags leaves the clone shallow and the inspection blocked; the
+# printed remedy is the one that unblocks it.
+"$REAL_GIT" -C "$repo_shallow" fetch -q --tags origin
+result="$(run_linear_scope_cleanup "$repo_shallow" v1.29.0 --from-changelog --best-effort)"
+output="$(printf '%s\n' "$result" | sed '1d')"
+run_contains "linear_2051_fetch_tags_still_incomplete" "RELEASE_SCOPE_INCOMPLETE reason=previous_release_boundary_unavailable" "$output"
+"$REAL_GIT" -C "$repo_shallow" fetch -q --unshallow origin
+result="$(run_linear_scope_cleanup "$repo_shallow" v1.29.0 --from-changelog --best-effort)"
+output="$(printf '%s\n' "$result" | sed '1d')"
+run_not_contains "linear_2051_unshallow_resolves_boundary" "RELEASE_SCOPE_INCOMPLETE" "$output"
+run_contains "linear_2051_unshallow_scope_302" "TRACKER_ISSUES=LEA-302" "$output"
 
 # --- Local preceding tag disagrees with remote peeled SHA → incomplete ---
 repo_tag_mismatch_src="$TMP_ROOT/linear-1982-tag-mismatch-src"
@@ -2507,6 +2519,7 @@ run_test "linear_1982_tag_mismatch_exits_zero" "0" "$status"
 run_contains "linear_1982_tag_mismatch_incomplete" \
   "RELEASE_SCOPE_INCOMPLETE reason=previous_release_boundary_unavailable" "$output"
 run_contains "linear_1982_tag_mismatch_fetch_instruction" "git fetch --tags origin" "$output"
+run_not_contains "linear_2051_tag_mismatch_no_unshallow" "git fetch --unshallow origin" "$output"
 run_not_contains "linear_1982_tag_mismatch_no_302" "TRACKER_ISSUES=LEA-302" "$output"
 
 # --- Preceding commit missing locally (non-shallow) → incomplete + fetch instruction ---

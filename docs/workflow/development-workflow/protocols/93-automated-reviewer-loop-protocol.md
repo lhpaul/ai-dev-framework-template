@@ -477,6 +477,10 @@ configured local review after infrastructure repair or publication of relevant
 proof for recorded findings. A recorded `local_finding_unconfirmed` escalation
 (written by copies of the loop that run a local-blocker confirmation pass the
 finding did not survive; this loop does not emit it) does not block the retry.
+Neither does an escalation `local-ai-reviewer` recorded without giving a verdict
+(#2107), such as `base_branch_unavailable`, `diff_unavailable`, `head_mismatch`,
+`missing_credentials`, `quota_exhausted` or `evidence_context_unavailable`. An
+unrecognized reason still blocks it.
 It never supplies a clean verdict itself.
 
 Each explicit retry reserves `local_review_retry_attempt: {id, head_sha, run_id}`
@@ -506,8 +510,8 @@ Free text may follow on later lines. The override is valid only when all of
 these hold when the loop or readiness reads it:
 
 - `platform` is `local-ai-reviewer`. No other platform can be overridden, and
-  the marker never acknowledges PR-Agent verification items or a PR-Agent
-  `escalate` verdict.
+  the marker never acknowledges a PR-Agent `escalate` verdict, including one
+  caused by a verification request.
 - `head` equals the current PR head. A new push re-arms the reviewer, because
   the old marker names another head.
 - `reason` is a non-empty string. An optional `by` field must equal the
@@ -546,15 +550,6 @@ The expensive-reviewer gate (`expensive_reviewer_gate`) treats a current-head
 `skipped` / `human_override` record for `local-ai-reviewer` as a clean local
 verdict, and accepts it as peer evidence only for that platform. Other skip
 reasons and other platforms are refused as before (#2166).
-
-If PR-Agent verification needs a local-ai-reviewer pass and cannot get one,
-because the reviewer is not configured, is disabled, or already failed on the
-head without `--retry-local-review-head`, the PR-Agent platform escalates
-with `REASON=pr_agent_verification_requires_local_reviewer` and a
-`HUMAN_ACTION` line, not `pr_agent_ambiguous_review` (which means PR-Agent
-output could not be classified). This path is latent while
-`apply-readiness-labels.sh --inspect-pr-agent` reports
-`verification_only: false` (since #2069), and the override does not satisfy it.
 
 ### Human waiver of a codex-github reviewer that never ran (#2276)
 
@@ -695,9 +690,8 @@ When several valid deferrals name one finding, the newest wins. If the newest is
 not valid, an older valid one still counts. When comments, permissions or the
 head timeline cannot be read, no deferral applies.
 
-**Findings that cannot be deferred.** The entry the framework adds when
-verification evidence is missing, an entry without text or with an unknown
-origin, a finding with the same identifier as another one, and every finding of a verdict whose list does not match its own count.
+**Findings that cannot be deferred.** An entry added by the framework, an entry
+without text or with an unknown origin, a finding with the same identifier as another one, and every finding of a verdict whose list does not match its own count.
 
 **Decision matrix.** The first row that fits decides:
 
@@ -774,38 +768,29 @@ because of deferrals as an ordinary clean one. Before reverting this feature:
 ### Published evidence and verification
 
 The local reviewer receives the complete PR body and every issue-comment page
-as untrusted review context, including prior review history. Missing proof stays
-pending until the reviewer inspects it. Publishing a comment, an unrelated clean
-review, or requesting a retry cannot resolve a finding.
+as untrusted review context, including prior review history. Missing evidence
+stays pending until the reviewer inspects it. Publishing a comment, an unrelated
+clean review, or requesting a retry cannot resolve a finding.
 
-`review-evidence-context.py` defines the shared snapshot and explicit-proof
-predicate used by the loop and readiness. Relevant body/comment edits, deletion,
-request changes and head changes invalidate evidence-dependent replay. Exact
-workflow bookkeeping headings are excluded from the fingerprint to avoid a
-summary invalidating itself; those comments cannot be proof sources. A human
-deferral comment (#2344) is excluded in the same way, because it is a decision
-about a finding and not proof. API or pagination failure leaves context
-unavailable.
+`review-evidence-context.py` defines the snapshot that the loop and readiness
+share. Relevant body/comment edits, deletion and head changes invalidate
+evidence-dependent replay. Exact workflow bookkeeping headings are excluded from
+the fingerprint to avoid a summary invalidating itself. A human deferral comment
+(#2344) is excluded in the same way, because it is a decision about a finding
+and not evidence. API or pagination failure leaves context unavailable.
 
 Ticket-analysis exception (#2064, #2154): recognized, structurally valid
 PR-Agent ticket analysis (Fully compliant, Partially compliant, Not compliant,
-PR Code Verified) is informational. A verification request confined to that
-validated section needs no local ticket proof and does not require a
-`review_evidence_verification.v1` record; `apply-readiness-labels.sh
---inspect-pr-agent` reports `verification_only: false` for it, as
+PR Code Verified) is informational, and so is a verification request confined to
+that validated section, as
 [`integrations/pr-agent.md`](../integrations/pr-agent.md) describes. Unknown
 status, malformed, duplicate, empty or truncated ticket analysis still
 escalates as `pr_agent_ambiguous_review`; the exception never certifies that an
 epic is complete.
 
-For any other PR-Agent verification request, the configured local reviewer must
-verify every requested item against eligible body/comment sources. Its clean
-ordinary/strict review and `review_evidence_verification.v1` proof must match
-the repository/PR/head snapshot and selected authenticated request. Only
-compact proof metadata is persisted in the existing trusted reviewer-loop
-ledger. Readiness independently checks current context and trusted author/write
-permission. Independent code/security findings, human decisions, malformed or
-unknown statuses remain blocking, as do verification requests, unavailable or
+Any other PR-Agent verification request escalates to a human as
+`pr_agent_ambiguous_review`. Independent code/security findings, human
+decisions, malformed or unknown statuses remain blocking, as does unavailable or
 malformed evidence outside the validated ticket-analysis section.
 
 **Scope note**: This pre-flight checks `review.on_draft.github` and
@@ -1228,15 +1213,17 @@ Before dispatching a fixer sub-agent, check whether ALL blocking findings are **
 
 **When ALL criteria are met — apply the fixes directly** in the current session using Edit/Bash tools:
 
-1. If `BATCH_CONTEXT=true`, complete the Protocol 91 pre-mutation isolation
-   self-check before any inline edit, branch-changing command, commit, push, PR
-   mutation, or tracker mutation: the full Protocol 90 isolation assignment
-   must be present (`BATCH_CONTEXT=true`, resolved absolute worktree path,
-   expected branch, artifact repo root, approved base branch, mutation
-   classification, and `isolation: "worktree"`), `pwd -P` must equal the
-   assigned worktree path or begin with that path followed by `/`, and
-   `git rev-parse --abbrev-ref HEAD` must match the expected branch. Stop before
-   mutation if the check fails.
+1. If this runner works in a worktree, in a batch or not, complete the
+   Protocol 91 pre-mutation isolation self-check before any inline edit,
+   branch-changing command, commit, push, PR mutation, or tracker mutation: the
+   full worktree assignment and its supporting fields must be present
+   (`isolation: "worktree"`, resolved absolute worktree path, expected branch,
+   artifact repo root, approved base branch, and mutation classification),
+   `pwd -P` must equal the assigned worktree path or begin with that path
+   followed by `/`, and `git rev-parse --abbrev-ref HEAD` must match the
+   expected branch. Stop before mutation if the check fails.
+   `BATCH_CONTEXT` is exempt from this list: it does not decide where the agent
+   works, so its absence never stops an agent that has a complete assignment.
 2. Apply every blocking finding in one pass. For substantial fixer work, create
    coherent local checkpoint commits after completed logical sub-parts so
    partial progress survives runner interruption.
@@ -1335,13 +1322,13 @@ Before dispatching a fixer sub-agent, check whether ALL blocking findings are **
 
 **When ANY criterion fails** — fall through to the sub-agent dispatch path. The inline path is a fast lane, not a mandatory gate. When in doubt about whether a finding is fully described or single-file, dispatch the sub-agent.
 
-### Worktree discipline for fixer agents (`BATCH_CONTEXT=true`)
+### Worktree discipline for fixer agents
 
-When this protocol runs inside a worktree (the item was dispatched as part of an explicit-list batch, `BATCH_CONTEXT=true`), all fixer agents dispatched during the reviewer loop **must** stay inside the worktree. The same rules from Protocol 91 Step 3 "Critical: Worktree Git Discipline" apply here:
+When this protocol runs inside a worktree, in a batch or not, all fixer agents dispatched during the reviewer loop **must** stay inside the worktree. The same rules from Protocol 91 Step 3 "Critical: Worktree Git Discipline" apply here:
 
 - **Before any git state-changing command** (`git switch`, `git checkout`, `git commit`, `git push`, `git reset`, `git restore`): confirm the working directory is inside the worktree path, not the main repo root. Run `pwd -P` and confirm it equals `<worktree-path>` or begins with `<worktree-path>/`.
 - **Never run `git checkout develop` or any base-branch switch** from inside the worktree — the base branch is already checked out in the main working tree and cannot be checked out in the worktree simultaneously.
-- When delegating a fixer subagent, pass the full Protocol 90 isolation assignment in the handoff: `BATCH_CONTEXT=true`, resolved absolute worktree path, expected branch, artifact repo root, approved base branch, mutation classification, and `isolation: "worktree"`. Instruct the fixer to validate all `Write`/`Edit` tool call paths start with `<worktree-path>/`.
+- When you work in a worktree, in a batch or not, give every agent you dispatch `isolation: "worktree"`, the resolved absolute worktree path, the expected branch and the mutation classification. Give the artifact repo root and the approved base branch too to every agent that may make changes, fixers included. Pass `BATCH_CONTEXT=true` only when this run is part of a batch; never set it to turn on the worktree limits. Include this instruction: "Your worktree `<worktree-path>` is already on branch `<branch>`. Do NOT run `git checkout develop`, `git checkout -b`, `git switch`, `git reset`, or `git restore` from the main repo root. Confirm `pwd -P` equals `<worktree-path>` or begins with `<worktree-path>/` before any git state-changing command." Instruct the fixer to validate all `Write`/`Edit` tool call paths start with `<worktree-path>/`.
 
 Violations leave the main repo on a feature branch, breaking all subsequent agents and the human operator. The Portfolio Orchestrator's Step 5.2 check catches leaks after the fact, but prevention here avoids the need for correction.
 
@@ -2283,7 +2270,7 @@ Follow the "PR feedback tracking and comments" subsection of Step 7 in `91-orche
   page for the full escalation report — this reply-level declaration is never
   a lighter substitute for that full report.
 - When the loop terminates with `clean`, `needs_fixes`, or `escalate`, **`pr-review-loop.sh` automatically creates a new cumulative "Automated Reviewer Loop Summary" comment** — you do not need to post it manually for those exits. On `needs_fixes`, the new summary includes the active findings while all earlier comments remain unchanged. The script-posted comment satisfies the Step 8c `hasReviewSummary` check.
-- **Immutable cumulative persistence (#2061):** normal, release-guard and explicit retry-reservation summaries create new comments only, with independent exact-body readback. Read all comment pages, recognize only an opening summary heading plus the script footer (quoted markers are not summaries), and reconcile every history block before counting or appending. Preserve original entry objects and their maximum multiplicity across cumulative snapshots; copied prefixes must not multiply cycles. Historical qualifying `(head_sha, result)` deduplication remains unchanged. Each distinct retry UUID is spent once even when reservation/completion appears in several snapshots; conflicting UUID bindings remain unavailable. Any malformed or unavailable history block makes accounting unavailable, without dropping valid earlier entries or falling back to zero. A failed or uncertain write/readback stops dispatch/readiness and is never automatically retried. A later read reconciles any remotely persisted uncertain reservation before another attempt. Reconciled historical objects provide accounting evidence, not new review authority: explicit verification must be present in the latest trusted summary's newly appended entry; copying an older claim never promotes its trust. History never loses entries to the service limit, 262,144 bytes per comment (#2156): the block is compact JSON, and when the summary would pass 200,000 bytes the new comment carries only the newest entries that fit, plus every entry about the current head. Older entries stay in the earlier summary comments, where reconciliation reads them, so cycle counts do not change. Such a block records the full count in `history_entry_total`; if fewer entries can be reconciled, because an earlier summary comment was deleted, accounting is unavailable. Do not delete earlier summary comments. The texts of `local-ai-reviewer` findings are added last and are shortened when needed to keep the whole comment under 250,000 bytes. If the entries that must stay together still leave no room under these limits, the write fails and the loop stops as above.
+- **Immutable cumulative persistence (#2061):** normal, release-guard and explicit retry-reservation summaries create new comments only, with independent exact-body readback. Read all comment pages, recognize only an opening summary heading plus the script footer (quoted markers are not summaries), and reconcile every history block before counting or appending. Preserve original entry objects and their maximum multiplicity across cumulative snapshots; copied prefixes must not multiply cycles. Historical qualifying `(head_sha, result)` deduplication remains unchanged. Each distinct retry UUID is spent once even when reservation/completion appears in several snapshots; conflicting UUID bindings remain unavailable. Any malformed or unavailable history block makes accounting unavailable, without dropping valid earlier entries or falling back to zero. A failed or uncertain write/readback stops dispatch/readiness and is never automatically retried. A later read reconciles any remotely persisted uncertain reservation before another attempt. Reconciled historical objects provide accounting evidence, not new review authority. History never loses entries to the service limit, 262,144 bytes per comment (#2156): the block is compact JSON, and when the summary would pass 200,000 bytes the new comment carries only the newest entries that fit, plus every entry about the current head. Older entries stay in the earlier summary comments, where reconciliation reads them, so cycle counts do not change. Such a block records the full count in `history_entry_total`; if fewer entries can be reconciled, because an earlier summary comment was deleted, accounting is unavailable. Do not delete earlier summary comments. The texts of `local-ai-reviewer` findings are added last and are shortened when needed to keep the whole comment under 250,000 bytes. If the entries that must stay together still leave no room under these limits, the write fails and the loop stops as above.
 - If the result is `skipped` (no platforms configured), do not post a summary comment.
 
 ### Review comments audit (post-clean gate)

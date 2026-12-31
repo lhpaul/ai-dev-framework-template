@@ -536,7 +536,8 @@ is strictly lower. Shallow clones, remote tag-list failures, or a preceding
 remote tag whose peeled commit is missing locally or disagrees with a local
 tag of the same name emit
 `RELEASE_SCOPE_INCOMPLETE reason=previous_release_boundary_unavailable` (the
-helper never `git fetch`es during scope resolution — fetch tags and rerun). A
+helper never `git fetch`es during scope resolution — for a shallow clone run
+`git fetch --unshallow origin`, otherwise fetch tags, and rerun). A
 fully resolved range with zero Linear IDs is an empty scope (not incomplete). If
 the release ref is unavailable or PR resolution fails for any commit
 (including malformed `commits/<sha>/pulls` evidence), the helper emits

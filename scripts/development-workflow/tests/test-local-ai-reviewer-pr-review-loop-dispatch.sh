@@ -118,7 +118,7 @@ run_test "1648_dispatch_current_head" "LOCAL_AI_HEAD_CURRENT=1" \
 rm -f "$_1648_dispatch_out"
 unset _1648_ancestor_sha _1648_live_sha _1648_dispatch_out platforms platform_reviewed_heads loop_head_sha
 
-# #2061: the real local adapter must forward compact proof metadata. This
+# #2061: the real local adapter must forward compact evidence metadata. This
 # catches accidentally adding the keys to a different review adapter.
 _2061_adapter_output="$(
   _2061_root="$(mktemp -d)"
@@ -138,8 +138,8 @@ SYNTHETIC_REVIEW
 )"
 run_test "2061_real_local_adapter_forwards_snapshot" synthetic-current \
   "$(kv_value_default EVIDENCE_SNAPSHOT_SHA256 "$_2061_adapter_output" missing)"
-run_test "2061_real_local_adapter_forwards_proof" verified \
-  "$(kv_value_default EVIDENCE_VERIFICATION_JSON "$_2061_adapter_output" '{}' | jq -r .status)"
+run_test "2238_removed_local_adapter_forwards_no_proof" 0 \
+  "$(grep -c '^EVIDENCE_VERIFICATION_JSON=' <<<"$_2061_adapter_output" || true)"
 run_test "2103_real_local_adapter_forwards_manifest" 20 \
   "$(kv_value_default EVIDENCE_MANIFEST_JSON "$_2061_adapter_output" '{}' | jq -r '.comments[0].id')"
 unset _2061_adapter_output

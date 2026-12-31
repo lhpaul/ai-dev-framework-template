@@ -118,9 +118,8 @@ Strict contract checks (#1650 spec, #1655 plan):
 
 Blocking findings:
   Each one is emitted as BLOCKING_<n>_PATH/LINE/BODY/ORIGIN. ORIGIN is
-  "reviewer" for a finding of the reviewer and "framework" for the entry this
-  script adds when verification evidence is missing. A human can defer only a
-  finding of the reviewer (#2344).
+  "reviewer" for every entry this script emits. A human can defer only a finding
+  with that origin (#2344).
 
 Suggestions (#2171):
   When SUGGESTION_COUNT > 0, each non-blocking finding is emitted (redacted) as
@@ -1361,10 +1360,6 @@ esac
 
 evidence_context_file="$(mktemp)"
 evidence_current_file="$(mktemp)"
-evidence_result_file="$(mktemp)"
-evidence_verification_json='{}'
-verification_request_id="${LOCAL_AI_REVIEWER_VERIFICATION_REQUEST_ID:-0}"
-case "$verification_request_id" in ''|*[!0-9]*) verification_request_id=0 ;; esac
 if ! workflow_collect_review_evidence "$OWNER/$REPO" "$PR_NUMBER" "$HEAD_SHA" "$evidence_context_file"; then
   workflow_diagnostic 'INFO: published evidence context is unavailable; it cannot satisfy a finding' >&2
 fi
@@ -1392,7 +1387,6 @@ jq -n \
   --argjson changed_files "$changed_files_json" \
   --argjson review_checklists "$review_checklists_json" \
   --slurpfile evidence "$evidence_context_file" \
-  --arg verification_request_id "$verification_request_id" \
   '{
     schema_version: "local_ai_reviewer_context.v1",
     pr_number: ($pr_number | tonumber),
@@ -1404,7 +1398,6 @@ jq -n \
     changed_files: $changed_files,
     pr_body: (if $evidence[0].available then $evidence[0].body else $pr_body end),
     evidence_context: $evidence[0],
-    verification_request_id: ($verification_request_id | tonumber),
     diff_name_status: $diff_name_status,
     diff_stat: $diff_stat,
     review_contract: "REVIEW.md",
@@ -1452,7 +1445,7 @@ strict_plan_sources_json="[]"
 
 cleanup() {
   rm -f "${context_file:-}" "${stdout_file:-}" "${stderr_file:-}"
-  rm -f "${evidence_context_file:-}" "${evidence_current_file:-}" "${evidence_result_file:-}"
+  rm -f "${evidence_context_file:-}" "${evidence_current_file:-}"
 }
 trap cleanup EXIT
 
@@ -1768,31 +1761,9 @@ if [ "$result" = clean ] && [ "$command_exit" -eq 0 ]; then
       result=needs_rerun
       reason=evidence_changed_during_review
     fi
-  elif [ "${LOCAL_AI_REVIEWER_REQUIRE_EVIDENCE:-0}" = 1 ] || [ "$verification_request_id" != 0 ]; then
+  elif [ "${LOCAL_AI_REVIEWER_REQUIRE_EVIDENCE:-0}" = 1 ]; then
     result=escalate
     reason=evidence_context_unavailable
-  fi
-  if [ "$result" = clean ] && [ "$command_exit" -eq 0 ] \
-      && [ "$verification_request_id" != 0 ] \
-      && [ "$strict_spec_state" != unavailable ] && [ "$strict_plan_state" != unavailable ] \
-      && [ "${strict_spec_count:-0}" -eq 0 ] && [ "${strict_plan_count:-0}" -eq 0 ]; then
-    printf '%s\n' "$command_stdout" | jq --arg result "$result" '.result=$result' >"$evidence_result_file"
-    if proof_check="$(python3 "$SCRIPT_DIR/review-evidence-context.py" verify \
-        --context "$evidence_context_file" --result "$evidence_result_file" \
-        --request-id "$verification_request_id")"; then
-      if [ "$(printf '%s' "$proof_check" | jq -r '.verified')" = true ]; then
-        evidence_verification_json="$(printf '%s' "$proof_check" | jq -c '.evidence_verification')"
-      fi
-    fi
-  fi
-  if [ "$result" = clean ] && [ "$verification_request_id" != 0 ] \
-      && [ "$evidence_verification_json" = '{}' ]; then
-    result=needs_fixes
-    blocking_count=$((blocking_count + 1))
-    comment_count=$((comment_count + 1))
-    parse_result="${parse_result}
-BLOCKING_${blocking_count}_BODY=Verification evidence has not been verified for the current request.
-BLOCKING_${blocking_count}_ORIGIN=framework"
   fi
 fi
 
@@ -1886,7 +1857,6 @@ write_evidence_file() {
     --arg reviewed_head "$HEAD_SHA" \
     --arg evidence_snapshot_sha256 "$evidence_snapshot_sha256" \
     --argjson evidence_manifest "$evidence_manifest_json" \
-    --argjson evidence_verification "$evidence_verification_json" \
     --arg graph_context "$graph_context" \
     --arg pr_body "$PR_BODY" \
     --rawfile diff_name_status <(printf '%s' "${diff_name_status_full:-}") \
@@ -1916,7 +1886,6 @@ write_evidence_file() {
       reviewed_head: $reviewed_head,
       evidence_snapshot_sha256: $evidence_snapshot_sha256,
       evidence_manifest: $evidence_manifest,
-      evidence_verification: $evidence_verification,
       graph_context: $graph_context,
       counts: {
         comments: $comment_count,
@@ -1965,7 +1934,6 @@ emit_ordinary_and_strict() {
     "$final_suggestion_count" "$final_reason" "$final_display"
   print_kv EVIDENCE_SNAPSHOT_SHA256 "$evidence_snapshot_sha256"
   print_kv EVIDENCE_MANIFEST_JSON "$evidence_manifest_json"
-  print_kv EVIDENCE_VERIFICATION_JSON "$evidence_verification_json"
   if [ "$final_result" = "needs_fixes" ]; then
     printf '%s\n' "$parse_result" | awk '/^BLOCKING_[0-9]+_(PATH|LINE|BODY|ORIGIN)=/ { print }' | workflow_redact_text
   fi

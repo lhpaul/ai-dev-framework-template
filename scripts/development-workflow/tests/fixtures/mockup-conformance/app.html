@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fixture application</title>
+  <style>
+    /* Follows the example mockup's tokens in its own notation. */
+    body { margin: 0; background: white; color: rgb(27 31 36); font: 1rem system-ui, sans-serif; }
+    main { padding: 16px; }
+    h1 { margin: 0 0 16px; font-size: 1.5rem; }
+    form { display: grid; gap: 8px; }
+    input { padding: 8px; border: 1px solid #c23b3b; border-radius: 4px; font: inherit; }
+    button { padding: 8px 16px; border: 0; border-radius: 4px; background: #2a5bd7; color: #fff; font: inherit; }
+    .error { margin: 16px 0; color: #c23b3b; }
+    /*STYLE*/
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Sign in</h1>
+    <form novalidate>
+      <label for="email">Email</label>
+      <input id="email" type="email">
+      <p class="error" hidden>Enter a valid email address.</p>
+      <button>Continue</button>
+    </form>
+    <!--BODY-->
+  </main>
+  <script>
+    // An empty form shows the error message, the visible sign of `invalid`.
+    document.querySelector('form').addEventListener('submit', (event) => {
+      event.preventDefault();
+      document.querySelector('.error').hidden = document.querySelector('#email').value !== '';
+    });
+  </script>
+</body>
+</html>

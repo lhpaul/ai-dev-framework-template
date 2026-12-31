@@ -521,8 +521,8 @@ scenario_functions() {
   # shellcheck disable=SC2034 # Read by the sourced loop functions.
   platform_result_records=("$own" "$peer")
   check replay_with_other_blocker_is_capped no "$(reviewer_loop_deferral_replay_only needs_fixes && echo yes || echo no)"
-  # A deferred clean did report its finding: PR-Agent verification must not
-  # read it as a verdict without findings.
+  # A deferred clean did report its finding: no reader may take it for a
+  # verdict without findings.
   payload="$(jq -cn --arg head "$HEAD_A" '{schema:"reviewer_loop_history.v1",entries:[{iteration:1,
     reviewed_heads:[{platform:"local-ai-reviewer",reviewed_head:$head}],
     platform_results:[{platform:"local-ai-reviewer",result:"clean",raw_reason:"finding_deferral",

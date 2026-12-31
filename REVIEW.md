@@ -690,6 +690,20 @@ treated as Fast Track because that document cannot be found.
   first: still compare the plan's mapping with the declared set and judge BR5
   (plan review) or BR6 (code review) and BR7 for every declaration that was
   read. This holds whichever document is broken and in every Blocked row below.
+  The gate is also Blocked for a Stopped result the design review recorded
+  (next rule).
+- **Recorded conformance results.** At code review of an item with
+  declarations, read the latest `## Design Review Summary` comment on the pull
+  request that has a `**Conformance**` line naming the reviewed commit and the
+  commit this gate reads the design tree at, and whose verdict is not
+  `Skipped`. Each Finding it records is a blocking finding, and each Stopped a
+  Blocked finding; Conforms, Skipped and Not applicable add nothing, and
+  Skipped is never read as a pass. No such comment, or a verdict a human
+  accepted, adds nothing: this is an exception to "A check that cannot run
+  makes the gate Blocked". The session that received the acceptance says which
+  verdict was accepted. The reviewer does not run the application or the check.
+  A reviewer dispatched read-only is given the comment, or told there is none.
+  Plan review does not use these results.
 
 When something cannot be read, name the screen and state or the document, what
 was wrong and the action needed, and still carry out every check that does not
@@ -699,8 +713,9 @@ design-tool frame or framework defaults. Declaring one more screen needs a spec
 amendment (a refactor amends its plan). The finding stays until a later review
 reads the design at the new commit.
 
-Comparing the running interface with the mockup by eye stays with the design
-review.
+Comparing the running interface with the mockup, by eye or with the
+[conformance check](docs/workflow/development-workflow/mockup-framework.md#implementation-conformance),
+stays with the design review; this gate only reads the result it recorded.
 
 ### Plan review decision table
 
@@ -725,9 +740,9 @@ files found, says whether a spec or a plan is expected.
 | 2 | Invalid design block, or the opt-in cannot be read (BR1) | Blocked |
 | 3 | No spec or plan by path, and the change does not touch the interface (BR3) | Result: No UI change |
 | 4 | No spec or plan by path, and the change touches the interface (BR3) | BR8 and BR9 (BR10) |
-| 5 | Feature or refactor whose declarations or mapping cannot be read (a missing design section included), or whose reference check cannot run, or a feature whose spec cannot be found or whose spec check does not answer No screens affected or All references resolve (BR4, BR11) | Blocked; BR8 and BR9 are still checked, and for every declaration that was read, BR6 and unlisted screens (BR7) are still judged (BR11) |
+| 5 | Feature or refactor whose declarations or mapping cannot be read (a missing design section included), or whose reference check cannot run, or a feature whose spec cannot be found or whose spec check does not answer No screens affected or All references resolve (BR4, BR11) | Blocked; BR8 and BR9 are still checked, and for every declaration that was read, BR6 and unlisted screens (BR7) are still judged (BR11); recorded conformance results are still read |
 | 6 | Feature or refactor whose reference check on the plan answers No screens affected, and the change does not touch the interface (BR3) | Result: No UI change |
-| 7 | Anything else | Reference check, BR6, BR7, BR8, BR9, and BR11 for each declaration |
+| 7 | Anything else | Reference check, BR6, BR7, BR8, BR9, BR11 for each declaration, and recorded conformance results |
 
 ### Gate result and output
 
@@ -749,6 +764,8 @@ The gate result is the first that applies.
 | Shared change whose affected screens cannot be determined (BR7) | important |
 | New or changed state no manifest holds (BR8) | blocking |
 | Manifest verification failed (BR9) | blocking |
+| Finding the design review recorded for the same commits | blocking |
+| Stopped result the design review recorded for the same commits (labelled `Blocked`) | blocking |
 
 In an opted-in repository every internal plan review and code review writes one
 line, `UX/design gate: <result>`, with `<result>` one of `Passed`, `Findings`,

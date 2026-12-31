@@ -527,8 +527,7 @@ if sys.argv[1] == "labels":
     if visible is not None:
         print("\n".join(focus_labels(visible) or []), end="")
 elif sys.argv[1] == "inspect":
-    verdict = classify(body)
-    print(json.dumps({"verdict": verdict, "verification_only": False}), end="")
+    print(json.dumps({"verdict": classify(body)}), end="")
 else:
     print(classify(body), end="")
 ' "${1:-verdict}" "$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/pr-agent-runtime.py"
@@ -1698,7 +1697,7 @@ comment_only_completion_evidence() {
       body="$(printf '%s\n' "$pragent_entry" | jq -r '.body // ""')"
       created="$(printf '%s\n' "$pragent_entry" | jq -r '.created_at // ""')"
       local pragent_verdict
-      pragent_verdict="$(workflow_pr_agent_evidence_verdict "$repo" "$pr_number" "$head_sha" "$(printf '%s' "$pragent_entry" | jq -r .id)" "$body")" || escalate issue-comment-parse-failed
+      pragent_verdict="$(workflow_pr_agent_evidence_verdict "$body")" || escalate issue-comment-parse-failed
       case "$pragent_verdict" in
         clean) reviewer_started_at="$created"; return 0 ;;
         needs_fixes) return 2 ;;

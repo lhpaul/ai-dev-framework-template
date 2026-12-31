@@ -1074,16 +1074,9 @@ run_test "e2e_scan_status_unreadable_defers_check" "deferred" "$(kv MISCLASSIFIE
 # MISCLASSIFIED_TYPE* keys at all and never holds — this is the scenario
 # that fails if the new gate call leaks into consumer mode.
 #
-# workflow_template_is_template (no args) resolves its config file via
-# workflow_repo_root — the directory workflow-lib.sh itself lives in — not
-# via --repo-root or AI_DEV_WORKFLOW_CONFIG_FILE (workflow-lib.sh:32-38;
-# only workflow_effective_config_file honors the env override, and
-# is_template does not call it). That is pre-existing, unrelated to #1583,
-# and consistent with this repository's own single_repo assumption (plan
-# Cross-Cutting Operational Assumption Check). So a consumer-mode fixture
-# for this check must swap the REAL repo's .ai-dev-workflow.yaml for the
-# duration of the call — passing --repo-root/--config alone does not
-# change which config framework-mode reads. ---
+# --repo-root selects the config for the mode (#1583) and for the tracker reads
+# (#1806), so the consumer config belongs in the scanned fixture; the real
+# repository config is not involved. ---
 CONSUMER_E2E_ROOT="$TMP_ROOT/e2e-consumer-scan"
 mkdir -p "$CONSUMER_E2E_ROOT/docs/specs/developments"
 git -C "$CONSUMER_E2E_ROOT" init -q
@@ -1092,11 +1085,8 @@ git -C "$CONSUMER_E2E_ROOT" config user.name "Test User"
 git -C "$CONSUMER_E2E_ROOT" commit --allow-empty -m "initial consumer e2e fixture" >/dev/null
 mkdir -p "$CONSUMER_E2E_ROOT/docs/specs/developments/20260101000000_9001-e2e-empty-folder"
 
-_consumer_e2e_backup="$TMP_ROOT/consumer-e2e-real-config.bak"
-cp "$REPO_ROOT/.ai-dev-workflow.yaml" "$_consumer_e2e_backup"
-cp "$consumer_config" "$REPO_ROOT/.ai-dev-workflow.yaml"
+cp "$consumer_config" "$CONSUMER_E2E_ROOT/.ai-dev-workflow.yaml"
 consumer_e2e_out="$(MOCK_E2E_ITEM_MODE=found MOCK_E2E_PR_MODE=empty PATH="$E2E_BIN:$PATH" WORKFLOW_SKIP_FETCH=1 "$REPO_ROOT/scripts/development-workflow/workflow-batch-plan.sh" --repo-root "$CONSUMER_E2E_ROOT")"
-cp "$_consumer_e2e_backup" "$REPO_ROOT/.ai-dev-workflow.yaml"
 run_test "consumer_batch_plan_workflow_unchanged_no_next_action_hold" "no" "$(grep -q '^NEXT_ACTION=hold-misclassified-type' <<< "$consumer_e2e_out" && echo yes || echo no)"
 run_test "consumer_batch_plan_workflow_unchanged_no_misclassified_key" "no" "$(grep -q '^MISCLASSIFIED_TYPE' <<< "$consumer_e2e_out" && echo yes || echo no)"
 
