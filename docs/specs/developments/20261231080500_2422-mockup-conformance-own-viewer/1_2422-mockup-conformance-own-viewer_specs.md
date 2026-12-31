@@ -161,8 +161,8 @@ identified.
 
 - BR1 (product mark): The mark is an attribute with no value. Its presence is
   what counts; a value is ignored. It goes on one element of the viewer's main
-  page, which needs a visible box of its own. One inside an iframe's page or inside a component's shadow content is not
-  seen.
+  page, which needs a visible box of its own. One inside an iframe's page or
+  inside a component's shadow content is not seen.
 - BR2 (visible marks count): Only visible marked elements count, by the
   comparison's existing meaning of visible. A viewer may keep hidden marked
   elements, for example one for each screen, as long as one is visible.
@@ -186,12 +186,15 @@ identified.
   answer counts.
 - BR7 (product window): The product window of a framed product is its iframe,
   measured as today whether it is found by the mark or by the template's markup.
-  A marked iframe therefore has no border, padding or scale, and measures exactly
-  the viewport. The product window of an in-page product is the browser window,
-  and the implementation is opened at that size. The marked element's left and
-  right edges reach or pass the edges of the visible area of the page, not
-  counting a scrollbar. Its height may be smaller or larger than the window,
-  because the page may scroll as the implementation does.
+  With a declared viewport it must measure exactly the viewport, and only that
+  size is checked. The contract asks for a marked iframe with no border, padding
+  or scale, because they change that measure or the space left for the product;
+  the comparison does not look for them by themselves. The product window of an
+  in-page product is the browser window, and the implementation is opened at
+  that size. The marked element's left and right edges reach or pass the edges
+  of the visible area of the page, not counting a scrollbar. Its height may be
+  smaller or larger than the window, because the page may scroll as the
+  implementation does.
 - BR8 (size not met): When an in-page product is read in a window that is not
   the declared viewport's size, the result is Stopped and the reason says so. When
   the window is right and the marked element does not reach both sides, the
@@ -215,11 +218,10 @@ identified.
   a mockup that uses it, in any published version, every result, finding,
   observation and capture stays the same, and its repository has nothing to do.
 - BR13 (rest of the comparison): The result table, the values compared, the rule
-  for marks and what each stage does with a result do not change, except that for
-  an in-page product only the marks inside the marked element count (BR4, BR9).
-  The applied
-  kind of #2408 still decides first whether a state is compared. A state that is
-  Not applicable needs no product mark.
+  for marks and what each stage does with a result do not change, except that
+  for an in-page product only the marks inside the marked element count (BR4,
+  BR9). The applied kind of #2408 still decides first whether a state is
+  compared. A state that is Not applicable needs no product mark.
 - BR14 (one definition): The framework reference holds the only statement of
   these rules, next to the test hooks and the comparison. The smoke test and
   design review instructions point to it or agree with it, including the window
@@ -245,8 +247,8 @@ is shown. The first row that matches decides.
 | 6 | Anything else | None | Stopped: the reason says that no element carries the mark |
 
 The reasons of rows 1, 5 and 6 also name the mark and point to the contract
-(BR11). In rows 2 and 4, an iframe whose page cannot be read is Stopped with today's
-reason.
+(BR11). In rows 2 and 4, an iframe whose page cannot be read is Stopped with
+today's reason.
 
 ### Window by product
 
@@ -295,9 +297,9 @@ reason.
 - [ ] AC9: With no declared viewport, an in-page product is compared with the
   implementation at the size of the mockup's browser window.
 - [ ] AC10: A viewer that shows the declared state but has no product mark and
-  no template markup is Stopped, and so is one whose only marked element is not
-  visible. The two reasons differ, and both name `data-mockup-product` and the
-  section of the contract.
+  no template markup is Stopped, and so is one that has no template markup and
+  whose only marked element is not visible. The two reasons differ, and both
+  name `data-mockup-product` and the section of the contract.
 - [ ] AC11: A viewer with two visible marked elements is Stopped and the reason
   says there are two. With one visible and one hidden, the visible one is used.
 - [ ] AC12: An own viewer that has the product mark but lacks one of the
@@ -307,21 +309,22 @@ reason.
   template's viewer or of the example mockup changes.
 - [ ] AC14: Automated tests cover AC1 to AC12 and AC16 to AC18.
 - [ ] AC15: The framework reference states the product mark, what is inside and
-  outside it, the table that finds the product, how the mockup is opened for each
-  kind of product, that dialogs go inside the marked element, that this element
-  has a visible box and reaches both sides of the window, that a marked iframe
-  has no border, padding or scale, that a device frame or a browser bar needs an
-  iframe, which marks count for an in-page product, the hooks an own viewer also needs, and the note
-  on earlier versions. The smoke test and design review instructions agree with
-  it.
+  outside it, the table that finds the product, how the mockup is opened for
+  each kind of product, that dialogs go inside the marked element, that this
+  element has a visible box and reaches both sides of the window, that a marked
+  iframe has no border, padding or scale, that a device frame or a browser bar
+  needs an iframe, which marks count for an in-page product, the hooks an own
+  viewer also needs, and the note on earlier versions. The smoke test and design
+  review instructions agree with it.
 - [ ] AC16: Following the documented steps, an actor who does not know which kind
   of product a viewer has ends with an in-page product read in a window of the
   viewport's size, and a framed one read in today's window.
 - [ ] AC17: With an in-page product, a color that an element inside inherits from
   the page around the marked element counts as a value of the mockup.
 - [ ] AC18: A marked iframe with no border, padding or scale, sized to the
-  viewport, is compared. One with the browser's default border is Stopped with
-  today's reason about the size of the product window.
+  viewport, is compared. One that measures more than the viewport because of the
+  browser's default border is Stopped with today's reason about the size of the
+  product window.
 
 ## Brief Coverage
 
