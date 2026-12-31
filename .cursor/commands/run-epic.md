@@ -13,9 +13,10 @@ Deferred reports quota/reset, recorded PR states and pending follow-up without o
 > **Compatibility/advanced alias**: `/run-epic` bypasses the `/run-work`
 > routing layer and invokes the bounded epic scope resolver directly with
 > explicit delegation flags. If you are not sure which command to use, start
-> with `/run-work <epic-number>` — it will route to this protocol automatically
-> when the target is epic-like. Use `/run-epic` when you need direct control
-> over delegation flags (`--delegate-review`, `--may-merge`, `--max-risk`).
+> with `/run-work <epic-number>` — when the target is epic-like, it prints the
+> `/run-epic` command to run and changes nothing. Use `/run-epic` when you need
+> direct control over delegation flags (`--delegate-review`, `--may-merge`,
+> `--max-risk`).
 
 Follow the resolver protocol exactly as defined in:
 
