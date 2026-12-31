@@ -25,6 +25,9 @@ Token rule by kind:
 - **Reproduction**: harvest the running app's stylesheet; do not mirror
   `tokens.json`.
 
+A mockup with at least one Design intent screen or state mirrors the tokens for
+its whole page; see "Applied kind" in the contract named below.
+
 Keep this Framework section unchanged; write product details in the Project
 section below. The contract, including the source-of-truth hierarchy and the
 `design` opt-in block in `.ai-dev-workflow.yaml`, is
