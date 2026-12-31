@@ -181,9 +181,14 @@ identified.
   today's window, larger than the viewport, and the product is looked for once
   the hooks are ready. When it is in-page, the address is opened again in a
   window of exactly the viewport's width and height. In every other case the
-  page already open is read. With no declared viewport it is opened once, at full
-  window. The product is looked for again when the page is read, and only that
-  answer counts.
+  page already open is read. With no declared viewport it is opened once, at
+  full window. The product is looked for again when the page is read, and only
+  that answer counts. The mockup is never opened a third time. When the second
+  opening shows a framed product, for example because the viewer changes its
+  markup with the window's width, it is read in that window with the checks of
+  BR7: it is compared when its iframe fits whole in the window and measures
+  exactly the viewport, and it is Stopped with today's reason otherwise. When
+  the second opening shows no product, the result is the one of BR11.
 - BR7 (product window): The product window of a framed product is its iframe,
   measured as today whether it is found by the mark or by the template's markup.
   With a declared viewport it must measure exactly the viewport. Today's checks
@@ -197,10 +202,11 @@ identified.
   larger than the window, because the page may scroll as the implementation
   does.
 - BR8 (size not met): When an in-page product is read in a window that is not
-  the declared viewport's size, the result is Stopped and the reason says so. When
-  the window is right and the marked element does not reach both sides, the
-  result is Stopped and the reason says that. Both are failed readings of the
-  mockup, so they are Stopped also when the application is not running.
+  the declared viewport's size, the result is Stopped and the reason says so.
+  When the window is right, or no viewport is declared, and the marked element
+  does not reach both sides, the result is Stopped and the reason says that.
+  Both are failed readings of the mockup, so they are Stopped also when the
+  application is not running.
 - BR9 (marks outside): When an in-page product is compared, each visible element
   with `data-mockup-key` outside the marked element is an observation that names
   it and says it was not compared. It is never a finding and does not change the
@@ -259,6 +265,10 @@ today's reason.
 | 2 | Framed | No | Full window, as today | The iframe |
 | 3 | In-page | Yes | Exactly the viewport, after a first opening in the window of row 1 | The browser window |
 | 4 | In-page | No | Full window | The browser window |
+
+The product found in the first opening decides whether there is a second one. If
+the second opening shows another kind of product, BR6 applies and there is no
+third.
 
 ### Consistency matrix
 
@@ -323,7 +333,10 @@ today's reason.
 - [ ] AC16: With a declared viewport, and following the documented steps, an
   actor who does not know which kind of product a viewer has ends with an
   in-page product read in a window of the viewport's size, and a framed one read
-  in today's window.
+  in today's window. A viewer whose product is in-page in the first window and
+  framed in the second is not opened again: it is compared when its iframe fits
+  whole in the second window and measures exactly the viewport, and is Stopped
+  with today's reason otherwise.
 - [ ] AC17: With an in-page product, a color that an element inside inherits from
   the page around the marked element counts as a value of the mockup.
 - [ ] AC18: A marked iframe with no border, padding or scale, sized to the
