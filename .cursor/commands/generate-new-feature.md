@@ -1,5 +1,5 @@
 ---
-description: Spec Ready stage. Conducts an alignment conversation and writes the feature spec, then continues through reviewer gate, PR creation, and PR readiness. Usage: /generate-new-feature [optional brief description of the feature]
+description: "Spec Ready stage. Conducts an alignment conversation, writes the feature spec, opens the draft PR, then returns to its dispatcher or, when run directly, continues with Protocol 91. Usage: /generate-new-feature [optional brief description of the feature]"
 ---
 
 Follow the spec generation protocol exactly as defined in:
@@ -24,4 +24,4 @@ substitute a guessed screen, screenshot or design-tool name for a design that
 does not resolve. Re-run the check on the committed head and before every
 later push.
 
-Do not skip the alignment conversation. Once ambiguity is resolved, continue through reviewer gate, PR creation, and PR readiness unless the protocol requires human input.
+Do not skip the alignment conversation. Once ambiguity is resolved, open the draft PR, unless the protocol requires human input. If another session dispatched you, return to it: do not review your own spec or run the reviewer gate, and return the branch, the PR, the statement that the reviewer gate has not run, and the next step, Protocol 91 from the draft PR. If you run directly in the person's session, continue in that session with Protocol 91 from the draft PR.

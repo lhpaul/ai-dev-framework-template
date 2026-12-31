@@ -1,21 +1,20 @@
 ---
-description: "Compatibility/advanced alias: resolve a native GitHub epic or explicit item list into a bounded workflow execution scope, with optional delegated review and merge gates. For the recommended starting point, use /run-work <epic-target> instead. Usage: /run-epic --epic <issue-number> | --items <issue-number>[,<issue-number>...] [--base <branch>] [--delegate-review] [--may-merge] [--may-start-backlog <true|false>] [--max-risk <low|medium|high>] [--json]"
+description: "Compatibility/advanced alias: resolve a native GitHub epic into a bounded workflow execution scope, with optional delegated review and merge gates. For the recommended starting point, use /run-work <epic-target> instead. For explicit item lists, use /run-items. Usage: /run-epic --epic <issue-number> [--base <branch>] [--delegate-review] [--may-merge] [--may-start-backlog <true|false>] [--max-risk <low|medium|high>] [--json]"
 ---
 
 # Claude Code Command: Run Epic
 
 ## Merge-session admission and recovery
 
-After ordinary review/CI/readiness and before any merge-operation audit, hold, bypass, merge or follow-up mutation, follow [Protocol 94 section 3.6](../../docs/workflow/development-workflow/protocols/94-batch-merge-protocol.md#36-merge-session-admission-and-recovery). Freeze the entire selected ordered set in one authoritative owner-bound session; an unaffordable set admits no prefix. Supply the same `--merge-session` to mutating merge/cleanup helpers, and `--operation merge` to operation-owned audit calls. Direct authorized `gh pr merge` commands run through `workflow-merge-budget.py run-step` with their existing argv unchanged. Read-only risk classification remains separate; delegated merge requires the durable session plus all existing gates.
-
-Deferred reports quota/reset, recorded PR states and pending follow-up without operation-owned remote writes; fresh selected PRs stay unmerged, while recovery deferral retains historical merged/uncertain facts. Waiting records a verified queue/auto-merge submission, stops subsequent selected merges and leaves merge-dependent follow-up pending. Interrupted retains completed/uncertain/pending work locally even if every API fails; stop further selected merges and use explicit verified recovery without duplicate submission or uncertain mutation replay. Completed requires all owned planned follow-up independently verified, including tracker and audit. Budget admission grants no risk, checkpoint, admin or deletion authority. Report the session recovery command together with the existing Ground-Truth Completion Verification before claiming a workflow terminal outcome.
+After ordinary review, CI and readiness, and before any merge-related mutation (a merge-operation audit comment, hold, bypass, merge or follow-up), you must follow [Protocol 94 section 3.6](../../docs/workflow/development-workflow/protocols/94-batch-merge-protocol.md#36-merge-session-admission-and-recovery). It holds all the admission, session outcome and recovery rules.
 
 > **Compatibility/advanced alias**: `/run-epic` bypasses the `/run-work`
 > routing layer and invokes the bounded epic scope resolver directly with
 > explicit delegation flags. If you are not sure which command to use, start
-> with `/run-work <epic-number>` — it will route to this protocol automatically
-> when the target is epic-like. Use `/run-epic` when you need direct control
-> over delegation flags (`--delegate-review`, `--may-merge`, `--max-risk`).
+> with `/run-work <epic-number>` — when the target is epic-like, it prints the
+> `/run-epic` command to run and changes nothing. Use `/run-epic` when you need
+> direct control over delegation flags (`--delegate-review`, `--may-merge`,
+> `--max-risk`).
 
 Follow the resolver protocol exactly as defined in:
 
@@ -23,8 +22,8 @@ Follow the resolver protocol exactly as defined in:
 
 Key responsibilities:
 
-- Require exactly one of `--epic` or `--items`.
-- Resolve native GitHub sub-issues for `--epic`; keep `--items` exact.
+- Require `--epic <issue-number>`. For explicit item lists, use `/run-items`.
+- Resolve native GitHub sub-issues for the epic.
 - Infer the execution base branch from `--base`, shared
   `integration-branch:<slug>`, or the applicable default.
 - In `workflow_hub` mode, treat that base as the product implementation base;

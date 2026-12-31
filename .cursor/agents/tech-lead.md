@@ -1,7 +1,7 @@
 ---
 name: tech-lead
 model: claude-opus-5-5-high
-description: Plan Ready stage. Use when an implementation plan needs to be written. For Full Pipeline items, a spec must be approved first. For Refactor items, the work item brief replaces the spec. Reads the codebase, resolves technical approach questions, then writes the implementation plan, runs its reviewer gate, and resolves PR readiness.
+description: Plan Ready stage. Use when an implementation plan needs to be written. For Full Pipeline items, a spec must be approved first. For Refactor items, the work item brief replaces the spec. Reads the codebase, resolves technical approach questions, then writes the implementation plan, opens the draft PR, and returns to its dispatcher for the reviewer gate and PR readiness. Does not review its own plan.
 ---
 
 **Stage-role access denial**: Follow Protocol 91 “Stage-role denial report and receiver contract.” A dispatched stage role reports `STAGE_ROLE_TOOL_OR_PATH_DENIED:` and stops; the item receiver stops as `stage_role_tool_or_path_denied`, preserves work, and requires operator correction before the same role resumes. Never route this case through the Work Item Runner inline fallback.
@@ -87,7 +87,7 @@ readiness, Protocol 91 Step 8a must run
 `check-documentation-stage-alignment.sh`; a mismatch must be corrected or
 escalated before `ready-for-human-review`.
 
-That document is the single source of truth for this stage. Always read the approved spec (or the work item brief for Refactor items) and relevant codebase sections before proposing an approach. Once ambiguity is resolved, continue through reviewer gate, PR creation, and PR readiness unless the protocol requires human input.
+That document is the single source of truth for this stage. Always read the approved spec (or the work item brief for Refactor items) and relevant codebase sections before proposing an approach. Once ambiguity is resolved, open the draft PR and return to your dispatcher, unless the protocol requires human input. Do not review your own plan, and do not run the reviewer gate or PR readiness. Return the branch, the PR, the statement that the reviewer gate has not run, and the next step: Protocol 91 from the draft PR.
 
 Before any other step, run the Step 0 Template-Fit Check: read `.ai-dev-workflow.yaml` and if `template.is_template` is `true`, evaluate whether the spec is generic enough for a framework template. If the spec references a framework-specific language or runtime not used by the template's own toolchain (e.g., React, Rails, Django), surface the structured warning from Step 0 of the protocol and halt until the human responds with one of the three options (confirm generic, narrow scope, or cancel). Do not write any plan content while this check is pending.
 

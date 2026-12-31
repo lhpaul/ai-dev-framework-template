@@ -89,7 +89,7 @@ Recommended model tier: `premium`
     smoke runbook, with one mockup address per declared viewport (protocol
     02's `Declared-state steps (opted-in repositories)`); a missing step or
     viewport leaves the plan not ready.
-21. When the branch is created, continue through reviewer gate, PR creation, and PR readiness unless the protocol surfaces a real human decision.
+21. When the branch is created, open the draft PR, unless the protocol requires human input. If another session dispatched you, return to it: do not review your own plan or run the reviewer gate, and return the branch, the PR, the statement that the reviewer gate has not run, and the next step, Protocol 91 from the draft PR. If you run directly in the person's session, continue in that session with Protocol 91 from the draft PR.
 22. Resolve repository mode, artifact owner, and artifact base branch before
     writing: `single_repo` uses the current repository; `workflow_hub` keeps
     plans and plan PRs hub-owned on the hub artifact base branch, even when the

@@ -59,7 +59,7 @@ Recommended model tier: `premium`
     substitute a guessed screen, screenshot or design-tool name for a design that
     does not resolve. Re-run the check on the committed head and before every
     later push.
-13. When the branch is created, continue through reviewer gate, PR creation, and PR readiness unless the protocol surfaces a real human decision.
+13. When the branch is created, open the draft PR, unless the protocol requires human input. If another session dispatched you, return to it: do not review your own spec or run the reviewer gate, and return the branch, the PR, the statement that the reviewer gate has not run, and the next step, Protocol 91 from the draft PR. If you run directly in the person's session, continue in that session with Protocol 91 from the draft PR.
 14. Resolve repository mode, artifact owner, and artifact base branch before
    writing: `single_repo` uses the current repository; `workflow_hub` keeps specs
    and spec PRs hub-owned on the hub artifact base branch, even when the
