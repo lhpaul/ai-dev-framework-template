@@ -186,15 +186,16 @@ identified.
   answer counts.
 - BR7 (product window): The product window of a framed product is its iframe,
   measured as today whether it is found by the mark or by the template's markup.
-  With a declared viewport it must measure exactly the viewport, and only that
-  size is checked. The contract asks for a marked iframe with no border, padding
-  or scale, because they change that measure or the space left for the product;
-  the comparison does not look for them by themselves. The product window of an
-  in-page product is the browser window, and the implementation is opened at
-  that size. The marked element's left and right edges reach or pass the edges
-  of the visible area of the page, not counting a scrollbar. Its height may be
-  smaller or larger than the window, because the page may scroll as the
-  implementation does.
+  With a declared viewport it must measure exactly the viewport. Today's checks
+  of its size and of its place in the window are the only ones made. The
+  contract asks for a marked iframe with no border, padding or scale, because
+  they change that measure or the space left for the product; the comparison
+  does not look for them by themselves. The product window of an in-page product
+  is the browser window, and the implementation is opened at that size. The
+  marked element's left and right edges reach or pass the edges of the visible
+  area of the page, not counting a scrollbar. Its height may be smaller or
+  larger than the window, because the page may scroll as the implementation
+  does.
 - BR8 (size not met): When an in-page product is read in a window that is not
   the declared viewport's size, the result is Stopped and the reason says so. When
   the window is right and the marked element does not reach both sides, the
@@ -206,7 +207,7 @@ identified.
   result.
 - BR10 (hooks): The mark replaces none of the existing hooks. A viewer whose
   size comes from the browser window still reports the viewport that its address
-  names. When a hook is missing or shows another target, the result is the one
+  names. When the hooks do not show the declared state, the result is the one
   #2216 gives today, decided before the product is looked for.
 - BR11 (no product identified): The result is Stopped, by the row of the result
   table for a check that cannot complete, as today. The reason says which case
@@ -279,9 +280,10 @@ today's reason.
 - [ ] AC3: With an in-page product, a value shown only by the viewer outside the
   marked element does not count as a value of the mockup: the same value in the
   implementation, outside the tokens, is a finding.
-- [ ] AC4: With an in-page product, a missing text or control marked inside the
-  marked element is a finding. One marked and visible outside it is an
-  observation that names it, and the result is the same as without it.
+- [ ] AC4: With an in-page product, a missing text or control marked and visible
+  inside the marked element is a finding. One marked and visible outside it is
+  an observation that names it and says it was not compared, and the result is
+  the same as without it.
 - [ ] AC5: A dialog of the product drawn inside the marked element is compared:
   its marked texts and controls are required of the implementation.
 - [ ] AC6: An in-page product whose styles change with the window's width is
@@ -301,9 +303,11 @@ today's reason.
   whose only marked element is not visible. The two reasons differ, and both
   name `data-mockup-product` and the section of the contract.
 - [ ] AC11: A viewer with two visible marked elements is Stopped and the reason
-  says there are two. With one visible and one hidden, the visible one is used.
-- [ ] AC12: An own viewer that has the product mark but lacks one of the
-  existing hooks gives the same result and reason as today.
+  says there are two and names `data-mockup-product` and the section of the
+  contract. With one visible and one hidden, the visible one is used.
+- [ ] AC12: An own viewer that has the product mark but whose hooks do not show
+  the declared state, for example because `data-mockup-ready` is missing, is
+  Stopped with today's reason.
 - [ ] AC13: Every existing test of the comparison and of the viewer passes with
   its expectations unchanged, except those that #2408 changes. No file of the
   template's viewer or of the example mockup changes.
@@ -316,9 +320,10 @@ today's reason.
   needs an iframe, which marks count for an in-page product, the hooks an own
   viewer also needs, and the note on earlier versions. The smoke test and design
   review instructions agree with it.
-- [ ] AC16: Following the documented steps, an actor who does not know which kind
-  of product a viewer has ends with an in-page product read in a window of the
-  viewport's size, and a framed one read in today's window.
+- [ ] AC16: With a declared viewport, and following the documented steps, an
+  actor who does not know which kind of product a viewer has ends with an
+  in-page product read in a window of the viewport's size, and a framed one read
+  in today's window.
 - [ ] AC17: With an in-page product, a color that an element inside inherits from
   the page around the marked element counts as a value of the mockup.
 - [ ] AC18: A marked iframe with no border, padding or scale, sized to the
