@@ -5,7 +5,7 @@
 **Created in**: Plan Ready stage
 **Updated in**: In Development stage
 
-G1–G3 are the goals listed in the plan. "The table" is the decision table in Protocol 91, "Uncommitted work rule".
+G1–G3 are the goals listed in the plan. "The table" is the decision table in Protocol 91, "Uncommitted work rule", not the one in "Worktree assignment".
 
 ---
 
@@ -36,7 +36,7 @@ Never run Steps 3 to 6 in a real checkout: they create branches and leave uncomm
 1. Run `git grep -niE 'stash' -- .claude/agents .cursor/agents .codex/skills docs/workflow/development-workflow/protocols`.
 2. Open each main-tree return rule in the results.
 
-**Expected result**: the six copies say the same things: skip the rule in an own worktree, commit own work and switch, and stop and ask when changes that are not own remain. They link to the canonical section. None offers a stash. The passages that forbid stashing after a suspected leak are unchanged.
+**Expected result**: the six copies say the same things: apply only without a worktree assignment, commit own work and switch, and stop and ask when changes that are not own remain. They link to the canonical section. None offers a stash. The passages that forbid stashing after a suspected leak are unchanged.
 
 ### Step 3: A separate worktree leaves the other item's work alone
 
@@ -44,10 +44,9 @@ Never run Steps 3 to 6 in a real checkout: they create branches and leave uncomm
 
 1. In the scratch directory, create a repository with a local bare `origin` that has its `develop` branch. Its first commit includes a `.gitignore` with the line `.claude/worktrees/`, so that the new worktree does not show up as an untracked file.
 2. Check out a branch `feature/1-other`. Modify a tracked file, stage a new file and leave another file untracked. Save the output of `git status --porcelain`.
-3. Acting as the runner for a second item, read the table and carry out the matching row. Then add a file for the second item, as a stage agent would, following the write rules.
-4. Read what the guidance tells the runner to pass to an agent that fixes review findings.
+3. Acting as the runner for a second item, read the table and carry out the matching row.
 
-**Expected result**: row 5 matches. The second item has its own worktree, `git stash list` is empty, and the first checkout is on the same branch with the same status output. The added file is inside the new worktree. The guidance gives the fixing agent the worktree path and tells it to write only there.
+**Expected result**: row 5 matches. The second item has its own worktree, `git stash list` is empty, and the first checkout is on the same branch with the same status output.
 
 ### Step 4: No worktree can be used, so the run stops
 
