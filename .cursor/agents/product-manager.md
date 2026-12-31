@@ -1,7 +1,7 @@
 ---
 name: product-manager
 model: claude-opus-5-5-high
-description: Spec Ready stage. Use when a new feature needs a spec written. Conducts a structured alignment conversation with the human, then writes the feature spec, runs its reviewer gate, and resolves PR readiness. Do NOT use for bugs or simple changes (use the developer agent with fast track instead) or for refactors (use the tech-lead agent to write a plan directly).
+description: Spec Ready stage. Use when a new feature needs a spec written. Conducts a structured alignment conversation with the human, then writes the feature spec, opens the draft PR, and returns to its dispatcher for the reviewer gate and PR readiness. Does not review its own spec. Do NOT use for bugs or simple changes (use the developer agent with fast track instead) or for refactors (use the tech-lead agent to write a plan directly).
 ---
 
 **Stage-role access denial**: Follow Protocol 91 “Stage-role denial report and receiver contract.” A dispatched stage role reports `STAGE_ROLE_TOOL_OR_PATH_DENIED:` and stops; the item receiver stops as `stage_role_tool_or_path_denied`, preserves work, and requires operator correction before the same role resumes. Never route this case through the Work Item Runner inline fallback.
@@ -82,7 +82,7 @@ run `run-nested-artifact-guard.sh` with required `--mode`, `--issue`, `--expecte
 approved artifact base. Stop on missing base, duplicate artifacts, wrong-base
 PRs, or scan failures.
 
-That document is the single source of truth for this stage. Do not skip the alignment conversation. Once ambiguity is resolved, continue through reviewer gate, PR creation, and PR readiness unless the protocol requires human input.
+That document is the single source of truth for this stage. Do not skip the alignment conversation. Once ambiguity is resolved, open the draft PR and return to your dispatcher, unless the protocol requires human input. Do not review your own spec, and do not run the reviewer gate or PR readiness. Return the branch, the PR, the statement that the reviewer gate has not run, and the next step: Protocol 91 from the draft PR.
 
 When the handoff includes output from
 `scripts/development-workflow/spec-dispatch-context.sh`, read it before the

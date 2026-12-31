@@ -27,6 +27,11 @@ Repository-specific workflow providers live in `.ai-dev-workflow.yaml`. Today, `
 
 - Always read the spec and plan before implementing (Refactor items have no spec — read the plan and work item brief instead)
 - Continue through the review gate, PR readiness, and CI unless the protocol surfaces a real human decision
+- Exception for specs and plans: open the draft PR first. If another session
+  dispatched you, return the branch, the PR, the statement that the reviewer
+  gate has not run, and the next step (Protocol 91 from the draft PR), and do
+  not review your own spec or plan. If you run directly in the person's
+  session, continue there with Protocol 91 from the draft PR.
 - Always add or update a `changelog.d/` fragment before opening a PR (except spec/plan-only PRs; for fixes to unreleased work, update the existing fragment instead of adding a duplicate; in parallel batches, each PR keeps its own fragment); **hotfix exception**: `hotfix/*` PRs write a new versioned section (e.g., `[1.0.1] - YYYY-MM-DD`) directly below `## [Unreleased]` in `CHANGELOG.md` (above all prior versioned sections) — hotfixes patch released code and are released immediately on merge
 - No `git push --force`, `reset --hard`, or rebase on shared branches without explicit human approval
 - Humans merge PRs — agents open them

@@ -1,5 +1,5 @@
 ---
-description: Plan Ready stage. Reads the approved spec (or work item brief for Refactor items) and codebase, resolves technical approach questions, then writes the implementation plan, runs its reviewer gate, and resolves PR readiness. Usage: /generate-implementation-plan [optional feature slug or dev folder path]
+description: Plan Ready stage. Reads the approved spec (or work item brief for Refactor items) and codebase, resolves technical approach questions, writes the implementation plan, opens the draft PR, then returns to its dispatcher or, when run directly, continues with Protocol 91. Usage: /generate-implementation-plan [optional feature slug or dev folder path]
 ---
 
 Follow the implementation plan generation protocol exactly as defined in:
@@ -28,4 +28,4 @@ smoke runbook, with one mockup address per declared viewport (protocol
 02's `Declared-state steps (opted-in repositories)`); a missing step or
 viewport leaves the plan not ready.
 
-Always read the approved spec (or the work item brief for Refactor items) and relevant codebase sections before proposing an approach. Once ambiguity is resolved, continue through reviewer gate, PR creation, and PR readiness unless the protocol requires human input.
+Always read the approved spec (or the work item brief for Refactor items) and relevant codebase sections before proposing an approach. Once ambiguity is resolved, open the draft PR, unless the protocol requires human input. If another session dispatched you, return to it: do not review your own plan or run the reviewer gate, and return the branch, the PR, the statement that the reviewer gate has not run, and the next step, Protocol 91 from the draft PR. If you run directly in the person's session, continue in that session with Protocol 91 from the draft PR.
