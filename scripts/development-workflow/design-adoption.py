@@ -12,6 +12,7 @@ Standard library only; Python 3.9+.
 """
 
 import hashlib
+import importlib.util
 import json
 import os
 import pathlib
@@ -686,6 +687,23 @@ def verify_manifest(repo, relative):
     return first(values, "MANIFEST_KIND"), parsed
 
 
+def token_rule_applies(repo, relative):
+    """Whether the verify module holds this manifest's page to the token rule (#2408).
+
+    No subcommand prints that answer. A manifest that cannot be read as data is not
+    held to the rule; a module that fails is a check that could not run.
+    """
+    try:
+        spec = importlib.util.spec_from_file_location(
+            "mockup_manifest_verify", repo.abs(SCRIPTS + "/mockup-manifest-verify.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        manifest, problem = module.read_manifest(repo.abs(relative))
+        return problem is None and module.token_rule_applies(manifest)
+    except Exception as exc:
+        raise CannotRun("the token rule check on %s could not run" % relative) from exc
+
+
 # ── Template version (P8) ───────────────────────────────────────────────────
 
 
@@ -1019,7 +1037,7 @@ class Comparison:
         manifest_kind, problems = verify_manifest(self.repo, shown)
         if manifest_kind in KINDS:
             self.kinds.append(manifest_kind)
-        token = self._linked_token(entry) if manifest_kind == "design-intent" else ""
+        token = self._linked_token(entry) if token_rule_applies(self.repo, shown) else ""
         if token:
             # The token file counts as missing (BR6), so nothing is judged by its values.
             problems = [item for item in problems if item[0] != "BR10"]

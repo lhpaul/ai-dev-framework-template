@@ -672,8 +672,8 @@ treated as Fast Track because that document cannot be found.
   is blocking, on every path.
 - **BR9: The manifest verification passes.** At code review, whenever the gate
   judges the change (code rows 4, 5 and 7 below), a failed verification is
-  blocking, including tokens that a design-intent mockup does not mirror in
-  `:root`, and whether or not this change introduced the failure. Do not repeat
+  blocking, including tokens that a page held to the token rule does not mirror
+  in `:root`, and whether or not this change introduced the failure. Do not repeat
   by hand what the verification decides.
 - **BR10: Fast Track, hotfix and other pull requests with no spec or plan.**
   BR4 to BR7 do not apply. BR8 and BR9 apply when the change touches the

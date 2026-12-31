@@ -868,14 +868,14 @@ run_inventory_cases() {
   copy_fixture "$dir"
   expected="$(printf '%s\n' 'INVENTORY_RESULT=listed' 'INVENTORY_RESULT_LABEL=Listed' 'SCREEN_COUNT=4' \
     'SCREEN_1_ID=login-email' 'SCREEN_1_LINK=#screen=login-email' 'SCREEN_1_STATE_COUNT=3' \
-    'SCREEN_1_STATE_1_ID=empty' 'SCREEN_1_STATE_1_INITIAL=true' 'SCREEN_1_STATE_1_LINK=#screen=login-email&state=empty' \
-    'SCREEN_1_STATE_2_ID=filled' 'SCREEN_1_STATE_2_INITIAL=false' 'SCREEN_1_STATE_2_LINK=#screen=login-email&state=filled' \
-    'SCREEN_1_STATE_3_ID=invalid' 'SCREEN_1_STATE_3_INITIAL=false' 'SCREEN_1_STATE_3_LINK=#screen=login-email&state=invalid' \
+    'SCREEN_1_STATE_1_ID=empty' 'SCREEN_1_STATE_1_INITIAL=true' 'SCREEN_1_STATE_1_LINK=#screen=login-email&state=empty' 'SCREEN_1_STATE_1_APPLIED_KIND=design-intent' \
+    'SCREEN_1_STATE_2_ID=filled' 'SCREEN_1_STATE_2_INITIAL=false' 'SCREEN_1_STATE_2_LINK=#screen=login-email&state=filled' 'SCREEN_1_STATE_2_APPLIED_KIND=design-intent' \
+    'SCREEN_1_STATE_3_ID=invalid' 'SCREEN_1_STATE_3_INITIAL=false' 'SCREEN_1_STATE_3_LINK=#screen=login-email&state=invalid' 'SCREEN_1_STATE_3_APPLIED_KIND=design-intent' \
     'SCREEN_2_ID=login-code' 'SCREEN_2_LINK=#screen=login-code' 'SCREEN_2_STATE_COUNT=2' \
-    'SCREEN_2_STATE_1_ID=empty' 'SCREEN_2_STATE_1_INITIAL=true' 'SCREEN_2_STATE_1_LINK=#screen=login-code&state=empty' \
-    'SCREEN_2_STATE_2_ID=resend-ready' 'SCREEN_2_STATE_2_INITIAL=false' 'SCREEN_2_STATE_2_LINK=#screen=login-code&state=resend-ready' \
-    'SCREEN_3_ID=home' 'SCREEN_3_LINK=#screen=home' 'SCREEN_3_STATE_COUNT=0' \
-    'SCREEN_4_ID=onboarding-illustration' 'SCREEN_4_LINK=#screen=onboarding-illustration' 'SCREEN_4_STATE_COUNT=0')"
+    'SCREEN_2_STATE_1_ID=empty' 'SCREEN_2_STATE_1_INITIAL=true' 'SCREEN_2_STATE_1_LINK=#screen=login-code&state=empty' 'SCREEN_2_STATE_1_APPLIED_KIND=design-intent' \
+    'SCREEN_2_STATE_2_ID=resend-ready' 'SCREEN_2_STATE_2_INITIAL=false' 'SCREEN_2_STATE_2_LINK=#screen=login-code&state=resend-ready' 'SCREEN_2_STATE_2_APPLIED_KIND=design-intent' \
+    'SCREEN_3_ID=home' 'SCREEN_3_LINK=#screen=home' 'SCREEN_3_STATE_COUNT=0' 'SCREEN_3_APPLIED_KIND=design-intent' \
+    'SCREEN_4_ID=onboarding-illustration' 'SCREEN_4_LINK=#screen=onboarding-illustration' 'SCREEN_4_STATE_COUNT=0' 'SCREEN_4_APPLIED_KIND=design-intent')"
   check "T-inventory" "$dir" 0 "exact:$expected" -- inventory "$dir/$INTENT" --repo-root "$dir"
   check "T-inventory-cannot-check" "$dir" 1 "line:INVENTORY_RESULT=cannot_check" \
     "line:INVENTORY_RESULT_LABEL=Cannot check" "line:MANIFEST_RESULT=does_not_conform" "line:PROBLEM_COUNT=6" \
@@ -900,6 +900,177 @@ run_inventory_cases() {
   check "T-resolve-cannot-check (missing manifest)" "$dir" 1 "line:CITATION_RESULT=cannot_check" \
     "prefix:PROBLEM=BR1 manifest: manifest file not found or unreadable: absent" \
     -- resolve "$dir/design/mockups/none/mockup-manifest.js" --screen home --repo-root "$dir"
+}
+
+# ── Kind per screen or state (#2408) ────────────────────────────────────────
+
+REPRO_PAGE="design/mockups/repro-app/index.html"
+KINDS_TEXT='design-intent (Design intent), reproduction (Reproduction), or omit $kind'
+# The state that the cases below change, and its screen.
+STATE_PLACE='screen dashboard state empty'
+
+# mirror_repro <case dir>: the Reproduction page also mirrors every token.
+mirror_repro() {
+  edit_text "$1/$REPRO_PAGE" '--brand: #0a3069;' "--brand: #0a3069;
+      --color-primary: #1f6feb;
+      --color-text: #1f2328;
+      --color-surface-0: #ffffff;
+      --color-surface-1: #f6f8fa;
+      --space-sm: 8px;
+      --space-md: 16px;
+      --radius-md: 6px;
+      --font-body: 'Inter', system-ui, sans-serif;"
+}
+
+# kinds_case <name> <mirrored | bare> <python statements> <exit> <spec...>
+# Runs `manifest` on a changed copy of repro-app. A bare page mirrors none of
+# the eight tokens. d and s are the dashboard screen and its state "empty".
+kinds_case() {
+  local name="$1" page="$2" code="$3" want_rc="$4" dir
+  shift 4
+  dir="$(new_case)"
+  copy_fixture "$dir"
+  [ "$page" = bare ] || mirror_repro "$dir"
+  mutate "$dir/$REPRO" "d = m['screens'][0]; s = d['states'][1]; $code"
+  check "$name" "$dir" "$want_rc" "stderr-clean" "$@" -- manifest "$dir/$REPRO" --repo-root "$dir"
+}
+
+# applied_case <name> <file kind> <screen kind or -> <state kind or -> <applied>
+# The applied kind of one state, or of a screen without states when <name>
+# starts with "screen", in the list of ids and in the token rule. Every other
+# screen and state is a Reproduction, so only this one can hold the page.
+applied_case() {
+  local name="$1" file="$2" screen="$3" state="$4" applied="$5" dir code key
+  code="m['\$kind'] = '$file'; d = m['screens'][0]; e = m['screens'][1]"
+  code="$code; d['states'][0]['\$kind'] = 'reproduction'"
+  case "$name" in
+    screen*)
+      key=SCREEN_2_APPLIED_KIND
+      code="$code; d['states'][1]['\$kind'] = 'reproduction'"
+      [ "$screen" = - ] || code="$code; e['\$kind'] = '$screen'"
+      ;;
+    *)
+      key=SCREEN_1_STATE_2_APPLIED_KIND
+      code="$code; e['\$kind'] = 'reproduction'"
+      [ "$screen" = - ] || code="$code; d['\$kind'] = '$screen'"
+      [ "$state" = - ] || code="$code; d['states'][1]['\$kind'] = '$state'"
+      ;;
+  esac
+  dir="$(new_case)"
+  copy_fixture "$dir"
+  mutate "$dir/$REPRO" "$code"
+  if [ "$applied" = design-intent ]; then
+    check "T-applied token rule ($name: $file, $screen, $state)" "$dir" 1 "line:PROBLEM_COUNT=8" \
+      "contains:PROBLEM=BR10 token color.primary: " "line:MANIFEST_KIND=$file" \
+      -- manifest "$dir/$REPRO" --repo-root "$dir"
+  else
+    check "T-applied token rule ($name: $file, $screen, $state)" "$dir" 0 "line:PROBLEM_COUNT=0" \
+      "line:MANIFEST_KIND=$file" -- manifest "$dir/$REPRO" --repo-root "$dir"
+  fi
+  mirror_repro "$dir"
+  check "T-applied inventory ($name: $file, $screen, $state)" "$dir" 0 "line:$key=$applied" \
+    "line:SCREEN_1_STATE_1_APPLIED_KIND=reproduction" "noprefix:SCREEN_1_APPLIED_KIND=" \
+    -- inventory "$dir/$REPRO" --repo-root "$dir"
+}
+
+run_applied_kind_cases() {
+  local dir value found intent="s['\$kind'] = 'design-intent'"
+  local all_repro="m['\$kind'] = 'design-intent'; d['\$kind'] = 'reproduction'; m['screens'][1]['\$kind'] = 'reproduction'"
+
+  # The spec's Applied kind examples (AC4), then a screen with no states (AC5).
+  applied_case "state" reproduction - design-intent design-intent
+  applied_case "state" reproduction design-intent - design-intent
+  applied_case "state" reproduction design-intent reproduction reproduction
+  applied_case "state" design-intent - reproduction reproduction
+  applied_case "state" design-intent - - design-intent
+  applied_case "screen without states" reproduction design-intent - design-intent
+  applied_case "screen without states" design-intent reproduction - reproduction
+  applied_case "screen without states" design-intent - - design-intent
+  applied_case "screen without states" reproduction - - reproduction
+
+  # A proposal in a Reproduction file (AC1, AC2).
+  kinds_case "T-proposal (page mirrors every token)" mirrored "$intent" 0 \
+    "exact:$(printf '%s\n' 'MANIFEST_RESULT=conforms' 'MANIFEST_RESULT_LABEL=Conforms' \
+      "MANIFEST_PATH=$REPRO" 'MANIFEST_KIND=reproduction' 'PROBLEM_COUNT=0')"
+  dir="$(new_case)"
+  copy_fixture "$dir"
+  mirror_repro "$dir"
+  mutate "$dir/$REPRO" "m['screens'][0]['states'][1]['\$kind'] = 'design-intent'"
+  check "T-proposal-resolve (conforms: a reproduced state)" "$dir" 0 "line:CITATION_RESULT=resolves" \
+    -- resolve "$dir/$REPRO" --screen dashboard --state loaded --repo-root "$dir"
+  edit_text "$dir/$REPRO_PAGE" $'      --space-sm: 8px;\n' ''
+  check "T-proposal (one token absent)" "$dir" 1 "line:PROBLEM_COUNT=1" "line:MANIFEST_KIND=reproduction" \
+    "prefix:PROBLEM=BR10 token space.sm: --space-sm: absent from the :root rules; expected --space-sm: 8px" \
+    -- manifest "$dir/$REPRO" --repo-root "$dir"
+  check "T-proposal-resolve (one token absent: a reproduced state)" "$dir" 1 "line:CITATION_RESULT=cannot_check" \
+    "line:CITATION_REASON=manifest_does_not_conform" \
+    -- resolve "$dir/$REPRO" --screen dashboard --state loaded --repo-root "$dir"
+  dir="$(new_case)"
+  copy_fixture "$dir"
+  mirror_repro "$dir"
+  mutate "$dir/$REPRO" "m['screens'][0]['states'][1]['\$kind'] = 'design-intent'"
+  edit_text "$dir/$REPRO_PAGE" '--space-md: 16px;' '--space-md: 18px;'
+  check "T-proposal (one token with another value)" "$dir" 1 "line:PROBLEM_COUNT=1" \
+    "prefix:PROBLEM=BR10 token space.md: --space-md in index.html <style> #1 line " \
+    'contains:found "18px"; expected "16px"' -- manifest "$dir/$REPRO" --repo-root "$dir"
+
+  # A Design intent file whose applied kinds are all Reproduction (AC7).
+  kinds_case "T-all-reproduction (not held to the token rule)" bare "$all_repro" 0 \
+    "line:PROBLEM_COUNT=0" "line:MANIFEST_KIND=design-intent"
+  kinds_case "T-all-reproduction (one state left as Design intent)" bare "$all_repro; $intent" 1 \
+    "line:PROBLEM_COUNT=8" "contains:PROBLEM=BR10 token space.sm: "
+
+  # Invalid values: <python value>|<what the problem says was found> (AC8).
+  while IFS='|' read -r value found; do
+    kinds_case "T-override-invalid (state, $value)" bare "s['\$kind'] = $value" 1 "line:PROBLEM_COUNT=1" \
+      "line:PROBLEM=BR4 $STATE_PLACE: \$kind: found $found; expected $KINDS_TEXT"
+    kinds_case "T-override-invalid (screen, $value)" bare "d['\$kind'] = $value" 1 "line:PROBLEM_COUNT=1" \
+      "line:PROBLEM=BR3 screen dashboard: \$kind: found $found; expected $KINDS_TEXT"
+  done <<'VALUES'
+"Reproduction"|"Reproduction"
+"Design intent"|"Design intent"
+" design-intent"|" design-intent"
+"design_intent"|"design_intent"
+"intent"|"intent"
+" "|" "
+""|an empty string
+None|null (no value)
+True|a boolean (true)
+3|a number (3)
+["design-intent"]|a list
+{}|an empty mapping
+VALUES
+  kinds_case "T-override-inherited-value" bare "s['\$kind'] = 'reproduction'; d['\$kind'] = 'reproduction'" 0 \
+    "line:PROBLEM_COUNT=0"
+  kinds_case "T-override-invalid (a screen and two of its states)" bare \
+    "d['\$kind'] = 'x'; s['\$kind'] = 'y'; d['states'][0]['\$kind'] = 'z'" 1 "line:PROBLEM_COUNT=3" \
+    'contains:BR3 screen dashboard: $kind: found "x"' 'contains:BR4 screen dashboard state loaded: $kind: found "z"' \
+    "contains:BR4 $STATE_PLACE: \$kind: found \"y\""
+  kinds_case "T-override-invalid (Design intent file, page without tokens)" bare \
+    "$all_repro; del d['\$kind']; d['states'][0]['\$kind'] = 'reproduction'; s['\$kind'] = 'x'" 1 \
+    "line:PROBLEM_COUNT=9" "contains:BR4 $STATE_PLACE: \$kind: found \"x\"" "contains:PROBLEM=BR10 token space.sm: "
+  kinds_case "T-override-invalid (beside a proposal, page without tokens)" bare \
+    "$intent; d['states'][0]['\$kind'] = 'x'" 1 "line:PROBLEM_COUNT=9" \
+    'contains:BR4 screen dashboard state loaded: $kind: found "x"' "contains:PROBLEM=BR10 token space.sm: "
+
+  # Entries that cannot be read keep their own problem and decide nothing (BR9).
+  kinds_case "T-override (screen whose only state is not an object)" bare \
+    "d['\$kind'] = 'design-intent'; d['states'] = [3]" 1 "prefix:PROBLEM=BR4 screen dashboard" \
+    "contains:PROBLEM=BR10 token space.sm: "
+  kinds_case "T-override (no readable screen, Design intent file)" bare \
+    "m['\$kind'] = 'design-intent'; m['screens'] = [3]" 1 "contains:PROBLEM=BR10 token space.sm: "
+  kinds_case "T-override (no readable screen, Reproduction file)" bare "m['screens'] = [3]" 1 \
+    "nocontains:PROBLEM=BR10 "
+  kinds_case "T-override (file kind missing, one proposal)" bare "del m['\$kind']; $intent" 1 \
+    'contains:PROBLEM=BR2 manifest: $kind: absent' "contains:PROBLEM=BR10 token space.sm: " "line:PROBLEM_COUNT=9"
+  kinds_case "T-override (file kind invalid, one proposal)" bare "m['\$kind'] = 'x'; $intent" 1 \
+    'contains:PROBLEM=BR2 manifest: $kind: found "x"' "contains:PROBLEM=BR10 token space.sm: " "line:PROBLEM_COUNT=9"
+
+  # The content type stays forbidden on a state (AC9).
+  kinds_case "T-state-content-type (no override)" mirrored "s['kind'] = 'html'" 1 "line:PROBLEM_COUNT=1" \
+    "prefix:PROBLEM=BR5 $STATE_PLACE: kind: found \"html\"; expected absent"
+  kinds_case "T-state-content-type (with an override)" mirrored "s['kind'] = 'html'; $intent" 1 \
+    "line:PROBLEM_COUNT=1" "prefix:PROBLEM=BR5 $STATE_PLACE: kind: found \"html\"; expected absent"
 }
 
 run_usage_cases() {
@@ -942,6 +1113,7 @@ run_css_cases
 run_tree_cases
 run_template_case
 run_inventory_cases
+run_applied_kind_cases
 run_usage_cases
 
 printf '\nResults: %d passed, %d failed, %d skipped\n' "$PASS" "$FAIL" "$SKIP"

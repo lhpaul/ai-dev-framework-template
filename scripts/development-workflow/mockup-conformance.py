@@ -420,12 +420,14 @@ def resolve_declaration(item, root, prefix, options):
     return None, "the declaration does not resolve: %s%s" % (detail, " (%s)" % problem if problem else "")
 
 
-def early_row(item, manifest, screen, request):
-    """Rows 4 to 6, in order. Returns (decision or None, route, application)."""
+def early_row(item, kind, screen, request):
+    """Rows 4 to 6, in order. Returns (decision or None, route, application).
+
+    kind is the applied kind of the state the declaration opens (#2408)."""
     provider = (request["provider"] or "").strip()
     working = provider not in ("", "none") and request["provider_available"]
-    if manifest["$kind"] == "reproduction":
-        return decided(4, "the mockup is a reproduction"), None, None
+    if kind == "reproduction":
+        return decided(4, "the declared state is a reproduction"), None, None
     if item["not_web_application"]:
         return decided(4, "the runbook step says the implementation is not a web application"), None, None
     if working and provider != SUPPORTED_PROVIDER:
@@ -521,14 +523,16 @@ def prepare(options, optin_lines, verify):
         if problem is not None:
             raise CallerError("the manifest changed during the run")
         screen = next(entry for entry in manifest["screens"] if entry["screen_id"] == item["screen"])
-        decision, route, application = early_row(item, manifest, screen, request)
-        if decision is None:
-            base["tokens"] = read_token_values(manifest_path, root, verify)
         states = screen.get("states") or []
         reached = item["state"]
         if reached is None:
             reached = next((state["state_id"] for state in states if state.get("initial") is True),
                            states[0]["state_id"] if states else "")
+        opened = next((state for state in states if state["state_id"] == reached), None)
+        kind = verify.applied_kind(manifest, screen, opened)
+        decision, route, application = early_row(item, kind, screen, request)
+        if decision is None:
+            base["tokens"] = read_token_values(manifest_path, root, verify)
         for viewport in manifest.get("viewports") or [None]:
             link = "#screen=%s" % item["screen"]
             if item["state"] is not None:

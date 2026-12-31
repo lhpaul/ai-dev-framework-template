@@ -86,16 +86,22 @@ where the tree lives (see Home below). Paths assume the default design root
 - **Reproduction**: the source is the running app's stylesheet, harvested from
   it. The token file is not mirrored.
 
+One mockup can hold screens and states of both kinds. They share one page, so
+one Design intent screen or state makes the whole page mirror the token file
+(see Applied kind).
+
 ### Kind precedence
 
 The kind configured in the `design` block is the project's declared default
 and the kind new mockups start as. A mockup's own declared kind governs that
-mockup, so one repository can hold a Design intent mockup and a Reproduction
-side by side. A difference between the configured kind and a mockup's own kind
-is not an error at this level.
+mockup, except for the screens and states that state another one (see Applied
+kind). So one repository, and one mockup, can hold both kinds side by side. A
+difference between the configured kind and a mockup's own kind is not an error
+at this level.
 
 ## Source-of-truth hierarchy
 
+The order follows the applied kind of each screen or state (see Applied kind).
 For Design intent, in order of precedence:
 
 1. Product specifications.
@@ -409,8 +415,8 @@ Skip this step in an adopted repository.
    decision. When the proposed root was a Git submodule, name the submodule
    instead.
 3. Ask the kind question from the same section. Show `MANIFEST_KINDS`, the
-   kinds the existing manifests declare. A manifest of the other kind is not a
-   difference.
+   file kinds the existing manifests declare; kinds stated on their screens or
+   states are not counted. A manifest of the other kind is not a difference.
 4. Make the repository type agree with the home:
    - Home Knowledge repository with another type: say that the type is
      Knowledge repo, use it and compare again.
@@ -644,7 +650,7 @@ so it needs no JavaScript runtime.
 
 | Field | Required | Accepted values |
 | --- | --- | --- |
-| `$kind` | Yes | `design-intent` (Design intent) or `reproduction` (Reproduction): the mockup kind of the whole file. |
+| `$kind` | Yes | `design-intent` (Design intent) or `reproduction` (Reproduction): the file kind, which is the default for every screen and state (see Applied kind). |
 | `$status` | Yes | `complete` (Complete: every screen is listed) or `skeleton` (Skeleton: a partial inventory). It records completeness and changes no check. |
 | `default_screen` | Yes | A `screen_id` that exists in `screens`. |
 | `frame` | Yes | `phone` (Phone), `desktop` (Desktop) or `browser` (Browser, which can show a `url`). |
@@ -658,6 +664,7 @@ so it needs no JavaScript runtime.
 | --- | --- | --- |
 | `screen_id` | Yes | An English kebab-case slug, unique across the manifest's screens. |
 | `kind` | Yes | `html` (HTML) or `image` (Image, an exported image): the screen's content type, not the mockup kind. |
+| `$kind` | No | `design-intent` or `reproduction`: the mockup kind of this screen, when it is not the file kind (see Applied kind). |
 | `export` | When `kind` is `image` | The path of the exported image. |
 | `route` | No | The app router path. |
 | `nav_screen` | No | The `screen_id` the flow drawer highlights; it must exist in `screens`. |
@@ -676,11 +683,65 @@ so it needs no JavaScript runtime.
 | `initial` | No | `true` or `false`. Exactly one state of the screen sets it to `true`. |
 | `label` | No | A readable state-selector label. |
 | `title` | No | A metadata title that temporarily replaces the screen title. |
+| `$kind` | No | `design-intent` or `reproduction`: the mockup kind of this state, when it is not its screen's (see Applied kind). |
 
 **Value types.** Every entry of `screens`, `states` and `viewports` is an
 object. Every text field (`export`, `route`, `nav_screen`, `dom_id`, `title`,
 `url`, `design_ref`, `state_label`, and the `label` of a state, a navigation
 group, a navigation entry or a viewport) is a non-empty string when present.
+
+### Applied kind
+
+A mockup that reproduces the application can also hold **proposals**: screens
+or states designed before their code exists. This section is the only statement
+of how their kinds work.
+
+- **Where it is stated.** `$kind` is required for the file and optional on a
+  screen and on a state. It accepts the same two values in every place, and a
+  value that repeats what would be inherited is valid. Any other value, an
+  empty one or `null` included, makes the manifest not conform. `$kind` is not
+  `kind`, the screen's content type, which a state never declares.
+- **Which one wins.** The most specific one. The kind that results is the
+  **applied kind**, and a proposal is a state, or a screen with no states,
+  whose applied kind is Design intent.
+
+  | State's `$kind` | Screen's `$kind` | Applied kind |
+  | --- | --- | --- |
+  | Stated | Any | The state's |
+  | Not stated, or the screen has no states | Stated | The screen's |
+  | Not stated, or the screen has no states | Not stated | The file kind |
+
+- **Whole screen.** A declaration of a whole screen takes the applied kind of
+  the state it opens, the screen's initial state. To have a proposal in another
+  state compared, declare that state by its id.
+- **Tokens.** Every screen and state shares one page and its `:root` rules, so
+  one proposal holds the whole page to the token rule (see Token mirroring).
+  When every applied kind is Reproduction the page is not checked, whatever the
+  file kind is. A page that reproduces an application usually does not mirror
+  the token file. The first proposal then makes the manifest not conform until
+  the tokens are added, and until then every citation of that manifest answers
+  Cannot check, those of its reproduced states included.
+- **A name the application already uses.** When the application's stylesheet
+  declares a token's property with another value, both cannot stand in `:root`.
+  Give the application's property another name in the mockup's page.
+- **Comparison.** The implementation is compared with each declared proposal. A
+  declared reproduction answers Not applicable (see Conformance results).
+- **Viewer.** The viewer follows the file kind, for proposals too: its default
+  size and its inspector rows do not change with a screen's or state's `$kind`.
+- **Life of a proposal.** It stays Design intent through implementation, review
+  and smoke test. After the implementation is merged, a later design change
+  regenerates the state from the application and makes its applied kind
+  Reproduction, by removing its `$kind` or by stating `reproduction`. The
+  mockup's author changes it by hand. Do not change it in the pull request that
+  implements the proposal: when the design tree lives next to the code, the
+  comparison would answer Not applicable for the commit under review. When a
+  later work item changes a reproduced state before its code exists, mark the
+  state as a proposal again. No check enforces this.
+- **Earlier versions.** A template version without this section ignores `$kind`
+  on a screen or state and says nothing, so its comparison still answers Not
+  applicable for a proposal in a Reproduction file. Sync the template before
+  relying on it. `mockup-manifest-verify.sh inventory` tells: it lists the
+  applied kinds only in a version that reads them.
 
 ### Rules
 
@@ -689,7 +750,8 @@ group, a navigation entry or a viewport) is a non-empty string when present.
   screen; `navigation` and `screens` name real destinations only. A state
   never declares a screen-level field: `screen_id`, `kind`, `export`, `route`,
   `nav_screen`, `dom_id`, `url`, `design_ref`, `state_label` or `states`. Only
-  `title` is shared, because a state has its own `title`.
+  `title` is shared, because a state has its own `title`. `$kind`, the mockup
+  kind, is not one of these fields: a state may state its own.
 - **Slugs.** A `screen_id`, a `state_id` and a viewport `id` are lowercase
   ASCII letters and digits in hyphen-separated groups, starting with a letter,
   for example `login-email`, `resend-ready` or `step-2`. A design-tool frame
@@ -721,9 +783,10 @@ viewport; they never change which screen or state is named.
 
 ### Token mirroring
 
-A Design intent manifest mirrors every token of the token file in its page's
-`:root` style rules. A Reproduction is not checked, because it harvests the
-running app's stylesheet.
+A page is held to the token rule when at least one applied kind in its manifest
+is Design intent (see Applied kind): it mirrors every token of the token file in
+its `:root` style rules. A page whose applied kinds are all Reproduction is not
+checked, because it harvests the running app's stylesheet.
 
 - **Where the files are.** The page is `index.html` in the manifest's folder.
   The token file is `tokens.json` in the folder that contains the `mockups`
@@ -750,7 +813,7 @@ running app's stylesheet.
   stylesheets brought in by `@import` or from outside the repository, and
   scripts that change properties at run time are not read, so a token declared
   only there is reported missing.
-- **Problems.** For a Design intent manifest, a missing or unreadable page, a
+- **Problems.** For a page held to the token rule, a missing or unreadable page, a
   linked in-repository stylesheet that is missing or unreadable, a missing or
   unreadable token file, a token file that is not a JSON object, and a
   manifest that is not inside a `mockups` folder are each a problem.
@@ -763,7 +826,7 @@ The checklist below is what `mockup-manifest-verify.sh` performs:
 2. States are local to their screen and unique within it.
 3. Every screen with states has exactly one initial state.
 4. No state carries a screen-level field.
-5. For Design intent, every token is mirrored in `:root`.
+5. When the page is held to the token rule, every token is mirrored in `:root`.
 
 Beyond the checklist, the script checks every field rule on this page: the
 file form, required fields, accepted values, value types, slugs and
@@ -779,7 +842,7 @@ bash scripts/development-workflow/mockup-manifest-verify.sh manifest design/mock
 | --- | --- | --- |
 | `manifest` | `<manifest-path> [--repo-root <dir>]` | Whether one manifest conforms. Works whether or not the project is opted in. |
 | `tree` | `[--repo-root <dir>]` | Whether every manifest under the design root's `mockups` folder conforms, except the shared viewer folder `mockups/shared/`. Runs only when the project is opted in. |
-| `inventory` | `<manifest-path> [--repo-root <dir>]` | The screen and state ids a spec may cite, the initial state of each screen, and each link. |
+| `inventory` | `<manifest-path> [--repo-root <dir>]` | The screen and state ids a spec may cite, the initial state of each screen, each link, and the applied kind of each state and of each screen with no states. |
 | `resolve` | `<manifest-path> --screen <id> [--state <id>] [--repo-root <dir>]` | Whether one citation resolves. |
 
 Output is `KEY=value` lines. Each problem is one
@@ -844,7 +907,8 @@ these words.
   app.
 - **Screen id** is one screen id, spelled as the manifest spells it.
 - **State id** is one state id of that screen, or empty or `whole screen` for
-  the screen as a whole, which opens its initial state.
+  the screen as a whole, which opens its initial state and takes that state's
+  applied kind.
 - **Link** is one inline link `[text](target)` with no title. The target is
   the path of the mockup folder's `index.html`, relative to the document,
   followed by `#screen=<screen_id>&state=<state_id>`, or `#screen=<screen_id>`
@@ -1192,7 +1256,7 @@ decides. A row that names the whole run applies to every declaration.
 | 1 | Not opted in | The check does not run | None |
 | 2 | Whole run: the design block is invalid or cannot be read, or a declaration cannot be read or does not resolve | Stopped | Fix the design block, the declaration or the manifest |
 | 3 | The item declares no affected screen, or has neither a spec nor a plan | The check does not run | None |
-| 4 | The mockup is a reproduction, the runbook step says the implementation is not a web application, or the configured browser provider works but the check does not support it | Not applicable | None; the declared state is compared by eye as before and the report says why the check did not run |
+| 4 | The declared state is a reproduction (see Applied kind), the runbook step says the implementation is not a web application, or the configured browser provider works but the check does not support it | Not applicable | None; the declared state is compared by eye as before and the report says why the check did not run |
 | 5 | Whole run: no browser provider is configured or available | Skipped | Configure or install the provider |
 | 6 | The route does not resolve, the step does not say which of several applications it means, the instructions the state needs or their visible sign are missing, or the step leaves out a part the declaration says changes | Stopped | Complete the runbook step or the manifest's route |
 | 7 | The mockup state is not reached | Stopped | Fix the mockup or make it available |
@@ -1492,7 +1556,7 @@ the ids `meta-<row>`.
 
 `persona`, `forced` and `synced_at` are not fields of the manifest contract
 above: the verify script ignores them, and the viewer shows them when they exist.
-A generated manifest omits `synced_at`.
+A generated manifest omits `synced_at`. "Reproduction only" means the file kind.
 
 ### Frames and viewports
 
@@ -1505,8 +1569,9 @@ A mockup that declares more than one viewport shows a persistent viewport
 switch, outside the drawers and above the product, listing each viewport by its
 label and marking the active one. The viewport is part of the address, so a size
 can be linked. It is a review setting, never a state, and every declared
-viewport is available for every state. Row 8 is checked first; otherwise exactly
-one of rows 1 to 7 matches.
+viewport is available for every state. "Design intent" and "Reproduction" below
+mean the file kind. Row 8 is checked first; otherwise exactly one of rows 1 to 7
+matches.
 
 | # | Manifest and address | Size shown | Switch |
 | --- | --- | --- | --- |
