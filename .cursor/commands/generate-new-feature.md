@@ -1,5 +1,5 @@
 ---
-description: Spec Ready stage. Conducts an alignment conversation, writes the feature spec, opens the draft PR, then returns to its dispatcher or, when run directly, continues with Protocol 91. Usage: /generate-new-feature [optional brief description of the feature]
+description: "Spec Ready stage. Conducts an alignment conversation, writes the feature spec, opens the draft PR, then returns to its dispatcher or, when run directly, continues with Protocol 91. Usage: /generate-new-feature [optional brief description of the feature]"
 ---
 
 Follow the spec generation protocol exactly as defined in:

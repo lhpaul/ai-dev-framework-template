@@ -1,5 +1,5 @@
 ---
-description: Plan Ready stage. Reads the approved spec (or work item brief for Refactor items) and codebase, resolves technical approach questions, writes the implementation plan, opens the draft PR, then returns to its dispatcher or, when run directly, continues with Protocol 91. Usage: /generate-implementation-plan [optional feature slug or dev folder path]
+description: "Plan Ready stage. Reads the approved spec (or work item brief for Refactor items) and codebase, resolves technical approach questions, writes the implementation plan, opens the draft PR, then returns to its dispatcher or, when run directly, continues with Protocol 91. Usage: /generate-implementation-plan [optional feature slug or dev folder path]"
 ---
 
 Follow the implementation plan generation protocol exactly as defined in:

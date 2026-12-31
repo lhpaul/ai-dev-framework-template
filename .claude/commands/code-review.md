@@ -45,7 +45,7 @@ Something that `REVIEW.md` or a relevant `CLAUDE.md` explicitly requires, such a
 Notes:
 
 - Do not check build signal or attempt to build or typecheck the app. These will run separately, and are not relevant to your code review.
-- Use `gh` to interact with GitHub (eg. to fetch a pull request, or to create inline comments), rather than web fetch
+- Use `gh` to interact with GitHub (eg. to fetch a pull request), rather than web fetch
 - This command neither edits code nor pushes. It only reads the pull request and posts the comment
 - Make a todo list first
 - You must cite and link each bug (eg. if referring to `REVIEW.md` or a `CLAUDE.md`, you must link it)
