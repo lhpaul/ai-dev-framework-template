@@ -504,26 +504,92 @@ Prefer the helper scripts in `scripts/development-workflow/` for deterministic s
 **Check for batch context**: If this Work Item Runner was dispatched as part of
 an explicit-list batch by the Portfolio Orchestrator
 (`90-batch-orchestrate-work-protocol.md`), including sequential fallback, the
-handoff metadata will indicate `BATCH_CONTEXT=true`. Note this indicator; you
-will use it in Step 3 (Dispatch Strategy) to decide whether worktree isolation
-is required. Only a run without `BATCH_CONTEXT=true` performs the Fleet start
+handoff metadata will indicate `BATCH_CONTEXT=true`. The marker says whether
+this run is part of a batch, and so whether this runner must create the worktree
+at the path the batch assigned (Step 3, Dispatch Strategy). It does not decide
+whether the worktree limits apply; see [Worktree assignment](#worktree-assignment).
+Only a run without `BATCH_CONTEXT=true` performs the Fleet start
 check at run start and may send a Fleet report; see Step 6, "Fleet report
 (sessions started by Fleet)".
 
-When `BATCH_CONTEXT=true` and the runner may mutate artifacts, the handoff must
-also include the Portfolio Orchestrator's isolation assignment: expected
-worktree path, expected workflow branch, artifact repo root, approved base
-branch, mutation classification, and `isolation: "worktree"`. Missing isolation
-metadata is non-terminal for direct single-item runs, but in mutating batch
-dispatch it is a dispatch error: stop before mutation and report the missing
-field to the Portfolio Orchestrator. This isolation check complements, but does
-not replace, the #1200 nested artifact guard for duplicate or wrong-base PR
+In a mutating batch dispatch, the handoff also includes the Portfolio
+Orchestrator's isolation assignment: expected worktree path, expected workflow
+branch, artifact repo root, approved base branch, mutation classification, and
+`isolation: "worktree"`. A missing value is a dispatch error: stop before
+mutation and report the missing field to the Portfolio Orchestrator. In a batch
+or not, [Worktree assignment](#worktree-assignment) says what a complete, partial or
+missing assignment means. This isolation check complements, but does not
+replace, the #1200 nested artifact guard for duplicate or wrong-base PR
 artifacts.
 
 **CHANGELOG in parallel batches**: Each item in a parallel batch adds its own
 `changelog.d/` fragment as normal. Do not skip or consolidate release notes;
 the release workflow assembles pending fragments into `CHANGELOG.md` — see
 protocol 90 Step 3.6 for rationale.
+
+### Worktree assignment
+
+This is the canonical copy of the rule. Every other copy matches it word for
+word.
+
+<!-- worktree-assignment:start -->
+**Worktree assignment (read first)**: the worktree assignment decides where you
+work. `BATCH_CONTEXT` does not. You have an assignment when the handoff carries
+both `isolation: "worktree"` and the worktree path. Before the first file edit,
+branch-changing command, commit, push, PR mutation, tracker mutation or handoff
+to another agent, find the row for what the handoff carries:
+
+| `isolation` and worktree path | `BATCH_CONTEXT` | What to do |
+| --- | --- | --- |
+| `isolation: "worktree"` and the path | Any value, or absent | Work in the worktree: pass the self-check, then keep the worktree limits |
+| Only one of the two, or any other `isolation` value | Any value, or absent | Incomplete assignment: stop and report |
+| Neither | `true` | Batch run without an assignment: stop and report |
+| Neither | `false` | The dispatcher said this is not a batch run: work in the main checkout |
+| Neither | Absent | Nothing was said about a batch: work in the main checkout |
+| Neither | Any other value | Unclear handoff: stop and report |
+
+An empty value counts as missing. A branch or a base alone is not an assignment.
+
+If your row says to work in the main checkout but you created or entered the
+item's own worktree yourself, you have an assignment with the values of that
+worktree: set the supporting fields yourself, including the mutation
+classification, and follow the first row. This never completes a partial handoff
+and never changes a row that says to stop.
+
+**Self-check**: the expected branch, artifact repo root, approved base branch
+and mutation classification are present; the worktree path is absolute and is
+not the main checkout; `pwd -P` equals the worktree path or begins with it
+followed by `/`; and `git rev-parse --abbrev-ref HEAD` is the expected branch.
+`BATCH_CONTEXT` is exempt from this list: it does not decide where you work, so
+its absence never stops an agent that has a complete assignment. If any part
+fails, stop before any change. If the worktree does not exist, stop and do not
+use the main checkout instead; only the item runner of a batch creates it, as
+Protocol 91 Step 3 says. If something may already have changed outside the
+worktree, escalate for human inspection and repair nothing.
+
+**Worktree limits**: never run `git checkout`, `git switch`, `git reset` or
+`git restore` against the main checkout. Skip the branching steps of the stage
+protocol: the worktree is already on the expected branch. Every `Write` and
+`Edit` path begins with the worktree path followed by `/`.
+
+**Stop and report**: use `unclear_requirements`. Name the item, each missing,
+unrecognized or mismatched value, and what the dispatcher must correct before
+sending the handoff again. When a person started you directly, ask them for the
+missing values.
+
+**Read-only agents**: when the handoff classifies you as `read_only`, a "stop
+and report" row or a missing self-check field does not stop you; continue
+without changing anything. With an assignment and the wrong directory or branch,
+read only through the worktree path and report the mismatch. Stop if that path
+does not exist or holds another branch. Without a classification, act as an
+agent that may make changes.
+<!-- worktree-assignment:end -->
+
+**Runner rule**: in a batch, the runner that creates the worktree first checks
+that the assigned path is absolute and that every supporting field (expected
+branch, artifact repo root, approved base branch and mutation classification) is
+present. If not, it stops and creates nothing. After it creates or enters the
+worktree, it checks the directory and the branch.
 
 ### Explicit Item List Scope Guard
 
@@ -1264,6 +1330,8 @@ Use the matching workflow agent / skill for the next stage when your runner supp
 
 ### Worktree isolation for batch dispatch
 
+The self-check, stage-agent handoff, worktree git discipline and Write/Edit path rules below apply to any run with a worktree assignment, in a batch or not.
+
 **When dispatched as part of an explicit-list batch** (`BATCH_CONTEXT=true` in the handoff metadata):
 
 1. If the handoff explicitly classifies the runner as `read_only`, do not create
@@ -1304,7 +1372,9 @@ Use the matching workflow agent / skill for the next stage when your runner supp
    `<worktree-path>` for a mutating batch dispatch. If `BATCH_CONTEXT=true`,
    the runner may mutate artifacts, and the manifest-assigned absolute worktree
    path is missing, stop before creating a worktree or mutating files and report
-   the missing assignment to the Portfolio Orchestrator. The command depends on
+   the missing assignment to the Portfolio Orchestrator. Before you run
+   `git worktree add`, complete the path and field check of the runner rule in
+   [Worktree assignment](#worktree-assignment). The command depends on
    whether the item's branch already exists:
 
 <!-- workflow-shell-contract: bash-zsh -->
@@ -1430,11 +1500,11 @@ if [ "$CURRENT" != "<branch>" ]; then
 fi
 ```
 
-**Pre-mutation isolation self-check — mandatory for `BATCH_CONTEXT=true`**
+**Pre-mutation isolation self-check — mandatory with a worktree assignment**
 
 Before the first file edit, branch-changing command, commit, push, PR mutation,
 tracker mutation, or stage-agent handoff, verify that the active runner context
-matches the isolation assignment from the Portfolio Orchestrator:
+matches the isolation assignment in the handoff, or that this runner established:
 
 - Expected worktree path is present, absolute, and matches the resolved
   `<worktree-path>`.
@@ -1448,6 +1518,9 @@ matches the isolation assignment from the Portfolio Orchestrator:
 - Mutation classification is `mutating` for any runner that will edit files,
   change branches, commit, push, open or update PRs, modify labels, or update
   tracker state.
+
+`BATCH_CONTEXT` is exempt from this list: it does not decide where the agent
+works, so its absence never stops an agent that has a complete assignment.
 
 If the observed directory is outside the expected worktree path, if the runner
 is in the main repo root, or if the observed branch differs from the expected
@@ -1485,13 +1558,11 @@ The guard is **non-blocking**: it emits a `GUARDRAIL WARNING` and returns exit c
 
 **Guard scope limitation — Claude Code subagents**: The `source`/`worktree_cwd_guard_init` sequence above applies to the item-orchestrator's own shell session. It does **not** propagate to Claude Code subagents dispatched via the `Agent` tool — each subagent starts with an independent execution context and has no knowledge of the parent's shell environment. The guard therefore cannot intercept branch-switching commands issued inside a stage subagent. For stage subagents (e.g., `developer`, `tech-lead`), worktree discipline is enforced entirely through the handoff prompt and the agent's own system-prompt rules. See "Stage-agent handoff branch-skip requirement" below.
 
-**Stage-agent handoff branch-skip requirement** (`BATCH_CONTEXT=true` only): Every stage-agent handoff (to `developer`, `tech-lead`, `product-manager`, or any other stage agent) when `BATCH_CONTEXT=true` **must** include:
+**Stage-agent handoff branch-skip requirement** (with a worktree assignment): When this runner works in a worktree, in a batch or not, every handoff to an agent it dispatches (`developer`, `tech-lead`, `product-manager`, a Step 7a reviewer, or any other stage agent) **must** include:
 
 1. The literal resolved `<worktree-path>` value (e.g., `/path/to/repo/.claude/worktrees/lh-168/fix-lh-168-slug`).
-2. The expected branch, artifact repo root, approved base branch, mutation
-   classification, and `isolation: "worktree"` when the stage agent may mutate
-   artifacts.
-3. The explicit instruction: "BATCH_CONTEXT=true — the worktree is already on branch `<branch>`. Do NOT run `git checkout develop`, `git checkout -b`, `git switch`, `git reset`, or `git restore` from the main repo root. Confirm `pwd -P` equals `<worktree-path>` or begins with `<worktree-path>/` before any git state-changing command."
+2. The assignment and its supporting fields. When you work in a worktree, in a batch or not, give every agent you dispatch `isolation: "worktree"`, the resolved absolute worktree path, the expected branch and the mutation classification. Give the artifact repo root and the approved base branch too to every agent that may make changes, fixers included. Pass `BATCH_CONTEXT=true` only when this run is part of a batch; never set it to turn on the worktree limits.
+3. The explicit instruction: "Your worktree `<worktree-path>` is already on branch `<branch>`. Do NOT run `git checkout develop`, `git checkout -b`, `git switch`, `git reset`, or `git restore` from the main repo root. Confirm `pwd -P` equals `<worktree-path>` or begins with `<worktree-path>/` before any git state-changing command."
 4. The explicit instruction: "For substantial or multi-part mutating item work,
    commit immediately after each completed logical sub-part so interrupted runs
    have a recoverable checkpoint. Do not intentionally batch all completed
@@ -1505,7 +1576,7 @@ branching steps (`git checkout develop && git checkout -b <branch>`) from the
 main repo root CWD, silently switching the main working tree to the feature
 branch.
 
-**Critical: Worktree Git Discipline** (`BATCH_CONTEXT=true` only)
+**Critical: Worktree Git Discipline** (with a worktree assignment)
 
 **Pre-operation checklist — verify before every git state-changing command**
 
@@ -1577,7 +1648,7 @@ Apply this pattern whenever a stage agent, script, or implementation step needs 
   git -C /path/to/main-repo rev-parse --abbrev-ref HEAD
   ```
 
-- After the item reaches a terminal condition and **before** removing the worktree, verify the main working tree is still on the expected integration branch **and has no uncommitted modifications**. This check mirrors Protocol 90 Step 5.2 — use the same four-case handling described there. Resolve the expected branch from your workflow context (typically `develop` for this template, but use whatever `integration_branch` is configured for the repo):
+- **Closing check, only in a batch (`BATCH_CONTEXT=true`)**. Outside a batch, do not check, switch or correct the main checkout: a person or another run may be using it. In a batch, after the item reaches a terminal condition and **before** removing the worktree, verify the main working tree is still on the expected integration branch **and has no uncommitted modifications**. This check mirrors Protocol 90 Step 5.2 — use the same four-case handling described there. Resolve the expected branch from your workflow context (typically `develop` for this template, but use whatever `integration_branch` is configured for the repo):
 
   ```bash
   INTEGRATION_BRANCH="<integration-branch>"  # e.g., develop (or main in repos configured that way)
@@ -1626,8 +1697,8 @@ value is a main-repo path — treat it as a red flag and correct it before calli
   every stage-agent handoff (not just the first), so each agent can validate paths against
   it independently.
 - Paths under `<worktree-path>/.tmp/` are within the worktree boundary and are permitted.
-- This rule applies only when `BATCH_CONTEXT=true` and a dedicated worktree exists; for
-  non-batch runs, no reminder is injected.
+- This rule applies whenever the agent has a worktree assignment, in a batch or not. A run
+  in the main checkout gets no reminder.
 
 **Optional: pre-tool-use hook for WORKTREE_ROOT validation**
 
@@ -1660,9 +1731,10 @@ git worktree remove <worktree-path>
 After removing the worktree, verify that the CWD is still valid by running a simple command like `pwd` before executing any further shell operations.
 
 **When not in batch dispatch**: Worktree creation is optional only for direct
-single-item runs where `BATCH_CONTEXT=true` is absent. Mutating explicit-list
-batch dispatch, including sequential fallback, must use the Protocol 90
-manifest-assigned worktree path.
+single-item runs outside a batch. A run that uses a worktree follows
+[Worktree assignment](#worktree-assignment). Mutating explicit-list batch dispatch,
+including sequential fallback, must use the Protocol 90 manifest-assigned
+worktree path.
 
 ### Stage-role denial report and receiver contract
 
@@ -3351,9 +3423,9 @@ Before dispatching a fixer sub-agent, check whether ALL blocking findings are **
 
 **When ALL criteria are met — apply the fixes directly** in the current session using Edit/Bash tools:
 
-1. If `BATCH_CONTEXT=true`, complete the pre-mutation isolation self-check above
-   before any inline edit, branch-changing command, commit, push, PR mutation, or
-   tracker mutation. Stop before mutation if the check fails.
+1. If this runner works in a worktree, in a batch or not, complete the
+   pre-mutation isolation self-check above before any inline edit,
+   branch-changing command, commit, push, PR mutation, or tracker mutation. Stop before mutation if the check fails.
 2. Apply every blocking finding in one pass. For substantial fixer work, create
    coherent local checkpoint commits after completed logical sub-parts so
    partial progress survives runner interruption.
@@ -3381,20 +3453,22 @@ Before dispatching a fixer sub-agent, check whether ALL blocking findings are **
 | `implementation-plan/*`                           | `implementation-plan-reviewer`                               |
 | `feature/*` / `refactor/*` / `fix/*` / `hotfix/*` | `code-reviewer`                                              |
 
-**Fixer agent worktree isolation rule (mandatory for batch dispatch):**
+**Fixer agent worktree isolation rule (mandatory):**
 
-When this Work Item Runner was dispatched as part of an explicit-list batch (`BATCH_CONTEXT=true`), all fixer agents dispatched from this step **must** receive `BATCH_CONTEXT=true` and the resolved `<worktree-path>` in their handoff. Fixer agents that run without these values will use main-repo absolute file paths in `Read`/`Edit`/`Write` calls while committing via the worktree git context — causing their changes to be written to the main working tree and left uncommitted on the integration branch instead of on the isolated feature branch.
+When you work in a worktree, in a batch or not, give every agent you dispatch `isolation: "worktree"`, the resolved absolute worktree path, the expected branch and the mutation classification. Give the artifact repo root and the approved base branch too to every agent that may make changes, fixers included. Pass `BATCH_CONTEXT=true` only when this run is part of a batch; never set it to turn on the worktree limits.
 
-Required fixer handoff values (batch dispatch only):
+Fixer agents that run without these values will use main-repo absolute file paths in `Read`/`Edit`/`Write` calls while committing via the worktree git context — causing their changes to be written to the main working tree and left uncommitted on the integration branch instead of on the isolated feature branch.
 
-- `BATCH_CONTEXT=true`
+Required fixer handoff values (whenever this runner works in a worktree):
+
+- `BATCH_CONTEXT=true` — only when this run is part of a batch
 - `WORKTREE_PATH=<resolved-absolute-worktree-path>` — the same path used when this item was first dispatched
 - `EXPECTED_BRANCH=<branch>`
 - `ARTIFACT_REPO_ROOT=<artifact-owning-repo-root>`
 - `APPROVED_BASE_BRANCH=<base-branch>`
 - `MUTATION_CLASSIFICATION=mutating`
 - `isolation: "worktree"`
-- The explicit branch-skip instruction: "BATCH_CONTEXT=true — the worktree is already on branch `<branch>`. Do NOT run `git checkout develop`, `git checkout -b`, `git switch`, `git reset`, or `git restore` from the main repo root."
+- The explicit branch-skip instruction: "Your worktree `<worktree-path>` is already on branch `<branch>`. Do NOT run `git checkout develop`, `git checkout -b`, `git switch`, `git reset`, or `git restore` from the main repo root. Confirm `pwd -P` equals `<worktree-path>` or begins with `<worktree-path>/` before any git state-changing command."
 
 **Fixer agent batching rule (mandatory):**
 

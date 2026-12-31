@@ -53,8 +53,8 @@ no product repository selector. `hub_only` with
 product repository.
 
 Before dispatching any stage agent that may create a branch or open a PR, pass
-the expected branch, expected worktree when known, approved base, and
-artifact-owning repo root. For `workflow_hub` implementation handoffs, also
+the expected branch, the full worktree assignment when you work in a worktree,
+approved base, and artifact-owning repo root. For `workflow_hub` implementation handoffs, also
 pass `ROUTING_CONTINUE_ALLOWED`, `ROUTING_OUTCOME_CODE`,
 `ROUTING_ARTIFACT_OWNER`, `ROUTING_SELECTED_PRODUCT_REPO_KEY`, and
 `ROUTING_FINGERPRINT`, or explicitly require the implementer to run a fresh
@@ -183,34 +183,70 @@ That document is the single source of truth for this supporting role. Key respon
 
 **Never re-invoke `pr-review-loop.sh` for a PR whose loop is already running.** It takes a single-instance lock keyed by target repository and PR number; a second concurrent invocation exits 75 with `REASON=lock_contention` and tells you nothing about the PR's actual state. If you re-enter this item after a backgrounded or interrupted run, do not start a new one — poll for the earlier process to finish (or confirm it is genuinely gone), then read the outcome from PR state directly (`gh pr view`, the reviewer-loop summary comment, GraphQL review threads) instead of launching a duplicate run. Use `pr-review-loop.sh unlock <pr-number>` only once you have confirmed the recorded lock PID is no longer alive, and pass it the same `--repo`/`--product-repo`/`--repo-root` options the blocked run used — the contention message prints the exact recovery command and a `LOCK_REPO_KEY` naming the repository the lock belongs to.
 
-**Worktree git discipline** (`BATCH_CONTEXT=true` only): All git state-changing commands (`switch`, `checkout`, `checkout -b`, `reset`, `restore`) must target the worktree path, not the main repo root. Never `cd` out of the worktree into the main repo root and then run branch-switching commands. Violating this rule leaves the main repo in a broken state for all concurrent agents and the human operator. Use `git -C <worktree-path> <command>` or `cd <worktree-path> && git <command>` for all state-changing operations. Read-only inspection of the main repo is always permitted via `git -C <main-repo-root> rev-parse --abbrev-ref HEAD`.
+**Worktree git discipline** (in a worktree): All git state-changing commands (`switch`, `checkout`, `checkout -b`, `reset`, `restore`) must target the worktree path, not the main repo root. Never `cd` out of the worktree into the main repo root and then run branch-switching commands. Violating this rule leaves the main repo in a broken state for all concurrent agents and the human operator. Use `git -C <worktree-path> <command>` or `cd <worktree-path> && git <command>` for all state-changing operations. Read-only inspection of the main repo is always permitted via `git -C <main-repo-root> rev-parse --abbrev-ref HEAD`.
 
-**Pre-mutation isolation self-check** (`BATCH_CONTEXT=true` only): Before the
-first file edit, branch-changing command, commit, push, PR mutation, tracker
-mutation, or stage-agent handoff, verify the handoff's expected worktree path,
-expected branch, artifact repo root, mutation classification, and
-`isolation: "worktree"` against `pwd -P` and
-`git rev-parse --abbrev-ref HEAD`. Stop before mutation on missing metadata,
-wrong CWD, main-repo CWD, or wrong branch. If mutation may already have occurred
-outside the assigned worktree, escalate for human inspection instead of
-resetting, restoring, stashing, committing, or deleting suspect changes.
+<!-- worktree-assignment:start -->
+**Worktree assignment (read first)**: the worktree assignment decides where you
+work. `BATCH_CONTEXT` does not. You have an assignment when the handoff carries
+both `isolation: "worktree"` and the worktree path. Before the first file edit,
+branch-changing command, commit, push, PR mutation, tracker mutation or handoff
+to another agent, find the row for what the handoff carries:
 
-**Worktree gotcha — `git rev-parse --show-toplevel`** (`BATCH_CONTEXT=true` only): Inside an isolated worktree, `git rev-parse --show-toplevel` returns the _worktree_ path, not the main repo root. Use `REPO_ROOT=$(git rev-parse --git-common-dir)/..` instead — it always resolves to the main repo root regardless of context. Apply this whenever a script or agent step needs `node_modules/`, root-level config files, or any resource installed at the main repo root.
+| `isolation` and worktree path | `BATCH_CONTEXT` | What to do |
+| --- | --- | --- |
+| `isolation: "worktree"` and the path | Any value, or absent | Work in the worktree: pass the self-check, then keep the worktree limits |
+| Only one of the two, or any other `isolation` value | Any value, or absent | Incomplete assignment: stop and report |
+| Neither | `true` | Batch run without an assignment: stop and report |
+| Neither | `false` | The dispatcher said this is not a batch run: work in the main checkout |
+| Neither | Absent | Nothing was said about a batch: work in the main checkout |
+| Neither | Any other value | Unclear handoff: stop and report |
 
-- **Worktree Write/Edit path discipline (BATCH_CONTEXT=true only)**: When running inside
-  an isolated worktree, all `Write` and `Edit` tool calls must target paths under the
-  resolved `<worktree-path>/...`. Any absolute path that does NOT begin with
-  `<worktree-path>/` is a main-repo path — correct it before calling the tool. Include
-  the literal resolved `<worktree-path>` value in every stage-agent handoff so each
-  dispatched agent can validate its own paths independently.
+An empty value counts as missing. A branch or a base alone is not an assignment.
 
-**Stage-agent handoff branch-skip requirement (BATCH_CONTEXT=true only)**: Claude Code subagents start with an independent execution context — the CWD guard sourced in the item-orchestrator's shell is NOT active in the dispatched subagent's environment. To prevent the subagent from running `git checkout develop` or `git checkout -b <branch>` against the main repo root, every stage-agent handoff when `BATCH_CONTEXT=true` **must** include all of the following explicit instructions and metadata:
+If your row says to work in the main checkout but you created or entered the
+item's own worktree yourself, you have an assignment with the values of that
+worktree: set the supporting fields yourself, including the mutation
+classification, and follow the first row. This never completes a partial handoff
+and never changes a row that says to stop.
+
+**Self-check**: the expected branch, artifact repo root, approved base branch
+and mutation classification are present; the worktree path is absolute and is
+not the main checkout; `pwd -P` equals the worktree path or begins with it
+followed by `/`; and `git rev-parse --abbrev-ref HEAD` is the expected branch.
+`BATCH_CONTEXT` is exempt from this list: it does not decide where you work, so
+its absence never stops an agent that has a complete assignment. If any part
+fails, stop before any change. If the worktree does not exist, stop and do not
+use the main checkout instead; only the item runner of a batch creates it, as
+Protocol 91 Step 3 says. If something may already have changed outside the
+worktree, escalate for human inspection and repair nothing.
+
+**Worktree limits**: never run `git checkout`, `git switch`, `git reset` or
+`git restore` against the main checkout. Skip the branching steps of the stage
+protocol: the worktree is already on the expected branch. Every `Write` and
+`Edit` path begins with the worktree path followed by `/`.
+
+**Stop and report**: use `unclear_requirements`. Name the item, each missing,
+unrecognized or mismatched value, and what the dispatcher must correct before
+sending the handoff again. When a person started you directly, ask them for the
+missing values.
+
+**Read-only agents**: when the handoff classifies you as `read_only`, a "stop
+and report" row or a missing self-check field does not stop you; continue
+without changing anything. With an assignment and the wrong directory or branch,
+read only through the worktree path and report the mismatch. Stop if that path
+does not exist or holds another branch. Without a classification, act as an
+agent that may make changes.
+<!-- worktree-assignment:end -->
+
+**Batch worktree creation**: in a batch, this runner creates the assigned worktree when it does not exist yet; follow the runner rule of Protocol 91 "Worktree assignment".
+
+**Worktree gotcha — `git rev-parse --show-toplevel`** (in a worktree): Inside an isolated worktree, `git rev-parse --show-toplevel` returns the _worktree_ path, not the main repo root. Use `REPO_ROOT=$(git rev-parse --git-common-dir)/..` instead — it always resolves to the main repo root regardless of context. Apply this whenever a script or agent step needs `node_modules/`, root-level config files, or any resource installed at the main repo root.
+
+**Stage-agent handoff branch-skip requirement (when you work in a worktree)**: Claude Code subagents start with an independent execution context — the CWD guard sourced in the item-orchestrator's shell is NOT active in the dispatched subagent's environment. To prevent the subagent from running `git checkout develop` or `git checkout -b <branch>` against the main repo root, every handoff to an agent you dispatch from a worktree, in a batch or not, **must** include all of the following explicit instructions and metadata:
 
 1. The literal resolved `<worktree-path>` value (e.g., `/path/to/repo/.claude/worktrees/lh-168/fix-lh-168-slug`).
-2. The expected branch, artifact repo root, approved base branch, mutation
-   classification, and `isolation: "worktree"` when the stage agent may mutate
-   artifacts.
-3. The sentence: "BATCH_CONTEXT=true — the worktree is already on branch `<branch>`. Do NOT run `git checkout develop`, `git checkout -b`, `git switch`, `git reset`, or `git restore` from the main repo root. Confirm `pwd -P` equals `<worktree-path>` or begins with `<worktree-path>/` before any git state-changing command."
+2. The assignment and its supporting fields. When you work in a worktree, in a batch or not, give every agent you dispatch `isolation: "worktree"`, the resolved absolute worktree path, the expected branch and the mutation classification. Give the artifact repo root and the approved base branch too to every agent that may make changes, fixers included. Pass `BATCH_CONTEXT=true` only when this run is part of a batch; never set it to turn on the worktree limits.
+3. The sentence: "Your worktree `<worktree-path>` is already on branch `<branch>`. Do NOT run `git checkout develop`, `git checkout -b`, `git switch`, `git reset`, or `git restore` from the main repo root. Confirm `pwd -P` equals `<worktree-path>` or begins with `<worktree-path>/` before any git state-changing command."
 4. The checkpoint instruction: "For substantial or multi-part mutating item
    work, commit each completed logical sub-part as soon as it is coherent so
    agent death or compaction can resume from a recoverable checkpoint. Do not
@@ -220,7 +256,7 @@ resetting, restoring, stashing, committing, or deleting suspect changes.
    to create a checkpoint."
    Omitting any required instruction or metadata field is the root cause of the branch-leak pattern where stage subagents run Protocol 03's branching steps from the main repo root CWD, silently switching the main working tree to the feature branch.
 
-**Main-tree return rule (BATCH_CONTEXT=false / no isolation: worktree)**: When this agent is dispatched **without** worktree isolation (i.e., `BATCH_CONTEXT` is `false` or absent), the agent runs in the main working tree. In this case:
+**Main-tree return rule (only when you have no worktree assignment)**: When this agent has no worktree assignment, the agent runs in the main working tree. In this case:
 
 1. When creating the feature/fix branch, the agent switches the main working tree to that branch (e.g., `git checkout -b fix/<slug>`). This is expected.
 2. **Before emitting the Work Item Runner Summary and returning to the caller**, the agent MUST switch the main working tree back to the integration branch:
