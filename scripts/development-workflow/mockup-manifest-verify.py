@@ -429,6 +429,39 @@ class Problems:
             self.found(rule, place, field, obj[field], accepted(values))
 
 
+# ── The kind of a screen or state (#2408) ───────────────────────────────────
+
+
+def own_kind(entry):
+    """The $kind of a manifest, screen or state when it is an accepted text, else None."""
+    value = entry.get("$kind")
+    return value if isinstance(value, str) and value in dict(KINDS) else None
+
+
+def applied_kind(manifest, screen, state=None):
+    """The state's own kind, else the screen's, else the file's. No state: the screen has none."""
+    own = own_kind(state) if state is not None else None
+    return own or own_kind(screen) or own_kind(manifest)
+
+
+def token_rule_applies(manifest):
+    """Whether one applied kind is Design intent, which holds the whole page to the token rule."""
+    screens = manifest.get("screens")
+    readable = [screen for screen in screens if isinstance(screen, dict)] if isinstance(screens, list) else []
+    if not readable:
+        return own_kind(manifest) == "design-intent"
+    for screen in readable:
+        states = [state for state in screen_states(screen) if isinstance(state, dict)]
+        if any(applied_kind(manifest, screen, state) == "design-intent" for state in states or [None]):
+            return True
+    return False
+
+
+def check_override(rule, place, entry, problems):
+    if "$kind" in entry and own_kind(entry) is None:
+        problems.found(rule, place, "$kind", entry["$kind"], accepted(KINDS) + ", or omit $kind")
+
+
 def check_fields(manifest, problems):
     screens = manifest.get("screens")
     screen_list = screens if isinstance(screens, list) else []
@@ -484,6 +517,7 @@ def check_fields(manifest, problems):
         else:
             seen[screen_id] = index
         problems.enum("BR3", place, screen, "kind", SCREEN_KINDS)
+        check_override("BR3", place, screen, problems)
         if "export" in screen:
             problems.text(place, screen, "export")
         elif screen.get("kind") == "image":
@@ -591,6 +625,7 @@ def check_states(screen_place, states, problems):
                 problems.found("BR4", place, "initial", state["initial"], "true or false")
             elif state["initial"]:
                 initial_true.append(state_id if usable else "states[%d]" % index)
+        check_override("BR4", place, state, problems)
         problems.text(place, state, "label")
         problems.text(place, state, "title")
         for field in STATE_FORBIDDEN:
@@ -968,7 +1003,7 @@ def verify(path, ctx):
         result.kind = manifest["$kind"]
     problems = Problems()
     check_fields(manifest, problems)
-    if manifest.get("$kind") == "design-intent":
+    if token_rule_applies(manifest):
         check_mirroring(path, ctx, problems)
     result.problems = problems.lines
     return result
@@ -1052,11 +1087,14 @@ def cmd_inventory(argv):
         states = screen_states(screen)
         pairs += [("SCREEN_%d_ID" % n, screen_id), ("SCREEN_%d_LINK" % n, "#screen=%s" % screen_id),
                   ("SCREEN_%d_STATE_COUNT" % n, str(len(states)))]
+        if not states:
+            pairs.append(("SCREEN_%d_APPLIED_KIND" % n, applied_kind(result.manifest, screen)))
         for m, state in enumerate(states, 1):
             prefix = "SCREEN_%d_STATE_%d" % (n, m)
             pairs += [(prefix + "_ID", state["state_id"]),
                       (prefix + "_INITIAL", "true" if state.get("initial") is True else "false"),
-                      (prefix + "_LINK", "#screen=%s&state=%s" % (screen_id, state["state_id"]))]
+                      (prefix + "_LINK", "#screen=%s&state=%s" % (screen_id, state["state_id"])),
+                      (prefix + "_APPLIED_KIND", applied_kind(result.manifest, screen, state))]
     emit(pairs)
     return 0
 

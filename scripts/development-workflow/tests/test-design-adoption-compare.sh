@@ -558,6 +558,58 @@ expect "a linked token file is missing and its manifest does not conform" 0 "PEN
   "LAYOUT_COUNT=1"
 check "as a problem of the manifest" under "example-app/" "**Page and token files** (1)."
 
+# Kinds per screen and state (#2408). write_kinds <file kind> <own kind of
+# home> <own kind of home's state>: the second screen, about, inherits.
+write_kinds() {
+  cat > "$REPO/design/mockups/example-app/mockup-manifest.js" <<DOC
+window.__MOCKUP_MANIFEST__ = {
+  "\$kind": "$1", "\$status": "complete", "default_screen": "home",
+  "frame": "browser", "navigation": [],
+  "screens": [{ "screen_id": "home", "kind": "html", "\$kind": "$2",
+    "states": [{ "state_id": "empty", "initial": true, "\$kind": "$3" }] },
+    { "screen_id": "about", "kind": "html" }]
+};
+DOC
+}
+new_repo mixed-kinds tree
+write_kinds reproduction reproduction design-intent
+# shellcheck disable=SC2086
+read_only "comparing a mixed manifest" compare $OPEN
+expect "a mixed manifest is counted once, under its file kind" 0 "PENDING_COUNT=0" \
+  "MANIFEST_KINDS=Reproduction (1)"
+mv "$REPO/design/tokens.json" "$REPO/tokens.json"
+ln -s ../tokens.json "$REPO/design/tokens.json"
+# shellcheck disable=SC2086
+adopt compare $OPEN
+expect "its linked token file is missing, as for a Design intent one" 0 "PENDING_COUNT=1" \
+  "LAYOUT_COUNT=1" "MANIFEST_KINDS=Reproduction (1)"
+check "as a problem of the mixed manifest" under "example-app/" "**Page and token files** (1)."
+write_kinds reproduction reproduction reproduction
+# shellcheck disable=SC2086
+adopt compare $OPEN
+expect "a linked token file is no problem when every kind is Reproduction" 0 "PENDING_COUNT=0" \
+  "LAYOUT_COUNT=1"
+write_kinds reproduction Reproduction ""
+# shellcheck disable=SC2086
+adopt compare $OPEN
+check "an invalid kind on a screen is under its heading" under "example-app/" "**Screen fields** (1)."
+check "an invalid kind on a state is under its heading" under "example-app/" "**State fields** (1)."
+
+# The verify script still answers, through a copy; the module itself is broken.
+SCRIPTS="$REPO/scripts/development-workflow"
+write_kinds reproduction reproduction design-intent
+cp "$SCRIPTS/mockup-manifest-verify.py" "$SCRIPTS/verify-copy.py"
+edit 's/mockup-manifest-verify\.py/verify-copy.py/g' "$SCRIPTS/mockup-manifest-verify.sh"
+# shellcheck disable=SC2086
+adopt compare $OPEN
+expect "the copied verify script answers" 0 "PENDING_COUNT=1"
+printf 'raise RuntimeError("broken")\n' > "$SCRIPTS/mockup-manifest-verify.py"
+# shellcheck disable=SC2086
+read_only "a verify module that cannot be loaded" compare $OPEN
+expect "a verify module that cannot be loaded is a check that could not run" 2 \
+  "ADOPTION_OUTCOME=not_completed"
+check "no write is offered then" lacks "APPROVAL_TOKEN="
+
 new_repo no-mockups
 mkdir "$REPO/design"
 touch "$REPO/design/.gitkeep"

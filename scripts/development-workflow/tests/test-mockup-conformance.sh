@@ -248,6 +248,54 @@ check("step route replaces a variable one", early(request([step("item", route="/
 check("named application", early(request([step(application="web")], applications=two))[0], None)
 check("initial state needs no instructions", early(request([step(state="empty")]))[0], None)
 
+# The kind of the declared state decides row 4 (#2408). Every other screen and
+# state of these manifests is a Reproduction unless a case says otherwise.
+mixed = make_repo("mixed")
+REPRODUCED = (4, "the declared state is a reproduction")
+COMPARED = (None, "")
+
+
+def commit_kinds(file_kind, screens):
+    """Give the mixed manifest these kinds: {screen: (own, {state: own})}."""
+    value = json.loads(manifest().partition(" = ")[2].rstrip(";\n"))
+    value["$kind"] = file_kind
+    for entry in value["screens"]:
+        own, states = screens.get(entry["screen_id"], ("reproduction", {}))
+        for place, kind in [(entry, own)] + [(state, states.get(state["state_id"])) for state in entry.get("states", [])]:
+            if kind is not None:
+                place["$kind"] = kind
+    write(os.path.join(mixed, "design/mockups/app/mockup-manifest.js"),
+          "window.__MOCKUP_MANIFEST__ = %s;\n" % json.dumps(value))
+    git(mixed, "commit", "-qam", "kinds", "--allow-empty")
+
+
+for file_kind, own, state_kind, expected in (
+        ("reproduction", None, "design-intent", COMPARED), ("reproduction", "design-intent", None, COMPARED),
+        ("reproduction", "design-intent", "reproduction", REPRODUCED),
+        ("design-intent", None, "reproduction", REPRODUCED), ("design-intent", None, None, COMPARED)):
+    commit_kinds(file_kind, {"sign-in": (own, {"empty": "reproduction", "invalid": state_kind})})
+    check("applied kind: %s, %s, %s" % (file_kind, own, state_kind), early(request([step(**INVALID)]), mixed), expected)
+for file_kind, own, expected in (("reproduction", "design-intent", COMPARED), ("reproduction", None, REPRODUCED),
+                                 ("design-intent", "reproduction", REPRODUCED), ("design-intent", None, COMPARED)):
+    commit_kinds(file_kind, {"home": (own, {})})
+    check("applied kind of a screen with no states: %s, %s" % (file_kind, own), early(request([step("home")]), mixed), expected)
+
+commit_kinds("reproduction", {"sign-in": (None, {"invalid": "design-intent"})})
+out, status, _, _ = prepare(mixed, request([step(**INVALID), step(state="empty")]))
+cases = cases_of(out)
+check("a proposal and a reproduced state in one run",
+      (status, [case["decided"] and (case["decided"]["row"], case["decided"]["reason"]) for case in cases]),
+      (0, [None, None, REPRODUCED, REPRODUCED]))
+plain_out = prepare(repo, request([step(**INVALID)]))[0]
+check("a proposal is prepared as a state of a Design intent mockup",
+      json.dumps(cases[:2]).replace(out, "OUT"), json.dumps(cases_of(plain_out)).replace(plain_out, "OUT"))
+check("whole screen: the initial state is a reproduction", early(request([step()]), mixed), REPRODUCED)
+commit_kinds("reproduction", {"sign-in": (None, {"empty": "design-intent"})})
+check("whole screen: the initial state is a proposal", early(request([step()]), mixed), COMPARED)
+commit_kinds("reproduction", {"sign-in": (None, {"empty": "Design intent"})})
+out, status, _, _ = prepare(mixed, request([step(**INVALID), step("home")]))
+check("an invalid override stops the whole run", (status, [case["decided"]["row"] for case in cases_of(out)]), (1, [2, 2]))
+
 good = request([step(**INVALID), step(screen="home", route="/start?key=secret", mockup="mockups/plain",
                                       leave_out=[{"selector": ".chat", "reason": "third party", "declared_change": False}])])
 out, status, text, _ = prepare(repo, good)
